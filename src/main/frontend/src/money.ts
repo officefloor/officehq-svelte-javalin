@@ -31,17 +31,21 @@ export function validRate(text: string): boolean {
   return /^\d{1,5}(\.\d{1,2})?$/.test(text.trim());
 }
 
+/** How a half cent rounds: up, or to the even cent. */
+export type Rounding = 'half-up' | 'half-even';
+
 /**
  * Whole cents times a percent (given as a two-decimal string, "12.50"), divided by 100, rounded
- * half to even to whole cents (a negative amount rounds like its size) (1.025 becomes 1.02, 1.035 becomes 1.04). Worked in BigInt so no
- * float error creeps in.
+ * to whole cents, half to even by default (1.025 becomes 1.02, 1.035 becomes 1.04) or half up
+ * (1.025 becomes 1.03); a negative amount rounds like its size. Worked in BigInt so no float error
+ * creeps in.
  */
-export function dueCents(amountCents: number, rate: string): number {
+export function dueCents(amountCents: number, rate: string, rounding: Rounding = 'half-even'): number {
   // a negative amount (a correction) rounds as its size does, then takes its sign back
-  if (amountCents < 0) return -dueCents(-amountCents, rate);
+  if (amountCents < 0) return -dueCents(-amountCents, rate, rounding);
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
   const whole = product / 10000n;
   const rest = product % 10000n;
-  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  const up = rest > 5000n || (rest === 5000n && (rounding === 'half-up' || whole % 2n === 1n));
   return Number(up ? whole + 1n : whole);
 }

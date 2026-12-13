@@ -3,6 +3,10 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -39,14 +43,15 @@ public final class SettingsController {
     }
 
     /** The settings to save; a key left null is not saved (and not recorded). */
-    public record SettingsForm(String clerkLimit, String floor, String terms, String latePct) {
+    public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
     }
 
     public record Role(String user, String role) {
     }
 
     /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
-    public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct) {
+    public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
+            String policyDate) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -104,6 +109,16 @@ public final class SettingsController {
         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
         }
+        String policyText = form == null || form.policyDate() == null ? null : form.policyDate().trim();
+        LocalDate policyDate = null;
+        if (policyText != null && !policyText.isEmpty()) {
+            try {
+                policyDate = LocalDate.parse(policyText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A policy date is a date (YYYY-MM-DD), or blank for the sheet's today");
+            }
+        }
+        LocalDate policy = policyDate;
         // a blank late percent takes its default
         BigDecimal latePct = lateText == null ? null
                 : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
@@ -150,6 +165,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=late-pct", "value=" + latePct.toPlainString());
             }
+            if (policyText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
+                    ps.setDate(1, policy == null ? null : Date.valueOf(policy));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=policy-date",
+                        "value=" + (policy == null ? "" : policy.toString()));
+            }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
             ctx.json(settings(c, sheet));
@@ -174,6 +198,27 @@ public final class SettingsController {
                 return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : DEFAULT_LATE_PCT;
             }
         }
+    }
+
+    /** The sheet's policy date as set, or null when it is blank (then the sheet's today is used). */
+    static LocalDate policyDateSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
+    /** The sheet's policy date in force: as set, else the sheet's today. */
+    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        LocalDate set = policyDateSet(c, sheet);
+        return set != null ? set : SheetController.today(c, sheet);
+    }
+
+    /** How a claim dated on a date rounds: half up before the policy date, half to even on or after it. */
+    static RoundingMode rounding(Connection c, String sheet, LocalDate claimDate) throws SQLException {
+        return claimDate.isBefore(policyDate(c, sheet)) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 
     /** The sheet's terms in days: a claim is due by its date plus these. */
@@ -220,9 +265,10 @@ public final class SettingsController {
             }
         }
         BigDecimal limit = clerkLimit(c, sheet);
+        LocalDate policy = policyDateSet(c, sheet);
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
-                latePct(c, sheet).toPlainString());
+                latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString());
     }
 
     private static String sheetId(Context ctx) {

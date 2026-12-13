@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueNowCents, counts, overdue, type Claim } from './Claims.svelte';
+  import Claims, { claimDueNowCents, counts, overdue, roundingOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -38,6 +38,8 @@
   let terms = $state(14);
   /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
   let latePct = $state('0.00');
+  /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
+  let policyDate = $state('');
 
   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
   function gradeOn(person: Person, date: string | null): string | null {
@@ -56,7 +58,9 @@
 
   /** A claim's due now in cents, late charge included (null: n/a). */
   function claimDue(person: Person, c: Claim): number | null {
-    return claimDueNowCents(c, personRateOn(person, c.date), floor, { terms, today: session.today, latePct });
+    const rounding = roundingOf(c, policyDate, session.today,
+      (number) => person.claims.find((other) => other.number === number)?.date ?? null);
+    return claimDueNowCents(c, personRateOn(person, c.date), floor, { terms, today: session.today, latePct }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -440,7 +444,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; latePct = loaded.latePct; }} />
+  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; latePct = loaded.latePct; policyDate = loaded.policyDate; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -496,7 +500,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

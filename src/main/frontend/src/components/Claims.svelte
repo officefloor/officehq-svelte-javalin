@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { cents, dueCents } from '../money';
+  import { cents, dueCents, type Rounding } from '../money';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -37,17 +37,29 @@
    * to, else its amount at the rate in force on its date raised to the sheet's floor (null with no
    * rate). A correction is not raised to the floor.
    */
-  export function claimDueCents(claim: Claim, rate: string | null, floor: string): number | null {
+  export function claimDueCents(claim: Claim, rate: string | null, floor: string, rounding: Rounding): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
     if (rate === null) return null;
-    const due = dueCents(cents(claim.amount), rate);
+    const due = dueCents(cents(claim.amount), rate, rounding);
     // a correction's due has no floor
     return claim.corrects !== null ? due : Math.max(due, cents(floor));
   }
 
   /** What an overdue claim's late charge follows: the terms, the sheet's today and its late percent. */
   export type Late = { terms: number; today: string | null; latePct: string };
+
+  /**
+   * How a claim's live figures round: half up when dated before the policy date (blank: the sheet's
+   * today), half to even on or after it. A correction rounds by the date of the claim it corrects
+   * (`correctedDate`), not its own.
+   */
+  export function roundingOf(claim: Claim, policyDate: string, today: string | null,
+      correctedDate: (number: number) => string | null): Rounding {
+    const policy = policyDate !== '' ? policyDate : today;
+    const date = claim.corrects !== null ? (correctedDate(claim.corrects) ?? claim.date) : claim.date;
+    return policy !== null && date < policy ? 'half-up' : 'half-even';
+  }
 
   /** Whole days from one date (YYYY-MM-DD) to a later one. */
   function daysBetween(from: string, to: string): number {
@@ -58,21 +70,22 @@
    * An overdue claim's late charge in cents: the late percent of its figure, rounded like a due, for
    * every full 30 days past its due-by. Never bound by a statement: it follows the sheet's today.
    */
-  export function lateChargeCents(claim: Claim, figure: number, late: Late): number {
+  export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
     if (claim.corrects !== null || !overdue(claim, late.terms, late.today) || late.today === null) return 0;
     const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
-    return periods * dueCents(figure, late.latePct);
+    return periods * dueCents(figure, late.latePct, rounding);
   }
 
   /**
    * The due a claim shows now, in cents: its figure ({@link claimDueCents}) plus its late charge; a
    * settled claim's fixed due already holds the charge. Null when the figure is n/a.
    */
-  export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late): number | null {
-    const figure = claimDueCents(claim, rate, floor);
+  export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
+      rounding: Rounding): number | null {
+    const figure = claimDueCents(claim, rate, floor, rounding);
     if (figure === null || claim.settledDue !== null) return figure;
-    return figure + lateChargeCents(claim, figure, late);
+    return figure + lateChargeCents(claim, figure, late, rounding);
   }
 </script>
 
@@ -89,6 +102,7 @@
     terms,
     latePct,
     today,
+    policyDate,
     periodFor,
     onsaved,
   }: {
@@ -105,14 +119,22 @@
     latePct: string;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
+    /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
+    policyDate: string;
     /** The name of the period whose dates contain a date, or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
   } = $props();
 
   function due(claim: Claim): string {
-    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { terms, today, latePct });
+    const rounding = roundingOf(claim, policyDate, today, correctedDate);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { terms, today, latePct }, rounding);
     return due === null ? 'n/a' : formatCents(due);
+  }
+
+  /** The date of the person's claim with a number, or null when there is none. */
+  function correctedDate(number: number): string | null {
+    return claims.find((c) => c.number === number)?.date ?? null;
   }
 
   let editingId = $state<number | null>(null);

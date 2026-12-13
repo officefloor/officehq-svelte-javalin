@@ -6,12 +6,22 @@
    *  ("1.00": no live due is below it) and the terms (days: a claim is due by its date plus these). */
   export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number;
     /** The late percent ("0.00"): an overdue claim gains it of its figure every full 30 days. */
-    latePct: string };
+    latePct: string;
+    /** The policy date (YYYY-MM-DD; '' when blank: the sheet's today). A claim dated before it
+     *  rounds half up, on or after it half to even. */
+    policyDate: string };
 </script>
 
 <script lang="ts">
   import { getJson, putJson } from '../api/http';
   import { validRate } from '../money';
+
+  /** Whether a typed date is a real calendar date as YYYY-MM-DD. */
+  function validDate(text: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    const parsed = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+  }
 
   let {
     sheet,
@@ -22,7 +32,7 @@
     onsettings: (settings: SheetSettings) => void;
   } = $props();
 
-  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00' });
+  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '' });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -40,6 +50,8 @@
   let termsTyped = $state(false);
   let latePct = $state('');
   let latePctTyped = $state(false);
+  let policyDate = $state('');
+  let policyDateTyped = $state(false);
   let settingsError = $state('');
   let settingsSaving = $state(false);
 
@@ -57,6 +69,8 @@
         terms = String(loaded.terms);
         latePct = loaded.latePct;
         latePctTyped = false;
+        policyDate = loaded.policyDate;
+        policyDateTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -113,6 +127,11 @@
       settingsError = 'A late percent is 0.00 or more with up to two decimals, or blank for 0.00.';
       return;
     }
+    const policyValue = policyDate.trim();
+    if (policyDateTyped && policyValue !== '' && !validDate(policyValue)) {
+      settingsError = "A policy date is a date (YYYY-MM-DD), or blank for the sheet's today.";
+      return;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
@@ -120,7 +139,10 @@
         floor: floorTyped ? floorValue : null,
         terms: termsTyped ? termsValue : null,
         latePct: latePctTyped ? lateValue : null,
+        policyDate: policyDateTyped ? policyValue : null,
       });
+      policyDate = settings.policyDate;
+      policyDateTyped = false;
       latePct = settings.latePct;
       latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
@@ -194,6 +216,19 @@
         }}
       />
     </label>
+    <label>
+      Policy date
+      <input
+        data-testid="setting-policy-date"
+        placeholder="blank: the sheet's today"
+        bind:value={policyDate}
+        onfocus={() => (policyDateTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          policyDateTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -201,6 +236,7 @@
   <p>Floor now <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
   <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+  <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

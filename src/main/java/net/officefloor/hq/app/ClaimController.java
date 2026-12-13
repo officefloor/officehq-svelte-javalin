@@ -401,7 +401,7 @@ public final class ClaimController {
             return null;
         }
         BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
-                RoundingMode.HALF_EVEN);
+                rounding(c, sheet, claim));
         // a correction's due is its amount at the rate, with no floor
         return claim.correction() ? due : due.max(SettingsController.floor(c, sheet));
     }
@@ -440,8 +440,31 @@ public final class ClaimController {
             return zero;
         }
         BigDecimal each = figure.multiply(SettingsController.latePct(c, sheet))
-                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+                .divide(BigDecimal.valueOf(100), 2, rounding(c, sheet, claim));
         return each.multiply(BigDecimal.valueOf(periods)).setScale(2);
+    }
+
+    /**
+     * How a claim's live figures round: by its date against the sheet's policy date, a correction by
+     * the date of the claim it corrects. A negative amount rounds as its size does.
+     */
+    static RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
+        LocalDate date = LocalDate.parse(claim.date());
+        if (claim.correction()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claim.personId());
+                ps.setInt(3, claim.corrects());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        date = rs.getDate(1).toLocalDate();
+                    }
+                }
+            }
+        }
+        // BigDecimal rounds a negative value by its size, for half up and half to even alike
+        return SettingsController.rounding(c, sheet, date);
     }
 
     /** A money value as the screen shows it (two decimals), or null. */
