@@ -4,6 +4,8 @@ import { people, liveClaims, gradeOf, type Grade } from './people.svelte';
 import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
 import { crews, crewDueCents } from './crews.svelte';
 import { isRestricted } from './settings.svelte';
+import { descendants } from './consolidated.svelte';
+import { session } from './session.svelte';
 import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
@@ -25,13 +27,15 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }
 
-/** The steward's dashboard: how many claims on the sheet are PENDING, how many are in REVIEW, and how
- *  many overdue claims count (as the rollup's overdue count). */
+/** The steward's dashboard, over the sheet and all its descendants: how many of their claims are
+ *  PENDING, how many are in REVIEW, and how many overdue claims count (as each sheet's rollup's
+ *  overdue count). The descendants add nothing until their figures for this sheet are read. */
 export function stewardDashboard(): { pending: number; review: number; overdue: number } {
+  const below = descendants.sheet === session.sheet ? descendants : null;
   return {
-    pending: claims.list.filter((c) => c.status === 'PENDING').length,
-    review: claims.list.filter((c) => c.status === 'REVIEW').length,
-    overdue: sheetOverdueCents().count,
+    pending: claims.list.filter((c) => c.status === 'PENDING').length + (below?.statusCounts.PENDING ?? 0),
+    review: claims.list.filter((c) => c.status === 'REVIEW').length + (below?.statusCounts.REVIEW ?? 0),
+    overdue: sheetOverdueCents().count + (below?.overdueCount ?? 0),
   };
 }
 

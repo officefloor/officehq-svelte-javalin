@@ -183,7 +183,7 @@ public final class SheetController {
     /**
      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; each of their people's figures
+     * as that sheet shows them, added up: {@code people}, {@code dueTotal}, {@code overdueTotal} and {@code overdueCount} (how many of their counting claims are overdue); each of their people's figures
      * ({@code persons}: {@code keys}, the lower-cased name and aliases names are compared by, {@code due},
      * null when n/a, and {@code overdue}); and
      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
@@ -196,6 +196,7 @@ public final class SheetController {
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
+        int overdueCount = 0;
         Map<String, Object> self = null;
         List<Map<String, Object>> figures = new ArrayList<>();
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
@@ -243,12 +244,14 @@ public final class SheetController {
                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
                 overdue = overdue.add(t.overdueTotal());
+                overdueCount += t.overdueCount();
             }
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("people", people);
         m.put("dueTotal", due.setScale(2).toPlainString());
         m.put("overdueTotal", overdue.setScale(2).toPlainString());
+        m.put("overdueCount", overdueCount);
         Map<String, String> grades = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
         m.put("gradeDue", grades);
