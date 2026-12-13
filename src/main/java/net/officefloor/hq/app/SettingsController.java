@@ -69,7 +69,10 @@ public final class SettingsController {
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold",
-            "note-threshold");
+            "note-threshold", "rounding");
+    /** The rounding modes a sheet may set (dated; blank: none, the policy date decides). */
+    private static final Map<String, RoundingMode> ROUNDING_MODES = Map.of("half-up", RoundingMode.HALF_UP,
+            "half-even", RoundingMode.HALF_EVEN);
     /** The actions of the permission matrix, in order, with the roles each takes when its entry is blank. */
     static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
     /** The keys of each grade's dated grace. */
@@ -140,7 +143,8 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
+            String rounding) {
     }
 
     public record Role(String user, String role) {
@@ -152,7 +156,8 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
-            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
+            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
+            String rounding) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -217,6 +222,10 @@ public final class SettingsController {
         }
         BigDecimal threshold = thresholdText == null || thresholdText.isEmpty() ? null
                 : new BigDecimal(thresholdText).setScale(2);
+        String roundingText = form == null || form.rounding() == null ? null : form.rounding().trim();
+        if (roundingText != null && !roundingText.isEmpty() && !ROUNDING_MODES.containsKey(roundingText)) {
+            throw new BadRequestResponse("A rounding mode is half-up or half-even, or blank for none");
+        }
         String noteThresholdText = form == null || form.noteThreshold() == null ? null : form.noteThreshold().trim();
         if (noteThresholdText != null && !noteThresholdText.isEmpty() && !LIMIT.matcher(noteThresholdText).matches()) {
             throw new BadRequestResponse("A note threshold is an amount of 0.00 or more with up to two decimals, or blank");
@@ -509,6 +518,9 @@ public final class SettingsController {
                 record(c, sheet, user, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
                         fromGiven, today);
             }
+            if (roundingText != null) {
+                record(c, sheet, user, "rounding", roundingText.isEmpty() ? null : roundingText, fromGiven, today);
+            }
             for (Map.Entry<String, String> e : permissions.entrySet()) {
                 if (e.getValue().isEmpty()) {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -683,8 +695,26 @@ public final class SettingsController {
         return set != null ? set : SheetController.today(c, sheet);
     }
 
-    /** How a claim dated on a date rounds: half up before the policy date, half to even on or after it. */
+    /** The rounding mode in force on a date, or null when none is (blank or never set). */
+    static RoundingMode roundingMode(Connection c, String sheet, LocalDate date) throws SQLException {
+        java.util.Optional<String> v = valueOn(c, sheet, "rounding", date);
+        return v == null || v.isEmpty() ? null : ROUNDING_MODES.get(v.get());
+    }
+
+    /** A stored rounding mode's value as a mode (null for none). */
+    static RoundingMode roundingMode(String value) {
+        return value == null ? null : ROUNDING_MODES.get(value);
+    }
+
+    /**
+     * How a claim dated on a date rounds: by the rounding mode in force on that date; with none, half
+     * up before the policy date, half to even on or after it.
+     */
     static RoundingMode rounding(Connection c, String sheet, LocalDate claimDate) throws SQLException {
+        RoundingMode set = roundingMode(c, sheet, claimDate);
+        if (set != null) {
+            return set;
+        }
         return claimDate.isBefore(policyDate(c, sheet)) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 
@@ -871,7 +901,12 @@ public final class SettingsController {
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
                 pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet),
-                alertThreshold == null ? "" : alertThreshold.toPlainString());
+                alertThreshold == null ? "" : alertThreshold.toPlainString(),
+                roundingName(roundingMode(c, sheet, today)));
+    }
+
+    private static String roundingName(RoundingMode mode) {
+        return mode == RoundingMode.HALF_UP ? "half-up" : mode == RoundingMode.HALF_EVEN ? "half-even" : "";
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

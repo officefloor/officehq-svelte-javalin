@@ -114,14 +114,17 @@
   export type Late = { today: string | null; latePctOn: (date: string) => string; grace?: number };
 
   /**
-   * How a claim's live figures round: half up when dated before the policy date (blank: the sheet's
-   * today), half to even on or after it. A correction rounds by the date of the claim it corrects
+   * How a claim's live figures round: by the rounding mode in force on its date (`roundingOn`, ''
+   * when none); with none, half up when dated before the policy date (blank: the sheet's today), half
+   * to even on or after it. A correction rounds by the date of the claim it corrects
    * (`correctedDate`), not its own.
    */
   export function roundingOf(claim: Claim, policyDate: string, today: string | null,
-      correctedDate: (number: string) => string | null): Rounding {
+      correctedDate: (number: string) => string | null, roundingOn: (date: string) => string): Rounding {
     const policy = policyDate !== '' ? policyDate : today;
     const date = claim.corrects !== null ? (correctedDate(claim.corrects) ?? claim.date) : claim.date;
+    const mode = roundingOn(date);
+    if (mode === 'half-up' || mode === 'half-even') return mode;
     return policy !== null && date < policy ? 'half-up' : 'half-even';
   }
 
@@ -186,6 +189,7 @@
     graceFor,
     today,
     policyDate,
+    roundingOn,
     periodFor,
     onsaved,
     isSelected,
@@ -215,6 +219,8 @@
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
     policyDate: string;
+    /** The rounding mode in force on a date ('' when none: the policy date decides). */
+    roundingOn: (date: string) => string;
     /** The name of the period whose dates contain a date (a claim's due-by), or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
@@ -376,7 +382,7 @@
   }
 
   function due(claim: Claim): string {
-    const rounding = roundingOf(claim, policyDate, today, correctedDate);
+    const rounding = roundingOf(claim, policyDate, today, correctedDate, roundingOn);
     const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }

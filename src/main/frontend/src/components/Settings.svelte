@@ -47,6 +47,9 @@
     /** The note threshold in force on the sheet's today ('' when blank: none): a claim whose due is
      *  above the one in force on its date cannot be opened with an empty note. */
     noteThreshold: string;
+    /** The rounding mode in force on the sheet's today ('half-up', 'half-even'; '' when none: a claim
+     *  rounds by the policy date). Dated: a claim rounds by the mode in force on its date. */
+    rounding: string;
     /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
      *  cap), oldest from-date first; a null value is a blank. */
     history: Record<string, DatedValue[]>;
@@ -113,7 +116,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -153,6 +156,8 @@
   let proofThresholdTyped = $state(false);
   let noteThreshold = $state('');
   let noteThresholdTyped = $state(false);
+  let rounding = $state('');
+  let roundingTyped = $state(false);
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
@@ -179,6 +184,7 @@
     cap: settingOn(settings, 'cap', session.today, ''),
     proofThreshold: settingOn(settings, 'proof-threshold', session.today, ''),
     noteThreshold: settingOn(settings, 'note-threshold', session.today, ''),
+    rounding: settingOn(settings, 'rounding', session.today, ''),
     gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
     gradeGrace: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `grace-${g}`, session.today, '')])) as Record<string, string>,
     gradeThreshold: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `proof-threshold-${g}`, session.today, '')])) as Record<string, string>,
@@ -220,6 +226,8 @@
         proofThresholdTyped = false;
         noteThreshold = loaded.noteThreshold;
         noteThresholdTyped = false;
+        rounding = loaded.rounding;
+        roundingTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -375,10 +383,16 @@
       settingsError = 'A note threshold is an amount of 0.00 or more with up to two decimals, or blank for none.';
       return;
     }
+    const roundingValue = rounding.trim();
+    if (roundingTyped && roundingValue !== '' && roundingValue !== 'half-up' && roundingValue !== 'half-even') {
+      settingsError = 'A rounding mode is half-up or half-even, or blank for none.';
+      return;
+    }
     // the from-date of each setting saved; blank: the sheet's today
     const typed: Record<string, boolean> = {
       'clerk-limit': clerkLimitTyped, floor: floorTyped, terms: termsTyped, 'late-pct': latePctTyped, cap: capTyped,
       'proof-threshold': proofThresholdTyped, 'note-threshold': noteThresholdTyped,
+      rounding: roundingTyped,
     };
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
     for (const grade of GRADES) typed[`grace-${grade}`] = !!gradeGraceTyped[grade];
@@ -414,6 +428,7 @@
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
         gradeProofThreshold: thresholdValues,
         noteThreshold: noteThresholdTyped ? noteThresholdValue : null,
+        rounding: roundingTyped ? roundingValue : null,
         permissions: permissionValues,
         from,
       });
@@ -424,6 +439,8 @@
       proofThresholdTyped = false;
       noteThreshold = settings.noteThreshold;
       noteThresholdTyped = false;
+      rounding = settings.rounding;
+      roundingTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
       gradeGrace = { ...(settings.gradeGrace ?? { A: '', B: '', C: '' }) };
@@ -829,6 +846,31 @@
         }}
       />
     </label>
+    <label>
+      Rounding mode
+      <input
+        data-testid="setting-rounding"
+        placeholder="half-up, half-even; blank: by the policy date"
+        bind:value={rounding}
+        onfocus={() => (roundingTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          roundingTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      from
+      <input
+        data-testid="setting-rounding-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['rounding']}
+        oninput={() => {
+          settingsError = '';
+          roundingTyped = true;
+        }}
+      />
+    </label>
     {#each PERMISSIONS as p (p.action)}
       <label>
         Roles that may {p.action}
@@ -874,6 +916,8 @@
       {current.gradeThreshold[grade] ? '' : "(the sheet's)"}</p>
   {/each}
   <p>Note threshold now <strong data-testid="setting-note-threshold-current">{current.noteThreshold}</strong></p>
+  <p>Rounding mode now <strong data-testid="setting-rounding-current">{current.rounding}</strong>
+    {current.rounding ? '' : '(by the policy date)'}</p>
   {#each PERMISSIONS as p (p.action)}
     <p>Roles that may {p.action} <strong data-testid="setting-perm-{p.action}-current">{settings.permissions[p.action] ?? ''}</strong>
       {settings.permissions[p.action] ? '' : `(the standing rule: ${p.standing})`}</p>

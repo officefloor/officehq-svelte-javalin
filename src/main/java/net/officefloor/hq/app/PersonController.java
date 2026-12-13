@@ -696,6 +696,12 @@ public final class PersonController {
             LocalDate day) throws SQLException {
         LocalDate policy = SettingsController.policyDateSet(c, sheet);
         LocalDate date = ClaimController.roundingDate(c, sheet, claim);
+        // a rounding mode in force on the claim's date, as it stood then, decides first
+        java.util.Optional<String> set = History.settingOn(c, sheet, "rounding", date, day);
+        java.math.RoundingMode mode = set == null || set.isEmpty() ? null : SettingsController.roundingMode(set.get());
+        if (mode != null) {
+            return mode;
+        }
         return date.isBefore(policy != null ? policy : day) ? java.math.RoundingMode.HALF_UP
                 : java.math.RoundingMode.HALF_EVEN;
     }

@@ -67,6 +67,10 @@
   function floorOn(date: string): string {
     return sheetSettings === null ? '1.00' : settingOn(sheetSettings, 'floor', date, '1.00');
   }
+  /** The rounding mode in force on a date ('' when none: the policy date decides). */
+  function roundingOn(date: string): string {
+    return sheetSettings === null ? '' : settingOn(sheetSettings, 'rounding', date, '');
+  }
   /** The late percent in force on a date: an overdue claim gains it of its figure at each 30-day boundary on that date. */
   function latePctOn(date: string): string {
     return sheetSettings === null ? '0.00' : settingOn(sheetSettings, 'late-pct', date, '0.00');
@@ -101,7 +105,7 @@
   /** A claim's due now in cents, late charge included (null: n/a). */
   function claimDue(person: Person, c: Claim): number | null {
     const rounding = roundingOf(c, policyDate, session.today,
-      (number) => person.claims.find((other) => other.number === number)?.date ?? null);
+      (number) => person.claims.find((other) => other.number === number)?.date ?? null, roundingOn);
     return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePctOn, grace: graceOf(person, c) }, rounding);
   }
   let loadError = $state('');
@@ -1621,7 +1625,7 @@
           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
         </li>
       {/each}
     </ul>
