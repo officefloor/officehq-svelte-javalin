@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "baf77fa2965b92d3d33d9cf79bb6ac680ca3cd38",
+  "reset_sha": "",
+  "preagent_sha": "22fa1889997ccc0436309fdb6590f52f1f146794",
+  "prev_sha": "22fa1889997ccc0436309fdb6590f52f1f146794",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7002084,
+    "input_tokens": 38,
+    "output_tokens": 8150,
+    "cache_read_tokens": 746442,
+    "cache_creation_tokens": 48471,
+    "num_turns": 19,
+    "duration_ms": 238520,
+    "duration_api_ms": 93716,
+    "model": "claude-opus-5-5",
+    "session_id": "da6879be-a48f-4456-b890-19d1fc38953b",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now trim once over the whole tree and count each person once, and all 4 tests in `bin/e2e` pass.\n\n- **Due-total and overdue-total:** all people's figures across the sheet and its descendants go into one list. When three or more people have a figure, the single highest and single lowest are left out, once for the whole tree. Each sheet is no longer trimmed separately before adding up. A due-total that is n/a is not counted as a figure. The per-grade and per-status tables are not trimmed and haven't changed.\n- **People count:** names and aliases are compared ignoring case. People who share one, even through another person, count as one. So Ada on the root sheet and Ada (alias \"Addie\") on a child sheet count once.\n\n**What changed:**\n- **Server:** the descendants endpoint (`SheetController.descendants`) now also returns `persons`, one entry per person on every descendant sheet. Each entry gives their lower-cased name and aliases, their due-total and their overdue-total, read as of the screen's date when one is set. The new `Rollup.personFigures` builds these. The fields it already returned are unchanged.\n- **Front end:** `Consolidated.svelte` takes the sheet's own people as their rows show them now, adds the descendants' people, and works out the totals and count from that combined list. The duplicate counting is `distinctPeople` in `consolidated.svelte.ts`.\n\nThe sheet's own figures are still the live on-screen values. The descendants' figures are re-read each time the sheet is loaded, as before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7002084,
+        "num_turns": 19,
+        "duration_ms": 238520,
+        "duration_api_ms": 93716,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

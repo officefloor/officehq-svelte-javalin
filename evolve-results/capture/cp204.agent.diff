@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 91b55a0..5c452ba 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -2,10 +2,11 @@
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+   import { people } from '../people.svelte';
+-  import { sheetDueCents, sheetOverdueCents, gradeDueCents, statusCounts } from '../totals.svelte';
+-  import { GRADES } from '../people.svelte';
+-  import { showHundredths } from '../rates.svelte';
+-  import { descendants, loadDescendants } from '../consolidated.svelte';
++  import { gradeDueCents, statusCounts, trimmedSum } from '../totals.svelte';
++  import { GRADES, liveClaims } from '../people.svelte';
++  import { claimsOf } from '../claims.svelte';
++  import { showHundredths, personDueCents, overdueOf } from '../rates.svelte';
++  import { descendants, loadDescendants, distinctPeople, type PersonFigures } from '../consolidated.svelte';
+ 
+   // Every load of a sheet (including re-loading the same one) re-reads its descendants' figures.
+   $effect(() => {
+@@ -13,14 +14,23 @@
+     loadDescendants(session.sheet).catch(() => {});
+   });
+ 
+-  // The sheet's own figures, as its header shows them, plus its descendants'. Shown as of a date,
+-  // both are as of that date: the header's figures are, and the descendants' are read with it.
++  // The sheet's own people's figures, as their rows show them, plus its descendants'. Shown as of a
++  // date, both are as of that date: the rows' figures are, and the descendants' are read with it.
+   const below = $derived(descendants.sheet === session.sheet ? descendants
+-    : { people: 0, dueCents: 0n, overdueCents: 0n, gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number> });
+-  const own = $derived({ people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
+-  const peopleCount = $derived(own.people + below.people);
+-  const dueTotal = $derived(showHundredths(own.dueCents + below.dueCents));
+-  const overdueTotal = $derived(showHundredths(own.overdueCents + below.overdueCents));
++    : { persons: [] as PersonFigures[], gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number> });
++  const own = $derived(people.list.map((p): PersonFigures => {
++    const list = liveClaims(p, claimsOf(p.id));
++    return {
++      keys: [p.name, ...(p.aliases ?? [])].map((n) => n.trim().toLowerCase()),
++      dueCents: personDueCents(list, p),
++      overdueCents: overdueOf(list, p).cents,
++    };
++  }));
++  const tree = $derived([...own, ...below.persons]);
++  // Each person counts once over the tree; the totals are trimmed once over all its people.
++  const peopleCount = $derived(distinctPeople(tree));
++  const dueTotal = $derived(showHundredths(trimmedSum(tree.flatMap((p) => (p.dueCents === null ? [] : [p.dueCents])))));
++  const overdueTotal = $derived(showHundredths(trimmedSum(tree.map((p) => p.overdueCents))));
+   // Per grade: the people on it today (retired left out), their due-totals added up over the tree.
+   const byGrade = $derived(GRADES.map((grade) => ({
+     grade, total: showHundredths(gradeDueCents(grade) + (below.gradeDueCents[grade] ?? 0n)),
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 69e5ea9..20ae358 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -4,10 +4,15 @@
+ import { getJson } from './api/http';
+ import { session } from './session.svelte';
+ 
++export type PersonFigures = { keys: string[]; dueCents: bigint | null; overdueCents: bigint };
++
+ export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
+   // Per grade, the descendants' due-totals of the people on it (retired left out), added up; per
+   // status, how many of their claims have it.
+   gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number>,
++  // Each of the descendants' people: the keys their name and aliases are compared by (lower-cased),
++  // their due-total (null when n/a) and overdue-total.
++  persons: [] as PersonFigures[],
+   // The sheet's own figures as the store works them out (null until read), as of the same date.
+   self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
+ 
+@@ -27,11 +32,13 @@ export async function loadDescendants(sheet: string): Promise<void> {
+     descendants.overdueCents = 0n;
+     descendants.gradeDueCents = {};
+     descendants.statusCounts = {};
++    descendants.persons = [];
+     descendants.self = null;
+   }
+   if (!sheet) return;
+   type Figures = { people: number; dueTotal: string; overdueTotal: string };
+-  const res = await getJson<Figures & { gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null }>(
++  const res = await getJson<Figures & { gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null;
++    persons: { keys: string[]; due: string | null; overdue: string }[] }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
+   if (session.sheet === sheet) {
+     descendants.people = res.people;
+@@ -39,8 +46,26 @@ export async function loadDescendants(sheet: string): Promise<void> {
+     descendants.overdueCents = cents(res.overdueTotal);
+     descendants.gradeDueCents = Object.fromEntries(Object.entries(res.gradeDue).map(([g, v]) => [g, cents(v)]));
+     descendants.statusCounts = res.statusCount;
++    descendants.persons = res.persons.map((p) => ({
++      keys: p.keys, dueCents: p.due === null ? null : cents(p.due), overdueCents: cents(p.overdue) }));
+     descendants.self = res.self
+       ? { people: res.self.people, dueCents: cents(res.self.dueTotal), overdueCents: cents(res.self.overdueTotal) }
+       : null;
+   }
+ }
++
++/** How many people the figures are of, counting once those whose names or aliases match (as names
++ *  are compared): people sharing a key, directly or through others, are one person. */
++export function distinctPeople(all: PersonFigures[]): number {
++  const parent = all.map((_, i) => i);
++  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++  const owner = new Map<string, number>();
++  all.forEach((p, i) => {
++    for (const key of p.keys) {
++      const j = owner.get(key);
++      if (j === undefined) owner.set(key, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return all.filter((_, i) => find(i) === i).length;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index caf445a..cf6a9d2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
++import java.util.Set;
+ 
+ /**
+  * The figures of a sheet — each person's claimed (corrections left out) and due-total, and the sheet's claimed-total and
+@@ -326,6 +327,34 @@ public final class Rollup {
+     public record PersonDue(long id, String name, BigDecimal due) {
+     }
+ 
++    /**
++     * One person's figures as their row shows them, with the keys their name and aliases are compared
++     * by (lower-cased): their due-total (null when n/a) and overdue-total.
++     */
++    public record PersonFigures(Set<String> keys, BigDecimal due, BigDecimal overdue) {
++    }
++
++    /** Each person's {@link PersonFigures} on the sheet, in list order. */
++    public static List<PersonFigures> personFigures(Connection c, String sheet) throws SQLException {
++        Map<Long, Set<String>> aliases = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    aliases.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashSet<>()).add(rs.getString(2));
++                }
++            }
++        }
++        List<PersonFigures> all = new ArrayList<>();
++        for (Map.Entry<Long, Figures> e : take(c, sheet).people.entrySet()) {
++            Set<String> keys = new java.util.LinkedHashSet<>();
++            keys.add(e.getValue().name().trim().toLowerCase(java.util.Locale.ROOT));
++            keys.addAll(aliases.getOrDefault(e.getKey(), Set.of()));
++            all.add(new PersonFigures(keys, e.getValue().due(), e.getValue().overdue()));
++        }
++        return all;
++    }
++
+     /** Each person's live due-total on the sheet, in list order. */
+     public static List<PersonDue> personDues(Connection c, String sheet) throws SQLException {
+         List<PersonDue> all = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 18d9dca..fe6ba25 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -15,6 +15,8 @@ import java.time.format.DateTimeParseException;
+ import java.time.format.ResolverStyle;
+ import java.math.BigDecimal;
+ import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Deque;
+ import java.util.LinkedHashMap;
+ import java.util.LinkedHashSet;
+@@ -177,7 +179,9 @@ public final class SheetController {
+     /**
+      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
+      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
+-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; and
++     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; each of their people's figures
++     * ({@code persons}: {@code keys}, the lower-cased name and aliases names are compared by, {@code due},
++     * null when n/a, and {@code overdue}); and
+      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
+      * Sent with an as-of date, every figure is as of that date: each sheet of the tree (its parent is not dated, as everywhere) as it stood at the end of
+      * that day, with that date as the sheet's today.
+@@ -189,6 +193,7 @@ public final class SheetController {
+         BigDecimal due = BigDecimal.ZERO;
+         BigDecimal overdue = BigDecimal.ZERO;
+         Map<String, Object> self = null;
++        List<Map<String, Object>> figures = new ArrayList<>();
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+         Rollup.GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
+         Map<String, Integer> statusCount = new LinkedHashMap<>();
+@@ -222,6 +227,14 @@ public final class SheetController {
+                 }
+                 people += t.people();
+                 due = due.add(t.dueTotal());
++                List<Rollup.PersonFigures> pf = asOf == null ? Rollup.personFigures(c, at) : AsOf.read(at, asOf, ac -> Rollup.personFigures(ac, at));
++                for (Rollup.PersonFigures f : pf) {
++                    Map<String, Object> one = new LinkedHashMap<>();
++                    one.put("keys", new ArrayList<>(f.keys()));
++                    one.put("due", f.due() == null ? null : f.due().setScale(2).toPlainString());
++                    one.put("overdue", f.overdue().setScale(2).toPlainString());
++                    figures.add(one);
++                }
+                 Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, at) : AsOf.read(at, asOf, ac -> Rollup.breakdown(ac, at));
+                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
+@@ -237,6 +250,7 @@ public final class SheetController {
+         m.put("gradeDue", grades);
+         m.put("statusCount", statusCount);
+         m.put("self", self);
++        m.put("persons", figures);
+         ctx.json(m);
+     }
+ 
