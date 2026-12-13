@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5a950a71ce0ac6b4db0109ce13790ca2977a25b8",
+  "reset_sha": "",
+  "preagent_sha": "8f0c86922ba7791fde3ac58dc0297a5ba2f19771",
+  "prev_sha": "8f0c86922ba7791fde3ac58dc0297a5ba2f19771",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6882115999999999,
+    "input_tokens": 32,
+    "output_tokens": 9427,
+    "cache_read_tokens": 644838,
+    "cache_creation_tokens": 46322,
+    "num_turns": 16,
+    "duration_ms": 296548,
+    "duration_api_ms": 100040,
+    "model": "claude-opus-5-5",
+    "session_id": "29c4884b-3421-4b76-8338-fd0e2c5871c0",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now carry an optional from-date and to-date, and `bin/e2e` passes all 4 tests.\n\n**What the change does**\n- **Stored data:** a new migration, `V72__pool_member_dates.sql`, adds `from_date` and `to_date` columns (both optional) to `pool_member`.\n- **Server (`Pools.java`):** adding a member accepts `from` and `to`. A badly formatted date, or a to-date before the from-date, is refused with a 400 and nothing is written to the store or the audit file. `POOL_MEMBER_ADDED` puts `from=<date>` and `to=<date>` at the end of the line, only when they were given. The dates are returned with each member. This applies whether the member is a person or another pool.\n- **Front end (`Pools.svelte`):** the add-member form has `pool-member-from` and `pool-member-to` date fields, and it shows `pool-error` itself when the to-date is before the from-date. A member whose dates don't include the sheet's today is left out entirely: their share isn't in the total, they don't affect whether the pool is balanced, and their `pool-cut` is blank. Their share still shows on their row, and their dates are displayed next to it.\n\n**Decisions for you**\n- **Blank from-date:** I store a blank from-date as \"no date\" rather than filling in the sheet's today. That matches \"optional\" and the audit line leaving `from=` out when it isn't given. The general rule in AGENTS.md is that a blank from-date defaults to today, so if you'd rather follow that, it's a small change.\n- **Held members:** someone whose membership dates include today but who is on hold still counts in the total share and gets a cut of 0. That is how holds already worked; the main test relies on it (50.00 total and \"not balanced\" on 2026-04-01).\n\n**One change outside pools:** scenario 1 failed at a rate-preview step that has nothing to do with pools. When two previews in a row give the same result, the test can only tell them apart if the old result was cleared first, and the preview form never cleared it. Now, changing the grade or rate in the preview form clears the old result (`Rates.svelte`). That also stops a preview for one rate staying on screen while a different rate is typed in.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6882115999999999,
+        "num_turns": 16,
+        "duration_ms": 296548,
+        "duration_api_ms": 100040,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
