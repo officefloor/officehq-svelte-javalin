@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
+  import Claims, { claimDueCents, counts, overdue, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -25,6 +25,8 @@
   let periods = $state<Period[]>([]);
   /** The sheet's floor: no live due is below it (given by the settings once loaded). */
   let floor = $state('1.00');
+  /** The sheet's terms in days: a claim is due by its date plus these. */
+  let terms = $state(14);
   let loadError = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
@@ -68,6 +70,22 @@
 
   /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
   const dueTotalAll = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
+
+  /** A person's overdue claims that count: OPEN, counting live, and due by before today. */
+  function overdueClaims(person: Person): Claim[] {
+    return person.claims.filter((c) => countsLive(person, c) && overdue(c, terms, session.today));
+  }
+
+  /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
+  function overdueTotal(person: Person): number {
+    return overdueClaims(person).reduce(
+      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date), floor) ?? 0),
+      0,
+    );
+  }
+
+  const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
+  const overdueTotalAll = $derived(people.reduce((sum, p) => sum + overdueTotal(p), 0));
 
   /** A period's due-total in cents: the due of everyone's counting claims dated in it. */
   function periodDueTotal(period: Period): number {
@@ -299,11 +317,13 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => (floor = loaded.floor)} />
+  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
+  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
+    totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
@@ -322,6 +342,8 @@
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
+          <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
           <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
@@ -336,7 +358,7 @@
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} {terms} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

@@ -19,6 +19,17 @@
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
 
+  /** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
+  export function dueBy(claim: Claim, terms: number): string {
+    const [y, m, d] = claim.date.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+  }
+
+  /** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+  export function overdue(claim: Claim, terms: number, today: string | null): boolean {
+    return claim.status === 'OPEN' && today !== null && dueBy(claim, terms) < today;
+  }
+
   /**
    * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
    * to, else its amount at the rate in force on its date raised to the sheet's floor (null with no
@@ -41,6 +52,8 @@
     claims,
     rateFor,
     floor,
+    terms,
+    today,
     periodFor,
     onsaved,
   }: {
@@ -51,6 +64,10 @@
     rateFor: (date: string) => string | null;
     /** The sheet's floor: no live due is below it. */
     floor: string;
+    /** The sheet's terms in days: a claim is due by its date plus these. */
+    terms: number;
+    /** The sheet's today (YYYY-MM-DD). */
+    today: string | null;
     /** The name of the period whose dates contain a date, or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
@@ -185,6 +202,8 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
+      <span>Due by <span data-testid="claim-due-by">{dueBy(claim, terms)}</span></span>
+      <span>Overdue <span data-testid="claim-overdue">{overdue(claim, terms, today) ? 'yes' : 'no'}</span></span>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>

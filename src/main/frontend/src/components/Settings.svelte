@@ -3,8 +3,8 @@
   export type Role = { user: string; role: string };
 
   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
-   *  ("1.00": no live due is below it). */
-  export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string };
+   *  ("1.00": no live due is below it) and the terms (days: a claim is due by its date plus these). */
+  export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number };
 </script>
 
 <script lang="ts">
@@ -19,7 +19,7 @@
     onsettings: (settings: SheetSettings) => void;
   } = $props();
 
-  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00' });
+  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14 });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -32,6 +32,8 @@
   /** Which settings were typed in since the last load or save: only those are saved. */
   let clerkLimitTyped = $state(false);
   let floorTyped = $state(false);
+  let terms = $state('');
+  let termsTyped = $state(false);
   let settingsError = $state('');
   let settingsSaving = $state(false);
 
@@ -46,8 +48,10 @@
         settings = loaded;
         clerkLimit = loaded.clerkLimit ?? '';
         floor = loaded.floor;
+        terms = String(loaded.terms);
         clerkLimitTyped = false;
         floorTyped = false;
+        termsTyped = false;
         onsettings(loaded);
       })
       .catch(() => (loadError = 'The settings could not be loaded.'));
@@ -91,16 +95,24 @@
       settingsError = 'A floor is an amount of 0.00 or more with up to two decimals, or blank for 1.00.';
       return;
     }
+    const termsValue = terms.trim();
+    if (termsTyped && termsValue !== '' && !/^\d{1,4}$/.test(termsValue)) {
+      settingsError = 'Terms are a whole number of days, 0 or more, or blank for 14.';
+      return;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
         clerkLimit: clerkLimitTyped ? limit : null,
         floor: floorTyped ? floorValue : null,
+        terms: termsTyped ? termsValue : null,
       });
       clerkLimit = settings.clerkLimit ?? '';
       floor = settings.floor;
+      terms = String(settings.terms);
       clerkLimitTyped = false;
       floorTyped = false;
+      termsTyped = false;
       onsettings(settings);
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -138,11 +150,24 @@
         }}
       />
     </label>
+    <label>
+      Terms (days)
+      <input
+        data-testid="setting-terms"
+        placeholder="blank: 14"
+        bind:value={terms}
+        oninput={() => {
+          settingsError = '';
+          termsTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor now <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
+  <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

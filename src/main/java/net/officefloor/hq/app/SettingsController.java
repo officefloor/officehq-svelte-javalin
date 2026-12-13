@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
  * The sheet's settings: the role of each user name (clerk, the default for any name, or steward)
  * and the clerk limit (two decimals; null: no limit). A clerk may settle a claim only when its due
  * is at or below the limit (a due of n/a is within any limit); a steward settles anything. And the
- * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor.
+ * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
+ * (whole days; 14 to start with): a claim is due by its date plus the terms.
  */
 public final class SettingsController {
 
@@ -24,6 +25,8 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+    static final int DEFAULT_TERMS = 14;
+    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -33,14 +36,14 @@ public final class SettingsController {
     }
 
     /** The settings to save; a key left null is not saved (and not recorded). */
-    public record SettingsForm(String clerkLimit, String floor) {
+    public record SettingsForm(String clerkLimit, String floor, String terms) {
     }
 
     public record Role(String user, String role) {
     }
 
-    /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor. */
-    public record Settings(List<Role> roles, String clerkLimit, String floor) {
+    /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms. */
+    public record Settings(List<Role> roles, String clerkLimit, String floor, int terms) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -90,6 +93,13 @@ public final class SettingsController {
         if (floorText != null && !floorText.isEmpty() && !LIMIT.matcher(floorText).matches()) {
             throw new BadRequestResponse("A floor is an amount of 0.00 or more with up to two decimals");
         }
+        String termsText = form == null || form.terms() == null ? null : form.terms().trim();
+        if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
+            throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+        }
+        // blank terms take their default
+        Integer terms = termsText == null ? null
+                : termsText.isEmpty() ? DEFAULT_TERMS : Integer.valueOf(termsText);
         BigDecimal limit = limitText == null || limitText.isEmpty() ? null : new BigDecimal(limitText).setScale(2);
         // a blank floor takes its default
         BigDecimal floor = floorText == null ? null
@@ -114,6 +124,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=floor", "value=" + floor.toPlainString());
             }
+            if (terms != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
+                    ps.setInt(1, terms);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=terms", "value=" + terms);
+            }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
             ctx.json(settings(c, sheet));
@@ -126,6 +144,16 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : DEFAULT_FLOOR;
+            }
+        }
+    }
+
+    /** The sheet's terms in days: a claim is due by its date plus these. */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : DEFAULT_TERMS;
             }
         }
     }
@@ -165,7 +193,7 @@ public final class SettingsController {
         }
         BigDecimal limit = clerkLimit(c, sheet);
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
-                floor(c, sheet).toPlainString());
+                floor(c, sheet).toPlainString(), terms(c, sheet));
     }
 
     private static String sheetId(Context ctx) {
