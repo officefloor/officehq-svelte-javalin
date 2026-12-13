@@ -41,7 +41,7 @@ public class Application {
 
             // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
             // loading it, the bulk actions, which refuse each selected item themselves, and generating
-            // the plans' claims, which is refused only when it would make one.
+            // the plans' claims, which makes nothing for a viewer (each claim is skipped, as one the form refuses).
             // A screen showing the sheet as of a date may change nothing: every POST sent with an as-of
             // date is refused, except loading the sheet.
             config.routes.before("/api/sheets/{id}/*", AsOf::refuse);
@@ -121,6 +121,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/plans", AsOf.read(PlanController::list));
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
             config.routes.get("/api/sheets/{id}/rates", AsOf.read(RateController::list));
             // The ancestors' rates are read from the store itself: the as-of copy holds only this sheet.
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);

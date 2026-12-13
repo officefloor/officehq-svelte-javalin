@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { addPlan, plansOf } from '../plans.svelte';
+  import { addPlan, plansOf, setPlanPaused } from '../plans.svelte';
   import { session } from '../session.svelte';
 
   let { personId }: { personId: number } = $props();
@@ -14,13 +14,27 @@
   let end = $state('');
   let planError = $state('');
   let submitting = false;
+  /** Each plan row's own error, by plan id. */
+  let rowErrors: Record<number, string> = $state({});
 
   // Every load of a sheet starts with a clean form.
   $effect(() => {
     void session.loadCount;
     amount = start = every = day = end = '';
     planError = '';
+    rowErrors = {};
   });
+
+  async function pause(planId: number, on: boolean): Promise<void> {
+    rowErrors[planId] = '';
+    try {
+      await setPlanPaused(planId, on);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      const what = on ? 'pause' : 'resume';
+      rowErrors[planId] = message ? `Could not ${what} the plan: ${message}.` : `Could not ${what} the plan.`;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -73,7 +87,11 @@
         {/if}
         to <span data-testid="plan-end">{plan.end}</span>;
         made <span data-testid="plan-generated">{plan.generated}</span>;
-        next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>
+        next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>;
+        paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="plan-pause" onclick={() => pause(plan.id, true)}>Pause</button>
+        <button type="button" data-testid="plan-resume" onclick={() => pause(plan.id, false)}>Resume</button>
+        {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
       </li>
     {/each}
   </ul>

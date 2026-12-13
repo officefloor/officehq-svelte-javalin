@@ -7,6 +7,8 @@ import { loadClaims } from './claims.svelte';
  *  monthly on day `day` of the month, falling on a shorter month's last day) up to
  *  `end` and the sheet's today, made by generating; `generated` is how many it has made so far. */
 export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
+  /** Whether the plan is paused (and not yet resumed). */
+  paused: boolean;
   /** The first five plan dates after the sheet's today and on or before the end, in order. */
   nextDates: string[] };
 
@@ -45,4 +47,13 @@ export async function generatePlans(): Promise<number> {
   const r = await postJson<{ made: number }>(`${base(sheet)}/plans/generate`, {}, session.user);
   if (session.sheet === sheet) await Promise.all([loadClaims(sheet), loadPlans(sheet)]);
   return r.made;
+}
+
+/** Pauses (`on`) or resumes a plan from the sheet's today; the store refuses pausing a paused plan or resuming a running one. */
+export async function setPlanPaused(planId: number, on: boolean): Promise<void> {
+  const sheet = session.sheet;
+  const p = await postJson<Plan>(`${base(sheet)}/plans/${planId}/${on ? 'pause' : 'resume'}`, {}, session.user);
+  if (session.sheet !== sheet) return;
+  const i = plans.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) plans.list[i] = p;
 }
