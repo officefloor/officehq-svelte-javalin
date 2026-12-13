@@ -1,7 +1,9 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
+  import { cents, formatCents } from '../money';
+  import Claims, { type Claim } from './Claims.svelte';
 
-  type Person = { id: number; name: string; grade: string };
+  type Person = { id: number; name: string; grade: string; claims: Claim[] };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -14,6 +16,21 @@
   let formGrade = $state('A');
   let formError = $state('');
   let saving = $state(false);
+
+  function claimed(person: Person): number {
+    return person.claims.reduce((sum, c) => sum + cents(c.amount), 0);
+  }
+
+  const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
+
+  /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
+  function claimSaved(claim: Claim): void {
+    const person = people.find((p) => p.id === claim.personId);
+    if (!person) return;
+    const at = person.claims.findIndex((c) => c.id === claim.id);
+    if (at >= 0) person.claims[at] = claim;
+    else person.claims.unshift(claim);
+  }
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
 
@@ -93,6 +110,8 @@
     {#if formError}<p data-testid="person-form-error" role="alert">{formError}</p>{/if}
   </form>
 
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
   {#if people.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
@@ -103,6 +122,8 @@
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{person.grade}</span>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+          <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+          <Claims {sheet} personId={person.id} claims={person.claims} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

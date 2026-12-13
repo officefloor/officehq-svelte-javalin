@@ -1,0 +1,161 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** A person's claims: added from the person's row and edited through the same form. */
+public final class ClaimController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+
+    private ClaimController() {
+    }
+
+    public record ClaimForm(String amount, String date, String note) {
+    }
+
+    /** A claim as the screen shows it: the amount with two decimals, the date as YYYY-MM-DD. */
+    public record Claim(long id, long personId, String amount, String date, String note) {
+    }
+
+    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    }
+
+    public static void add(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        ClaimForm form = ctx.bodyAsClass(ClaimForm.class);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            requirePerson(c, sheet, personId);
+            Valid v = validate(form, SheetController.today(c, sheet));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, v.amount());
+                ps.setDate(4, Date.valueOf(v.date()));
+                ps.setString(5, v.note());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.status(201).json(claim(keys.getLong(1), personId, v));
+                }
+            }
+        }
+    }
+
+    public static void update(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        ClaimForm form = ctx.bodyAsClass(ClaimForm.class);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            Valid v = validate(form, SheetController.today(c, sheet));
+            long personId;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    personId = rs.getLong(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, v.amount());
+                ps.setDate(2, Date.valueOf(v.date()));
+                ps.setString(3, v.note());
+                ps.setLong(4, id);
+                ps.setString(5, sheet);
+                ps.executeUpdate();
+            }
+            ctx.json(claim(id, personId, v));
+        }
+    }
+
+    /** Every claim on the sheet, grouped by person, newest first. */
+    static Map<Long, List<Claim>> bySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Claim>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Claim cl = new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5));
+                    out.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Claim claim(long id, long personId, Valid v) {
+        return new Claim(id, personId, v.amount().toPlainString(), v.date().toString(), v.note());
+    }
+
+    private static Valid validate(ClaimForm form, LocalDate today) {
+        String amount = form == null || form.amount() == null ? "" : form.amount().trim();
+        if (amount.isEmpty()) {
+            throw new BadRequestResponse("An amount is required");
+        }
+        if (!AMOUNT.matcher(amount).matches()) {
+            throw new BadRequestResponse("An amount is a number of 0.00 or more with up to two decimals");
+        }
+        String dateText = form.date() == null ? "" : form.date().trim();
+        LocalDate date;
+        if (dateText.isEmpty()) {
+            date = today;
+        } else {
+            try {
+                date = LocalDate.parse(dateText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+            }
+        }
+        String note = form.note() == null ? "" : form.note().trim();
+        return new Valid(new BigDecimal(amount).setScale(2), date, note);
+    }
+
+    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+            }
+        }
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        return id;
+    }
+}

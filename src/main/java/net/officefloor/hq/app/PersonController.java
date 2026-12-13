@@ -25,7 +25,7 @@ public final class PersonController {
     public record PersonForm(String name, String grade) {
     }
 
-    public record Person(long id, String name, String grade) {
+    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -53,7 +53,7 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), form.name(), form.grade()));
+                    ctx.status(201).json(new Person(keys.getLong(1), form.name(), form.grade(), List.of()));
                 }
             }
         }
@@ -75,7 +75,8 @@ public final class PersonController {
                 if (executeUnique(ps) == 0) {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
-                ctx.json(new Person(id, form.name(), form.grade()));
+                ctx.json(new Person(id, form.name(), form.grade(),
+                        ClaimController.bySheet(c, sheet).getOrDefault(id, List.of())));
             }
         }
     }
@@ -123,12 +124,14 @@ public final class PersonController {
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
+        var claims = ClaimController.bySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    long id = rs.getLong(1);
+                    out.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
                 }
             }
         }
