@@ -1,0 +1,118 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index c9befb6..cd2aea0 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -30,22 +30,51 @@
+   // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
+   const settledOpen = $derived(settledOpenOf(live, person));
+ 
+-  // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
+-  // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
+-  const patrons = $derived(people.list.filter((p) => person.patrons.includes(p.id)));
+-  const patronNames = $derived(patrons.map((p) => p.name).sort((a, b) => a.localeCompare(b)).join(', '));
++  // The people this person names as patrons, in the order they were named, each with a share (in
++  // hundredths of a percent): 100.00 split equally, each rounded half to even to two decimals, the
++  // remainder going to the first-named. Shown by name.
++  const patrons = $derived(
++    person.patrons.map((id) => people.list.find((p) => p.id === id)).filter((p): p is Person => p !== undefined),
++  );
++  const shares = $derived.by(() => {
++    const n = BigInt(patrons.length);
++    if (n === 0n) return [] as bigint[];
++    let each = 10000n / n;
++    const rest = 10000n % n;
++    if (rest * 2n > n || (rest * 2n === n && each % 2n === 1n)) each += 1n;
++    const list = patrons.map(() => each);
++    list[0] += 10000n - each * n;
++    return list;
++  });
++  const patronNames = $derived(
++    patrons
++      .map((p, i) => ({ name: p.name, share: shares[i] }))
++      .sort((a, b) => a.name.localeCompare(b.name))
++      .map((x) => `${x.name} ${showHundredths(x.share)}`)
++      .join(', '),
++  );
++  // Backing: over the patrons, the frozen figures of their SETTLED claims dated within the
++  // BACKING_DAYS days up to and including the sheet's today, added up, times their share / 100;
++  // the sum rounded half to even to the cent.
+   const BACKING_DAYS = 90;
+   const backing = $derived.by(() => {
+     const today = session.today;
+     if (!today) return showHundredths(0n);
+     const from = new Date(Date.parse(`${today}T00:00:00Z`) - (BACKING_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+-    let cents = 0n;
+-    for (const p of patrons) {
++    let scaled = 0n; // cents × 10000
++    patrons.forEach((p, i) => {
++      let cents = 0n;
+       for (const c of claimsOf(p.id)) {
+         if (c.status === 'SETTLED' && c.due !== null && c.date >= from && c.date <= today) cents += hundredths(c.due);
+       }
+-    }
+-    return showHundredths(cents);
++      scaled += cents * shares[i];
++    });
++    const neg = scaled < 0n;
++    const a = neg ? -scaled : scaled;
++    let r = a / 10000n;
++    const rest = a % 10000n;
++    if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
++    return showHundredths(neg ? -r : r);
+   });
+   // Anyone else on the sheet may be chosen; one already named is refused by the store.
+   const candidates = $derived(people.list.filter((p) => p.id !== person.id));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 33d0c9a..d16bcbc 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -932,17 +932,18 @@ public final class PersonController {
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO person_patron (sheet_id, person_id, patron_id) "
+                                 + "SELECT sheet_id, ?, patron_id FROM person_patron p WHERE p.person_id = ? AND p.patron_id <> ? "
+-                                + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = ? AND q.patron_id = p.patron_id)")) {
++                                + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = ? AND q.patron_id = p.patron_id) ORDER BY p.seq")) {
+                     ps.setLong(1, intoId);
+                     ps.setLong(2, personId);
+                     ps.setLong(3, intoId);
+                     ps.setLong(4, intoId);
+                     ps.executeUpdate();
+                 }
+-                // Anyone naming the merged person names the other instead (not themselves, no repeats).
++                // Anyone naming the merged person names the other instead (not themselves, no repeats), in the
++                // merged person's place in their naming order.
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO person_patron (sheet_id, person_id, patron_id) "
+-                                + "SELECT sheet_id, person_id, ? FROM person_patron p WHERE p.patron_id = ? AND p.person_id <> ? "
++                        "INSERT INTO person_patron (sheet_id, person_id, patron_id, seq) "
++                                + "SELECT sheet_id, person_id, ?, seq FROM person_patron p WHERE p.patron_id = ? AND p.person_id <> ? "
+                                 + "AND p.person_id <> ? "
+                                 + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = p.person_id AND q.patron_id = ?)")) {
+                     ps.setLong(1, intoId);
+@@ -1127,7 +1128,7 @@ public final class PersonController {
+             throws SQLException {
+         List<Long> ids = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id")) {
++                "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY seq, patron_id")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, (Long) person.get("id"));
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -1144,7 +1145,7 @@ public final class PersonController {
+     private static Map<Long, List<Long>> patronsOn(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Long>> patrons = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
++                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, seq, patron_id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/resources/db/migration/V67__person_patron_order.sql b/src/main/resources/db/migration/V67__person_patron_order.sql
+new file mode 100644
+index 0000000..2cbbc14
+--- /dev/null
++++ b/src/main/resources/db/migration/V67__person_patron_order.sql
+@@ -0,0 +1,3 @@
++-- The order in which a person named their patrons: a patron's share depends on it (the first-named
++-- takes the remainder). Existing links keep their patron-id order.
++ALTER TABLE person_patron ADD COLUMN seq BIGINT AUTO_INCREMENT;
