@@ -44,6 +44,7 @@
   let graceDays = $state('');
   let escalateAfter = $state('');
   let reviewSla = $state('');
+  let maxOpen = $state('');
   let scoreMid = $state('');
   let scoreHigh = $state('');
   let scoreLog = $state('');
@@ -74,7 +75,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -156,6 +157,10 @@
   $effect(() => {
     const inForce = settings.reviewSla;
     if (!touched.reviewSla) reviewSla = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.maxOpen;
+    if (!touched.maxOpen) maxOpen = inForce;
   });
   $effect(() => {
     const inForce = settings.scoreMid;
@@ -443,6 +448,14 @@
       }
       values.reviewSla = value;
     }
+    if (touched.maxOpen) {
+      const value = maxOpen.trim();
+      if (value && !/^\d{1,4}$/.test(value)) {
+        settingsError = 'The maximum of open claims must be a whole number, 0 or more.';
+        return;
+      }
+      values.maxOpen = value;
+    }
     if (touched.scoreMid) {
       const value = scoreMid.trim();
       if (value && !/^-?\d{1,9}$/.test(value)) {
@@ -536,7 +549,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -703,6 +716,11 @@
         onfocus={() => (touched.reviewSla = true)} oninput={() => (touched.reviewSla = true)} />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></span>
+    <label>Max open claims per person
+      <input data-testid="setting-max-open" inputmode="numeric" placeholder="none" bind:value={maxOpen}
+        onfocus={() => (touched.maxOpen = true)} oninput={() => (touched.maxOpen = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-max-open-current">{settings.maxOpen}</strong></span>
     <label>Mid score threshold
       <input data-testid="setting-score-mid" inputmode="numeric" placeholder="none" bind:value={scoreMid}
         onfocus={() => (touched.scoreMid = true)} oninput={() => (touched.scoreMid = true)} />

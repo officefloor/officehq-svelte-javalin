@@ -261,6 +261,26 @@ public final class ClaimController {
      * Opens one claim inside the caller's transaction exactly as its open button would, writing
      * CLAIM_OPENED and the rollup; refuses (as the button would) when it cannot be opened.
      */
+    /** Refuses opening a claim of a person who already has the sheet's maximum of OPEN or PENDING claims. */
+    private static void refuseOverMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getLong(1) >= max) {
+                    throw new ConflictResponse("The person already has " + max + " open claims",
+                            Map.of("reason", "MAX_OPEN"));
+                }
+            }
+        }
+    }
+
     static Map<String, Object> open(Connection c, String sheet, String user, long claimId) throws SQLException {
         return changeStatus(c, sheet, user, claimId, "open", TRANSITIONS.get("open"), "");
     }
@@ -942,6 +962,10 @@ public final class ClaimController {
         // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
         if ("open".equals(action) || "review".equals(action)) {
             PeriodController.refuseOverCap(c, sheet, personId, dueBy);
+        }
+        // The sheet's maximum of open claims: a person with that many OPEN or PENDING claims opens no more.
+        if ("open".equals(action)) {
+            refuseOverMaxOpen(c, sheet, personId);
         }
         String to = t.to();
         String event = t.event();

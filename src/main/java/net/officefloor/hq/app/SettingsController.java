@@ -118,6 +118,8 @@ public final class SettingsController {
         m.put("escalateAfter", escalate == null ? "" : escalate.toString());
         Integer reviewSla = reviewSla(c, sheet);
         m.put("reviewSla", reviewSla == null ? "" : reviewSla.toString());
+        Integer maxOpen = maxOpen(c, sheet);
+        m.put("maxOpen", maxOpen == null ? "" : maxOpen.toString());
         Integer scoreMid = scoreThreshold(c, sheet, "score_mid");
         m.put("scoreMid", scoreMid == null ? "" : scoreMid.toString());
         Integer scoreHigh = scoreThreshold(c, sheet, "score_high");
@@ -239,7 +241,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, clerk-limit-A?, clerk-limit-B?, clerk-limit-C?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, scoreMid?, scoreHigh?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, maxOpen?, scoreMid?, scoreHigh?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -255,6 +257,7 @@ public final class SettingsController {
         boolean setGrace = body.containsKey("graceDays");
         boolean setEscalate = body.containsKey("escalateAfter");
         boolean setReviewSla = body.containsKey("reviewSla");
+        boolean setMaxOpen = body.containsKey("maxOpen");
         boolean setScoreMid = body.containsKey("scoreMid");
         boolean setScoreHigh = body.containsKey("scoreHigh");
         Integer scoreMid = setScoreMid ? wholeNumber(body.get("scoreMid"), "The mid score threshold") : null;
@@ -366,6 +369,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more");
                 }
                 reviewSla = Integer.parseInt(text);
+            }
+        }
+        Integer maxOpen = null;
+        if (setMaxOpen) {
+            String text = text(body.get("maxOpen"));
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The maximum of open claims must be a whole number, 0 or more");
+                }
+                maxOpen = Integer.parseInt(text);
             }
         }
         List<DatedSave> saves = new ArrayList<>();
@@ -537,6 +550,19 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=review-sla", "value=" + (reviewSla == null ? "" : reviewSla));
+            }
+            if (setMaxOpen) {
+                // The maximum only refuses opening claims; it moves no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    if (maxOpen == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, maxOpen);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=max-open", "value=" + (maxOpen == null ? "" : maxOpen));
             }
             if (setScoreMid) {
                 // The score thresholds only band each person's score; they move no figure.
@@ -780,6 +806,20 @@ public final class SettingsController {
     /** One of the sheet's score thresholds (column score_mid or score_high), or null when blank. */
     static Integer scoreThreshold(Connection c, String sheet, String column) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's maximum of OPEN or PENDING claims per person, or null when blank (none). */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
