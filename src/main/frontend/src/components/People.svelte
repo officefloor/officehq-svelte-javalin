@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
+  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -159,11 +159,26 @@
   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
   const overdueTotalAll = $derived(people.reduce((sum, p) => sum + overdueTotal(p), 0));
 
-  /** A person's live due-total for a period in cents: the due of their counting claims dated in it. */
+  /**
+   * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
+   * period's last day (a claim added after then does not count), with the live rules for deferred and
+   * held claims applied to that status.
+   */
+  function countsAtEnd(person: Person, claim: Claim, period: Period): boolean {
+    const status = statusAsOf(claim, period.to);
+    if (status === null) return false;
+    const asOf: Claim = { ...claim, status };
+    return countsLive(person, asOf) && !deferred(claim, session.today);
+  }
+
+  /**
+   * A person's live due-total for a period in cents: the due shown now of their claims dated in it
+   * that counted at the end of its last day.
+   */
   function personPeriodLive(p: Person, period: Period): number {
     let sum = 0;
     for (const c of p.claims) {
-      if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
+      if (c.date < period.from || c.date > period.to || !countsAtEnd(p, c, period)) continue;
       sum += claimDue(p, c) ?? 0;
     }
     return sum;

@@ -43,6 +43,21 @@
     return isOpen(claim) || claim.status === 'SETTLED';
   }
 
+  /**
+   * The status a claim had at the end of a day, as its status log records it (each line dated with the
+   * sheet's today when it was written): the last line dated on or before that day; null when the claim
+   * was added after it.
+   */
+  export function statusAsOf(claim: Claim, day: string): ClaimStatus | null {
+    let status: ClaimStatus | null = null;
+    for (const line of claim.log) {
+      const at = line.lastIndexOf(' on ');
+      const date = at < 0 ? '' : line.slice(at + 4, at + 14);
+      if (date !== '' && date <= day) status = line.slice(0, line.indexOf(' ')) as ClaimStatus;
+    }
+    return status;
+  }
+
   /** A claim's due-by (YYYY-MM-DD), as fixed when it was created. */
   export function dueBy(claim: Claim): string {
     return claim.dueBy;

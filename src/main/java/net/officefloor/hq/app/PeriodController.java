@@ -225,8 +225,8 @@ public final class PeriodController {
     }
 
     /**
-     * Each person's due-total for a period as the screen shows it, by person id: the due figures of
-     * their counting claims dated in it.
+     * Each person's due-total for a period as the screen shows it, by person id: the due shown now of
+     * their claims dated in it that counted at the end of its last day.
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
@@ -240,7 +240,7 @@ public final class PeriodController {
                     BigDecimal total = BigDecimal.ZERO.setScale(2);
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
                         LocalDate date = LocalDate.parse(claim.date());
-                        if (!claim.countsLive(holds.getOrDefault(rs.getLong(1), List.of())) || date.isBefore(from) || date.isAfter(to)) {
+                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()))) {
                             continue;
                         }
                         BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(rs.getLong(1), List.of()), claim);

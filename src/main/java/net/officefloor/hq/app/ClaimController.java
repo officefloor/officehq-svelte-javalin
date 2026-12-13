@@ -110,6 +110,39 @@ public final class ClaimController {
             // a deferred claim counts in no total until the sheet's today reaches its date
             return counts() && !deferred && !(open() && !bound() && PersonHolds.covers(holds, date));
         }
+
+        /**
+         * The status the claim had at the end of a day, as its status log records it (each line dated
+         * with the sheet's today when written): the last line dated on or before it; null when the
+         * claim was added after that day.
+         */
+        String statusAsOf(LocalDate day) {
+            String out = null;
+            for (String line : log) {
+                int at = line.lastIndexOf(" on ");
+                if (at < 0 || line.length() < at + 14) {
+                    continue;
+                }
+                if (!LocalDate.parse(line.substring(at + 4, at + 14)).isAfter(day)) {
+                    out = line.substring(0, line.indexOf(' '));
+                }
+            }
+            return out;
+        }
+
+        /**
+         * Whether the claim counts in a period ending on a day: by the status it had at the end of that
+         * day (not at all when added after it), with the live rules for deferred and held claims.
+         */
+        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds) {
+            String then = statusAsOf(day);
+            if (then == null) {
+                return false;
+            }
+            Claim asOf = new Claim(id, personId, amount, date, note, then, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, false, proofs);
+            return asOf.countsLive(holds) && !deferred;
+        }
     }
 
     /** A status change: the status it leads to, the statuses it may start from and its audit event. */
