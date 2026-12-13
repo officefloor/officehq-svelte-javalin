@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f62b0b7c5983f3359908a7ee9fffd24931b6229a",
+  "reset_sha": "",
+  "preagent_sha": "f3cf09d27dc703039ed72478a29984f5e6b6cc6d",
+  "prev_sha": "f3cf09d27dc703039ed72478a29984f5e6b6cc6d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4371558000000002,
+    "input_tokens": 72,
+    "output_tokens": 14213,
+    "cache_read_tokens": 2319999,
+    "cache_creation_tokens": 86076,
+    "num_turns": 37,
+    "duration_ms": 326261,
+    "duration_api_ms": 178211,
+    "model": "claude-opus-5-5",
+    "session_id": "49f2553b-f98d-4d88-bb49-c0f68d7df676",
+    "stop_reason": "success",
+    "result_text": "Claims can now be held and released, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- Each claim row has a Hold/Release button (`claim-hold`) and shows held yes/no (`claim-held`).\n- Only an OPEN or PENDING claim can be held or released. For any other status the row shows the error (`claim-error`) and nothing is saved or written to the audit file.\n- Each press writes `CLAIM_HELD` or `CLAIM_RELEASED` to the audit file, naming the claim the same way other claim events do. If a total moves, the usual `ROLLUP`/`TOTALS` lines follow.\n- A held claim stays out of the live totals in the same way a held person's claims do. A figure fixed by a statement stays in. Overdue status and late charges are not affected, because a person's hold doesn't change those either.\n- The flag stays on the claim after it is settled or voided. It only matters while the claim is OPEN or PENDING.\n\n**Changes**\n- **Stored data:** new migration `V104__claim_held.sql` adds a `held` column to `claim` and to `claim_history`, so as-of views and statements as of a past date also leave held claims out.\n- **Server:**\n  - `ClaimController` gets the toggle, reached at `POST .../claims/{id}/hold`, and returns `held` with each claim.\n  - `Rollup` (the shared totals rules) and `PersonController` (statements as of a past date) treat a held claim like one dated inside a person's hold.\n  - The code that copies claims when a person is transferred or a sheet is copied now carries the flag across.\n- **Front end:** the screen works out some totals itself, so the same rule is in `people.svelte.ts` and `periods.svelte.ts`. The button and the Held column are in `PersonRow.svelte`.\n\nAnyone signed in can hold or release a claim, the same as holding a person. The request didn't mention roles, so I added no restriction.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4371558000000002,
+        "num_turns": 37,
+        "duration_ms": 326261,
+        "duration_api_ms": 178211,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
