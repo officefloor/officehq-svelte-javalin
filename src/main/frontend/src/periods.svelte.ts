@@ -14,6 +14,8 @@ export type Period = {
   soft: boolean;
   /** The most OPEN or PENDING claims each person may have in it, or null for no cap. */
   cap: number | null;
+  /** Locked by a steward: while locked it cannot be reopened. */
+  locked: boolean;
   personTotals?: Record<string, string>;
   /** Each person's carried figure, fixed when the period was (soft-)closed (by person id). */
   personCarried?: Record<string, string>;
@@ -106,6 +108,15 @@ export async function reopenPeriod(id: number): Promise<Period> {
   const sheet = session.sheet;
   const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {}, session.user);
   if (session.sheet === sheet) periods.list = periods.list.map((x) => (x.id === p.id ? p : x));
+  return p;
+}
+
+/** Locks (or, with `locked` false, unlocks) a period; only a steward may, and the store refuses
+ *  locking one already locked or unlocking one that is not locked. */
+export async function setPeriodLocked(id: number, locked: boolean): Promise<Period> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`${base(sheet)}/${id}/${locked ? 'lock' : 'unlock'}`, {}, session.user);
+  if (session.sheet === sheet) periods.list = periods.list.map((x) => (x.id === p.id ? { ...x, locked: p.locked } : x));
   return p;
 }
 

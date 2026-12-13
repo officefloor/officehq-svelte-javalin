@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -44,8 +44,24 @@
         message: e instanceof HttpError && e.status === 403
           ? 'Your role may not reopen a period.'
           : e instanceof HttpError && e.status === 409
-            ? 'The period is not closed.'
+            ? (p.locked ? 'The period is locked.' : 'The period is not closed.')
             : 'Could not reopen the period.',
+      };
+    }
+  }
+
+  async function setLocked(p: Period, locked: boolean): Promise<void> {
+    rowError = null;
+    try {
+      await setPeriodLocked(p.id, locked);
+    } catch (e) {
+      rowError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 403
+          ? `Only a steward can ${locked ? 'lock' : 'unlock'} a period.`
+          : e instanceof HttpError && e.status === 409
+            ? (locked ? 'The period is already locked.' : 'The period is not locked.')
+            : `Could not ${locked ? 'lock' : 'unlock'} the period.`,
       };
     }
   }
@@ -215,7 +231,7 @@
   </form>
 
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th>Locked</th><th></th></tr></thead>
     <tbody>
       {#each periods.list as p (p.id)}
         <tr data-testid="period-row-{p.name}">
@@ -226,12 +242,15 @@
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
             <button type="button" data-testid="period-soft-close" onclick={() => close(p, true)}>Soft close</button>
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
+            <button type="button" data-testid="period-lock" onclick={() => setLocked(p, true)}>Lock</button>
+            <button type="button" data-testid="period-unlock" onclick={() => setLocked(p, false)}>Unlock</button>
             {#if rowError?.id === p.id}<p data-testid="period-error" role="alert">{rowError.message}</p>{/if}
           </td>
         </tr>
