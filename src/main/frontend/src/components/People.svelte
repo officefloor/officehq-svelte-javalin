@@ -471,6 +471,28 @@
     }
   }
 
+  /** The grade chosen in each row's inline select, by person id (unset: the grade the row shows). */
+  let inlineGrades = $state<Record<number, string>>({});
+  let inlineGrading = $state<number | null>(null);
+
+  /** Save the grade chosen on the person's row from the sheet's today; the stored person replaces the row. */
+  async function saveInlineGrade(person: Person): Promise<void> {
+    if (inlineGrading === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    inlineGrading = person.id;
+    const grade = inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A';
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/grade`, { grade });
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete inlineGrades[person.id];
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The grade could not be saved.';
+    } finally {
+      inlineGrading = null;
+    }
+  }
+
   /** The retire date typed on each row, by person id (blank: the sheet's today). */
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
@@ -1454,6 +1476,10 @@
           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
+          <select data-testid="person-inline-grade" value={inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A'} onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value; delete rowErrors[person.id]; }}>
+            {#each GRADES as grade (grade)}<option value={grade}>{grade}</option>{/each}
+          </select>
+          <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id} onclick={() => saveInlineGrade(person)}>Save grade</button>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
           <span>Tags <strong data-testid="person-tags">{(person.tags ?? []).join(', ')}</strong></span>

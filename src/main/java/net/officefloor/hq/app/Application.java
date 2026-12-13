@@ -99,6 +99,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
             config.routes.get("/api/sheets/{id}/watches", PersonWatches::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);

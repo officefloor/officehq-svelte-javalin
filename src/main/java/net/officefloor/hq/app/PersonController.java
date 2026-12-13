@@ -382,6 +382,37 @@ public final class PersonController {
         return saved;
     }
 
+    /** The inline grade form on a person's row: the grade chosen. */
+    public record InlineGradeForm(String grade) {
+    }
+
+    /**
+     * Give one person the chosen grade from the sheet's today, from the select on their row: saved
+     * exactly as the person form would save them with everything else left as stored, with the same
+     * PERSON_EDITED and rollup records. Refused (400) for a grade not A, B or C, (404) for a person
+     * not on the sheet; a refusal changes nothing.
+     */
+    public static void inlineGrade(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        InlineGradeForm body = ctx.bodyAsClass(InlineGradeForm.class);
+        ValidForm valid = validate(new PersonForm("-", body == null ? null : body.grade(), null, null, null, null));
+        Database.inTransaction(c -> {
+            Person current = person(c, sheet, id);
+            if (current == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            Person saved = save(c, sheet, user, current, new ValidForm(current.name(), valid.grade(), null,
+                    current.version(), current.terms(), current.contact()));
+            if (saved == null) {
+                ctx.status(HttpStatus.PRECONDITION_FAILED).json(person(c, sheet, id));
+                return;
+            }
+            ctx.json(saved);
+        });
+    }
+
     /** The bulk grade form: the selected people, the grade, and its from-date (blank: the sheet's today). */
     public record BulkGradeForm(List<Long> personIds, String grade, String from) {
     }
