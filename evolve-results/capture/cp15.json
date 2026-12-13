@@ -1,0 +1,64 @@
+{
+  "checkpoint": 15,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp15_statements",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "70dae04509ffcd1fde0f0bf5a645c48b235aac04",
+  "reset_sha": "",
+  "preagent_sha": "096f303527ffad5c2e3410d39b6c0d2a67584480",
+  "prev_sha": "096f303527ffad5c2e3410d39b6c0d2a67584480",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8710059999999998,
+    "input_tokens": 30,
+    "output_tokens": 12204,
+    "cache_read_tokens": 686790,
+    "cache_creation_tokens": 61181,
+    "num_turns": 17,
+    "duration_ms": 172441,
+    "duration_api_ms": 115058,
+    "model": "claude-opus-5-5",
+    "session_id": "865205e2-5e96-4a88-a0f2-f4a45a54c732",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a statement button, and all four tests in the spec pass under `bin/e2e`.\n\n**How it works**\n- **Taking a statement:** the server works out each of the person's counting (open or settled) claims' current figure and binds the claim to it. Claims that don't count are unbound and go back to live figures. It then raises the person's statement count, saves the due-total with the sheet's today, and writes `STATEMENT \u2026 name=<name> due-total=<total> claims=<count>`.\n- **A claim's figure:** a settled claim's frozen figure comes first. Otherwise a bound claim uses its bound figure. Anything else uses the live rate. The claim and person totals use the same order.\n- **On screen:** each claim shows `claim-stated` (yes/no). Each person shows `person-statement-count`, `person-stated-total` and `person-statement-date`; the last two are blank until the first statement. If a statement is refused (the person no longer exists), `person-error` appears, and the next action on that row clears it.\n\n**Changes**\n- A new migration, `V13__statement.sql`, adds the binding columns on claims and the statement columns on people.\n- `POST /api/sheets/{id}/people/{personId}/statement`, in `PersonController`.\n- The figure logic is in `ClaimController.figure`; `Claims.svelte` and `People.svelte` show the new fields.\n\n**Choices the request didn't settle (none are tested):**\n- **Settling a bound claim** fixes it at its bound figure, not today's rate, so its figure doesn't jump when it's settled.\n- **Editing a bound claim's amount** keeps the bound figure. The request only says rate and grade changes don't affect it.\n- **No rate today:** the person's due-total is normally n/a when their grade has no rate in force today. A bound claim with a figure now prevents that, the same way a settled claim already did.\n- **A due-total of n/a** at statement time is recorded as `due-total=n/a` and shown as `n/a`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8710059999999998,
+        "num_turns": 17,
+        "duration_ms": 172441,
+        "duration_api_ms": 115058,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp15.agent.jsonl",
+  "agent_diff_file": "cp15.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
