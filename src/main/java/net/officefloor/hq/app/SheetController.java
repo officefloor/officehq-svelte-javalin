@@ -200,7 +200,7 @@ public final class SheetController {
         Map<String, Object> self = null;
         List<Map<String, Object>> figures = new ArrayList<>();
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        Rollup.GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
+        GradeController.BUILT_IN.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
         Map<String, Integer> statusCount = new LinkedHashMap<>();
         Rollup.STATUSES.forEach(st -> statusCount.put(st, 0));
         try (Connection c = Database.store().getConnection()) {

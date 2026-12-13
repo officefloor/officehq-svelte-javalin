@@ -298,7 +298,6 @@ public final class Rollup {
     public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
     }
 
-    public static final List<String> GRADES = List.of("A", "B", "C");
     public static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /** The sheet's {@link Breakdown}. */
@@ -315,7 +314,7 @@ public final class Rollup {
             }
         }
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : GradeController.all(c, sheet)) {
             gradeDue.put(g, BigDecimal.ZERO);
         }
         for (Map.Entry<Long, Figures> e : take(c, sheet).people.entrySet()) {

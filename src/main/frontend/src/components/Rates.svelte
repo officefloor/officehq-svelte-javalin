@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
   import { session, figureDay } from '../session.svelte';
-  import { GRADES, type Grade } from '../people.svelte';
+  import { type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
   import { rateOf, rateOn, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
 
@@ -118,7 +119,7 @@
   <form data-testid="rate-form" onsubmit={submit} oninput={() => (formError = '')}>
     <label>Grade
       <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>Rate % <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} /></label>
@@ -131,7 +132,7 @@
   <form data-testid="rate-preview-form" onsubmit={runPreview} oninput={previewChanged}>
     <label>Grade
       <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>Candidate rate % <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} /></label>
@@ -155,7 +156,7 @@
   <table data-testid="rates-list">
     <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr></thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each grades.list as g (g)}
         {#each ratesOf(g) as r (r.from ?? 'start')}
           <tr data-testid="rate-row-{g}-{r.from ?? 'start'}">
             <td data-testid="rate-grade">{g}</td>
@@ -170,7 +171,7 @@
   </table>
 
   <p>In force on {figureDay()}:
-    {#each GRADES as g (g)}
+    {#each grades.list as g (g)}
       <span>Grade {g}: <strong data-testid="rate-current-{g}">{fig(rateOf(g) ?? NA)}</strong></span>{' '}
     {/each}
   </p>
@@ -179,7 +180,7 @@
     <caption>Rate on the first day of each month of {figureDay().slice(0, 4)}</caption>
     <thead><tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr></thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each grades.list as g (g)}
         <tr>
           <th>{g}</th>
           {#each months as m (m)}

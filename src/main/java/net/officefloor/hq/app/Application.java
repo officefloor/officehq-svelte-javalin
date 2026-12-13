@@ -128,6 +128,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
             config.routes.post("/api/sheets/{id}/plans/{planId}/amount", PlanController::changeAmount);
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+            config.routes.post("/api/sheets/{id}/grades", GradeController::add);
             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/rates", AsOf.read(RateController::list));

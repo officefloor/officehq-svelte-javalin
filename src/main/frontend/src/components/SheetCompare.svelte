@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { grades } from '../grades.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
-  import { GRADES } from '../people.svelte';
   import { gradeDueCents } from '../totals.svelte';
   import { showHundredths } from '../rates.svelte';
 
@@ -31,7 +31,7 @@
         `/api/sheets/${encodeURIComponent(sheet)}/compare/${encodeURIComponent(other.trim())}`);
       if (session.sheet !== sheet) return;
       lines = res.exists
-        ? GRADES.map((g) => `${g} ${showHundredths(gradeDueCents(g))} ${res.gradeDue[g] ?? '0.00'}`)
+        ? grades.list.map((g) => `${g} ${showHundredths(gradeDueCents(g))} ${res.gradeDue[g] ?? '0.00'}`)
         : [];
     } catch {
       error = 'Could not compare the sheets.';

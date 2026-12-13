@@ -27,7 +27,8 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** A grade has the form of one; whether it is one of the sheet's grades is checked against the store. */
+    private static final java.util.function.Predicate<String> IS_GRADE = GradeController::isCode;
 
     private PersonController() {
     }
@@ -477,8 +478,8 @@ public final class PersonController {
         }
         String user = text(ctx.header("X-User"));
         String grade = text(ctx.bodyAsClass(Map.class).get("grade"));
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!IS_GRADE.test(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -508,8 +509,8 @@ public final class PersonController {
         String user = text(ctx.header("X-User"));
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         String grade = text(body.get("grade"));
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!IS_GRADE.test(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         String fromText = text(body.get("gradeFrom"));
         LocalDate gradeFrom;
@@ -2743,8 +2744,8 @@ public final class PersonController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!IS_GRADE.test(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         String termsText = text(body.get("terms"));
         Integer terms = null;

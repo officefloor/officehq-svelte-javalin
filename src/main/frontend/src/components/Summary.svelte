@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
-  import { people, isActive, gradeOf, GRADES } from '../people.svelte';
+  import { people, isActive, gradeOf } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
   import { statusCounts, reviewLateCount, classicSheetDueCents, gradeDueCents } from '../totals.svelte';
   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
@@ -11,7 +12,7 @@
   // Per grade: the people on it today (retired people left out), their due-totals added up,
   // the same figures as their rows (a due-total that is n/a adds nothing), and how many are active.
   const byGrade = $derived(
-    GRADES.map((grade) => {
+    grades.list.map((grade) => {
       let count = 0;
       let active = 0;
       for (const p of people.list) {

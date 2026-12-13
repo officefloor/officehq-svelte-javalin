@@ -3,9 +3,9 @@
   import { fig } from '../locale.svelte';
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason, settleOnReason } from '../api/http';
   import { untrack } from 'svelte';
-  import { isGradeRetired } from '../grades.svelte';
+  import { grades, isGradeRetired } from '../grades.svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -1338,7 +1338,7 @@
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeNow(person) ?? '')}
       onchange={(e) => { inlineGrade = e.currentTarget.value as Grade; personError = ''; }}>
-      {#each GRADES as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
+      {#each grades.list as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
     </select>
     <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
     {#if shows('terms')}<span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>{/if}

@@ -1,8 +1,12 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { GRADES, type Grade } from '../people.svelte';
+  import { type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
-  import { grades, isGradeRetired, loadGrades, mergeGrade, retireGrade } from '../grades.svelte';
+  import { grades, isGradeRetired, loadGrades, mergeGrade, retireGrade, addGrade, GRADE_CODE } from '../grades.svelte';
+
+  // A new grade's code; a second press while one is being added is ignored.
+  let code = $state('');
+  let adding = false;
 
   let grade = $state<Grade>('A');
   let error = $state('');
@@ -23,6 +27,30 @@
     merged = null;
     loadGrades(sheet).catch(() => (error = 'Could not read the grades on this sheet.'));
   });
+
+  async function add(): Promise<void> {
+    if (adding) return;
+    error = '';
+    const g = code.trim();
+    if (!GRADE_CODE.test(g)) {
+      error = 'A grade must be one to three capital letters.';
+      return;
+    }
+    if (grades.list.includes(g)) {
+      error = `The grade ${g} is already a grade.`;
+      return;
+    }
+    adding = true;
+    try {
+      await addGrade(g);
+      code = '';
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      error = message ? `The grade was not added: ${message}.` : 'The grade was not added.';
+    } finally {
+      adding = false;
+    }
+  }
 
   async function retire(): Promise<void> {
     if (submitting) return;
@@ -61,9 +89,15 @@
 <section data-testid="grades">
   <h2>Grades</h2>
   <p>
+    <label>New grade
+      <input data-testid="grade-add-code" placeholder="D" bind:value={code} oninput={() => (error = '')} />
+    </label>
+    <button type="button" data-testid="grade-add" onclick={add}>Add grade</button>
+  </p>
+  <p>
     <label>Grade
       <select data-testid="grade-retire-select" bind:value={grade} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <button type="button" data-testid="grade-retire" onclick={retire}>Retire grade</button>
@@ -71,12 +105,12 @@
   <p>
     <label>Merge
       <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>into
       <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <button type="button" data-testid="grade-merge" onclick={merge}>Merge grade</button>
@@ -86,7 +120,7 @@
   <table>
     <thead><tr><th>Grade</th><th>Retired</th></tr></thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each grades.list as g (g)}
         <tr data-testid="grade-row-{g}">
           <td>{g}</td>
           <td data-testid="grade-retired">{grades.sheet && isGradeRetired(g) ? 'yes' : 'no'}</td>

@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** A grade has the form of one; whether it is one of the sheet's grades is checked against the store. */
+    private static final java.util.function.Predicate<String> IS_GRADE = GradeController::isCode;
     private static final Pattern PCT = Pattern.compile("\\d{1,8}(\\.\\d{1,2})?");
 
     private static final DateTimeFormatter ISO_DATE =
@@ -84,6 +85,7 @@ public final class RateController {
             c.setAutoCommit(false);
             try {
                 lockSheet(c, sheet);
+                GradeController.refuseUnknown(c, sheet, e.grade());
                 version = apply(c, sheet, user, e);
                 r = rate(Rollup.ownRates(c, sheet).stream()
                         .filter(x -> x.grade().equals(e.grade()) && java.util.Objects.equals(x.from(), e.from()))
@@ -136,6 +138,13 @@ public final class RateController {
             c.setAutoCommit(false);
             try {
                 lockSheet(c, sheet);
+                n = 0;
+                for (Entry e : entries) {
+                    n++;
+                    if (!GradeController.isGrade(c, sheet, e.grade())) {
+                        throw new BadRequestResponse("Line " + n + ": the grade " + e.grade() + " is not a grade on this sheet");
+                    }
+                }
                 for (Entry e : entries) {
                     apply(c, sheet, user, e);
                 }
@@ -156,8 +165,8 @@ public final class RateController {
     private static Entry check(Object gradeValue, Object pctValue, Object fromValue, Object toValue) {
         String grade = text(gradeValue);
         String pctText = text(pctValue);
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!IS_GRADE.test(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         if (!PCT.matcher(pctText).matches()) {
             throw new BadRequestResponse("The rate must be a percent, 0.00 or more, with up to two decimals");

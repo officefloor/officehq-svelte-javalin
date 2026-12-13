@@ -6,7 +6,10 @@ import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: one to three capital letters. Every sheet has A, B and C; more can be added
+ *  (the sheet's grades are `grades.list` in grades.svelte). */
+export type Grade = string;
+/** The grades every sheet has. */
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 /** A person; `version` is raised by the store on every saved edit. `statementCount` is how many
  *  statements were taken; `statedTotal` (null when it was n/a, or before the first) and

@@ -315,8 +315,8 @@ public final class SettingsController {
         }
         boolean setDefaultGrade = body.containsKey("defaultGrade");
         String defaultGrade = setDefaultGrade ? text(body.get("defaultGrade")) : null;
-        if (setDefaultGrade && !defaultGrade.isEmpty() && !GRADES.contains(defaultGrade)) {
-            throw new BadRequestResponse("The default grade must be A, B or C, or blank");
+        if (setDefaultGrade && !defaultGrade.isEmpty() && !GradeController.isCode(defaultGrade)) {
+            throw new BadRequestResponse("The default grade must be one of the sheet's grades, or blank");
         }
         boolean setParent = body.containsKey("parent");
         String parent = setParent ? text(body.get("parent")) : null;
@@ -454,6 +454,10 @@ public final class SettingsController {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
+            if (setDefaultGrade && !defaultGrade.isEmpty() && !GradeController.isGrade(c, sheet, defaultGrade)) {
+                // Checked before anything is written, so a refused default grade leaves the whole save unmade.
+                throw new BadRequestResponse("The default grade must be one of the sheet's grades, or blank");
+            }
             if (setParent && !parent.isEmpty()) {
                 // Checked before anything is written, so a refused parent leaves the whole save unmade.
                 refuseParent(c, sheet, parent);

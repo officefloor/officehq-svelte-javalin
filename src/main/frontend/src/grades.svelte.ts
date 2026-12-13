@@ -1,11 +1,15 @@
 // The grades of the active sheet and which of them are retired. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { loadPeople, type Grade } from './people.svelte';
+import { loadPeople, GRADES, type Grade } from './people.svelte';
 import { loadClaims } from './claims.svelte';
 
-/** `retired` lists the sheet's retired grades: one cannot be chosen for a new person or in an edit. */
-export const grades = $state({ sheet: '', retired: [] as Grade[] });
+/** `list` is the sheet's grades: A, B and C, then those added to it in the order they were added.
+ *  `retired` lists the sheet's retired grades: one cannot be chosen for a new person or in an edit. */
+export const grades = $state({ sheet: '', list: [...GRADES] as Grade[], retired: [] as Grade[] });
+
+/** A grade's code: one to three capital letters. */
+export const GRADE_CODE = /^[A-Z]{1,3}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
@@ -20,11 +24,23 @@ export function isGradeRetired(grade: Grade): boolean {
 export async function loadGrades(sheet: string): Promise<void> {
   if (grades.sheet !== sheet) {
     grades.sheet = sheet;
+    grades.list = [...GRADES];
     grades.retired = [];
   }
   if (!sheet) return;
   const list = await getJson<{ grade: Grade; retired: boolean }[]>(base(sheet));
-  if (session.sheet === sheet) grades.retired = list.filter((g) => g.retired).map((g) => g.grade);
+  if (session.sheet === sheet) {
+    grades.list = list.map((g) => g.grade);
+    grades.retired = list.filter((g) => g.retired).map((g) => g.grade);
+  }
+}
+
+/** Adds `grade` (trimmed) to the sheet; the store refuses anything but one to three capital letters
+ *  not yet a grade on it. */
+export async function addGrade(grade: Grade): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ grade: Grade }>(base(sheet), { grade: grade.trim() }, session.user);
+  if (session.sheet === sheet && !grades.list.includes(r.grade)) grades.list = [...grades.list, r.grade];
 }
 
 /** Retires `grade` on the sheet; the store refuses a grade already retired. */

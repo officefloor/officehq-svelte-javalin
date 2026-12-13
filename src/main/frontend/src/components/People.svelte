@@ -5,7 +5,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, gradeNow, type Grade, type Person,
+    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, selectedPeople, bulkGrade, bulkRetire, gradeOf, gradeNow, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid } from '../claims.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -31,7 +31,7 @@
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey, visiblePeople } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
-  import { isGradeRetired } from '../grades.svelte';
+  import { grades, isGradeRetired } from '../grades.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
   // only their settled claims and those bound by a statement count in the totals.
@@ -582,7 +582,7 @@
     <label>Name <input data-testid="person-form-name" bind:value={name} /></label>
     <label>Grade
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
       </select>
     </label>
     <label>Terms
@@ -733,7 +733,7 @@
   <p oninput={() => (bulkGradeError = '')}>
     <label>Grade
       <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each grades.list as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>from <input data-testid="bulk-grade-from" placeholder="today" bind:value={bulkGradeFrom} /></label>

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { people } from '../people.svelte';
   import { gradeDueCents, statusCounts, trimmedSum } from '../totals.svelte';
-  import { GRADES, liveClaims } from '../people.svelte';
+  import { liveClaims } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
   import { showHundredths, personDueCents, overdueOf } from '../rates.svelte';
   import { descendants, loadDescendants, distinctPeople, type PersonFigures } from '../consolidated.svelte';
@@ -32,7 +33,7 @@
   const dueTotal = $derived(showHundredths(trimmedSum(tree.flatMap((p) => (p.dueCents === null ? [] : [p.dueCents])))));
   const overdueTotal = $derived(showHundredths(trimmedSum(tree.map((p) => p.overdueCents))));
   // Per grade: the people on it today (retired left out), their due-totals added up over the tree.
-  const byGrade = $derived(GRADES.map((grade) => ({
+  const byGrade = $derived(grades.list.map((grade) => ({
     grade, total: showHundredths(gradeDueCents(grade) + (below.gradeDueCents[grade] ?? 0n)),
   })));
   // Per status: how many claims over the tree have it.

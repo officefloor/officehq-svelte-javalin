@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
   import { settings, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
@@ -522,8 +523,8 @@
     }
     if (touched.defaultGrade) {
       const value = defaultGrade.trim();
-      if (value && !(GRADES as string[]).includes(value)) {
-        settingsError = 'The default grade must be A, B or C, or blank.';
+      if (value && !grades.list.includes(value)) {
+        settingsError = 'The default grade must be one of the sheet\'s grades, or blank.';
         return;
       }
       values.defaultGrade = value;
