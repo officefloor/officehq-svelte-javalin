@@ -332,6 +332,19 @@ export function settledOpenOf(list: Claim[], person: Person): { settled: bigint;
   return totals;
 }
 
+/** A person's score: the dues of their counting SETTLED claims (in cents) divided by 100 (as a
+ *  figure), minus 5 for every counting overdue claim, rounded half to even to a whole number. */
+export function scoreOf(settledCents: bigint, overdueCount: number): bigint {
+  // In cents of a point: settled cents / 100 figures → points are settledCents / 10000.
+  const num = settledCents - 50000n * BigInt(overdueCount);
+  const den = 10000n;
+  let q = num / den;
+  let r = num % den;
+  if (r < 0n) { q -= 1n; r += den; }
+  if (2n * r > den || (2n * r === den && q % 2n !== 0n)) q += 1n;
+  return q;
+}
+
 /** What `pct` would change if it were the rate of `grade` on every date: how many OPEN and PENDING
  *  claims of people on that grade (the grade in force on the claim's date) would show a different
  *  due, and the differences (new due minus current, n/a counting as 0) added up, in cents. A claim

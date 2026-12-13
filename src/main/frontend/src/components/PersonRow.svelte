@@ -18,7 +18,7 @@
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, scoreOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -35,6 +35,8 @@
   const aged = $derived(agedOf(live, person));
   // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
   const settledOpen = $derived(settledOpenOf(live, person));
+  // Their score: settled figures / 100, minus 5 per overdue claim, rounded half to even.
+  const score = $derived(scoreOf(settledOpen.settled, overdue.count));
 
   // The people this person names as patrons, in the order they were named, each with a share (in
   // hundredths of a percent): 100.00 split equally, each rounded half to even to two decimals, the
@@ -1278,6 +1280,7 @@
       {/each}
     </span>
     <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
+    <span>Score <span data-testid="person-score">{score.toString()}</span></span>
     <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
     {#each periods.list as period (period.id)}
       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span>
