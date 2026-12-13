@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 71549160..08390e9c 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -23,6 +23,27 @@
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
++  // The person's timeline: one line per dated thing about them, in date order; on one date their
++  // grade changes, then claims, then holds, then retirements, then unretirements;
++  // things of one kind on one date go in the order of their lines.
++  const timeline = $derived.by(() => {
++    const items: { date: string; kind: number; text: string }[] = [];
++    for (const g of person.grades ?? []) {
++      if (g.from !== null) items.push({ date: g.from, kind: 0, text: `grade ${g.grade}` });
++    }
++    for (const c of claims) {
++      items.push({ date: c.date, kind: 1, text: `claim ${c.amount} ${c.status}` });
++    }
++    (person.holds ?? []).forEach((h) =>
++      items.push({ date: h.from, kind: 2, text: h.to === null ? 'hold' : `hold to ${h.to}` }));
++    for (const r of person.retirements ?? []) {
++      items.push({ date: r.from, kind: 3, text: 'retired' });
++      items.push({ date: r.to, kind: 4, text: 'unretired' });
++    }
++    if (person.retiredFrom) items.push({ date: person.retiredFrom, kind: 3, text: 'retired' });
++    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind - b.kind || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
++    return items.map((t) => `${t.date} ${t.text}`);
++  });
+   // The claims that count in the due figures (holds leave them counting).
+   const live = $derived(liveClaims(person, claims));
+   // Claimed counts held claims too, and leaves out corrections (claims that correct another).
+@@ -1279,6 +1300,9 @@
+     }
+     const lined = editingId === null ? undefined : claimsOf(person.id).find((x) => x.id === editingId);
+     if (lined && againstLines(lined, input.amount)) {
++      // Nothing about the claim can be saved this way: the editor closes (its lock released), so
++      // the form is back to adding, and the refusal shows.
++      cancel();
+       formError = 'The claim\'s amount is the total of its lines; add a line to change it.';
+       return;
+     }
+@@ -1432,6 +1456,11 @@
+     {#if shows('statement-date')}<span>Stated on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>{/if}
+     {#if shows('retired')}<span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span></span>{/if}
+     <span>Retired from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
++    <ul class="timeline">
++      {#each timeline as line, i (i)}
++        <li data-testid="person-timeline-line">{line}</li>
++      {/each}
++    </ul>
+     <ul class="retirements">
+       {#each person.retirements ?? [] as r, i (i)}
+         <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
