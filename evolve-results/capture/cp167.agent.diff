@@ -1,0 +1,96 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 99c736a0..bf9eae3f 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -10,6 +10,7 @@
+     people,
+     dueOf,
+     reload = 0,
++    ondues,
+   }: {
+     sheet: string;
+     /** The sheet's people: the ones a lead and a member are chosen from. */
+@@ -18,6 +19,8 @@
+     dueOf: (personId: number) => number | null;
+     /** Goes up when the crews must be read again (a merge or transfer changed them). */
+     reload?: number;
++    /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
++    ondues?: (dues: { leadId: number; due: number }[]) => void;
+   } = $props();
+ 
+   let crews = $state<Crew[]>([]);
+@@ -49,6 +52,10 @@
+     );
+   }
+ 
++  $effect(() => {
++    ondues?.(crews.map((crew) => ({ leadId: crew.leadId, due: crewDue(crew) })));
++  });
++
+   async function add(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return;
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 0dd61721..6bd2eea7 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -7,6 +7,7 @@
+     dueTotal,
+     overdueTotal,
+     mine,
++    myCrewDue = '',
+   }: {
+     /** How many people are on the sheet, retired people included. */
+     peopleCount: number;
+@@ -18,6 +19,8 @@
+     overdueTotal: number;
+     /** The signed-in user's own due-total and overdue-total, shown as text ('' when not on the sheet). */
+     mine: { dueTotal: string; overdueTotal: string };
++    /** The due-totals of the crews the signed-in user's person leads, added up, as text ('' when none). */
++    myCrewDue?: string;
+   } = $props();
+ </script>
+ 
+@@ -30,4 +33,5 @@
+   <span>Overdue <strong data-testid="header-overdue-total">{figure(formatCents(overdueTotal))}</strong></span>
+   <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
++  <span>My crew due <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
+ </header>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 06a3a57c..e57a3175 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -346,6 +346,15 @@
+     me ? { dueTotal: showDue(dueTotal(me)), overdueTotal: formatCents(overdueTotal(me)) } : { dueTotal: '', overdueTotal: '' },
+   );
+ 
++  /** Each crew's lead id and due-total in cents, as the crews panel reports them. */
++  let crewDues = $state<{ leadId: number; due: number }[]>([]);
++  /** The due-totals of the crews the signed-in user's person leads, added up; '' when they lead none. */
++  const myCrewDue = $derived.by(() => {
++    if (!me) return '';
++    const led = crewDues.filter((c) => c.leadId === me.id);
++    return led.length === 0 ? '' : formatCents(led.reduce((sum, c) => sum + c.due, 0));
++  });
++
+   /**
+    * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
+    * period's last day (a claim added after then does not count), with the live rules for deferred and
+@@ -1393,7 +1402,7 @@
+ </script>
+ 
+ <section data-testid="people">
+-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} />
++  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} />
+   <p data-testid="consolidated">
+     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
+     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
+@@ -1509,6 +1518,7 @@
+     {sheet}
+     {people}
+     reload={poolsReload}
++    ondues={(dues) => (crewDues = dues)}
+     dueOf={(id) => {
+       const p = people.find((x) => x.id === id);
+       return p ? dueTotal(p) : null;

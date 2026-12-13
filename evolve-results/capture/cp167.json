@@ -1,0 +1,64 @@
+{
+  "checkpoint": 167,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp167_crew-lead-total",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a06464a103c0fa96b262473150525d6f65ec102e",
+  "reset_sha": "",
+  "preagent_sha": "f0b0afdd0e75aae85ea1c988049270ab83d3ce0e",
+  "prev_sha": "f0b0afdd0e75aae85ea1c988049270ab83d3ce0e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.29248540000000006,
+    "input_tokens": 20,
+    "output_tokens": 2877,
+    "cache_read_tokens": 254287,
+    "cache_creation_tokens": 23001,
+    "num_turns": 10,
+    "duration_ms": 136224,
+    "duration_api_ms": 39659,
+    "model": "claude-opus-5-5",
+    "session_id": "63c7bb17-c3e3-4404-8850-6e7089550549",
+    "stop_reason": "success",
+    "result_text": "The header now shows the signed-in user's crew total, `my-crew-due-total`. `bin/e2e` passes all 4 acceptance tests.\n\n**What it shows:** the due-totals of all the crews led by the person whose name, or one of whose aliases, matches the signed-in user. It is blank if no person matches the user or that person leads no crew. Each crew's due-total is worked out the same way as the `crew-due-total` already shown on that crew's row.\n\n**What changed:** only the front end. No stored data, server or audit changes were needed.\n- `Crews.svelte` has a new `ondues` callback. It reports each crew's lead and due-total whenever the crews or their figures change.\n- `People.svelte` keeps those figures and adds up the ones led by the user's matching person. It finds that person with the same lookup the \"My due\" figure already uses.\n- `Header.svelte` displays the result next to \"My due\" and \"My overdue\", formatted the same way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.29248540000000006,
+        "num_turns": 10,
+        "duration_ms": 136224,
+        "duration_api_ms": 39659,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp167.agent.jsonl",
+  "agent_diff_file": "cp167.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
