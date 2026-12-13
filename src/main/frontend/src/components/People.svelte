@@ -970,6 +970,27 @@
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
+  /** The shown people as the screen orders them (display only); equal keys keep list order. */
+  const sortedPeople = $derived.by(() => {
+    const by = session.sortBy;
+    if (by === 'added') return shownPeople;
+    const keyed = shownPeople.map((person, index) => ({ person, index, key: sortKey(person, by) }));
+    keyed.sort((a, b) => compareKeys(a.key, b.key) || a.index - b.index);
+    return keyed.map((k) => k.person);
+  });
+
+  function sortKey(person: Person, by: string): string | number | null {
+    if (by === 'name') return nameKey(person.name);
+    if (by === 'grade') return gradeOn(person, session.today);
+    return dueTotal(person);
+  }
+
+  /** Compares two sort keys ascending, with a missing key (n/a) last. */
+  function compareKeys(a: string | number | null, b: string | number | null): number {
+    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
   function statedTotal(person: Person): string {
     if (person.statementCount === 0) return '';
     return person.statedTotal ?? 'n/a';
@@ -1423,12 +1444,21 @@
     {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
   </div>
 
+  <label>Sort by
+    <select data-testid="sort-by" bind:value={session.sortBy}>
+      <option value="added">added</option>
+      <option value="name">name</option>
+      <option value="grade">grade</option>
+      <option value="due-total">due-total</option>
+    </select>
+  </label>
+
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
   {#if shownPeople.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <ul data-testid="people-list">
-      {#each shownPeople as person (person.id)}
+      {#each sortedPeople as person (person.id)}
         <li data-testid="person-row-{person.id}">
           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
