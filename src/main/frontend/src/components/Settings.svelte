@@ -19,6 +19,8 @@
     /** The grace days (whole days; '' when off). When the sheet's today is changed, every open
      *  period whose to-date plus these is before the new today is closed. */
     graceDays: string;
+    /** The pot ("10.00"; '' when blank: none), not dated: each balanced pool's members share it. */
+    pot: string;
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
     gradeTerms: Record<string, string>;
     /** Each grade's grace in days in force on the sheet's today ('' when none): a claim whose person's
@@ -102,7 +104,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -128,6 +130,8 @@
   let periodNumberingFromTyped = $state(false);
   let graceDays = $state('');
   let graceDaysTyped = $state(false);
+  let pot = $state('');
+  let potTyped = $state(false);
   let cap = $state('');
   let capTyped = $state(false);
   let proofThreshold = $state('');
@@ -187,6 +191,8 @@
         periodNumberingFromTyped = false;
         graceDays = loaded.graceDays;
         graceDaysTyped = false;
+        pot = loaded.pot;
+        potTyped = false;
         cap = loaded.cap;
         capTyped = false;
         proofThreshold = loaded.proofThreshold;
@@ -318,6 +324,11 @@
       settingsError = 'Grace days are a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    const potValue = pot.trim();
+    if (potTyped && potValue !== '' && !/^\d+(\.\d{1,2})?$/.test(potValue)) {
+      settingsError = 'A pot is an amount of 0.00 or more with up to two decimals, or blank for none.';
+      return;
+    }
     const capValue = cap.trim();
     if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
@@ -362,6 +373,7 @@
         entryDate: entryDateTyped ? entryValue : null,
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         graceDays: graceDaysTyped ? graceValue : null,
+        pot: potTyped ? potValue : null,
         gradeTerms: gradeValues,
         gradeGrace: graceValues,
         cap: capTyped ? capValue : null,
@@ -394,6 +406,8 @@
       periodNumberingFromTyped = false;
       graceDays = settings.graceDays;
       graceDaysTyped = false;
+      pot = settings.pot;
+      potTyped = false;
       latePct = settings.latePct;
       latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
@@ -622,6 +636,19 @@
       />
     </label>
     <label>
+      Pot
+      <input
+        data-testid="setting-pot"
+        placeholder="blank: none"
+        bind:value={pot}
+        onfocus={() => (potTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          potTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Cap
       <input
         data-testid="setting-cap"
@@ -757,6 +784,7 @@
   <p>Entry date <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+  <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
   {#each GRADES as grade (grade)}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, dueCents, formatCents } from '../money';
 
   type Member = { personId: number; name: string; share: string; retired: boolean };
   type Pool = { name: string; members: Member[]; totalShare: string; balanced: boolean };
@@ -8,10 +8,13 @@
   let {
     sheet,
     people,
+    pot,
   }: {
     sheet: string;
     /** The sheet's people (retired included): the ones a member is chosen from. */
     people: { id: number; name: string; retiredFrom: string | null }[];
+    /** The sheet's pot ('' when none). */
+    pot: string;
   } = $props();
 
   let pools = $state<Pool[]>([]);
@@ -42,6 +45,28 @@
 
   function totalCents(pool: Pool): number {
     return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : cents(m.share)), 0);
+  }
+
+  /**
+   * Each member's cut in cents, by person id, or null when the pool is unbalanced or there is no
+   * pot: the pot times the share over 100, half to even (0 for a retired member), with the
+   * remainder going to the member with the largest share, the earliest added on a tie.
+   */
+  function cuts(pool: Pool): Map<number, number> | null {
+    if (pot.trim() === '' || totalCents(pool) !== 10000) return null;
+    const potCents = cents(pot);
+    const out = new Map<number, number>();
+    let sum = 0;
+    let largest: Member | null = null;
+    for (const m of pool.members) {
+      const share = retired(m) ? 0 : cents(m.share);
+      const cut = share === 0 ? 0 : dueCents(potCents, m.share);
+      out.set(m.personId, cut);
+      sum += cut;
+      if (share > 0 && (largest === null || share > cents(largest.share))) largest = m;
+    }
+    if (largest !== null) out.set(largest.personId, (out.get(largest.personId) ?? 0) + potCents - sum);
+    return out;
   }
 
   async function add(event: SubmitEvent): Promise<void> {
@@ -107,6 +132,7 @@
   <ul data-testid="pool-list">
     {#each pools as pool (pool.name)}
       {@const total = totalCents(pool)}
+      {@const poolCuts = cuts(pool)}
       <li data-testid={`pool-row-${pool.name}`}>
         <strong data-testid="pool-name">{pool.name}</strong>
         <span>Total share <strong data-testid="pool-total-share">{formatCents(total)}</strong></span>
@@ -116,6 +142,7 @@
             <li data-testid={`pool-member-${pool.name}-${m.personId}`}>
               <span data-testid="pool-member-name">{m.name}</span>
               <strong data-testid="pool-share">{m.share}</strong>
+              <span>Cut <strong data-testid="pool-cut">{poolCuts ? formatCents(poolCuts.get(m.personId) ?? 0) : ''}</strong></span>
               {#if retired(m)}<em>(retired)</em>{/if}
             </li>
           {/each}

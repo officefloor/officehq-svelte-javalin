@@ -129,7 +129,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
     }
 
     public record Role(String user, String role) {
@@ -141,7 +141,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
-            Map<String, String> gradeProofThreshold) {
+            Map<String, String> gradeProofThreshold, String pot) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -212,6 +212,11 @@ public final class SettingsController {
         }
         BigDecimal noteThreshold = noteThresholdText == null || noteThresholdText.isEmpty() ? null
                 : new BigDecimal(noteThresholdText).setScale(2);
+        String potText = form == null || form.pot() == null ? null : form.pot().trim();
+        if (potText != null && !potText.isEmpty() && !LIMIT.matcher(potText).matches()) {
+            throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal pot = potText == null || potText.isEmpty() ? null : new BigDecimal(potText).setScale(2);
         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
@@ -418,6 +423,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=grace-days",
                         "value=" + (graceDays == null ? "" : String.valueOf(graceDays)));
             }
+            if (potText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=pot",
+                        "value=" + (pot == null ? "" : pot.toPlainString()));
+            }
             if (capText != null) {
                 record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), fromGiven, today);
             }
@@ -567,6 +581,16 @@ public final class SettingsController {
                 }
                 int v = rs.getInt(1);
                 return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's pot, or null when there is none. */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : null;
             }
         }
     }
@@ -733,6 +757,7 @@ public final class SettingsController {
         BigDecimal threshold = proofThreshold(c, sheet, today);
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
+        BigDecimal pot = pot(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
             Integer own = gradeTerms(c, sheet, grade, today);
@@ -760,7 +785,8 @@ public final class SettingsController {
                 threshold == null ? "" : threshold.toPlainString(), permissions,
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
-                entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold);
+                entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
+                pot == null ? "" : pot.toPlainString());
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

@@ -1008,7 +1008,7 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
-  <Pools {sheet} {people} />
+  <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
 
