@@ -1,0 +1,64 @@
+{
+  "checkpoint": 106,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp106_pool-cuts",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pot (two decimals, settings, blank means none, not dated; SETTING_CHANGED key=pot\nvalue=<pot>). Each member of a balanced pool shows a cut: the pot times their share divided by\n100, rounded half to even to two decimals; a retired member cuts 0.00. The remainder, the pot minus\nthe cuts added up, goes to the member with the largest share, the earliest added on a tie, so the\ncuts total exactly the pot. An unbalanced pool, or no pot, shows no cut (an empty cell).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pot (two decimals, settings, blank means none, not dated; SETTING_CHANGED key=pot\nvalue=<pot>). Each member of a balanced pool shows a cut: the pot times their share divided by\n100, rounded half to even to two decimals; a retired member cuts 0.00. The remainder, the pot minus\nthe cuts added up, goes to the member with the largest share, the earliest added on a tie, so the\ncuts total exactly the pot. An unbalanced pool, or no pot, shows no cut (an empty cell).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af8d884643d16295dd81f59f342a6ca715598d4b",
+  "reset_sha": "",
+  "preagent_sha": "51e12659607562392667ae3c3c220687f9e6994b",
+  "prev_sha": "51e12659607562392667ae3c3c220687f9e6994b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7370928000000001,
+    "input_tokens": 26,
+    "output_tokens": 6811,
+    "cache_read_tokens": 527404,
+    "cache_creation_tokens": 61911,
+    "num_turns": 14,
+    "duration_ms": 158838,
+    "duration_api_ms": 74665,
+    "model": "claude-opus-5-5",
+    "session_id": "a21d123a-1f97-4917-bc47-3cf098794253",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a pot setting, and each balanced pool shows a cut for every member. `bin/e2e` passes all 4 tests.\n\n- **Storing the pot:** a new migration, `V65__pot.sql`, adds a `pot` column to the sheet. Like the other undated settings, it isn't kept with a from-date.\n- **Saving it:** the settings form takes a pot with up to two decimals, or blank for none. Saving writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=pot value=<pot>` to the audit file, with an empty value when the pot is cleared. A pot that isn't a valid amount shows the settings error and saves nothing. The settings panel shows the pot in force under `setting-pot-current`.\n- **Cuts:** these are worked out in `Pools.svelte`, in the same place the total share and \"balanced\" are already worked out. A member's cut is the pot times their share divided by 100, rounded half to even using the existing money helper. A retired member's cut is 0.00. Whatever is left over goes to the member with the largest share, the earliest added on a tie, so the cuts add up to exactly the pot. An unbalanced pool, or a sheet with no pot, shows an empty `pool-cut` cell.\n- **Staying current:** `People.svelte` passes the pot from the loaded settings into the pools, so the cuts change as soon as the pot is saved, without reloading the sheet.\n\nOnly the screen works out the cuts. The server's pools response doesn't include them, because it already leaves the balance check to the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7370928000000001,
+        "num_turns": 14,
+        "duration_ms": 158838,
+        "duration_api_ms": 74665,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp106.agent.jsonl",
+  "agent_diff_file": "cp106.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
