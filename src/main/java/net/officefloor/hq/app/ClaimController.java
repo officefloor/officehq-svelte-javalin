@@ -308,8 +308,8 @@ public final class ClaimController {
         return List.copyOf(out);
     }
 
-    /** Tags as stored on a claim: joined by commas, null when none. */
-    private static String storedTags(List<String> tags) {
+    /** Tags as stored on a claim or person: joined by commas, null when none. */
+    static String storedTags(List<String> tags) {
         return tags == null || tags.isEmpty() ? null : String.join(",", tags);
     }
 

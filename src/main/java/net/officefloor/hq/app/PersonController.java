@@ -37,11 +37,24 @@ public final class PersonController {
      * {@code gradeFrom} is the date the grade is recorded from (blank: the sheet's today); the first
      * grade a person is given applies from the beginning of time, whatever it says.
      */
-    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
+    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact,
+            String tags) {
+
+        PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
+            this(name, grade, gradeFrom, version, terms, contact, null);
+        }
     }
 
-    /** A validated person form: its from-date null when left blank. */
-    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
+    /**
+     * A validated person form: its from-date null when left blank; {@code tags} the person's tags,
+     * sorted (null: not given, so a save keeps the tags stored).
+     */
+    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact,
+            List<String> tags) {
+
+        ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
+            this(name, grade, gradeFrom, version, terms, contact, null);
+        }
     }
 
     /**
@@ -51,22 +64,23 @@ public final class PersonController {
      * today (null: none yet); {@code grades} every grade recorded, earliest first; {@code terms} the
      * person's own terms in days (null: none); {@code contact} their contact (null: none);
      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
-     * or an alias is used as a name or alias on another sheet of the sheet's tree.
+     * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
+     * person's tags, sorted (none: empty).
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<PersonRetirements.Retirement> retirements) {
+            List<PersonRetirements.Retirement> retirements, List<String> tags) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-                List<PersonRetirements.Retirement> retirements) {
+                List<PersonRetirements.Retirement> retirements, List<String> tags) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements);
+                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -110,15 +124,17 @@ public final class PersonController {
         requireUniqueContact(c, sheet, form.contact(), null);
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, terms, added_on, contact, list_pos) VALUES (?, ?, ?, ?, ?,"
+                "INSERT INTO person (sheet_id, name, terms, added_on, contact, tags, list_pos) VALUES (?, ?, ?, ?, ?, ?,"
                         + " (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, form.name());
             ps.setObject(3, form.terms());
             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+            List<String> tags = form.tags() == null ? List.of() : form.tags();
             ps.setString(5, form.contact());
-            ps.setString(6, sheet);
+            ps.setString(6, ClaimController.storedTags(tags));
+            ps.setString(7, sheet);
             executeUnique(ps);
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -127,6 +143,7 @@ public final class PersonController {
             }
             // the first grade a person is given applies from the beginning of time
             PersonGrades.record(c, sheet, id, form.grade(), null);
+            ClaimController.useTags(c, sheet, tags);
             List<String> fields = new ArrayList<>(List.of("name=" + form.name(), "grade=" + form.grade()));
             if (form.terms() != null) {
                 fields.add("terms=" + form.terms());
@@ -138,7 +155,7 @@ public final class PersonController {
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
-                    List.of());
+                    List.of(), tags);
         }
     }
 
@@ -327,15 +344,18 @@ public final class PersonController {
         requireUniqueContact(c, sheet, form.contact(), id);
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
+        // tags not given keep those stored
+        List<String> tags = form.tags() == null ? current.tags() : form.tags();
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
+                "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                         + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, form.name());
             ps.setObject(2, form.terms());
             ps.setString(3, form.contact());
-            ps.setLong(4, id);
-            ps.setString(5, sheet);
-            ps.setLong(6, current.version());
+            ps.setString(4, ClaimController.storedTags(tags));
+            ps.setLong(5, id);
+            ps.setString(6, sheet);
+            ps.setLong(7, current.version());
             if (executeUnique(ps) == 0) {
                 return null;
             }
@@ -346,6 +366,7 @@ public final class PersonController {
             PersonGrades.record(c, sheet, id, form.grade(),
                     form.gradeFrom() == null ? today : form.gradeFrom());
         }
+        ClaimController.useTags(c, sheet, tags);
         Person saved = person(c, sheet, id);
         List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
         // terms changed from what the row showed: their new value, empty when cleared
@@ -1076,7 +1097,7 @@ public final class PersonController {
     static Person person(Connection c, String sheet, long id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
-                        + " origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
+                        + " origin_sheet, tags FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, id);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1091,7 +1112,8 @@ public final class PersonController {
                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
-                        rs.getString(9), PersonRetirements.of(c, sheet, id));
+                        rs.getString(9), PersonRetirements.of(c, sheet, id),
+                        ClaimController.readTags(rs.getString(10)));
             }
         }
     }
@@ -1124,7 +1146,8 @@ public final class PersonController {
         }
         String contactText = form.contact() == null ? "" : form.contact().trim().toLowerCase(java.util.Locale.ROOT);
         String contact = contactText.isEmpty() ? null : contactText;
-        return new ValidForm(name, grade, from, form.version(), terms, contact);
+        List<String> tags = form.tags() == null ? null : ClaimController.parseTags(form.tags());
+        return new ValidForm(name, grade, from, form.version(), terms, contact, tags);
     }
 
     /**
@@ -1189,7 +1212,7 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
-                        + " origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
+                        + " origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1201,7 +1224,8 @@ public final class PersonController {
                             patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
-                            rs.getString(10), retirements.getOrDefault(id, List.of())));
+                            rs.getString(10), retirements.getOrDefault(id, List.of()),
+                            ClaimController.readTags(rs.getString(11))));
                 }
             }
         }

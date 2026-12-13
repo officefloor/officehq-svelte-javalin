@@ -39,6 +39,8 @@
     terms: number | null;
     /** The person's contact, trimmed and lower-cased (null: none). */
     contact: string | null;
+    /** The person's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
+    tags?: string[];
     /** The person's aliases, sorted as names are compared. */
     aliases: string[];
     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
@@ -111,6 +113,8 @@
   let formTerms = $state('');
   /** The person's contact (blank: none). */
   let formContact = $state('');
+  /** The person's tags, comma separated (blank: none). */
+  let formTags = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -227,20 +231,23 @@
   /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
   let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
 
-  function noteTags(claim: Claim): void {
-    const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
+  function noteTags(tagged: { tags?: string[] }): void {
+    const fresh = (tagged.tags ?? []).filter((t) => !usedTags.includes(t));
     if (fresh.length > 0) usedTags = [...usedTags, ...fresh];
   }
 
-  /** Every tag ever used on the sheet, sorted: those loaded or saved, and those its claims carry. */
+  /** Every tag ever used on the sheet, sorted: those loaded or saved, and those its people and claims carry. */
   const sheetTags = $derived(
-    [...new Set([...usedTags, ...people.flatMap((p) => p.claims.flatMap((c) => c.tags ?? []))])].sort(),
+    [...new Set([...usedTags, ...people.flatMap((p) => [...(p.tags ?? []), ...p.claims.flatMap((c) => c.tags ?? [])])])].sort(),
   );
 
-  /** A tag's due-total in cents: the due of the claims that count which carry it (not capped nor trimmed). */
+  /**
+   * A tag's due-total in cents: the due of the claims that count which carry it, or whose person
+   * carries it, each once (not capped nor trimmed).
+   */
   function tagDueTotal(tag: string): number {
     return people.reduce((sum, p) => sum + p.claims
-      .filter((c) => (c.tags ?? []).includes(tag) && countsLive(p, c))
+      .filter((c) => ((c.tags ?? []).includes(tag) || (p.tags ?? []).includes(tag)) && countsLive(p, c))
       .reduce((s, c) => s + (claimDue(p, c) ?? 0), 0), 0);
   }
 
@@ -1050,6 +1057,7 @@
     formGradeFrom = '';
     formTerms = '';
     formContact = '';
+    formTags = '';
   }
 
   function openEditor(person: Person): void {
@@ -1059,6 +1067,7 @@
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
     formContact = person.contact ?? '';
+    formTags = (person.tags ?? []).join(', ');
     editingVersion = person.version;
     formError = '';
   }
@@ -1199,13 +1208,15 @@
     }
     saving = true;
     try {
-      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim() };
+      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim(), tags: formTags };
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
+        noteTags(added);
       } else {
         const saved = await putJson<Person>(`${base}/${editingId}`, { ...body, version: editingVersion });
         people = people.map((p) => (p.id === saved.id ? saved : p));
+        noteTags(saved);
       }
       resetForm();
     } catch (err) {
@@ -1219,6 +1230,7 @@
           formGradeFrom = '';
           formTerms = current.terms === null ? '' : String(current.terms);
           formContact = current.contact ?? '';
+          formTags = (current.tags ?? []).join(', ');
           editingVersion = current.version;
         }
         formError = 'Someone else saved this person since you opened it; these are the current values.';
@@ -1270,6 +1282,10 @@
     <label>
       Contact
       <input data-testid="person-form-contact" placeholder="blank: none" bind:value={formContact} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" placeholder="comma separated" bind:value={formTags} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -1422,6 +1438,7 @@
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
+          <span>Tags <strong data-testid="person-tags">{(person.tags ?? []).join(', ')}</strong></span>
           <span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>
           <span>Clashing <strong data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</strong></span>
           <label>

@@ -114,7 +114,8 @@ public final class PersonTransfer {
                     + " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)", id, sheet);
 
             if (into == null) {
-                // carried: the person, their grades and aliases
+                // carried: the person (with their tags), their grades and aliases
+                ClaimController.useTags(c, to, person.tags());
                 // the person goes to the end of the receiving sheet's list
                 execute(c, "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL,"
                         + " statement_date = NULL, version = version + 1, origin_sheet = ?, origin_name = name,"
