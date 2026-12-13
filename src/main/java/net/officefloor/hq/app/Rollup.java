@@ -39,17 +39,18 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueAll = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     String grade = rs.getString(3);
+                    boolean held = rs.getBoolean(4);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     boolean fixed = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
-                        if (!claim.counts()) {
+                        if (!claim.countsLive(held)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));

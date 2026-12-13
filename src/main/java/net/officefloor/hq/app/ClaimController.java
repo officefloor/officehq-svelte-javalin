@@ -46,6 +46,11 @@ public final class ClaimController {
         boolean counts() {
             return status.equals("OPEN") || status.equals("SETTLED");
         }
+
+        /** Whether the claim counts in a live total: an OPEN claim of a held person does not. */
+        boolean countsLive(boolean held) {
+            return counts() && !(held && status.equals("OPEN"));
+        }
     }
 
     /** A status change: the status it leads to, the statuses it may start from and its audit event. */

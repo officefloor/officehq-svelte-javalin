@@ -11,7 +11,9 @@
     /** How many statements were taken; the last one's due-total (null: n/a or none) and date. */
     statementCount: number; statedTotal: string | null; statementDate: string | null;
     /** The date the person is retired from; set means retired, whatever the date. */
-    retiredFrom: string | null };
+    retiredFrom: string | null;
+    /** On hold: their OPEN claims count in no live total; their SETTLED claims still count. */
+    held: boolean };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -29,8 +31,13 @@
   let formError = $state('');
   let saving = $state(false);
 
+  /** Whether the person's claim counts in a live total: a held person's OPEN claims do not. */
+  function countsLive(person: Person, claim: Claim): boolean {
+    return counts(claim) && !(person.held && claim.status === 'OPEN');
+  }
+
   function claimed(person: Person): number {
-    return person.claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+    return person.claims.reduce((sum, c) => sum + (countsLive(person, c) ? cents(c.amount) : 0), 0);
   }
 
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
@@ -42,7 +49,7 @@
    * figure.
    */
   function dueTotal(person: Person): number | null {
-    const counted = person.claims.filter(counts);
+    const counted = person.claims.filter((c) => countsLive(person, c));
     const hasRateToday = rateOn(rates, person.grade, session.today) !== null;
     const fixed = (c: Claim) => c.settledDue !== null || (c.stated && c.statedDue !== null);
     if (!hasRateToday && !counted.some(fixed)) return null;
@@ -64,7 +71,7 @@
     let sum = 0;
     for (const p of people) {
       for (const c of p.claims) {
-        if (!counts(c) || c.date < period.from || c.date > period.to) continue;
+        if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
         sum += claimDueCents(c, rateOn(rates, p.grade, c.date)) ?? 0;
       }
     }
@@ -121,6 +128,23 @@
           : 'The person could not be retired.';
     } finally {
       retiring = null;
+    }
+  }
+
+  let holding = $state<number | null>(null);
+
+  /** Put the person on hold, or take them off it; the stored person replaces the row. */
+  async function toggleHold(person: Person): Promise<void> {
+    if (holding === person.id) return;
+    delete rowErrors[person.id];
+    holding = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/hold`, {});
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch {
+      rowErrors[person.id] = person.held ? 'The person could not be released.' : 'The person could not be held.';
+    } finally {
+      holding = null;
     }
   }
 
@@ -305,6 +329,8 @@
             <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-retire" disabled={retiring === person.id} onclick={() => retire(person)}>Retire</button>
+          <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
+          <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
