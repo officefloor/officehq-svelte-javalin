@@ -1,0 +1,135 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index b6ac98a..df43db7 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { shows } from '../columns.svelte';
+   import { fig } from '../locale.svelte';
+-  import { HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
++  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+   import { untrack } from 'svelte';
+   import {
+     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+@@ -511,6 +511,24 @@
+     }
+   }
+ 
++  // Each claim's timeline as last shown (absent: not shown); each press re-reads it, only the latest answer kept.
++  let timelines = $state<Record<number, string[]>>({});
++  let timelineError = $state<{ id: number; message: string } | null>(null);
++  let timelineRequest = 0;
++
++  async function showTimeline(c: Claim): Promise<void> {
++    const mine = ++timelineRequest;
++    timelineError = null;
++    delete timelines[c.id];
++    try {
++      const got = await getJson<string[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/timeline`);
++      if (mine === timelineRequest) timelines[c.id] = got;
++    } catch {
++      if (mine === timelineRequest) timelineError = { id: c.id, message: 'Could not read the claim timeline.' };
++    }
++  }
++
+   let reminding = false;
+ 
+   async function remind(c: Claim): Promise<void> {
+@@ -1130,7 +1148,7 @@
+   </div>
+ 
+   <table data-testid="claims-list">
+-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
++    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+     <tbody>
+       {#each claims as c (c.id)}
+         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+@@ -1160,6 +1178,13 @@
+           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+           <td><span data-testid="claim-reminded">{c.reminded ?? ''}</span>
+             <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button></td>
++          <td>
++            <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
++            {#if timelineError?.id === c.id}<p data-testid="claim-timeline-error" role="alert">{timelineError.message}</p>{/if}
++            <ol class="claim-timeline">
++              {#each timelines[c.id] ?? [] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
++            </ol>
++          </td>
+           <td>
+             <ol class="claim-log">
+               {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9ca9341..f8b0305 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -88,6 +88,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", AsOf.read(ClaimController::list));
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::usedTags);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", TemplateController::addClaim);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 4ef06cc..6922ef0 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -45,6 +45,57 @@ public final class AuditController {
+         ctx.json(out);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline: the sheet's audit lines about one claim, newest
++     * first, as the file holds them. A numbered claim's are those carrying number=<its number>; a
++     * claim with no number's are those (carrying no number) naming its person, amount and date together.
++     */
++    public static void timeline(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId"));
++        } catch (NumberFormatException e) {
++            throw new io.javalin.http.NotFoundResponse("No such claim");
++        }
++        String number;
++        String person;
++        String amount;
++        String date;
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT c.number, c.amount, c.claim_date, p.name FROM claim c JOIN person p ON p.id = c.person_id "
++                             + "WHERE c.sheet_id = ? AND c.id = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("No such claim");
++                }
++                number = rs.getString(1);
++                amount = rs.getBigDecimal(2).setScale(2).toPlainString();
++                date = rs.getDate(3).toLocalDate().toString();
++                person = rs.getString(4).trim().toLowerCase(Locale.ROOT);
++            }
++        } catch (SQLException e) {
++            throw new IllegalStateException(e);
++        }
++        List<String> out = new ArrayList<>();
++        for (String line : linesOf(Audit.lines(), sheet, "")) {
++            java.util.Optional<String> lineNumber = field(line, "number");
++            if (number != null) {
++                if (lineNumber.isPresent() && lineNumber.get().trim().equals(number)) {
++                    out.add(line);
++                }
++            } else if (lineNumber.isEmpty() && about(line, person)
++                    && amount.equals(field(line, "amount").map(String::trim).orElse(null))
++                    && date.equals(field(line, "date").map(String::trim).orElse(null))) {
++                out.add(line);
++            }
++        }
++        ctx.json(out);
++    }
++
+     /** The sheet's lines, newest first, only those about the person when one is wanted. */
+     private static List<String> linesOf(List<String> all, String sheet, String want) {
+         List<String> out = new ArrayList<>();
