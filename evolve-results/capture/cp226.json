@@ -1,0 +1,64 @@
+{
+  "checkpoint": 226,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp226_preview-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1be69002e796d90ad311312df9b8cdb1722bbe48",
+  "reset_sha": "",
+  "preagent_sha": "2a46e09ed79c5063668a47b79d31d46b02697aa6",
+  "prev_sha": "2a46e09ed79c5063668a47b79d31d46b02697aa6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.6182633999999996,
+    "input_tokens": 92,
+    "output_tokens": 29335,
+    "cache_read_tokens": 4437697,
+    "cache_creation_tokens": 142957,
+    "num_turns": 48,
+    "duration_ms": 705004,
+    "duration_api_ms": 343387,
+    "model": "claude-opus-5-5",
+    "session_id": "6d2a331d-d44c-4609-96c8-82cc05738fdd",
+    "stop_reason": "success",
+    "result_text": "I added the preview date, and `bin/e2e` now passes all 4 tests in the spec.\n\n**What the user sees.** On the home screen there's a new Preview form: the date shown in `sheet-preview` (blank when none), an entry box `preview-date`, a `preview-set` button and a `preview-clear` button. A badly typed date shows the error `preview-error`. Setting or clearing the preview re-reads the sheet. The preview is kept only on that browser screen, so another signed-in user never sees it. It is cleared when someone signs in, and it stays set when another sheet is loaded.\n\n**How figures follow the preview.**\n- **In the browser:** there is a new `figureDay()` in `session.svelte.ts`, which gives the preview date if one is set and the sheet's today otherwise. Every figure calculation that used the sheet's today now uses it instead: retired, deferred, active, the grade and rate in force, overdue, late charges, ageing, review lateness, rounding when no policy date is set, backing, and the rates panel.\n- **Defaults for changes still use the real today.** The person editor and the inline grade control start from a new `gradeNow()`, which reads the grade on the sheet's real today. Without that, saving the editor during a preview could record a grade change nobody asked for.\n- **On the server:** reads carry an `X-Preview` header; changes never do. A read with that header is answered from a temporary copy of the sheet's current records, with the preview date set as its today, in `AsOf.java`. That makes the server's figures follow the preview too: settings and rates in force, plans, the consolidated totals for child sheets, the sheet compare, the tree search and the snapshot compare. The copy is never written back. Because changes don't carry the header, they run on the real today and trigger nothing that a change of today would (snapshots, scores, auto-closing).\n\n**One fix outside the request.** Scenario 1 never sets a preview, but it was failing. A statement ignored claim shares: Ben's statement recorded `due-total=0.00`, while his row showed 0.50, his half of Cam's shared claim. I changed `statedNow` in `PersonController.java` so a statement takes off the parts other people hold of the person's claims and adds the parts the person holds of others' claims, the same way the rollup already does. Statements taken \"as of\" a past date still ignore shares; I left that alone.\n\n**Where the preview doesn't reach:**\n- A record returned by a change made during a preview is worked out on the real today, so it can look slightly different until the next re-load.\n- The settings form fills its boxes with the values in force on the preview date, so saving it then could save those values.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.6182633999999996,
+        "num_turns": 48,
+        "duration_ms": 705004,
+        "duration_api_ms": 343387,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp226.agent.jsonl",
+  "agent_diff_file": "cp226.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
