@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 0be36a9..fec2e25 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -172,7 +172,7 @@ function roundsHalfUp(c: Claim): boolean {
+ /** A claim's figure: the due fixed when it was settled, otherwise the due (late charge and floor
+  *  included) its person's last statement bound it to, otherwise worked out from the rate of the grade the person had on the
+  *  claim's date, in force on that date, rounded as the policy date says (a due that is n/a stays n/a).
+- *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
++ *  It is not floored: the floor is applied to it first, before the late charge (see claimDueCents). */
+ function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
+   if (c.due !== null) return hundredths(c.due);
+   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
+@@ -219,15 +219,15 @@ function lateCents(c: Claim, person: Person, figure: bigint): bigint {
+ }
+ 
+ /** A claim's due: a settled claim's fixed due; a stated claim's bound due; otherwise the greater of the sheet's floor in force on its
+- *  date and its figure (see figureCents) with its late charge on top. A correction gains neither floor
++ *  date and its figure (see figureCents), with the late charge worked out on that floored figure on top. A correction gains neither floor
+  *  nor charge; n/a stays n/a. */
+ export function claimDueCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
+   const figure = figureCents(c, person, override);
+   // A statement binds the due as shown, late charge and floor included (see figureCents).
+   if (figure === null || c.due !== null || c.stated || isCorrection(c)) return figure;
+-  const charged = figure + lateCents(c, person, figure);
+   const floor = hundredths(floorOn(c.date));
+-  return charged < floor ? floor : charged;
++  const floored = figure < floor ? floor : figure;
++  return floored + lateCents(c, person, floored);
+ }
+ 
+ /** A person's due-total, at most the sheet's cap: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 36b5ee7..82859bd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2428,8 +2428,8 @@ public final class ClaimController {
+ 
+     /**
+      * A claim's rate figure: amount × the grade's rate on its date, rounded as the policy date says for
+-     * {@code roundDate}; null with no rate. It is not floored: the floor is applied last, after the late
+-     * charge (see {@link #dueOf}). A statement binds this figure.
++     * {@code roundDate}; null with no rate. It is not floored: the floor is applied to it first, before the
++     * late charge (see {@link #dueOf}).
+      */
+     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
+             LocalDate roundDate, long claim) throws SQLException {
+@@ -2447,15 +2447,15 @@ public final class ClaimController {
+ 
+     /**
+      * A claim's live due from its (unfixed) figure — its rate figure, or the one a statement bound it to:
+-     * the greater of the floor in force on its date and the figure plus its late charge (see
+-     * {@link #withLate}). A correction (amount below zero) gains neither floor nor charge; n/a stays n/a.
++     * the greater of the floor in force on its date and the figure, plus the late charge worked out on
++     * that floored figure (see {@link #withLate}). A correction (amount below zero) gains neither floor nor charge; n/a stays n/a.
+      */
+     static BigDecimal dueOf(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy,
+             LocalDate roundDate, Late late) {
+         if (figure == null || amount.signum() < 0) {
+             return figure;
+         }
+-        return floored(withLate(figure, status, date, dueBy, roundDate, late), late.floor(date));
++        return withLate(floored(figure, late.floor(date)), status, date, dueBy, roundDate, late);
+     }
+ 
+     /** What a late charge needs to know of the sheet: its today, its dated settings and policy date. */
