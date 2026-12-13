@@ -238,33 +238,88 @@ public final class PeriodController {
             YearMonth lastMonth) throws SQLException {
         int made = 0;
         for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
-            String name = m.toString();
-            LocalDate first = m.atDay(1);
-            LocalDate last = m.atEndOfMonth();
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, Date.valueOf(last));
-                ps.setDate(4, Date.valueOf(first));
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        continue;
-                    }
-                }
+            if (generateOne(c, sheet, user, m.toString(), m.atDay(1), m.atEndOfMonth())) {
+                made++;
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, Date.valueOf(first));
-                ps.setDate(4, Date.valueOf(last));
-                ps.executeUpdate();
-            }
-            Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
-            made++;
         }
         return made;
+    }
+
+    /**
+     * Adds one generated period inside the caller's transaction (the sheet row locked), as the period
+     * form would add it, unless its name is in use or its days overlap a period of the sheet. Answers
+     * whether it was added.
+     */
+    private static boolean generateOne(Connection c, String sheet, String user, String name, LocalDate first,
+            LocalDate last) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, Date.valueOf(last));
+            ps.setDate(4, Date.valueOf(first));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return false;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, Date.valueOf(first));
+            ps.setDate(4, Date.valueOf(last));
+            ps.executeUpdate();
+        }
+        Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
+        return true;
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-quarters {year} — adds the four calendar quarters of the
+     * year, named {year}-Q1 to {year}-Q4, leaving out a quarter whose name is in use or whose days
+     * overlap a period of the sheet. Refused (400) when the year is not a four-digit year. Answers
+     * {made}.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String yearText = text(body.get("year"));
+        if (!yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("The year must be a year, yyyy");
+        }
+        int year = Integer.parseInt(yearText);
+        int made = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new BadRequestResponse("Load the sheet first");
+                        }
+                    }
+                }
+                for (int q = 1; q <= 4; q++) {
+                    YearMonth first = YearMonth.of(year, q * 3 - 2);
+                    if (generateOne(c, sheet, user, year + "-Q" + q, first.atDay(1),
+                            first.plusMonths(2).atEndOfMonth())) {
+                        made++;
+                    }
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("made", made));
     }
 
     /**

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -123,6 +123,29 @@
     }
   }
 
+  let quartersYear = $state('');
+
+  // Shares the generated count and error with the other generators.
+  async function generateQuartersOf(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = quartersYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'The year must be a year, yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateQuarters(y);
+    } catch {
+      genError = 'Could not generate the quarters.';
+    } finally {
+      generating = false;
+    }
+  }
+
   let openingText = $state('');
   let openingError = $state('');
   // How many lines the last paste put through: gone while a paste runs.
@@ -219,6 +242,11 @@
   <form data-testid="period-generate-fy-form" onsubmit={generateFy} oninput={() => (genError = '')}>
     <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="yyyy" bind:value={fyYear} /></label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="period-generate-quarters-form" onsubmit={generateQuartersOf} oninput={() => (genError = '')}>
+    <label>Year <input data-testid="period-generate-quarters-year" placeholder="yyyy" bind:value={quartersYear} /></label>
+    <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
   </form>
 
   <form data-testid="opening-import-form" onsubmit={runOpenings} oninput={openingChanged}>
