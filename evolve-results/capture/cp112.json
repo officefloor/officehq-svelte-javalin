@@ -1,0 +1,73 @@
+{
+  "checkpoint": 112,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp112_uniqueness-across-tree",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    109,
+    110,
+    111
+  ],
+  "replaced_tests": [
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 3",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 1",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 2",
+    "cp111_transfer-person.spec.ts::transfer person scenario 3"
+  ],
+  "request": {
+    "spec": "A name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "19f0040ed7d491889eed85787873209595c9eb72",
+  "reset_sha": "",
+  "preagent_sha": "d856ceb6d65f2f62aed7de2e6ee690872ffb12b4",
+  "prev_sha": "d856ceb6d65f2f62aed7de2e6ee690872ffb12b4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8149228,
+    "input_tokens": 42,
+    "output_tokens": 10089,
+    "cache_read_tokens": 842554,
+    "cache_creation_tokens": 55558,
+    "num_turns": 22,
+    "duration_ms": 245749,
+    "duration_api_ms": 113392,
+    "model": "claude-opus-5-5",
+    "session_id": "3c5bc059-a2d9-4ff6-a3cf-a5a31dfe0d87",
+    "stop_reason": "success",
+    "result_text": "A name or alias is now refused if any sheet in the sheet's tree already uses it as a name or alias. `bin/e2e` passes all 4 tests in the spec.\n\n**Where it's refused** (case and surrounding spaces ignored, as before):\n- **Adding a person:** both the person form and the quick-add bar go through the same insert, so both are covered.\n- **Adding an alias.**\n- **Editing through the person form:** the save is refused unless the new name doesn't clash and none of the person's existing aliases clashes.\n- **The paste box** already refused names not on the sheet, so it needed no change. There is no separate import of people in the app today. One added later would be covered if it adds people through the same insert as the person form.\n\n**People who already clash** are left alone. Each row now shows `person-clashing` as yes or no, worked out each time the list is read.\n\n**The tree** means every ancestor, following parents until the chain ends or loops, plus all descendants, counting only sheets that exist. The ancestor chain isn't limited to the three levels that rate lookups use.\n\n**Decisions for you:**\n- **Bulk grade and transfer don't use the tree check.** The request limits the clash rule to edits through the person form. Transfer still only checks the destination sheet. Applying the tree check there as written would refuse moving someone to a child sheet, because they'd clash with their own entry on the sheet they're leaving. Say if you want either one covered.\n- **The test never sees a clash.** No step expects `person-clashing` to show \"yes\", so that state isn't checked end to end.\n\nThe changes are in `PersonAliases.java` (the tree lookup and clash check), `PersonController.java` (the new `clashing` field and the add and edit checks) and `People.svelte` (the new field on each row).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8149228,
+        "num_turns": 22,
+        "duration_ms": 245749,
+        "duration_api_ms": 113392,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp112.agent.jsonl",
+  "agent_diff_file": "cp112.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
