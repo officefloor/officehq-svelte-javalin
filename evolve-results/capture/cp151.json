@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "831ffdd8b4abbb7ad036c072cbe0b2f1761da7b4",
+  "reset_sha": "",
+  "preagent_sha": "a8c1afa9ce1a897462d2af53e5975fb01b6bd489",
+  "prev_sha": "a8c1afa9ce1a897462d2af53e5975fb01b6bd489",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9653124000000002,
+    "input_tokens": 40,
+    "output_tokens": 9132,
+    "cache_read_tokens": 1061682,
+    "cache_creation_tokens": 71272,
+    "num_turns": 23,
+    "duration_ms": 313814,
+    "duration_api_ms": 108719,
+    "model": "claude-opus-5-5",
+    "session_id": "e2bc61b8-6c3a-4fd1-8296-6554c88481b8",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode, and all 4 acceptance tests pass under `bin/e2e`.\n\n**Settings:** the panel has a new \"Rounding mode\" field with its own from-date and an \"in force\" value (`setting-rounding`, `setting-rounding-from`, `setting-rounding-current`).\n- It accepts `half-up`, `half-even` or blank, which means none. Anything else is refused with `settings-error`, and nothing is stored or audited.\n- It is stored like the floor, as a dated value in `setting_value` under the key `rounding`. Saving writes `SETTING_CHANGED key=rounding value=<mode>`, with `from=<date>` when a date was given. If a change moves any figures, the usual `ROLLUP`/`TOTALS` lines follow.\n\n**Rounding:** a claim with a mode in force on its date rounds its rate figure and late charges by that mode. A claim with none in force rounds by the policy date as before. I changed this in two places that have to agree:\n- **Server:** `ClaimController.rounding(...)` checks the dated mode before falling back to the policy date. Every place that works out figures (rollups, person totals, claim saves, statements, history snapshots) goes through it.\n- **Front end:** `roundsHalfUp` in `rates.svelte.ts` does the same check, so figures shown on screen match the server.\n\n**Judgement calls:**\n- **Corrections:** a correction looks up the mode on the date of the claim it corrects, not its own date. That's the date it already uses for the policy-date rule, but the request says \"a claim whose date\", so tell me if you meant the correction's own date. The tests don't cover this case.\n- **Migration:** I added `V85__rounding_mode.sql`, which only documents the new key and runs a no-op `SELECT 1`. The existing settings table needed no new column.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9653124000000002,
+        "num_turns": 23,
+        "duration_ms": 313814,
+        "duration_api_ms": 108719,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
