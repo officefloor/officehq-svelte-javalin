@@ -1,0 +1,126 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6741e43d..5fe5fa19 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -813,6 +813,23 @@
+ 
+   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
+ 
++  /** The figures of the sheet's descendants added up (people count, due-total and overdue-total in cents). */
++  let descendants = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
++
++  // the descendants' figures, re-read whenever the sheet is loaded
++  $effect(() => {
++    const url = `/api/sheets/${encodeURIComponent(sheet)}/descendants`;
++    void session.user;
++    descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
++    getJson<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(url)
++      .then((loaded) => {
++        if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
++          descendants = { peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal) };
++        }
++      })
++      .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
++  });
++
+   // the ancestors' rates, re-read whenever the sheet or its parent changes
+   $effect(() => {
+     const url = `/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`;
+@@ -991,6 +1008,11 @@
+ 
+ <section data-testid="people">
+   <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} />
++  <p data-testid="consolidated">
++    With descendant sheets: people <strong data-testid="consolidated-people-count">{people.length + descendants.peopleCount}</strong>,
++    due <strong data-testid="consolidated-due-total">{formatCents(dueTotalAll + descendants.dueTotal)}</strong>,
++    overdue <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotalAll + descendants.overdueTotal)}</strong>
++  </p>
+   <h3>People</h3>
+   <form data-testid="person-form" onsubmit={submit}>
+     <label>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 39b95de0..5694e6d2 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -54,6 +54,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
++            config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 97dc2f86..94deee8d 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -235,6 +235,11 @@ final class AsOf {
+         drop();
+     }
+ 
++    /** Serve the rest of this read from the live tables (a read that spans other sheets). */
++    static void live() {
++        drop();
++    }
++
+     private static void drop() {
+         VIEW.remove();
+         DATE.remove();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index a727eaec..a34327f2 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -43,6 +43,53 @@ public final class SheetController {
+         }
+     }
+ 
++    /**
++     * The figures of the sheet's descendants (its children, the sheets naming it as their parent, their
++     * children, and so on), added up: how many people they have, and their due-totals and
++     * overdue-totals, each as that sheet shows it. The screen adds the sheet's own figures to these.
++     * Descendants are read as they stand now, also while the sheet is shown as of a date.
++     */
++    public static void descendants(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String id = sheetId(ctx);
++        AsOf.live();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ensure(c, id, user);
++            int people = 0;
++            java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
++            java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
++            for (String sheet : descendantsOf(c, id)) {
++                Rollup.Snapshot s = Rollup.snapshot(c, sheet);
++                people += s.people().size();
++                due = due.add(s.dueTotal());
++                overdue = overdue.add(s.overdueTotal());
++            }
++            ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
++                    "overdueTotal", overdue.setScale(2).toPlainString()));
++        }
++    }
++
++    /** The sheet's descendants, nearest first; the sheet itself is never one of them. */
++    static List<String> descendantsOf(Connection c, String id) throws SQLException {
++        List<String> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>(Set.of(id));
++        for (int i = -1; i < out.size(); i++) {
++            String at = i < 0 ? id : out.get(i);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id FROM PUBLIC.sheet WHERE parent_id = ? ORDER BY id")) {
++                ps.setString(1, at);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (seen.add(rs.getString(1))) {
++                            out.add(rs.getString(1));
++                        }
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
+     /**
+      * Archive the sheet; only a steward may (403). An archived sheet stays visible and every
+      * change to it is refused, archiving it again included (see {@link #refuseArchived}).

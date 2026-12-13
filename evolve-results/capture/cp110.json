@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "74849b1ecb8f660f0ffae6781415f7d2e1710fd7",
+  "reset_sha": "",
+  "preagent_sha": "ed81b7adfe0e90ad481008c5113a534953414263",
+  "prev_sha": "ed81b7adfe0e90ad481008c5113a534953414263",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.078551,
+    "input_tokens": 46,
+    "output_tokens": 9920,
+    "cache_read_tokens": 1334235,
+    "cache_creation_tokens": 76640,
+    "num_turns": 24,
+    "duration_ms": 657409,
+    "duration_api_ms": 119074,
+    "model": "claude-opus-5-5",
+    "session_id": "34e0d1ae-b04d-40e8-831d-6956f954bcc6",
+    "stop_reason": "success",
+    "result_text": "The screen now shows consolidated figures for a sheet and all its descendants: the number of people, the due-total and the overdue-total. The final `bin/e2e` run passed all 4 tests.\n\nThe first `bin/e2e` run failed once, in scenario 1: a claim edit made right after a period was closed showed neither a result nor an error. That edit uses claim-editing code I didn't change. It then passed 2 times on its own, 12 of 12 in three repeats of the full suite, and in the final run. So it looks like an occasional timing problem that was already there, but I didn't track down the cause.\n\n**How it works**\n- **Server** (`SheetController.descendants`, registered as `GET /api/sheets/{id}/descendants`): finds every descendant of the sheet (its children, their children, and so on) and adds up their figures. It uses `Rollup.snapshot`, which already computes each sheet's figures the way that sheet shows them, so each child's due-total and overdue-total include its own cap, trimming, holds and rates.\n- **Front end** (`People.svelte`): adds the descendants' figures to the sheet's own figures as they appear in its header. A sheet with no children therefore shows exactly its own figures. The three values carry the test ids `consolidated-people-count`, `consolidated-due-total` and `consolidated-overdue-total`. They are re-read whenever the sheet is loaded.\n\n**Behaviour to know about**\n- **\"Show as of a date\":** descendants always count as they stand now; only the sheet itself is shown as of the chosen date. The as-of view only holds that one sheet, so I added a small `AsOf.live()` hook to read the other sheets live. The tests don't cover this case.\n- **No audit records:** the request asked for none and the test expects none, so nothing is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.078551,
+        "num_turns": 24,
+        "duration_ms": 657409,
+        "duration_api_ms": 119074,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
