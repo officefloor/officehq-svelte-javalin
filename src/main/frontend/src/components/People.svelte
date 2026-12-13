@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
+  import { csvValue, downloadCsv } from '../csv';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
@@ -763,11 +764,6 @@
     }
   }
 
-  /** A CSV value: wrapped in double quotes (any inside doubled) when it holds a comma, quote or line break. */
-  function csvValue(value: string): string {
-    return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-  }
-
   /** Download every person (retired included), in list order, as a CSV file. */
   function exportPeople(): void {
     const lines = ['name,grade,retired-from,due-total'];
@@ -790,19 +786,6 @@
       }
     }
     downloadCsv(lines, `claims-${sheet}.csv`);
-  }
-
-  /** Download CSV lines, each ended with a line feed, as a file of the given name. */
-  function downloadCsv(lines: string[], filename: string): void {
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   /** The people selected for a bulk action, by id. */

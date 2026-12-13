@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
   import { cents, formatCents } from '../money';
+  import { csvValue, downloadCsv } from '../csv';
   import { session } from '../session.svelte';
 
   /** A member: a person (personId) or another pool (pool, its name), with its optional membership dates. */
@@ -176,6 +177,23 @@
     return out;
   }
 
+  /**
+   * Download the pools as a CSV file: pools in the order added, each pool's members in the order
+   * added, a pool member as pool:<name>, and each cut as the screen shows it (empty when none).
+   */
+  function exportPools(): void {
+    const lines = ['pool,member,share,cut'];
+    for (const pool of pools) {
+      const poolCuts = allCuts.get(pool.name) ?? null;
+      for (const m of pool.members) {
+        const cut = poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : '';
+        const member = m.pool !== null ? `${POOL}${m.pool}` : m.name;
+        lines.push([pool.name, member, m.share, cut].map(csvValue).join(','));
+      }
+    }
+    downloadCsv(lines, `pools-${sheet}.csv`);
+  }
+
   async function add(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
@@ -248,6 +266,7 @@
 
 <section data-testid="pools">
   <h4>Pools</h4>
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools</button>
   <form data-testid="pool-form" onsubmit={add} oninput={() => (error = '')}>
     <label>Name <input data-testid="pool-form-name" bind:value={name} /></label>
     <button type="submit" data-testid="pool-form-submit" disabled={saving}>Add pool</button>
