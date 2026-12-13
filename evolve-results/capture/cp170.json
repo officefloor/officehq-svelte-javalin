@@ -1,0 +1,64 @@
+{
+  "checkpoint": 170,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp170_rate-calendar",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e29c75286c7a0898a1e4d097d1655fcc94198899",
+  "reset_sha": "",
+  "preagent_sha": "93ecc8dea2c46f6733b50528d018ac9dc562322a",
+  "prev_sha": "93ecc8dea2c46f6733b50528d018ac9dc562322a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8049838,
+    "input_tokens": 42,
+    "output_tokens": 8632,
+    "cache_read_tokens": 951759,
+    "cache_creation_tokens": 55228,
+    "num_turns": 22,
+    "duration_ms": 398051,
+    "duration_api_ms": 104168,
+    "model": "claude-opus-5-5",
+    "session_id": "526163f8-ae42-47e8-a7df-918415ab8e2c",
+    "stop_reason": "success",
+    "result_text": "The rate calendar is in, and all 4 tests in `bin/e2e` pass. Scenario 3 also needed a fix to how crews behave when their lead is transferred away, which is outside the request.\n\n**Rate calendar** (`src/main/frontend/src/components/Rates.svelte`)\n- A table under the \"In force on \u2026\" line has one row per grade (A, B, C) and one column per month of the sheet's today's year.\n- Each cell (`rate-month-<grade>-<yyyy-mm>`) shows the rate in force on the first of that month, or `n/a`.\n- It uses the same lookup as the existing current-rate display, so it follows the same rules: rate end dates, rates inherited from parent sheets, and \"forward-only\" rates.\n- It needed no server or data changes.\n\n**Crew fix (needed for scenario 3)**\nTransferring a person to another sheet used to delete every crew they led. Scenario 3 expects the crew to stay with no lead: an empty lead, its remaining member Ada at a 100.00 share in its pool, and a due-total of 6.07. To get that:\n- **Data:** a new migration, `V96__crew_lead_optional.sql`, lets a crew have no lead.\n- **Transfer:** in `PersonController`, transferring a crew's lead away now clears the lead instead of deleting the crew.\n- **Lists:** `CrewController` and `PoolController` now still show a crew with no lead. `CrewController` gives it an empty lead name, and its pool is shared among the remaining members.\n- **Front end:** `crews.svelte.ts` handles a crew with no lead.\n- **Cloning:** I also changed `CloneController` so cloning a sheet copies a crew with no lead as it is instead of skipping it. No test covers this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8049838,
+        "num_turns": 22,
+        "duration_ms": 398051,
+        "duration_api_ms": 104168,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp170.agent.jsonl",
+  "agent_diff_file": "cp170.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
