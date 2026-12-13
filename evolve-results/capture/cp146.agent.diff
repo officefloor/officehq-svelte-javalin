@@ -1,0 +1,238 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 77970470..345c6548 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -21,6 +21,9 @@
+     graceDays: string;
+     /** The pot ("10.00"; '' when blank: none), not dated: each balanced pool's members share it. */
+     pot: string;
++    /** The alert threshold ("2.50"; '' when blank: off), not dated: a person whose due-total
++     *  crosses above it in a change is recorded with an ALERT line. */
++    alertThreshold: string;
+     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
+      *  from the first of that month in calendar year yyyy for twelve months. */
+     fiscalStartMonth: number;
+@@ -110,7 +113,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -138,6 +141,8 @@
+   let graceDaysTyped = $state(false);
+   let pot = $state('');
+   let potTyped = $state(false);
++  let alertThreshold = $state('');
++  let alertThresholdTyped = $state(false);
+   let fiscalStartMonth = $state('');
+   let fiscalStartMonthTyped = $state(false);
+   let parent = $state('');
+@@ -203,6 +208,8 @@
+         graceDaysTyped = false;
+         pot = loaded.pot;
+         potTyped = false;
++        alertThreshold = loaded.alertThreshold;
++        alertThresholdTyped = false;
+         fiscalStartMonth = String(loaded.fiscalStartMonth);
+         fiscalStartMonthTyped = false;
+         parent = loaded.parent;
+@@ -343,6 +350,11 @@
+       settingsError = 'A pot is an amount of 0.00 or more with up to two decimals, or blank for none.';
+       return;
+     }
++    const alertValue = alertThreshold.trim();
++    if (alertThresholdTyped && alertValue !== '' && !/^\d+(\.\d{1,2})?$/.test(alertValue)) {
++      settingsError = 'An alert threshold is an amount of 0.00 or more with up to two decimals, or blank for off.';
++      return;
++    }
+     const fiscalValue = fiscalStartMonth.trim();
+     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
+       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
+@@ -393,6 +405,7 @@
+         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+         graceDays: graceDaysTyped ? graceValue : null,
+         pot: potTyped ? potValue : null,
++        alertThreshold: alertThresholdTyped ? alertValue : null,
+         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
+         parent: parentTyped ? parent.trim() : null,
+         gradeTerms: gradeValues,
+@@ -429,6 +442,8 @@
+       graceDaysTyped = false;
+       pot = settings.pot;
+       potTyped = false;
++      alertThreshold = settings.alertThreshold;
++      alertThresholdTyped = false;
+       fiscalStartMonth = String(settings.fiscalStartMonth);
+       fiscalStartMonthTyped = false;
+       parent = settings.parent;
+@@ -673,6 +688,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Alert threshold
++      <input
++        data-testid="setting-alert-threshold"
++        placeholder="blank: off"
++        bind:value={alertThreshold}
++        onfocus={() => (alertThresholdTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          alertThresholdTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Fiscal year start month
+       <input
+@@ -836,6 +864,7 @@
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+   <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
++  <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></p>
+   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ad935402..4540f52f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -18,7 +18,8 @@ import java.util.Objects;
+  * claimed-total, due-total and overdue-total. A change takes a {@link #snapshot} before it alters anything and,
+  * after its own audit record, calls {@link #audit} to record one ROLLUP line per person whose figures
+  * moved (in the order people were added; a new person counts as moved) and a TOTALS line when the
+- * sheet's totals moved.
++ * sheet's totals moved; then, when the sheet has an alert threshold, one ALERT line (in list order) per
++ * person whose due-total went from at or below it (or none) to above it.
+  */
+ public final class Rollup {
+ 
+@@ -122,6 +123,21 @@ public final class Rollup {
+                     "due-total=" + money(after.dueTotal()),
+                     "overdue-total=" + money(after.overdueTotal()));
+         }
++        // a person whose due-total crossed from at or below the alert threshold (or none) to above it
++        BigDecimal threshold = SettingsController.alertThreshold(c, sheet);
++        if (threshold != null) {
++            for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++                Figures now = e.getValue();
++                Figures was = before.people().get(e.getKey());
++                if (above(now, threshold) && !above(was, threshold)) {
++                    Audit.change("ALERT", sheet, user, "name=" + now.name(), "due-total=" + money(now.dueTotal()));
++                }
++            }
++        }
++    }
++
++    private static boolean above(Figures f, BigDecimal threshold) {
++        return f != null && f.dueTotal() != null && f.dueTotal().compareTo(threshold) > 0;
+     }
+ 
+     /** Record every person's figures, in list order, then the sheet's totals, whether or not they moved. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 197f555d..4c9d3ff4 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -47,6 +47,8 @@ import java.util.regex.Pattern;
+  * <p>
+  * And the fiscal year start month (1 to 12; 1 unless set, not dated): a fiscal year FY&lt;yyyy&gt; runs
+  * from the first of that month in calendar year yyyy for twelve months.
++ * <p>
++ * And the alert threshold (two decimals, or blank: off; not dated): see {@link Rollup#audit}.
+  */
+ public final class SettingsController {
+ 
+@@ -138,7 +140,7 @@ public final class SettingsController {
+     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth) {
++            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -150,7 +152,7 @@ public final class SettingsController {
+             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
+             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
+             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
+-            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth) {
++            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -226,6 +228,12 @@ public final class SettingsController {
+             throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
+         }
+         BigDecimal pot = potText == null || potText.isEmpty() ? null : new BigDecimal(potText).setScale(2);
++        String alertText = form == null || form.alertThreshold() == null ? null : form.alertThreshold().trim();
++        if (alertText != null && !alertText.isEmpty() && !LIMIT.matcher(alertText).matches()) {
++            throw new BadRequestResponse("An alert threshold is an amount of 0.00 or more with up to two decimals, or blank");
++        }
++        BigDecimal alertThreshold = alertText == null || alertText.isEmpty() ? null
++                : new BigDecimal(alertText).setScale(2);
+         // the fiscal year start month: 1 to 12; blank takes its default (1)
+         String fiscalText = form == null || form.fiscalStartMonth() == null ? null : form.fiscalStartMonth().trim();
+         if (fiscalText != null && !fiscalText.isEmpty() && (!fiscalText.matches("\\d{1,2}")
+@@ -469,6 +477,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=pot",
+                         "value=" + (pot == null ? "" : pot.toPlainString()));
+             }
++            if (alertText != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, alertThreshold);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=alert-threshold",
++                        "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
++            }
+             if (fiscalStartMonth != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                     ps.setInt(1, fiscalStartMonth);
+@@ -640,6 +657,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's alert threshold, or null when it is off. */
++    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : null;
++            }
++        }
++    }
++
+     /** The sheet's pot, or null when there is none. */
+     static BigDecimal pot(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+@@ -813,6 +840,7 @@ public final class SettingsController {
+         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
+         Integer grace = graceDays(c, sheet);
+         BigDecimal pot = pot(c, sheet);
++        BigDecimal alertThreshold = alertThreshold(c, sheet);
+         String parent = SheetController.parent(c, sheet);
+         Map<String, String> gradeTerms = new LinkedHashMap<>();
+         for (String grade : GRADES) {
+@@ -842,7 +870,8 @@ public final class SettingsController {
+                 grace == null ? "" : String.valueOf(grace),
+                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
+                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
+-                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet));
++                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet),
++                alertThreshold == null ? "" : alertThreshold.toPlainString());
+     }
+ 
+     /** Every dated setting's recorded values, by key, oldest from-date first. */
+diff --git a/src/main/resources/db/migration/V81__alert_threshold.sql b/src/main/resources/db/migration/V81__alert_threshold.sql
+new file mode 100644
+index 00000000..dfc399a6
+--- /dev/null
++++ b/src/main/resources/db/migration/V81__alert_threshold.sql
+@@ -0,0 +1,3 @@
++-- The sheet's alert threshold (two decimals; null: off; not dated). A person whose due-total crosses
++-- from at or below it (or none) to above it in a change gets an ALERT line after the rollup lines.
++ALTER TABLE sheet ADD COLUMN alert_threshold DECIMAL(19, 2);
