@@ -1976,7 +1976,7 @@ public final class ClaimController {
      * Takes the next number for a claim being opened whose due-by is {@code date}. While the sheet's period
      * numbering is on (a from-date on or before the sheet's today) it is the next in the claim's
      * period, {@code <period name>-<n>}, or {@code X-<n>} for a claim in no period; otherwise the next
-     * on the sheet. The updates lock their rows until the transaction ends, so claims opened at the
+     * in the fiscal year of its due-by across the sheet's tree, {@code FY<yyyy>-<n>}. The updates lock their rows until the transaction ends, so claims opened at the
      * same moment get consecutive numbers, and a rolled-back opening gives its number back.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
@@ -2020,31 +2020,52 @@ public final class ClaimController {
                 }
             }
         }
-        // The sheet-wide sequence is shared by the sheet's whole tree: the next after the last given on any of its sheets.
+        // The sheet-wide sequence restarts each fiscal year (named by the calendar year its first day
+        // falls in, from this sheet's fiscal start month) and is shared by the sheet's whole tree: the
+        // next after the last given in that fiscal year on any of its sheets.
+        int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+        int fy = date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
         java.util.TreeSet<String> tree = treeOf(c, sheet);
-        long last = -1;
+        long last = 0;
+        boolean found = false;
         // Every sheet of the tree locked, in id order, so two openings in one tree take consecutive numbers.
         for (String at : tree) {
-            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
                 ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && at.equals(sheet)) {
+                        found = true;
+                    }
+                }
+            }
+        }
+        if (!found) {
+            throw new NotFoundResponse("No such sheet");
+        }
+        for (String at : tree) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT last FROM claim_number_fy WHERE sheet_id = ? AND fy = ?")) {
+                ps.setString(1, at);
+                ps.setInt(2, fy);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         last = Math.max(last, rs.getLong(1));
-                    } else if (at.equals(sheet)) {
-                        throw new NotFoundResponse("No such sheet");
                     }
                 }
             }
         }
         long next = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setLong(1, next);
-            ps.setString(2, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such sheet");
-            }
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_number_fy t USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS INT))) s (sheet_id, fy) "
+                        + "ON t.sheet_id = s.sheet_id AND t.fy = s.fy "
+                        + "WHEN MATCHED THEN UPDATE SET t.last = ? "
+                        + "WHEN NOT MATCHED THEN INSERT (sheet_id, fy, last) VALUES (s.sheet_id, s.fy, ?)")) {
+            ps.setString(1, sheet);
+            ps.setInt(2, fy);
+            ps.setLong(3, next);
+            ps.setLong(4, next);
+            ps.executeUpdate();
         }
-        return Long.toString(next);
+        return "FY" + fy + "-" + next;
     }
 
     /**
