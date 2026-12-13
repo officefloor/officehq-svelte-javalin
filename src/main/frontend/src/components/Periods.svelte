@@ -5,6 +5,7 @@
    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
    * whether it is closed, the due-total fixed when it was closed (null while open), and each
    * person's due-total fixed then, by person id (empty while open; a person added later has none).
+   * A soft-closed period is closed with `soft`: its figures are fixed, but its claims stay changeable.
    */
   export type Period = {
     id: number;
@@ -14,6 +15,7 @@
     closed: boolean;
     closedTotal: string | null;
     personTotals: Record<string, string>;
+    soft: boolean;
   };
 
   /** The period whose dates contain a date, or null (periods never overlap, so at most one does). */
@@ -59,18 +61,19 @@
   let rowErrors = $state<Record<number, string>>({});
   let closing = $state<number | null>(null);
 
-  async function close(period: Period): Promise<void> {
+  /** Close a period (`close`), or soft-close it (`soft-close`), fixing its figures now. */
+  async function close(period: Period, action: 'close' | 'soft-close' = 'close'): Promise<void> {
     if (closing === period.id) return;
     delete rowErrors[period.id];
     closing = period.id;
     try {
-      onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/close`, {}));
+      onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/${action}`, {}));
     } catch (err) {
       rowErrors[period.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not close a period.'
           : err instanceof HttpError && err.status === 409
-          ? 'The period is already closed.'
+          ? (period.soft ? 'The period is already soft-closed.' : 'The period is already closed.')
           : 'The period could not be closed.';
     } finally {
       closing = null;
@@ -196,10 +199,11 @@
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
-        Closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
-        {#if !p.closed}
+        Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
+        {#if !p.closed || p.soft}
           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>
         {/if}
+        <button type="button" data-testid="period-soft-close" disabled={closing === p.id} onclick={() => close(p, 'soft-close')}>Soft close</button>
         <button type="button" data-testid="period-reopen" disabled={closing === p.id} onclick={() => reopen(p)}>Reopen</button>
         {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
       </li>

@@ -26,6 +26,8 @@
     proofs: number;
     /** The number of the claim this one was split off; null unless it was split off another. */
     splitFrom: string | null;
+    /** Whether the claim was added while its period was soft-closed. */
+    lateEntry?: boolean;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -587,6 +589,7 @@
       <span>Deferred <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span></span>
       <span>Split from #<span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span></span>
+      <span>Late entry <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span></span>
       <span>Proofs <span data-testid="claim-proofs">{claim.proofs ?? 0}</span></span>
       <button type="button" data-testid="claim-proof" disabled={changing === claim.id} onclick={() => addProof(claim)}>Add proof</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="YYYY-MM-DD"
