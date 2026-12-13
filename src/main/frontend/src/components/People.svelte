@@ -346,6 +346,15 @@
     me ? { dueTotal: showDue(dueTotal(me)), overdueTotal: formatCents(overdueTotal(me)) } : { dueTotal: '', overdueTotal: '' },
   );
 
+  /** Each crew's lead id and due-total in cents, as the crews panel reports them. */
+  let crewDues = $state<{ leadId: number; due: number }[]>([]);
+  /** The due-totals of the crews the signed-in user's person leads, added up; '' when they lead none. */
+  const myCrewDue = $derived.by(() => {
+    if (!me) return '';
+    const led = crewDues.filter((c) => c.leadId === me.id);
+    return led.length === 0 ? '' : formatCents(led.reduce((sum, c) => sum + c.due, 0));
+  });
+
   /**
    * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
    * period's last day (a claim added after then does not count), with the live rules for deferred and
@@ -1393,7 +1402,7 @@
 </script>
 
 <section data-testid="people">
-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} />
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
@@ -1509,6 +1518,7 @@
     {sheet}
     {people}
     reload={poolsReload}
+    ondues={(dues) => (crewDues = dues)}
     dueOf={(id) => {
       const p = people.find((x) => x.id === id);
       return p ? dueTotal(p) : null;

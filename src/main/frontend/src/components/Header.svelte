@@ -7,6 +7,7 @@
     dueTotal,
     overdueTotal,
     mine,
+    myCrewDue = '',
   }: {
     /** How many people are on the sheet, retired people included. */
     peopleCount: number;
@@ -18,6 +19,8 @@
     overdueTotal: number;
     /** The signed-in user's own due-total and overdue-total, shown as text ('' when not on the sheet). */
     mine: { dueTotal: string; overdueTotal: string };
+    /** The due-totals of the crews the signed-in user's person leads, added up, as text ('' when none). */
+    myCrewDue?: string;
   } = $props();
 </script>
 
@@ -30,4 +33,5 @@
   <span>Overdue <strong data-testid="header-overdue-total">{figure(formatCents(overdueTotal))}</strong></span>
   <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
   <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
+  <span>My crew due <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
 </header>

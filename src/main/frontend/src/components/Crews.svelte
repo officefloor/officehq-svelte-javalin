@@ -10,6 +10,7 @@
     people,
     dueOf,
     reload = 0,
+    ondues,
   }: {
     sheet: string;
     /** The sheet's people: the ones a lead and a member are chosen from. */
@@ -18,6 +19,8 @@
     dueOf: (personId: number) => number | null;
     /** Goes up when the crews must be read again (a merge or transfer changed them). */
     reload?: number;
+    /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
+    ondues?: (dues: { leadId: number; due: number }[]) => void;
   } = $props();
 
   let crews = $state<Crew[]>([]);
@@ -48,6 +51,10 @@
       0,
     );
   }
+
+  $effect(() => {
+    ondues?.(crews.map((crew) => ({ leadId: crew.leadId, due: crewDue(crew) })));
+  });
 
   async function add(event: SubmitEvent): Promise<void> {
     event.preventDefault();
