@@ -165,6 +165,15 @@
     else person.claims.unshift(claim);
   }
 
+  /** A claim moved to another person: taken off its old person's list and put first on the new one's. */
+  function claimReassigned(claim: Claim): void {
+    for (const p of people) {
+      const at = p.claims.findIndex((c) => c.id === claim.id);
+      if (at >= 0) p.claims.splice(at, 1);
+    }
+    people.find((p) => p.id === claim.personId)?.claims.unshift(claim);
+  }
+
   /** The error shown on a person's row after a refused statement, by person id. */
   let rowErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
@@ -566,7 +575,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
         </li>
       {/each}
     </ul>

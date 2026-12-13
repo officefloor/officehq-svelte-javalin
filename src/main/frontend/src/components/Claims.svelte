@@ -112,6 +112,8 @@
     onsaved,
     isSelected,
     onselect,
+    people,
+    onreassigned,
   }: {
     sheet: string;
     personId: number;
@@ -134,7 +136,46 @@
     /** Whether a claim is selected for a bulk action. */
     isSelected: (id: number) => boolean;
     onselect: (id: number, selected: boolean) => void;
+    /** Everyone on the sheet a claim may be moved to (the claim's own person is left out). */
+    people: { id: number; name: string }[];
+    /** A claim moved to another person: it now belongs to `claim.personId`. */
+    onreassigned: (claim: Claim) => void;
   } = $props();
+
+  /** The person chosen to move each claim to, by claim id. */
+  let reassignTo = $state<Record<number, string>>({});
+
+  const others = $derived(people.filter((p) => p.id !== personId));
+
+  /** Move a claim to the chosen person; only a steward may, and only a DRAFT, OPEN or PENDING claim. */
+  async function reassign(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const to = reassignTo[claim.id] ?? '';
+    if (to === '') {
+      rowErrors[claim.id] = 'Choose the person to move the claim to.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      const moved = await postJson<Claim>(`${sheetBase}/claims/${claim.id}/reassign`, { personId: Number(to) });
+      delete reassignTo[claim.id];
+      onreassigned(moved);
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward may move a claim to another person.'
+          : err instanceof HttpError && err.status === 409
+          ? `A ${claim.status} claim cannot be moved to another person.`
+          : err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 422
+          ? 'That person is retired before the claim\'s date.'
+          : 'The claim could not be moved.';
+    } finally {
+      changing = null;
+    }
+  }
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate);
@@ -317,6 +358,13 @@
         oninput={(e) => { rejectReasons[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-reject" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
+      <select data-testid="claim-reassign-to" aria-label="Move to"
+        value={reassignTo[claim.id] ?? ''}
+        onchange={(e) => { reassignTo[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }}>
+        <option value="">Move to…</option>
+        {#each others as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+      </select>
+      <button type="button" data-testid="claim-reassign" disabled={changing === claim.id} onclick={() => reassign(claim)}>Move</button>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

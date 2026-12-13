@@ -279,7 +279,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -405,6 +405,90 @@ public final class ClaimController {
         }
     }
 
+    public record ReassignForm(Long personId) {
+    }
+
+    /**
+     * Move a DRAFT, OPEN or PENDING claim to another person on the sheet; only a steward may. It keeps
+     * its number and date, loses any figure a statement bound it to (live again until its new
+     * person's next statement), and is listed as its new person's newest claim. Refused (409) for a
+     * settled or voided claim, (403) for a user who is not a steward.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        ReassignForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReassignForm.class);
+        if (form == null || form.personId() == null) {
+            throw new BadRequestResponse("Name the person to move the claim to");
+        }
+        long toId = form.personId();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can move a claim to another person");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            Claim current;
+            String from;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+                            + " cl.settled_due, cl.opened_by, cl.corrects"
+                            + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            false, null, rs.getString(10));
+                    from = rs.getString(6);
+                }
+            }
+            String to = personName(c, sheet, toId);
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
+                throw new ConflictResponse("A " + current.status() + " claim cannot be moved to another person");
+            }
+            if (toId == current.personId()) {
+                throw new BadRequestResponse("The claim is already this person's");
+            }
+            // a correction names a settled claim of its own person: it cannot move away from it
+            if (current.correction()) {
+                throw new BadRequestResponse("A correction cannot be moved to another person");
+            }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
+            PersonController.refuseIfRetired(c, sheet, toId, LocalDate.parse(current.date()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                            + " list_seq = NEXT VALUE FOR claim_list_seq"
+                            + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim's status was changed meanwhile");
+                }
+            }
+            Claim claim = new Claim(id, toId, current.amount(), current.date(), current.note(), current.status(),
+                    current.number(), current.settledDue(), current.openedBy(), false, null, current.corrects());
+            List<String> fields = new ArrayList<>(List.of(
+                    "person=" + to, "amount=" + claim.amount(), "date=" + claim.date()));
+            if (claim.number() != null) {
+                fields.add("number=" + claim.number());
+            }
+            fields.add("from=" + from);
+            fields.add("to=" + to);
+            Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(claim);
+        });
+    }
+
     /**
      * The next number for a claim opened now and dated on a date. While the sheet's period numbering
      * is on (set, and the sheet's today on or after it) it is the next of the claim's period
@@ -482,7 +566,7 @@ public final class ClaimController {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects"
-                        + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
