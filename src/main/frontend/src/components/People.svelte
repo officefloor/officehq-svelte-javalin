@@ -367,6 +367,8 @@
   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
   function claimSaved(claim: Claim): void {
     noteTags(claim);
+    // a claim saved on the row is the next action on it: the row's old error goes
+    delete rowErrors[claim.personId];
     const person = people.find((p) => p.id === claim.personId);
     if (!person) return;
     const at = person.claims.findIndex((c) => c.id === claim.id);
@@ -449,6 +451,25 @@
           : 'The person could not be retired.';
     } finally {
       retiring = null;
+    }
+  }
+
+  let moving = $state<number | null>(null);
+
+  /** Swap the person with the one above or below; the list comes back in its new order. */
+  async function movePerson(person: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    moving = person.id;
+    try {
+      people = await postJson<Person[]>(`${base}/${person.id}/move`, { direction });
+    } catch {
+      rowErrors[person.id] = direction === 'up'
+        ? 'The person at the top cannot move up.'
+        : 'The person at the bottom cannot move down.';
+    } finally {
+      moving = null;
     }
   }
 
@@ -713,6 +734,7 @@
 
   function selectPerson(id: number, selected: boolean): void {
     bulkGradeError = '';
+    delete rowErrors[id];
     if (selected) selectedPeople[id] = true;
     else delete selectedPeople[id];
   }
@@ -1246,6 +1268,8 @@
         <li data-testid="person-row-{person.id}">
           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
+          <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
+          <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>

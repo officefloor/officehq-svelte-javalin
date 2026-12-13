@@ -389,7 +389,7 @@ public final class PeriodController {
         Map<Long, LocalDate> retiredFrom = PersonController.retiredBySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

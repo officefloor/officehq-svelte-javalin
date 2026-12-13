@@ -886,12 +886,13 @@ public final class ClaimController {
         ctx.json(new BulkSettleResult(ordered.size(), 0));
     }
 
-    /** The selected claims of this sheet in list order (people as added, each newest first); other ids are dropped. */
+    /** The selected claims of this sheet in list order (people by their position, each newest first); other ids are dropped. */
     private static List<Long> listOrder(String sheet, List<Long> ids) throws SQLException {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+                        "SELECT cl.id FROM claim cl JOIN person p ON p.id = cl.person_id WHERE cl.sheet_id = ?"
+                                + " ORDER BY p.list_pos, p.id, cl.list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** The people on a sheet: listed in the order they were added, added and edited through a form. */
+/** The people on a sheet: listed by their position (new people at the end), added and edited through a form. */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -108,13 +108,15 @@ public final class PersonController {
         requireUniqueContact(c, sheet, form.contact(), null);
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, terms, added_on, contact) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, terms, added_on, contact, list_pos) VALUES (?, ?, ?, ?, ?,"
+                        + " (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, form.name());
             ps.setObject(3, form.terms());
             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
             ps.setString(5, form.contact());
+            ps.setString(6, sheet);
             executeUnique(ps);
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -748,6 +750,69 @@ public final class PersonController {
         });
     }
 
+    /** The move form: the direction to move the person in the list, "up" or "down". */
+    public record MoveForm(String direction) {
+    }
+
+    /**
+     * Swap the person with the one above ("up") or below ("down") them in the list. Refused (422) for
+     * the top person moving up or the bottom person moving down, (400) for any other direction.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        MoveForm form = ctx.bodyAsClass(MoveForm.class);
+        String direction = form == null || form.direction() == null ? "" : form.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("Move up or down");
+        }
+        boolean up = direction.equals("up");
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            List<long[]> order = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, list_pos FROM person WHERE sheet_id = ? ORDER BY list_pos, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        order.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                    }
+                }
+            }
+            int at = -1;
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i)[0] == id) {
+                    at = i;
+                }
+            }
+            if (at < 0) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            int to = up ? at - 1 : at + 1;
+            if (to < 0 || to >= order.size()) {
+                throw new HttpResponseException(HttpStatus.UNPROCESSABLE_CONTENT.getCode(),
+                        up ? "The top person cannot move up" : "The bottom person cannot move down");
+            }
+            // positions are swapped as numbers 1..n, so ties or gaps left by others never stall a move
+            for (int i = 0; i < order.size(); i++) {
+                long pos = i == at ? to + 1 : i == to ? at + 1 : i + 1;
+                if (order.get(i)[1] != pos) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET list_pos = ? WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, pos);
+                        ps.setLong(2, order.get(i)[0]);
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                }
+            }
+            Person moved = person(c, sheet, id);
+            Audit.change("PERSON_MOVED", sheet, user, "name=" + moved.name(), "position=" + (to + 1));
+            ctx.json(people(c, sheet));
+        });
+    }
+
     /** The hold form: the hold's from-date (blank: the sheet's today) and to-date (blank: open ended). */
     public record HoldForm(String from, String to) {
     }
@@ -1030,7 +1095,7 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
-                        + " FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        + " FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -96,8 +96,11 @@ public final class PersonTransfer {
                     + " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)", id, sheet);
 
             // carried: the person, their grades and aliases
+            // the person goes to the end of the receiving sheet's list
             execute(c, "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL,"
-                    + " statement_date = NULL, version = version + 1 WHERE sheet_id = ? AND id = ?", to, sheet, id);
+                    + " statement_date = NULL, version = version + 1,"
+                    + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
+                    + " WHERE sheet_id = ? AND id = ?", to, to, sheet, id);
             for (String table : List.of("person_grade", "grade_history", "person_alias")) {
                 execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
             }
