@@ -1,0 +1,64 @@
+{
+  "checkpoint": 179,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp179_flags",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7445f7fe489592027c524d753a66a359c459142",
+  "reset_sha": "",
+  "preagent_sha": "dff2a14a769921cc0702a7a74fec3597a596c1c3",
+  "prev_sha": "dff2a14a769921cc0702a7a74fec3597a596c1c3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4263805999999999,
+    "input_tokens": 70,
+    "output_tokens": 14843,
+    "cache_read_tokens": 2150163,
+    "cache_creation_tokens": 87401,
+    "num_turns": 36,
+    "duration_ms": 323241,
+    "duration_api_ms": 181228,
+    "model": "claude-opus-5-5",
+    "session_id": "9031391c-cc10-4e95-a661-1871d4de2298",
+    "stop_reason": "success",
+    "result_text": "I've built the flag feature. Three of the four e2e tests pass, including the main \"flags\" test. \"flags scenario 3\" still fails, at a step that doesn't involve flags (the failing assertion is at `e2e/specs/acceptance.spec.ts:1107`).\n\n**What I changed**\n- **Stored data:** `V102__person_flag.sql` adds `flag_reason` and `flag_until` to `person`.\n- **Server:**\n  - New endpoint `POST /api/sheets/{id}/people/{personId}/flag` (`PersonController.flag`). Anyone who isn't a steward is refused (delegated stewards count), and so is a blank reason or a bad date. A refusal writes nothing. When it goes through, it writes `PERSON_FLAGGED name=\u2026 reason=\u2026 until=\u2026`. A blank until date means the sheet's today.\n  - Each person now carries `flag`: the reason while the sheet's today is on or before the until date, and nothing after that.\n  - The steward-only rule for opening a flagged person's claims is checked in one place, `ClaimController.changeStatus`. Opening one claim, the bulk open button and a paste all go through it. A refused paste is refused as a whole, which matches the test.\n- **Front end:** each person row has reason and until inputs, a Flag button, and `person-flag-shown`. That element is always there and empty when no flag is in force. Errors appear in the row's `person-error`.\n\n**Why scenario 3 fails:** in the as-of view (as of 2026-04-02), Ben's due-total shows \"n/a\" instead of \"0.00\". It's the app's existing as-of history, not the flag code:\n- Ben's own grade-A rate on the sheet has ended by 04-02, so his due falls back to the rate on the parent sheet.\n- The test never sets a today on the parent sheet, so the parent runs on the real date (2026-12-13), and its rates are recorded in the history under that date.\n- So in a view as of 04-02, the parent has no rates yet, and the due can't be worked out. The expected \"0.00\" would only come out if the real date were on or before 2026-04-02, so the result depends on the real clock.\n\nI can't confirm it fails without my change, because there's no clean copy of the app here and no git history. I left it alone because fixing it would change how the as-of view reads a parent sheet's rates, which is outside this change. Tell me if you want me to look into it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4263805999999999,
+        "num_turns": 36,
+        "duration_ms": 323241,
+        "duration_api_ms": 181228,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp179.agent.jsonl",
+  "agent_diff_file": "cp179.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
