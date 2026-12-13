@@ -44,7 +44,7 @@ public final class QuickAddController {
                 boolean created = person == null;
                 // The claim's period is the one its due-by would fall in: a new person is of grade A.
                 PeriodController.refuseIfClosed(c, sheet, created
-                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", f.date()))
+                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", SheetController.today(c, sheet)))
                         : ClaimController.dueByFor(c, sheet, ((Number) person.get("id")).longValue(), f.date()));
                 if (!created) {
                     PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());

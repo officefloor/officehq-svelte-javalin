@@ -129,8 +129,8 @@ public final class ClaimController {
     /** As {@link #insert(Connection, String, String, long, String, Fields, String)}, with the claim's tags (normalised, see {@link #tags(Map)}; null: none). */
     static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
             Fields f, String ref, String tags) throws SQLException {
-        // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on that date.
-        int terms = PersonController.claimTerms(c, sheet, personId, f.date);
+        // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on the day it is created (the sheet's today).
+        int terms = PersonController.claimTerms(c, sheet, personId);
         LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1154,11 +1154,11 @@ public final class ClaimController {
     /**
      * The due-by a claim of the person dated {@code date} is fixed with when it is created: 
      * the terms-th business day after it, the terms being the person's own, else their grade's, else
-     * the sheet's, in force on that date. Business days skip every Saturday, Sunday and holiday of
+     * the sheet's, in force on the day it is created (the sheet's today). Business days skip every Saturday, Sunday and holiday of
      * the sheet (as the holidays stand now). The claim belongs to the period this falls in.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.addBusinessDays(c, sheet, date, PersonController.claimTerms(c, sheet, personId, date));
+        return HolidayController.addBusinessDays(c, sheet, date, PersonController.claimTerms(c, sheet, personId));
     }
 
     /**
@@ -1984,7 +1984,7 @@ public final class ClaimController {
      * in a closed period) by a user whose role may open a claim: the claim keeps the rest of its amount
      * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount (more
      * than 0.00 and less than the claim's), the same date and note, the next number, opened by the
-     * user, its due-by fixed now from the terms in force on the date and split from the original's
+     * user, its due-by fixed now from the terms in force on the sheet's today and split from the original's
      * number, lists as the person's newest claim. Writes CLAIM_SPLIT, CLAIM_OPENED and the rollup.
      * Answers both claims ({@code original}, {@code split}).
      */
@@ -2057,7 +2057,7 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
-            int terms = PersonController.claimTerms(c, sheet, personId, f.date);
+            int terms = PersonController.claimTerms(c, sheet, personId);
             LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
             String newNumber = nextNumber(c, sheet, dueBy);
             long newId;

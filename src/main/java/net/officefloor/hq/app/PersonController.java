@@ -2777,12 +2777,14 @@ public final class PersonController {
     }
 
     /**
-     * The terms a claim of the person dated on the date is due by: the person's own, else those of
-     * their grade in force on the date, else the sheet's.
+     * The terms a claim of the person created now is due by: those in force on the day it is created
+     * (the sheet's today) — the person's own, else those of the grade they have that day, else the
+     * sheet's, each looked up on that day.
      */
-    static int claimTerms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = termsOn(c, personId, date);
-        return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, date), date);
+    static int claimTerms(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Integer own = termsOn(c, personId, today);
+        return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, today), today);
     }
 
     /** The person's grade in force on the date. */
