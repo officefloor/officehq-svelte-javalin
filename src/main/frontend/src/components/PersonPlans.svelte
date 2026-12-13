@@ -1,11 +1,12 @@
 <script lang="ts" module>
   /**
    * A plan: an amount from its start every `every` days, or instead monthly on day `day` of the month,
-   * up to its end; `generated` claims made so far. Exactly one of `every` and `day` is set.
+   * up to its end; `generated` claims made so far; `nextDates` the first five plan dates after the
+   * sheet's today and on or before the end, comma and space separated. Exactly one of `every` and `day` is set.
    */
   export type Plan = {
     id: number; personId: number; amount: string; start: string;
-    every: number | null; day: number | null; end: string; generated: number;
+    every: number | null; day: number | null; end: string; generated: number; nextDates: string;
   };
 </script>
 
@@ -61,7 +62,8 @@
       <li data-testid="plan-row-{plan.id}">
         <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start}
         {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
-        made <strong data-testid="plan-generated">{plan.generated}</strong>
+        made <strong data-testid="plan-generated">{plan.generated}</strong>;
+        next <span data-testid="plan-next-dates">{plan.nextDates}</span>
       </li>
     {/each}
   </ul>
