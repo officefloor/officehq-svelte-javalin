@@ -2,6 +2,8 @@ package net.officefloor.hq.app;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import javax.sql.DataSource;
 
 /**
@@ -18,6 +20,32 @@ public final class Database {
 
     public static DataSource dataSource() {
         return DATA_SOURCE;
+    }
+
+    /** Work done on one connection inside a transaction. */
+    @FunctionalInterface
+    public interface Work {
+        void run(Connection c) throws SQLException;
+    }
+
+    /**
+     * Run a change in one transaction: it commits only when {@code work} returns normally, so a
+     * change refused part-way (any exception, including a failed audit write) writes nothing.
+     * Write the change's audit record as the last step of {@code work}.
+     */
+    public static void inTransaction(Work work) throws SQLException {
+        try (Connection c = DATA_SOURCE.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                work.run(c);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
     }
 
     private static HikariDataSource create() {

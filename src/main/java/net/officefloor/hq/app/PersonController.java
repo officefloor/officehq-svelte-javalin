@@ -41,7 +41,7 @@ public final class PersonController {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         PersonForm form = validate(ctx.bodyAsClass(PersonForm.class));
-        try (Connection c = Database.dataSource().getConnection()) {
+        Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             requireUniqueName(c, sheet, form.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
@@ -51,20 +51,23 @@ public final class PersonController {
                 ps.setString(2, form.name());
                 ps.setString(3, form.grade());
                 executeUnique(ps);
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), form.name(), form.grade(), List.of()));
+                    id = keys.getLong(1);
                 }
+                Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
+                ctx.status(201).json(new Person(id, form.name(), form.grade(), List.of()));
             }
-        }
+        });
     }
 
     public static void update(Context ctx) throws SQLException {
-        SessionController.user(ctx);
+        String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         PersonForm form = validate(ctx.bodyAsClass(PersonForm.class));
-        try (Connection c = Database.dataSource().getConnection()) {
+        Database.inTransaction(c -> {
             requireUniqueName(c, sheet, form.name(), id);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
@@ -75,10 +78,11 @@ public final class PersonController {
                 if (executeUnique(ps) == 0) {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
+                Audit.change("PERSON_EDITED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
                 ctx.json(new Person(id, form.name(), form.grade(),
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of())));
             }
-        }
+        });
     }
 
     private static PersonForm validate(PersonForm form) {

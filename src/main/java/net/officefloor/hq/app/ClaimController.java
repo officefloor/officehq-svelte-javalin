@@ -41,9 +41,9 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         ClaimForm form = ctx.bodyAsClass(ClaimForm.class);
-        try (Connection c = Database.dataSource().getConnection()) {
+        Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            requirePerson(c, sheet, personId);
+            String person = personName(c, sheet, personId);
             Valid v = validate(form, SheetController.today(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -54,12 +54,16 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(v.date()));
                 ps.setString(5, v.note());
                 ps.executeUpdate();
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(claim(keys.getLong(1), personId, v));
+                    id = keys.getLong(1);
                 }
+                Claim claim = claim(id, personId, v);
+                audit("CLAIM_ADDED", sheet, user, person, claim);
+                ctx.status(201).json(claim);
             }
-        }
+        });
     }
 
     public static void update(Context ctx) throws SQLException {
@@ -67,12 +71,14 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("claimId", Long.class).get();
         ClaimForm form = ctx.bodyAsClass(ClaimForm.class);
-        try (Connection c = Database.dataSource().getConnection()) {
+        Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             Valid v = validate(form, SheetController.today(c, sheet));
             long personId;
+            String person;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT cl.person_id, p.name FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -80,6 +86,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("No such claim on this sheet");
                     }
                     personId = rs.getLong(1);
+                    person = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -91,8 +98,15 @@ public final class ClaimController {
                 ps.setString(5, sheet);
                 ps.executeUpdate();
             }
-            ctx.json(claim(id, personId, v));
-        }
+            Claim claim = claim(id, personId, v);
+            audit("CLAIM_EDITED", sheet, user, person, claim);
+            ctx.json(claim);
+        });
+    }
+
+    /** A claim change's audit record: the amount and date exactly as the screen shows them. */
+    private static void audit(String event, String sheet, String user, String person, Claim claim) {
+        Audit.change(event, sheet, user, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
     }
 
     /** Every claim on the sheet, grouped by person, newest first. */
@@ -139,14 +153,16 @@ public final class ClaimController {
         return new Valid(new BigDecimal(amount).setScale(2), date, note);
     }
 
-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+    /** The name of a person on the sheet, or 404 when there is no such person. */
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
+                return rs.getString(1);
             }
         }
     }
