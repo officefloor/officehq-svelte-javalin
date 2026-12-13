@@ -47,6 +47,14 @@ final class AsOf {
     /** The request header carrying the screen's as-of date (yyyy-MM-dd); absent or blank for none. */
     static final String HEADER = "X-AsOf";
 
+    /**
+     * The request header carrying the screen's preview date (yyyy-MM-dd); absent or blank for none.
+     * A read sent with one is served from the sheet's current records with the preview date as its
+     * today (see {@link #read}); a change sent with one goes through as ever, on the sheet's real
+     * today. An as-of date, when the screen has one too, wins.
+     */
+    static final String PREVIEW_HEADER = "X-Preview";
+
     /** Tables that are not the sheet's own rows: the migrations' log and the histories themselves. */
     private static final Set<String> NOT_SHEET_ROWS =
             Set.of("FLYWAY_SCHEMA_HISTORY", "ROW_HISTORY", "CLAIM_HISTORY", "PERSON_HISTORY", "SHEET_HISTORY");
@@ -75,6 +83,19 @@ final class AsOf {
         }
     }
 
+    /** The preview date the request was sent with; null when none, or when it has an as-of date. */
+    static LocalDate previewed(Context ctx) {
+        String value = ctx.header(PREVIEW_HEADER);
+        if (value == null || value.isBlank() || requested(ctx) != null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim(), ISO_DATE);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The preview date must be a date as yyyy-mm-dd");
+        }
+    }
+
     /** POSTs that change nothing: loading a sheet. */
     private static final Set<String> PASSES = Set.of("load");
 
@@ -92,17 +113,23 @@ final class AsOf {
                 Map.of("reason", "AS_OF"));
     }
 
-    /** Wraps a read: sent with an as-of date, it is served from the sheet as it stood then. */
+    /** Wraps a read: sent with an as-of date, it is served from the sheet as it stood then; sent with
+     *  a preview date, from the sheet's current records with that date as its today. */
     static Handler read(Handler handler) {
         return ctx -> {
             LocalDate date = requested(ctx);
-            if (date == null) {
+            LocalDate preview = previewed(ctx);
+            if (date == null && preview == null) {
                 handler.handle(ctx);
                 return;
             }
             String sheet = ctx.pathParam("id").trim();
             synchronized (LOCK) {
-                rebuild(sheet, date);
+                if (date != null) {
+                    rebuild(sheet, date);
+                } else {
+                    rebuildPreview(sheet, preview);
+                }
                 Database.readAsOf(true);
                 try {
                     handler.handle(ctx);
@@ -153,6 +180,34 @@ final class AsOf {
         } catch (SQLException e) {
             throw new IllegalStateException("Could not record the sheet's history", e);
         }
+    }
+
+    /** Reads from the sheet as it stands now, with the preview date as its today. */
+    static <T> T preview(String sheet, LocalDate date, Read<T> read) throws SQLException {
+        synchronized (LOCK) {
+            rebuildPreview(sheet, date);
+            try (Connection c = Database.asOfCopy().getConnection()) {
+                return read.read(c);
+            }
+        }
+    }
+
+    /** Reads `sheet` as the request's screen shows it: as of its as-of date, as of now with its
+     *  preview date for today, or (with neither) from the live connection {@code live}. */
+    static <T> T view(Context ctx, Connection live, String sheet, Read<T> read) throws SQLException {
+        LocalDate asOf = requested(ctx);
+        if (asOf != null) {
+            return read(sheet, asOf, read);
+        }
+        LocalDate preview = previewed(ctx);
+        return preview == null ? read.read(live) : preview(sheet, preview, read);
+    }
+
+    /** Reads `sheet` as of now with the request's preview date for its today, or (with none) from
+     *  the live connection {@code live}; an as-of date is not looked at. */
+    static <T> T previewing(Context ctx, Connection live, String sheet, Read<T> read) throws SQLException {
+        LocalDate preview = previewed(ctx);
+        return preview == null ? read.read(live) : preview(sheet, preview, read);
     }
 
     // ---- the history ----
@@ -279,6 +334,39 @@ final class AsOf {
             }
         }
         loaded = null;
+        fill(all, rows, sheet, date);
+        loaded = key;
+    }
+
+    /** Makes the copy hold the sheet's current records (and nothing else), with {@code date} as its
+     *  today. Read from the store itself, so it is never behind what the store holds. */
+    private static void rebuildPreview(String sheet, LocalDate date) throws SQLException {
+        List<Table> all;
+        Map<String, List<List<String>>> rows = new LinkedHashMap<>();
+        try (Connection store = Database.store().getConnection()) {
+            all = tables(store);
+            for (Table t : all) {
+                try (PreparedStatement ps = store.prepareStatement(select(t))) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            List<String> values = new ArrayList<>();
+                            for (int i = 1; i <= t.columns().size(); i++) {
+                                values.add(rs.getString(i));
+                            }
+                            rows.computeIfAbsent(t.name(), k -> new ArrayList<>()).add(values);
+                        }
+                    }
+                }
+            }
+        }
+        loaded = null;
+        fill(all, rows, sheet, date);
+    }
+
+    /** Replaces what the copy holds by {@code rows} of the sheet, with {@code date} as its today. */
+    private static void fill(List<Table> all, Map<String, List<List<String>>> rows, String sheet, LocalDate date)
+            throws SQLException {
         try (Connection copy = Database.asOfCopy().getConnection()) {
             try (Statement st = copy.createStatement()) {
                 st.execute("SET REFERENTIAL_INTEGRITY FALSE");
@@ -329,7 +417,6 @@ final class AsOf {
                 }
             }
         }
-        loaded = key;
     }
 
     private static String insert(Table t) {

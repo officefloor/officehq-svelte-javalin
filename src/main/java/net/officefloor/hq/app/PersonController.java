@@ -691,6 +691,16 @@ public final class PersonController {
     /** The person's statement taken now, from the claims and figures the store holds. */
     private static Stated statedNow(Connection c, String sheet, long personId, LocalDate today) throws SQLException {
         List<Dated> grades = gradesOf(c, personId);
+        Map<Long, List<long[]>> shares = Rollup.shares(c, sheet);
+        java.util.Set<Long> onSheet = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    onSheet.add(rs.getLong(1));
+                }
+            }
+        }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean anyFixed = false;
         int counted = 0;
@@ -734,7 +744,53 @@ public final class PersonController {
                                     rs.getDate(8).toLocalDate(), late);
                     bound.put(id, shown);
                     if (shown != null) {
-                        total = total.add(shown);
+                        // A shared claim's holders each take their part of its due; the person keeps the rest.
+                        BigDecimal own = shown;
+                        for (long[] h : shares.getOrDefault(id, List.of())) {
+                            if (onSheet.contains(h[0])) {
+                                own = own.subtract(Rollup.part(shown, BigDecimal.valueOf(h[1], 2)));
+                            }
+                        }
+                        total = total.add(own);
+                    }
+                }
+            }
+        }
+        // The person's part of the other people's claims they hold a share of, as the due-total shows it.
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.id, cl.amount, cl.claim_date, cl.status, cl.due, cl.stated, cl.stated_due, "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + Rollup.COUNTS + ", cl.waived, cl.person_id FROM claim cl "
+                        + "JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.sheet_id = ? AND cl.person_id <> ? AND cl.id IN (SELECT claim_id FROM claim_share WHERE person_id = ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (!rs.getBoolean(10)) {
+                        continue;
+                    }
+                    long id = rs.getLong(1);
+                    BigDecimal due = rs.getBigDecimal(5);
+                    boolean stated = rs.getBoolean(6);
+                    String grade = gradeOn(gradesOf(c, rs.getLong(12)), rs.getDate(3).toLocalDate());
+                    BigDecimal figure = due != null ? due
+                            : stated ? rs.getBigDecimal(7)
+                            : ClaimController.liveDue(c, sheet, grade, rs.getBigDecimal(2),
+                                    rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), id);
+                    BigDecimal shown = due != null ? due
+                            : stated ? figure
+                            : ClaimController.dueOf(figure, rs.getBigDecimal(2), ClaimController.lateStatus(rs.getString(4), rs.getBoolean(11)), rs.getDate(3).toLocalDate(),
+                                    late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
+                                    rs.getDate(8).toLocalDate(), late);
+                    if (shown == null) {
+                        continue;
+                    }
+                    for (long[] h : shares.getOrDefault(id, List.of())) {
+                        if (h[0] == personId) {
+                            total = total.add(Rollup.part(shown, BigDecimal.valueOf(h[1], 2)));
+                            anyFixed = true;
+                        }
                     }
                 }
             }

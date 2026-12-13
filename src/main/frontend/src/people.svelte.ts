@@ -1,7 +1,7 @@
 // The people on the active sheet, in list order (their positions; a new person goes at the end). Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
 import { claims, loadClaims, isDeferred, noteTags, type Claim } from './claims.svelte';
-import { session } from './session.svelte';
+import { session, figureDay } from './session.svelte';
 import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -71,7 +71,8 @@ export type Retirement = { from: string; to: string };
 /** Whether the person has reached their retirement date: the sheet's today on or after it. Their
  *  OPEN and PENDING claims (unless bound by a statement) then count in no live total. */
 export function retiredNow(person: Person): boolean {
-  return person.retiredFrom !== null && !!session.today && person.retiredFrom <= session.today;
+  const day = figureDay();
+  return person.retiredFrom !== null && !!day && person.retiredFrom <= day;
 }
 
 /** The person's grade in force on `date` (yyyy-mm-dd): the one recorded with the latest from-date
@@ -86,8 +87,13 @@ export function gradeOn(person: Person, date: string): Grade | undefined {
   return found?.grade;
 }
 
-/** The person's grade in force on the sheet's today. */
+/** The person's grade in force on the sheet's today (the preview date while one is set), as figures show it. */
 export function gradeOf(person: Person): Grade | undefined {
+  return gradeOn(person, figureDay());
+}
+
+/** The person's grade in force on the sheet's real today, preview or not: the one a change starts from. */
+export function gradeNow(person: Person): Grade | undefined {
   return gradeOn(person, session.today);
 }
 
@@ -247,7 +253,7 @@ const ACTIVE_DAYS = 30;
 /** Whether the person is active: they have an OPEN or PENDING claim that counts (see liveClaims)
  *  dated within the ACTIVE_DAYS days up to and including the sheet's today. */
 export function isActive(person: Person, list: Claim[]): boolean {
-  const today = session.today;
+  const today = figureDay();
   if (!today) return false;
   const from = new Date(Date.parse(`${today}T00:00:00Z`) - (ACTIVE_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
   return liveClaims(person, list).some((c) => (c.status === 'OPEN' || c.status === 'PENDING')

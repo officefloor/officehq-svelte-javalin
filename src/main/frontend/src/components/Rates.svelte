@@ -1,13 +1,13 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { session } from '../session.svelte';
+  import { session, figureDay } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
   import { rateOf, rateOn, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
 
   /** The months (yyyy-mm) of the sheet's today's calendar year. */
   const months = $derived.by(() => {
-    const year = session.today.slice(0, 4);
+    const year = figureDay().slice(0, 4);
     return year ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`) : [];
   });
 
@@ -169,14 +169,14 @@
     </tbody>
   </table>
 
-  <p>In force on {session.today}:
+  <p>In force on {figureDay()}:
     {#each GRADES as g (g)}
       <span>Grade {g}: <strong data-testid="rate-current-{g}">{fig(rateOf(g) ?? NA)}</strong></span>{' '}
     {/each}
   </p>
 
   <table data-testid="rate-calendar">
-    <caption>Rate on the first day of each month of {session.today.slice(0, 4)}</caption>
+    <caption>Rate on the first day of each month of {figureDay().slice(0, 4)}</caption>
     <thead><tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr></thead>
     <tbody>
       {#each GRADES as g (g)}

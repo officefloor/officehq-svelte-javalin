@@ -24,7 +24,7 @@ public final class SnapshotController {
      * GET /api/sheets/{id}/snapshot-compare?from=yyyy-mm-dd&amp;to=yyyy-mm-dd — one line per person in
      * list order, "name then now": {@code then} is the due-total of the (latest) SNAPSHOT kept for the
      * from-date, empty when there is none; {@code now} likewise for the to-date, or the person's
-     * due-total now when the to-date is blank. Each line is trimmed.
+     * due-total now when the to-date is blank (with a preview date, as it would be on that date). Each line is trimmed.
      */
     public static void compare(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -37,7 +37,7 @@ public final class SnapshotController {
         try (Connection c = Database.dataSource().getConnection()) {
             Map<Long, String> thenDue = on(c, sheet, from);
             Map<Long, String> nowDue = to == null ? null : on(c, sheet, to);
-            for (Rollup.PersonDue p : Rollup.personDues(c, sheet)) {
+            for (Rollup.PersonDue p : AsOf.previewing(ctx, c, sheet, x -> Rollup.personDues(x, sheet))) {
                 String then = thenDue.getOrDefault(p.id(), "");
                 String now = nowDue == null ? show(p.due()) : nowDue.getOrDefault(p.id(), "");
                 lines.add((p.name() + " " + then + " " + now).trim());

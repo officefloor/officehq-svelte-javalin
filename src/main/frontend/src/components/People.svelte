@@ -5,7 +5,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, gradeNow, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid } from '../claims.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -474,7 +474,7 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = gradeOf(p) ?? 'A';
+    grade = gradeNow(p) ?? 'A';
     gradeFrom = '';
     termsFrom = '';
     terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
@@ -526,7 +526,7 @@
         // Show what is stored now; the editor stays on the version it loaded, so saving again
         // needs the editor opened again.
         name = e.current.name;
-        grade = gradeOf(e.current) ?? 'A';
+        grade = gradeNow(e.current) ?? 'A';
         terms = e.current.terms === null ? '' : String(e.current.terms);
         contact = e.current.contact ?? '';
         tags = (e.current.tags ?? []).join(', ');

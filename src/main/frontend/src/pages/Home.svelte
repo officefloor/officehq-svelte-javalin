@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, setPreview } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
@@ -17,6 +17,8 @@
   let todayInput = $state('');
   let asOfInput = $state('');
   let asOfError = $state('');
+  let previewInput = $state('');
+  let previewError = $state('');
   let cloneInput = $state('');
   // The locale chosen in the select, saved for the signed-in user with its button.
   let localeInput = $state<Locale>(locale.current);
@@ -34,7 +36,7 @@
     clonedTo = '';
   });
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
-  const pending = { locale: false, signIn: false, sheet: false, today: false, archive: false, clone: false, asOf: false };
+  const pending = { locale: false, signIn: false, sheet: false, today: false, archive: false, clone: false, asOf: false, preview: false };
 
   async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
     event.preventDefault();
@@ -130,6 +132,34 @@
     }
   }
 
+  async function submitPreview(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    previewError = '';
+    const date = previewInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      previewError = 'Type the preview date as yyyy-mm-dd.';
+      return;
+    }
+    try {
+      await setPreview(date);
+    } catch {
+      previewError = 'Could not preview the sheet on that date.';
+    }
+  }
+
+  async function clearPreview(): Promise<void> {
+    if (pending.preview) return;
+    pending.preview = true;
+    previewError = '';
+    try {
+      await setPreview('');
+    } catch {
+      previewError = 'Could not show the sheet on its own today.';
+    } finally {
+      pending.preview = false;
+    }
+  }
+
   async function submitClone(): Promise<void> {
     if (pending.clone) return;
     pending.clone = true;
@@ -198,6 +228,14 @@
       <button type="submit" data-testid="asof-set">Set as-of</button>
       <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
       {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
+    </form>
+    <!-- Every figure on this screen as if the sheet's today were the preview date; changes still use the real today. -->
+    <form data-testid="preview-form" onsubmit={(e) => once('preview', e, () => submitPreview(e))}>
+      Preview: <strong data-testid="sheet-preview">{session.preview}</strong>
+      <label>Preview as if today were <input data-testid="preview-date" placeholder="yyyy-mm-dd" bind:value={previewInput} oninput={() => (previewError = '')} /></label>
+      <button type="submit" data-testid="preview-set">Set preview</button>
+      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
+      {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
     </form>
     <p>Parent sheet: <strong data-testid="sheet-parent">{settings.parent}</strong></p>
     <Consolidated />

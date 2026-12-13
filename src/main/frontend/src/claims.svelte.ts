@@ -1,7 +1,7 @@
 // The claims on the active sheet, newest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { SvelteSet } from 'svelte/reactivity';
-import { session } from './session.svelte';
+import { session, figureDay } from './session.svelte';
 import { loadVoidReasons } from './voidReasons.svelte';
 import { hundredths, showHundredths } from './rates.svelte';
 
@@ -206,7 +206,7 @@ export async function settlePartClaim(id: number, amount: string): Promise<Claim
  *  today reaches that date it counts in no total, is not overdue, cannot be settled and is left unbound
  *  by a statement; from that day on it is an OPEN claim like any other. */
 export function isDeferred(c: Claim): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && c.deferredUntil > session.today;
+  return c.status === 'OPEN' && c.deferredUntil !== null && c.deferredUntil > figureDay();
 }
 
 /** Defers an OPEN claim to `until` (yyyy-mm-dd), a date after the sheet's today; the store refuses a

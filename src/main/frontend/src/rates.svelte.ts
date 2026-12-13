@@ -1,6 +1,6 @@
 // The rates of each grade on the active sheet, and the dues they give. Shared reactive state.
 import { getJson, postJson } from './api/http';
-import { session } from './session.svelte';
+import { session, figureDay } from './session.svelte';
 import { gradeOn, gradeOf, people, liveClaims, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
@@ -122,7 +122,7 @@ function inForce(list: Rate[], grade: Grade, date: string, claim?: number): stri
 
 /** The rate of `grade` in force on the sheet's today, or undefined when none applies. */
 export function rateOf(grade: Grade | undefined): string | undefined {
-  return rateOn(grade, session.today);
+  return rateOn(grade, figureDay());
 }
 
 /** A two-decimal value (possibly negative) as a whole number of hundredths. */
@@ -167,7 +167,7 @@ function roundDate(c: Claim): string {
 function roundsHalfUp(c: Claim): boolean {
   const mode = roundingOn(roundDate(c));
   if (mode !== '') return mode === 'half-up';
-  return roundDate(c) < (settings.policyDate || session.today);
+  return roundDate(c) < (settings.policyDate || figureDay());
 }
 
 /** A claim's figure: the due fixed when it was settled, otherwise the due (late charge and floor
@@ -199,7 +199,7 @@ function addDays(date: string, days: number): string {
  *  (the sheet's today it went to REVIEW) plus the SLA days is before the sheet's today. */
 export function isReviewLate(c: Claim): boolean {
   if (c.status !== 'REVIEW' || settings.reviewSla === '' || !c.reviewOn) return false;
-  return addDays(c.reviewOn, Number(settings.reviewSla)) < session.today;
+  return addDays(c.reviewOn, Number(settings.reviewSla)) < figureDay();
 }
 
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
@@ -210,7 +210,7 @@ export function isReviewLate(c: Claim): boolean {
 function lateCents(c: Claim, person: Person, figure: bigint): bigint {
   if (c.waived || !isOverdue(c, person) || figure <= 0n) return 0n;
   const from = lateFrom(c, person);
-  const periods = Math.floor(daysBetween(from, session.today) / 30);
+  const periods = Math.floor(daysBetween(from, figureDay()) / 30);
   let cents = 0n;
   for (let k = 1; k <= periods; k++) {
     // Compounding: each boundary charges on the figure plus the charges of the boundaries before it.
@@ -265,7 +265,7 @@ function personSumCents(list: Claim[], person: Person): bigint | null {
   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.
   const bound = (c: Claim) => c.stated;
   const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
-    || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= session.today) && figureCents(c, person) !== null);
+    || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= figureDay()) && figureCents(c, person) !== null);
   const held = heldParts(person);
   if (rateOf(today) === undefined && !counting.some(keeps) && held.length === 0) return null;
   let cents = 0n;
@@ -330,7 +330,7 @@ export function lateFrom(c: Claim, person: Person): string {
 /** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by plus its grace
  *  (see lateFrom) is before the sheet's today. */
 export function isOverdue(c: Claim, person: Person): boolean {
-  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && lateFrom(c, person) < session.today;
+  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && lateFrom(c, person) < figureDay();
 }
 
 /** The overdue claims among `list` (the claims that count) and their dues added up (a due that is
@@ -354,7 +354,8 @@ export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60:
   for (const c of list) {
     if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
     const cents = claimDueCents(c, person) ?? 0n;
-    const age = session.today ? daysBetween(c.date, session.today) : 0;
+    const day = figureDay();
+    const age = day ? daysBetween(c.date, day) : 0;
     if (age <= 30) aged.upTo30 += cents;
     else if (age <= 60) aged.upTo60 += cents;
     else aged.over60 += cents;

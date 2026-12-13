@@ -5,14 +5,14 @@
   import { untrack } from 'svelte';
   import { isGradeRetired } from '../grades.svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims, loadClaims,
   } from '../claims.svelte';
   import { csvValue, downloadCsv } from '../csv';
-  import { session } from '../session.svelte';
+  import { session, figureDay } from '../session.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { personCutCents } from '../pools.svelte';
   import { settings, isViewer } from '../settings.svelte';
@@ -68,7 +68,7 @@
   // the sum rounded half to even to the cent.
   const BACKING_DAYS = 90;
   const backing = $derived.by(() => {
-    const today = session.today;
+    const today = figureDay();
     if (!today) return showHundredths(0n);
     const from = new Date(Date.parse(`${today}T00:00:00Z`) - (BACKING_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
     let scaled = 0n; // cents × 10000
@@ -360,7 +360,7 @@
     personError = '';
     patronError = '';
     rowError = null;
-    const g = inlineGrade || gradeOf(person);
+    const g = inlineGrade || gradeNow(person);
     if (!g) {
       personError = 'Choose a grade.';
       return;
@@ -1336,7 +1336,7 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-alias-add" onclick={nameAlias}>Add alias</button>
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
-    <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeOf(person) ?? '')}
+    <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeNow(person) ?? '')}
       onchange={(e) => { inlineGrade = e.currentTarget.value as Grade; personError = ''; }}>
       {#each GRADES as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
     </select>
@@ -1489,7 +1489,7 @@
             <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button></td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
-          <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > session.today ? 'yes' : 'no'}</span>
+          <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > figureDay() ? 'yes' : 'no'}</span>
             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
           <td><span data-testid="claim-proofs">{c.proofs}</span>
             {#each PROOF_KINDS as k (k)}

@@ -16,9 +16,19 @@ export function setAsOfHeader(date: string): void {
   asOfDate = date;
 }
 
+/** The preview date the screen shows its sheet at (yyyy-mm-dd), sent with every read; '' for none.
+ *  The store serves every read from the sheet's current records with that date as its today; a change
+ *  is not sent with it, so it goes through on the sheet's real today. */
+let previewDate = '';
+
+export function setPreviewHeader(date: string): void {
+  previewDate = date;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (asOfDate) headers.set('X-AsOf', asOfDate);
+  if (previewDate && (init?.method ?? 'GET') === 'GET') headers.set('X-Preview', previewDate);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);

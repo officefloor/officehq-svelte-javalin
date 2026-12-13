@@ -188,11 +188,11 @@ public final class SheetController {
      * null when n/a, and {@code overdue}); and
      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
      * Sent with an as-of date, every figure is as of that date: each sheet of the tree (its parent is not dated, as everywhere) as it stood at the end of
-     * that day, with that date as the sheet's today.
+     * that day, with that date as the sheet's today. Sent with a preview date instead, each sheet of
+     * the tree is read as it stands now with the preview date as its today.
      */
     public static void descendants(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
-        LocalDate asOf = AsOf.requested(ctx);
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
@@ -221,7 +221,7 @@ public final class SheetController {
                         }
                     }
                 }
-                Rollup.Totals t = asOf == null ? Rollup.totals(c, at) : AsOf.read(at, asOf, ac -> Rollup.totals(ac, at));
+                Rollup.Totals t = AsOf.view(ctx, c, at, ac -> Rollup.totals(ac, at));
                 if (at.equals(sheet)) {
                     Map<String, Object> own = new LinkedHashMap<>();
                     own.put("people", t.people());
@@ -232,7 +232,7 @@ public final class SheetController {
                 }
                 people += t.people();
                 due = due.add(t.dueTotal());
-                List<Rollup.PersonFigures> pf = asOf == null ? Rollup.personFigures(c, at) : AsOf.read(at, asOf, ac -> Rollup.personFigures(ac, at));
+                List<Rollup.PersonFigures> pf = AsOf.view(ctx, c, at, ac -> Rollup.personFigures(ac, at));
                 for (Rollup.PersonFigures f : pf) {
                     Map<String, Object> one = new LinkedHashMap<>();
                     one.put("keys", new ArrayList<>(f.keys()));
@@ -240,7 +240,7 @@ public final class SheetController {
                     one.put("overdue", f.overdue().setScale(2).toPlainString());
                     figures.add(one);
                 }
-                Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, at) : AsOf.read(at, asOf, ac -> Rollup.breakdown(ac, at));
+                Rollup.Breakdown b = AsOf.view(ctx, c, at, ac -> Rollup.breakdown(ac, at));
                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
                 overdue = overdue.add(t.overdueTotal());
@@ -266,11 +266,10 @@ public final class SheetController {
      * {@code exists}, whether the other sheet is in the store, and {@code gradeDue}, per grade the
      * due-totals of the people on it (retired left out) as its summary shows them, 0.00 for a grade
      * with no one on it. Sent with an as-of date, the figures are as the other sheet stood at the
-     * end of that day.
+     * end of that day; with a preview date, as it stands now with that date as its today.
      */
     public static void compare(Context ctx) throws SQLException {
         String other = ctx.pathParam("other").trim();
-        LocalDate asOf = AsOf.requested(ctx);
         boolean exists;
         Map<String, String> grades = new LinkedHashMap<>();
         try (Connection c = Database.store().getConnection()) {
@@ -281,7 +280,7 @@ public final class SheetController {
                 }
             }
             if (exists) {
-                Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, other) : AsOf.read(other, asOf, ac -> Rollup.breakdown(ac, other));
+                Rollup.Breakdown b = AsOf.view(ctx, c, other, ac -> Rollup.breakdown(ac, other));
                 b.gradeDue().forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
             }
         }

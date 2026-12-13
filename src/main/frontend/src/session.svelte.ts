@@ -1,13 +1,15 @@
 // The session: who is signed in and which sheet is active. Shared reactive state.
-import { postJson, setAsOfHeader } from './api/http';
+import { postJson, setAsOfHeader, setPreviewHeader } from './api/http';
 import { loadPeriods } from './periods.svelte';
 import { loadPlans } from './plans.svelte';
 import { locale, DEFAULT_LOCALE, type Locale } from './locale.svelte';
 import { columns } from './columns.svelte';
 
 // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
+// preview: the date this screen shows every figure as if it were the sheet's today ('' for none);
+// it belongs to this screen only, and every change still uses the sheet's real today.
 // shown: the sheet whose people and claims were last read in full for a load (the one before while a load is read).
-export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '', shown: '' });
+export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '', preview: '', shown: '' });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ user: string; locale?: Locale; hiddenColumns?: string[] }>('/api/signin', { name });
@@ -16,6 +18,14 @@ export async function signIn(name: string): Promise<void> {
   columns.hidden = res.hiddenColumns ?? [];
   session.sheet = '';
   session.today = '';
+  session.preview = '';
+  setPreviewHeader('');
+}
+
+/** The day every figure on this screen is worked out on: the preview date while one is set,
+ *  otherwise the sheet's today. A change, and every default it takes, uses the sheet's today. */
+export function figureDay(): string {
+  return session.preview || session.today;
 }
 
 export async function loadSheet(id: string): Promise<void> {
@@ -64,4 +74,18 @@ export async function setAsOf(date: string): Promise<void> {
     throw e;
   }
   session.asOf = date;
+}
+
+/** Show every figure of the active sheet as if its today were `date` (yyyy-mm-dd), or as it is (''):
+ *  the sheet is re-read, over its current records, with the preview date standing in for its today. */
+export async function setPreview(date: string): Promise<void> {
+  const was = session.preview;
+  setPreviewHeader(date);
+  try {
+    if (session.sheet) await loadSheet(session.sheet);
+  } catch (e) {
+    setPreviewHeader(was);
+    throw e;
+  }
+  session.preview = date;
 }
