@@ -1,0 +1,64 @@
+{
+  "checkpoint": 127,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp127_my-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "73fb6c4bb822a79242678d0d7185b956acfdb01a",
+  "reset_sha": "",
+  "preagent_sha": "640d5dcde66449a18fac907414368d0c28e6bf91",
+  "prev_sha": "640d5dcde66449a18fac907414368d0c28e6bf91",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40346279999999995,
+    "input_tokens": 24,
+    "output_tokens": 3441,
+    "cache_read_tokens": 370854,
+    "cache_creation_tokens": 32547,
+    "num_turns": 13,
+    "duration_ms": 137673,
+    "duration_api_ms": 43590,
+    "model": "claude-opus-5-5",
+    "session_id": "c680f863-cb3c-40db-9bff-9d4abd094426",
+    "stop_reason": "success",
+    "result_text": "The header now shows the signed-in user's own due-total and overdue-total, and all 4 acceptance tests pass in `bin/e2e`.\n\n**How it decides who \"you\" are:** it looks for a person on the sheet whose name or one of whose aliases matches your sign-in name. The match ignores case and surrounding spaces, which is how the server already compares names. If there's a match, the two values are that person's figures, the same ones shown on their row (so the due-total is held to the sheet's cap and can read `n/a`). If nobody matches, both values are empty.\n\n**What changed:** only the front end; the server, stored data and audit file are untouched.\n- `src/main/frontend/src/components/People.svelte` finds the matching person and works out their figures from the people list it already loads, with the same functions the rows use.\n- `src/main/frontend/src/components/Header.svelte` displays them in `my-due-total` and `my-overdue-total`.\n\nThe figures update when you reload the sheet, so changes made by another user, like adding the alias that makes a person \"yours\", appear after a reload.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40346279999999995,
+        "num_turns": 13,
+        "duration_ms": 137673,
+        "duration_api_ms": 43590,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp127.agent.jsonl",
+  "agent_diff_file": "cp127.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
