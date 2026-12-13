@@ -26,7 +26,8 @@ export type PoolMember = {
   held: boolean;
   cut: string | null;
   /** For every period whose to-date is on or before the sheet's today (by from-date): the member's
-   *  cut as it stood at the end of that period, null when there was none. */
+   *  cut as it stood at the end of that period, null when there was none. A closed or soft-closed
+   *  period (whatever its to-date) is listed too, with the cut fixed at the moment it was closed. */
   cutHistory?: { period: string; cut: string | null }[];
 };
 

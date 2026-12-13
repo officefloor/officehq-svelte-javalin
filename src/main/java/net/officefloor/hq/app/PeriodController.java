@@ -483,6 +483,7 @@ public final class PeriodController {
                 throw new ConflictResponse("The period is already closed");
             }
         }
+        PoolController.fixCuts(c, sheet, id);
         if (soft) {
             Audit.change("PERIOD_SOFT_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
         } else if (auto) {
@@ -584,6 +585,7 @@ public final class PeriodController {
                     ps.setLong(1, id);
                     ps.executeUpdate();
                 }
+                PoolController.unfixCuts(c, id);
                 Audit.change("PERIOD_REOPENED", sheet, user, "period=" + name);
                 c.commit();
                 ctx.json(period(id, name, from, to, false, null, false, capOf(c, id)));

@@ -58,6 +58,8 @@ public final class PoolController {
      * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, from, to, active, retired, held, cut, cutHistory}]}].
      * `cutHistory` is, for every period whose to-date is on or before the sheet's today (by from-date),
      * {period, cut}: the member's cut as it stood at the end of that period, null when there was none.
+     * A closed or soft-closed period (whatever its to-date) is listed too, and shows instead the cut
+     * fixed when it was closed (see {@link #fixCuts}).
      * `active` is whether the membership's dates include the sheet's today; an inactive member has no cut.
      * A member is a person (personId set, pool null) or another pool (pool its name, personId null,
      * never retired). `crew` is whether the pool is a crew's (see the class). A pool that is a member of none shares out the sheet's pot; a pool that is a
@@ -68,24 +70,46 @@ public final class PoolController {
         String sheet = ctx.pathParam("id").trim();
         List<Map<String, Object>> list;
         List<String[]> ended = new ArrayList<>();
+        Map<String, Map<String, String>> byMember = new HashMap<>();
         try (Connection c = Database.dataSource().getConnection()) {
             list = pools(c, sheet);
             java.time.LocalDate today = SheetController.today(c, sheet);
+            Map<Long, String> fixed = new HashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                    "SELECT id, name, to_date, closed OR soft_closed FROM period WHERE sheet_id = ? "
+                            + "AND (to_date <= ? OR closed OR soft_closed) ORDER BY from_date, id")) {
                 ps.setString(1, sheet);
                 ps.setDate(2, java.sql.Date.valueOf(today));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        ended.add(new String[] {rs.getString(1), rs.getDate(2).toLocalDate().toString()});
+                        ended.add(new String[] {rs.getString(2), rs.getDate(3).toLocalDate().toString()});
+                        if (rs.getBoolean(4)) {
+                            fixed.put(rs.getLong(1), rs.getString(2));
+                            byMember.put(rs.getString(2), new HashMap<>());
+                        }
+                    }
+                }
+            }
+            // A closed period's cuts are those fixed when it was closed.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT period_id, member_key, cut FROM period_pool_cut WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String period = fixed.get(rs.getLong(1));
+                        if (period != null) {
+                            byMember.get(period).put(rs.getString(2), rs.getBigDecimal(3).setScale(2).toPlainString());
+                        }
                     }
                 }
             }
         }
-        // Each member's cut as it stood at the end of every period ended by the sheet's today: the
-        // sheet rebuilt as of the period's to-date (that day its today), worked out exactly as now.
-        Map<String, Map<String, String>> byMember = new HashMap<>();
+        // Each member's cut as it stood at the end of every other period ended by the sheet's today:
+        // the sheet rebuilt as of the period's to-date (that day its today), worked out exactly as now.
         for (String[] period : ended) {
+            if (byMember.containsKey(period[0])) {
+                continue;
+            }
             List<Map<String, Object>> then = AsOf.read(sheet, java.time.LocalDate.parse(period[1]), ac -> pools(ac, sheet));
             Map<String, String> cuts = new HashMap<>();
             for (Map<String, Object> pool : then) {
@@ -114,6 +138,39 @@ public final class PoolController {
             }
         }
         ctx.json(list);
+    }
+
+    /**
+     * Fixes, inside the caller's transaction, every pool member's cut for the period as it stands at
+     * this moment (replacing any fixed before, after a soft close).
+     */
+    static void fixCuts(Connection c, String sheet, long periodId) throws SQLException {
+        unfixCuts(c, periodId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_pool_cut (sheet_id, period_id, member_key, cut) VALUES (?, ?, ?, ?)")) {
+            for (Map<String, Object> pool : pools(c, sheet)) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> members = (List<Map<String, Object>>) pool.get("members");
+                for (Map<String, Object> m : members) {
+                    if (m.get("cut") != null) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, periodId);
+                        ps.setString(3, memberKey(pool, m));
+                        ps.setBigDecimal(4, new BigDecimal((String) m.get("cut")));
+                        ps.addBatch();
+                    }
+                }
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** Removes, inside the caller's transaction, the cuts fixed for the period, making them live again. */
+    static void unfixCuts(Connection c, long periodId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
+            ps.setLong(1, periodId);
+            ps.executeUpdate();
+        }
     }
 
     /** A member's key within the sheet: its pool's name and the person's id or the member pool's name. */
