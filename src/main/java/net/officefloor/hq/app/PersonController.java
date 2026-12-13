@@ -1774,7 +1774,7 @@ public final class PersonController {
                         }
                     }
                 }
-                // Logs, comments and tags go with the claims.
+                // Logs, comments, lines and tags go with the claims.
                 for (Map.Entry<Long, Long> e : newIds.entrySet()) {
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) "
@@ -1788,6 +1788,15 @@ public final class PersonController {
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) "
                                     + "SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE claim_id = ? AND sheet_id = ? ORDER BY id")) {
+                        ps.setString(1, to);
+                        ps.setLong(2, e.getValue());
+                        ps.setLong(3, e.getKey());
+                        ps.setString(4, sheet);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) "
+                                    + "SELECT ?, ?, label, qty, unit FROM claim_line WHERE claim_id = ? AND sheet_id = ? ORDER BY id")) {
                         ps.setString(1, to);
                         ps.setLong(2, e.getValue());
                         ps.setLong(3, e.getKey());
@@ -1812,6 +1821,12 @@ public final class PersonController {
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     ps.executeUpdate();

@@ -28,6 +28,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   tags: string[];
   /** The claim's comments, oldest first, each as `<user> on <date>: <text>`. */
   comments: string[];
+  /** A DRAFT claim's lines, oldest first, each as `<label> <qty> x <unit>`; while it has any, its amount is their sum. */
+  lines: string[];
   /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
   batch: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
@@ -206,6 +208,14 @@ export async function addProof(id: number): Promise<Claim> {
 export async function commentClaim(id: number, text: string): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/comment`, { text }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Adds a line to a DRAFT claim: a label, a whole quantity (at least 1) and a unit amount; the claim's amount becomes its lines' total. */
+export async function addClaimLine(id: number, label: string, qty: string, unit: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/line`, { label, qty, unit }, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }

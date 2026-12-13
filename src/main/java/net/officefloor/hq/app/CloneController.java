@@ -255,13 +255,16 @@ public final class CloneController {
                 }
             }
         }
-        // Logs and comments go with the claims.
+        // Logs, comments and lines go with the claims.
         for (Copied m : claims) {
             update(c, "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) "
                     + "SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE claim_id = ? AND sheet_id = ? ORDER BY id",
                     to, m.now(), m.was(), from);
             update(c, "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) "
                     + "SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE claim_id = ? AND sheet_id = ? ORDER BY id",
+                    to, m.now(), m.was(), from);
+            update(c, "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) "
+                    + "SELECT ?, ?, label, qty, unit FROM claim_line WHERE claim_id = ? AND sheet_id = ? ORDER BY id",
                     to, m.now(), m.was(), from);
         }
     }

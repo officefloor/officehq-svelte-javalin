@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
     takeStatement, cancelStatement, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -649,6 +649,73 @@
     }
   }
 
+  // The line being typed on each claim, by claim id.
+  let lineLabels = $state<Record<number, string>>({});
+  let lineQtys = $state<Record<number, string>>({});
+  let lineUnits = $state<Record<number, string>>({});
+  let addingLine = false;
+
+  /** The claim's add-line button: a line counts as an edit, so it is refused as an edit would be. */
+  async function addLine(c: Claim): Promise<void> {
+    if (addingLine) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const label = (lineLabels[c.id] ?? '').trim();
+    const qty = (lineQtys[c.id] ?? '').trim();
+    const unit = (lineUnits[c.id] ?? '').trim();
+    const refusal = isViewer(session.user)
+      ? 'A viewer may change nothing.'
+      : c.lockedBy !== null && c.lockedBy !== session.user
+      ? `${c.lockedBy} is editing this claim.`
+      : c.status !== 'DRAFT'
+      ? 'Only a DRAFT claim takes lines.'
+      : periodOf(c.dueBy)?.closed
+      ? 'The claim is due inside a closed period, so it cannot be edited.'
+      : c.corrects
+      ? 'A correction takes no lines.'
+      : !label
+      ? 'A line needs a label.'
+      : !/^\d+$/.test(qty) || Number(qty) < 1
+      ? 'The quantity must be a whole number, at least 1.'
+      : !AMOUNT.test(unit)
+      ? 'The unit amount must be a number with up to two decimals.'
+      : null;
+    if (refusal !== null) {
+      rowError = { id: c.id, message: refusal };
+      return;
+    }
+    addingLine = true;
+    try {
+      await addClaimLine(c.id, label, qty, unit);
+      delete lineLabels[c.id];
+      delete lineQtys[c.id];
+      delete lineUnits[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isClaimLocked(e)
+          ? 'Someone else is editing this claim.'
+          : isPeriodClosed(e)
+          ? 'The claim is due inside a closed period, so it cannot be edited.'
+          : isNotAllowed(e) || (e instanceof HttpError && e.status === 403)
+          ? 'Your role may not edit the claim.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a DRAFT claim takes lines.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Could not add the line: check its label, quantity and unit amount.'
+          : 'Could not add the line.',
+      };
+    } finally {
+      addingLine = false;
+    }
+  }
+
+  /** Whether a typed amount is not what the claim's lines add up to (a claim with lines takes its amount from them). */
+  function againstLines(c: Claim, typed: string): boolean {
+    return (c.lines ?? []).length > 0 && hundredths(typed) !== hundredths(c.amount);
+  }
+
   // The amount typed in each claim's own amount entry, by claim id.
   let inlineAmounts = $state<Record<number, string>>({});
   let savingInline = false;
@@ -678,6 +745,8 @@
       ? 'A negative amount is a correction: give the number of the settled claim it corrects.'
       : !negative && c.corrects
       ? 'Only a negative amount corrects a claim.'
+      : againstLines(c, typed)
+      ? 'The claim\'s amount is the total of its lines.'
       : null;
     if (refusal !== null) {
       rowError = { id: c.id, message: refusal };
@@ -693,6 +762,8 @@
         id: c.id,
         message: isClaimLocked(e)
           ? 'Someone else is editing this claim.'
+          : isClaimLined(e)
+          ? 'The claim\'s amount is the total of its lines.'
           : isPersonRetired(e)
           ? 'Could not save the claim: the person is retired before its date.'
           : isPeriodClosed(e)
@@ -842,6 +913,11 @@
       formError = 'Type the date as yyyy-mm-dd.';
       return;
     }
+    const lined = editingId === null ? undefined : claimsOf(person.id).find((x) => x.id === editingId);
+    if (lined && againstLines(lined, input.amount)) {
+      formError = 'The claim\'s amount is the total of its lines; add a line to change it.';
+      return;
+    }
     submitting = true;
     try {
       // An editor just opened waits for its lock; a refused one has closed, and its error shows.
@@ -859,6 +935,8 @@
         // Only a DRAFT can be edited: an open claim is voided and added again instead.
         rowError = { id: editingId, message: isClaimLocked(e)
           ? 'Someone else is editing this claim.'
+          : isClaimLined(e)
+          ? 'The claim\'s amount is the total of its lines.'
           : 'Only a DRAFT claim can be edited; void it and add a new one.' };
         return;
       }
@@ -1011,7 +1089,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1054,6 +1132,21 @@
               value={commentTexts[c.id] ?? ''}
               oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-comment-add" onclick={() => comment(c)}>Comment</button>
+          </td>
+          <td>
+            <ol class="claim-lines">
+              {#each c.lines ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
+            </ol>
+            <input data-testid="claim-line-label" aria-label="Line label" placeholder="Label"
+              value={lineLabels[c.id] ?? ''}
+              oninput={(e) => { lineLabels[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <input data-testid="claim-line-qty" aria-label="Line quantity" placeholder="Qty" inputmode="numeric"
+              value={lineQtys[c.id] ?? ''}
+              oninput={(e) => { lineQtys[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <input data-testid="claim-line-unit" aria-label="Line unit amount" placeholder="Unit" inputmode="decimal"
+              value={lineUnits[c.id] ?? ''}
+              oninput={(e) => { lineUnits[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-line-add" onclick={() => addLine(c)}>Add line</button>
           </td>
           <td>
             <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reject reason"
@@ -1111,5 +1204,5 @@
   .person { margin-bottom: 1rem; }
   .person-head { display: flex; gap: 1rem; align-items: baseline; }
   .editing { background: #fff6d5; }
-  .claim-log, .claim-comments { margin: 0; padding-left: 1.2rem; font-size: 0.85em; white-space: nowrap; }
+  .claim-log, .claim-comments, .claim-lines { margin: 0; padding-left: 1.2rem; font-size: 0.85em; white-space: nowrap; }
 </style>
