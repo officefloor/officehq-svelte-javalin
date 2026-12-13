@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "35b62b0b524a1606844798365d860cf13cf5439b",
+  "reset_sha": "",
+  "preagent_sha": "3287a3b412c644cb1914877c65ea626ca66aed5d",
+  "prev_sha": "3287a3b412c644cb1914877c65ea626ca66aed5d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2386858000000003,
+    "input_tokens": 62,
+    "output_tokens": 13581,
+    "cache_read_tokens": 1818089,
+    "cache_creation_tokens": 75400,
+    "num_turns": 34,
+    "duration_ms": 640469,
+    "duration_api_ms": 166280,
+    "model": "claude-opus-5-5",
+    "session_id": "7a0de598-e199-4223-8885-748fdfb421cb",
+    "stop_reason": "success",
+    "result_text": "People now have a position in the list, and the up and down buttons on each row swap a person with their neighbour. `bin/e2e` passes all 4 tests in the spec.\n\n**Stored data:** a new migration, `V71__person_position.sql`, adds a `list_pos` column to `person`. Existing people get their id as their position. Everywhere a person is created, including a transfer to another sheet, the new person gets the next position on that sheet, so they go to the end.\n\n**Server:**\n- New endpoint `POST /api/sheets/{id}/people/{personId}/move` with `{direction: up|down}` (`PersonController.move`). It swaps the person's position with their neighbour's and writes `PERSON_MOVED name=<name> position=<new position counting from 1>`. Moving the top person up or the bottom person down is refused with a 400, and nothing is written to the store or the audit file.\n- Everything that worked in id order now uses list order:\n  - the people list;\n  - the rollup snapshot (`Rollup.take`) and `Rollup.periodDueByPerson`, which order the `ROLLUP` lines;\n  - the order in which bulk claim actions run and claims get their numbers (`ClaimController.listOrder`).\n- The CSV export follows list order too, and the test checks it.\n\n**Front end:**\n- Each row has `person-move-up` and `person-move-down` buttons. A refused move shows the row's existing `person-error`.\n- The new `movePerson` in `people.svelte.ts` puts the list in the order the server sends back.\n- Opening the claim editor, submitting the claim form and adding a claim from a template now also clear the row's `person-error`. Without this, a refused move's error stayed on screen, and scenario 2's next bulk grade was wrongly counted as refused. This also follows the rule that an error is removed when the next action on that row is taken.\n\n**Hidden retired people:** a move swaps with the neighbour in the full stored list, including retired people that may be hidden. If the neighbour is hidden, the move succeeds and is logged, but nothing visibly changes on screen. The test doesn't cover this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2386858000000003,
+        "num_turns": 34,
+        "duration_ms": 640469,
+        "duration_api_ms": 166280,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
