@@ -29,6 +29,9 @@ export type Person = {
   /** The person's tags: trimmed, lower-cased, without repeats, sorted (empty for none). A claim
    *  counts in a tag's total when it or its person carries the tag. */
   tags: string[];
+  /** The reason of the person's flag while it is in force on the sheet's today (null otherwise):
+   *  while it is, only a steward may open the person's claims. */
+  flag: string | null;
   /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
    *  "<the day being left> <due-total>" (empty for none). */
   snapshots?: string[];
@@ -110,6 +113,15 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
 export async function setPersonGrade(id: number, grade: Grade): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** Flags the person with `reason` until `until` (blank: the sheet's today); the store refuses
+ *  anyone but a steward and a blank reason. */
+export async function flagPerson(id: number, reason: string, until: string): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until }, session.user);
   replace(sheet, p);
   return p;
 }

@@ -1128,6 +1128,84 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/{personId}/flag {reason, until} — a steward flags the person with a
+     * reason until a date (inclusive), replacing any flag before. Anyone else (403) or a blank reason
+     * or bad date (400) is refused.
+     */
+    public static void flag(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String reason = text(body.get("reason"));
+        String untilText = text(body.get("until"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward can flag a person", Map.of("reason", "NOT_STEWARD"));
+                }
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                if (reason.isEmpty()) {
+                    throw new BadRequestResponse("A reason is required");
+                }
+                LocalDate until;
+                if (untilText.isEmpty()) {
+                    until = SheetController.today(c, sheet);
+                } else {
+                    try {
+                        until = LocalDate.parse(untilText);
+                    } catch (java.time.format.DateTimeParseException e) {
+                        throw new BadRequestResponse("Type the date as yyyy-mm-dd");
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET flag_reason = ?, flag_until = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, reason);
+                    ps.setDate(2, Date.valueOf(until));
+                    ps.setLong(3, personId);
+                    ps.setString(4, sheet);
+                    ps.executeUpdate();
+                }
+                Map<String, Object> saved = find(c, sheet, personId);
+                Audit.change("PERSON_FLAGGED", sheet, user, "name=" + current.get("name"), "reason=" + reason,
+                        "until=" + until);
+                c.commit();
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Refuses (403) opening a claim of a person flagged on the sheet's today, unless the user is a steward. */
+    static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + FLAG_TODAY + " FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || rs.getString(1) == null) {
+                    return;
+                }
+            }
+        }
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can open a claim of a flagged person",
+                    Map.of("reason", "PERSON_FLAGGED"));
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/unretire — unretires a retired person on the sheet's
      * today: their retirement is kept as a past one, from its date to today, and they are no longer
      * retired. Anyone not retired is refused (409, reason NOT_RETIRED).
@@ -2554,9 +2632,15 @@ public final class PersonController {
                     + "(SELECT COALESCE(s.today, CURRENT_DATE) FROM sheet s WHERE s.id = person.sheet_id) "
                     + "ORDER BY t.from_date DESC LIMIT 1) ELSE person.terms END";
 
+    /** The person's flag reason while in force on the sheet's today (null otherwise). */
+    private static final String FLAG_TODAY =
+            "CASE WHEN person.flag_until >= (SELECT COALESCE(s.today, CURRENT_DATE) FROM sheet s WHERE s.id = person.sheet_id) "
+                    + "THEN person.flag_reason END";
+
     private static final String COLUMNS =
             "id, name, version, statement_count, stated_total, statement_date, retired_from, " + TERMS_TODAY
-                    + ", contact, transferred_from, tags";
+                    + ", contact, transferred_from, tags, " + FLAG_TODAY;
+
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
@@ -2570,6 +2654,7 @@ public final class PersonController {
         p.put("transferredFrom", rs.getString(10));
         String tags = rs.getString(11);
         p.put("tags", tags == null ? List.of() : List.of(tags.split(",")));
+        p.put("flag", rs.getString(12));
         return p;
     }
 
@@ -2775,6 +2860,7 @@ public final class PersonController {
         p.put("contact", null);
         p.put("transferredFrom", null);
         p.put("tags", List.of());
+        p.put("flag", null);
         p.put("holds", List.of());
         p.put("retirements", List.of());
         p.put("patrons", List.of());

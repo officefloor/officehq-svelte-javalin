@@ -4,7 +4,7 @@
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -392,6 +392,37 @@
       personError = 'Could not retire the person.';
     } finally {
       retiring = false;
+    }
+  }
+
+  let flagReason = $state('');
+  let flagUntil = $state('');
+  let flagging = false;
+
+  async function flag(): Promise<void> {
+    if (flagging) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const reason = flagReason.trim();
+    const d = flagUntil.trim();
+    if (!reason) {
+      personError = 'Give a reason to flag the person.';
+      return;
+    }
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      personError = 'Type the until date as yyyy-mm-dd.';
+      return;
+    }
+    flagging = true;
+    try {
+      await flagPerson(person.id, reason, d);
+      flagReason = '';
+      flagUntil = '';
+    } catch {
+      personError = 'Could not flag the person: only a steward can.';
+    } finally {
+      flagging = false;
     }
   }
 
@@ -1161,6 +1192,12 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
     <button type="button" data-testid="person-unretire" onclick={unretire}>Unretire</button>
+    <span class="flag">Flag <span data-testid="person-flag-shown">{person.flag ?? ''}</span></span>
+    <label>Flag reason <input data-testid="person-flag-reason" bind:value={flagReason}
+      oninput={() => (personError = '')} /></label>
+    <label>until <input data-testid="person-flag-until" placeholder="today" bind:value={flagUntil}
+      oninput={() => (personError = '')} /></label>
+    <button type="button" data-testid="person-flag" onclick={flag}>Flag</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <label>Statement as of <input data-testid="person-statement-asof" placeholder="yyyy-mm-dd" bind:value={statementAsOf}
       oninput={() => (personError = '')} /></label>

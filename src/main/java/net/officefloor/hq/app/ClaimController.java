@@ -803,6 +803,10 @@ public final class ClaimController {
         if (!t.from().contains(status)) {
             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
         }
+        // While the person's flag is in force, only a steward opens their claims.
+        if ("open".equals(action)) {
+            PersonController.refuseIfFlagged(c, sheet, user, personId);
+        }
         // A DELETED claim is restored only on the sheet's today it was deleted (its last DELETED log line).
         if ("restore".equals(action)) {
             LocalDate deletedOn = loggedOn(c, sheet, claimId, "DELETED");
