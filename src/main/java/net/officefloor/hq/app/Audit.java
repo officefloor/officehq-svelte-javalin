@@ -123,7 +123,8 @@ public final class Audit {
     /**
      * The audit viewer: the sheet's lines exactly as the file holds them, newest first; with a name
      * in {@code name}, only the lines about that person ({@code name=} or {@code person=} it, compared
-     * as names are compared: trimmed, without regard to case), followed, when that person came to
+     * as names are compared: trimmed, without regard to case), followed by the lines about that name
+     * of each of the sheet's descendants (sheets by id, each newest first), followed, when that person came to
      * the sheet by a transfer, by the lines about them from the sheet they came from, newest first,
      * as that sheet's lines are held. It reads the file; it records nothing.
      */
@@ -137,12 +138,24 @@ public final class Audit {
         String name = filter == null ? "" : filter;
         List<String> shown = new ArrayList<>(lines(sheet, name));
         if (!name.isBlank()) {
+            for (String descendant : descendantsOf(sheet)) {
+                shown.addAll(lines(descendant, name));
+            }
             String[] origin = originOf(sheet, name);
             if (origin != null) {
                 shown.addAll(lines(origin[0], origin[1]));
             }
         }
         ctx.json(shown);
+    }
+
+    /** The sheet's descendants (children, their children, and so on), by id. */
+    private static List<String> descendantsOf(String sheet) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> out = new ArrayList<>(SheetController.descendantsOf(c, sheet));
+            java.util.Collections.sort(out);
+            return out;
+        }
     }
 
     /** The sheet the named person came from and the name they had there; null when not transferred. */
