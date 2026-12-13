@@ -1,0 +1,64 @@
+{
+  "checkpoint": 25,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp25_due-by-and-overdue",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "83300f908ed36034fe452f5656d009fd1883f776",
+  "reset_sha": "",
+  "preagent_sha": "63cf4f852bf1834b46938c8cd5b1ba4e339ffd39",
+  "prev_sha": "63cf4f852bf1834b46938c8cd5b1ba4e339ffd39",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7702230000000001,
+    "input_tokens": 24,
+    "output_tokens": 7161,
+    "cache_read_tokens": 523255,
+    "cache_creation_tokens": 65282,
+    "num_turns": 13,
+    "duration_ms": 151798,
+    "duration_api_ms": 77770,
+    "model": "claude-opus-5-5",
+    "session_id": "a32befaa-9221-427c-94fc-3f808fe436e1",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its due-by date and whether it's overdue. Each person and the sheet as a whole show an overdue count and overdue total, and terms can be set in Settings. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Stored data:** a new migration, `V20__terms.sql`, adds a `terms` column to the sheet. It's a whole number of days and starts at 14.\n- **Server:** `SettingsController` accepts `terms`, returns it with the other settings, and writes `SETTING_CHANGED key=terms value=<days>` when it's saved. Leaving the field blank sets it back to 14; anything that isn't a whole number from 0 to 9999 shows the `settings-error` message and saves nothing.\n- **Front end:**\n  - `Settings.svelte` has the new `setting-terms` input and shows the value in force as `setting-terms-current`.\n  - `Claims.svelte` shows `claim-due-by` (the claim's date plus the terms) and `claim-overdue`, which is \"yes\" when the claim is OPEN and its due-by is before the sheet's today.\n  - `People.svelte` shows `person-overdue-count` and `person-overdue-total` on each person, and `rollup-overdue-count` and `rollup-overdue-total` for the sheet.\n\n**Choices I made where the request was open**\n- **\"Claims that count\":** I took this to mean the same claims that already count toward the due totals. So an OPEN claim of a person on hold can show \"overdue: yes\" on its own row but is left out of the counts and totals. Claims of retired people still count, which is what the spec expects.\n- **No due figure:** if an overdue claim has no due figure (it shows \"n/a\"), it counts toward the overdue count but adds nothing to the overdue total. Due totals already work this way.\n- **Terms aren't dated:** the request didn't ask for a from-date, so changing the terms applies straight away to every claim, past and future.\n\nChanging the terms doesn't write any `ROLLUP` or `TOTALS` audit records, because the overdue figures aren't part of those records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7702230000000001,
+        "num_turns": 13,
+        "duration_ms": 151798,
+        "duration_api_ms": 77770,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp25.agent.jsonl",
+  "agent_diff_file": "cp25.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
