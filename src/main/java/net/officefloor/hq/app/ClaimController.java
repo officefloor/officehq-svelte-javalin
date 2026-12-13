@@ -257,6 +257,82 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Opens one claim inside the caller's transaction exactly as its open button would, writing
+     * CLAIM_OPENED and the rollup; refuses (as the button would) when it cannot be opened.
+     */
+    static Map<String, Object> open(Connection c, String sheet, String user, long claimId) throws SQLException {
+        return changeStatus(c, sheet, user, claimId, "open", TRANSITIONS.get("open"), "");
+    }
+
+    /**
+     * Sets a DRAFT claim's amount (and, when given, its external reference) inside the caller's
+     * transaction by the claim editor's rules, writing CLAIM_EDITED when the amount changes. The
+     * caller follows it with the rollup.
+     */
+    static void editAmount(Connection c, String sheet, String user, long claimId, BigDecimal amount, String ref)
+            throws SQLException {
+        long personId;
+        String personName;
+        Fields f;
+        String number;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.person_id, p.name, cl.status, cl.number, cl.claim_date, cl.note, cl.corrects, cl.due_by, "
+                        + "cl.locked_by, cl.amount "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personId = rs.getLong(1);
+                personName = rs.getString(2);
+                if (!"DRAFT".equals(rs.getString(3))) {
+                    throw new ConflictResponse("A " + rs.getString(3) + " claim cannot be edited");
+                }
+                number = rs.getString(4);
+                PeriodController.refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
+                refuseLockedByOther(rs.getString(9), user);
+                f = new Fields(amount, rs.getDate(5).toLocalDate(), rs.getString(6), rs.getString(7));
+                if (rs.getBigDecimal(10).compareTo(amount) == 0 && ref == null) {
+                    return;
+                }
+            }
+        }
+        BigDecimal lined = linesTotalOrNull(c, sheet, claimId);
+        if (lined != null && lined.compareTo(amount) != 0) {
+            throw new ConflictResponse("The claim's amount comes from its lines",
+                    Map.of("reason", "CLAIM_HAS_LINES", "amount", lined.toPlainString()));
+        }
+        PersonController.refuseIfRetired(c, sheet, personId, f.date);
+        refuseBadCorrection(c, sheet, personId, f);
+        refuseUsedRef(c, sheet, ref, claimId);
+        BigDecimal was;
+        try (PreparedStatement ps = c.prepareStatement("SELECT amount FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                was = rs.getBigDecimal(1);
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, ext_ref = COALESCE(?, ext_ref), locked_by = NULL, edited_by = ? "
+                        + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+            ps.setBigDecimal(1, amount);
+            ps.setString(2, ref);
+            ps.setString(3, user);
+            ps.setLong(4, claimId);
+            ps.setString(5, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        if (was.compareTo(amount) != 0) {
+            audit("CLAIM_EDITED", sheet, user, personName, f, number);
+        }
+    }
+
     /** Refuses a change to a claim whose editor another user has open. */
     private static void refuseLockedByOther(String lockedBy, String user) {
         if (lockedBy != null && !lockedBy.equals(user)) {

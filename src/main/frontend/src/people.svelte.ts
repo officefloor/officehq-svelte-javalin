@@ -314,9 +314,11 @@ export async function quickAdd(name: string, amount: string): Promise<Claim> {
   return r.claim;
 }
 
-/** The paste box: lines of `name,amount,date,note`, each a DRAFT claim for the named person, added in
- *  order. One change: if any line fails the claim form's rules, nothing is added. Answers how many
- *  were added; the sheet's claims are re-read so they show in the store's order. */
+/** The paste box: lines of `name,amount,date,note`, each a claim for the named person, added (or, for a
+ *  line matching one of their DRAFTs by date and note, that DRAFT edited) and opened by the signed-in
+ *  user, in order. One change: if any line fails the claim form's rules or could not be opened,
+ *  nothing is changed. Answers how many lines went through; the sheet's claims are re-read so they
+ *  show in the store's order. */
 export async function pasteClaims(text: string): Promise<number> {
   const sheet = session.sheet;
   const r = await postJson<{ added: number }>(
