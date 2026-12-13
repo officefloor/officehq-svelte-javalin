@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HandlerType;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
@@ -37,7 +41,12 @@ public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
+    /** A viewer sees everything and may change nothing. */
+    static final String VIEWER = "viewer";
+    /** The roles of the permission matrix: those that may take an action. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** The roles a user may be given. */
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
@@ -145,8 +154,8 @@ public final class SettingsController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A user name is required");
         }
-        if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("A role is clerk or steward");
+        if (!ASSIGNABLE.contains(role)) {
+            throw new BadRequestResponse("A role is clerk, steward or viewer");
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
@@ -450,6 +459,42 @@ public final class SettingsController {
     static int termsFor(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         Integer own = grade == null ? null : gradeTerms(c, sheet, grade, date);
         return own != null ? own : terms(c, sheet, date);
+    }
+
+    /**
+     * Before every change to a sheet: a viewer's request is refused (403) before it writes
+     * anything. Reads pass, and so do the bulk actions, which answer a viewer with nothing done
+     * and every selected item refused.
+     */
+    public static void refuseViewer(Context ctx) throws SQLException {
+        if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
+                || ctx.method() == HandlerType.OPTIONS) {
+            return;
+        }
+        String[] parts = ctx.path().split("/");
+        // /api/sheets/{id}/...
+        if (parts.length < 5) {
+            return;
+        }
+        String last = parts[parts.length - 1];
+        if (last.startsWith("bulk-")) {
+            return;
+        }
+        String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
+        String user = ctx.header("X-User");
+        if (sheet.isEmpty() || user == null || user.isBlank()) {
+            return;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (isViewer(c, sheet, user.trim())) {
+                throw new ForbiddenResponse("A viewer may change nothing");
+            }
+        }
+    }
+
+    /** Whether the user is a viewer on the sheet: one who may change nothing. */
+    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
+        return roleOf(c, sheet, user).equals(VIEWER);
     }
 
     /** The user's role on the sheet: clerk unless set otherwise. */

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  /** A user's role on the sheet; any name not listed is a clerk. */
+  /** A user's role on the sheet (clerk, steward or viewer); any name not listed is a clerk. */
   export type Role = { user: string; role: string };
 
   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
@@ -174,8 +174,8 @@
       roleError = 'Type a user name.';
       return;
     }
-    if (role !== 'clerk' && role !== 'steward') {
-      roleError = 'A role is clerk or steward.';
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
+      roleError = 'A role is clerk, steward or viewer.';
       return;
     }
     roleSaving = true;
@@ -562,7 +562,7 @@
       Role
       <input
         data-testid="role-form-role"
-        placeholder="clerk or steward"
+        placeholder="clerk, steward or viewer"
         list="role-options"
         bind:value={roleValue}
         oninput={() => (roleError = '')}
@@ -571,11 +571,12 @@
     <datalist id="role-options">
       <option value="clerk"></option>
       <option value="steward"></option>
+      <option value="viewer"></option>
     </datalist>
     <button type="submit" data-testid="role-form-submit" disabled={roleSaving}>Set role</button>
     {#if roleError}<p data-testid="role-form-error" role="alert">{roleError}</p>{/if}
   </form>
-  <p>Anyone not listed is a clerk.</p>
+  <p>Anyone not listed is a clerk. A viewer sees everything and may change nothing.</p>
   <ul data-testid="role-rows">
     {#each settings.roles as r (r.user)}
       <li data-testid="role-row-{r.user}">

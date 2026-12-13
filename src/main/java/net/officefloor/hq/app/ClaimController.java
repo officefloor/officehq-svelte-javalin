@@ -431,6 +431,12 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         BulkForm form = ctx.bodyAsClass(BulkForm.class);
         List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        // a viewer's bulk action goes through with nothing done: every selected claim is refused
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user)) {
+                return new int[] {0, (int) ids.stream().distinct().count()};
+            }
+        }
         Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
         // the selected claims of this sheet in list order; any other id is refused
         List<Long> ordered = new ArrayList<>();
