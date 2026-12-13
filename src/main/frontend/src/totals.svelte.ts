@@ -5,7 +5,7 @@ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
 import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
-export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** Per status: how many claims on the sheet have it. */
 export function statusCounts(): { status: ClaimStatus; count: number }[] {

@@ -412,7 +412,8 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition("OPEN", Set.of("DRAFT"), "CLAIM_OPENED"),
             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
-            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED"),
+            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "CLAIM_VOIDED"),
+            "review", new Transition("OPEN", Set.of("REVIEW"), "CLAIM_OPENED"),
             "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
             "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"),
             "delete", new Transition("DELETED", Set.of("DRAFT"), "CLAIM_DELETED"),
@@ -834,6 +835,10 @@ public final class ClaimController {
             throw new ForbiddenResponse("Only a steward can approve or reject a claim",
                     Map.of("reason", "NOT_STEWARD"));
         }
+        // Only a steward reviews a REVIEW claim (making it OPEN).
+        if ("review".equals(action) && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can review a claim", Map.of("reason", "NOT_STEWARD"));
+        }
         // A claim due above the note threshold in force on its date cannot be opened with an empty note.
         if ("open".equals(action) && (f.note == null || f.note.isBlank())) {
             BigDecimal threshold = SettingsController.history(c, sheet).noteThreshold(f.date);
@@ -844,15 +849,29 @@ public final class ClaimController {
             }
         }
         // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
-        if ("open".equals(action)) {
+        if ("open".equals(action) || "review".equals(action)) {
             PeriodController.refuseOverCap(c, sheet, personId, dueBy);
         }
         String to = t.to();
         String event = t.event();
-        // Opening records who opened it; it is kept from then on, also when the claim is voided.
-        String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
+        // A claim due above the review threshold in force on its date goes to REVIEW when opened, with
+        // no number yet, for a steward to review (making it OPEN).
+        boolean toReview = false;
+        if ("open".equals(action)) {
+            BigDecimal threshold = SettingsController.history(c, sheet).reviewThreshold(f.date);
+            BigDecimal shown = threshold == null ? null : shownDue(c, sheet, claimId);
+            if (shown != null && shown.compareTo(threshold) > 0) {
+                toReview = true;
+                to = "REVIEW";
+                event = "CLAIM_REVIEW";
+            }
+        }
+        // Opening records who opened it (also one going to REVIEW); it is kept from then on, also when
+        // the claim is voided or reviewed.
+        String newOpenedBy = "OPEN".equals(t.to()) && !"review".equals(action) ? user : openedBy;
         // The number the audit line carries: the one given on opening, or the one the claim had.
-        String auditNumber = "open".equals(action) ? nextNumber(c, sheet, dueBy) : number;
+        String auditNumber = ("open".equals(action) && !toReview) || "review".equals(action)
+                ? nextNumber(c, sheet, dueBy) : number;
         // A voided claim keeps its number (it is never reused).
         String newNumber = auditNumber;
         // Settling fixes the due at the figure it has now (the one a statement bound it to, if any;
@@ -926,6 +945,9 @@ public final class ClaimController {
             Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
                     "reason=" + reason);
+        } else if ("review".equals(action)) {
+            audit("CLAIM_REVIEWED", sheet, user, personName, f);
+            audit(event, sheet, user, personName, f, auditNumber);
         } else {
             audit(event, sheet, user, personName, f, auditNumber);
         }

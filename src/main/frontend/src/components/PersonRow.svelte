@@ -395,6 +395,7 @@
     { action: 'void', label: 'Void' },
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
+    { action: 'review', label: 'Review' },
     { action: 'resettle', label: 'Re-settle' },
     { action: 'delete', label: 'Delete' },
     { action: 'restore', label: 'Restore' },

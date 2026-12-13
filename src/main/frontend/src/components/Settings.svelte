@@ -30,6 +30,7 @@
   let gradeProofThreshold = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeProofThresholdTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let noteThreshold = $state('');
+  let reviewThreshold = $state('');
   // The rounding mode: blank means none (claims round as the policy date says).
   let rounding = $state('');
   let policyDate = $state('');
@@ -47,8 +48,8 @@
   // The parent sheet: blank means none (not dated).
   let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', rounding: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', rounding: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -59,7 +60,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -107,6 +108,10 @@
   $effect(() => {
     const inForce = settings.noteThreshold ?? '';
     if (!touched.noteThreshold) noteThreshold = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.reviewThreshold ?? '';
+    if (!touched.reviewThreshold) reviewThreshold = inForce;
   });
   $effect(() => {
     const inForce = settings.rounding;
@@ -322,6 +327,15 @@
       values.noteThreshold = value;
       if (!dated('noteThreshold')) return;
     }
+    if (touched.reviewThreshold) {
+      const value = reviewThreshold.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The review threshold must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.reviewThreshold = value;
+      if (!dated('reviewThreshold')) return;
+    }
     if (touched.rounding) {
       const value = rounding.trim();
       if (value && !ROUNDING_MODES.includes(value as RoundingMode)) {
@@ -408,7 +422,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -519,6 +533,15 @@
     <label>From
       <input data-testid="setting-note-threshold-from" placeholder="the sheet's today" bind:value={from['noteThreshold']}
         oninput={() => (touched.noteThreshold = true)} />
+    </label>
+    <label>Review threshold
+      <input data-testid="setting-review-threshold" inputmode="decimal" placeholder="none" bind:value={reviewThreshold}
+        onfocus={() => (touched.reviewThreshold = true)} oninput={() => (touched.reviewThreshold = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</strong></span>
+    <label>From
+      <input data-testid="setting-review-threshold-from" placeholder="the sheet's today" bind:value={from['reviewThreshold']}
+        oninput={() => (touched.reviewThreshold = true)} />
     </label>
     <label>Rounding mode
       <input data-testid="setting-rounding" placeholder="none (half-up or half-even)" bind:value={rounding}

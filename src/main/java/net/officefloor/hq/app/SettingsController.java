@@ -100,6 +100,8 @@ public final class SettingsController {
         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
         BigDecimal noteThreshold = h.noteThreshold(today);
         m.put("noteThreshold", noteThreshold == null ? null : noteThreshold.setScale(2).toPlainString());
+        BigDecimal reviewThreshold = h.reviewThreshold(today);
+        m.put("reviewThreshold", reviewThreshold == null ? null : reviewThreshold.setScale(2).toPlainString());
         LocalDate policy = policyDateSet(c, sheet);
         m.put("policyDate", policy == null ? "" : policy.toString());
         LocalDate numbering = periodNumberingFrom(c, sheet);
@@ -208,6 +210,8 @@ public final class SettingsController {
                 "The rounding mode must be half-up or half-even", false));
         keys.add(new DatedKey("noteThreshold", "note-threshold", LIMIT,
                 "The note threshold must be 0.00 or more, with up to two decimals", true));
+        keys.add(new DatedKey("reviewThreshold", "review-threshold", LIMIT,
+                "The review threshold must be 0.00 or more, with up to two decimals", true));
         return keys;
     }
 
@@ -677,6 +681,12 @@ public final class SettingsController {
         BigDecimal proofThresholdOf(String grade, LocalDate date) {
             String own = grade == null ? null : on("proof-threshold-" + grade.trim(), date);
             return own != null ? new BigDecimal(own) : proofThreshold(date);
+        }
+
+        /** The review threshold in force on a date, or null when there is none. */
+        BigDecimal reviewThreshold(LocalDate date) {
+            String v = on("review-threshold", date);
+            return v == null ? null : new BigDecimal(v);
         }
 
         /** The note threshold in force on a date, or null when there is none. */
