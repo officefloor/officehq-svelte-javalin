@@ -471,6 +471,44 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** The people selected for a bulk action, by id. */
+  let selectedPeople = $state<Record<number, true>>({});
+  let bulkGradeValue = $state('A');
+  /** The from-date of a bulk grade (blank: the sheet's today). */
+  let bulkGradeFrom = $state('');
+  let bulkGrading = $state(false);
+  /** How many the last bulk grade changed; null while one runs or before any. */
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+
+  function selectPerson(id: number, selected: boolean): void {
+    bulkGradeError = '';
+    if (selected) selectedPeople[id] = true;
+    else delete selectedPeople[id];
+  }
+
+  /** Give every selected person the grade from the from-date, in list order, as the person form would. */
+  async function bulkGrade(): Promise<void> {
+    if (bulkGrading) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    bulkGrading = true;
+    try {
+      const personIds = shownPeople.map((p) => p.id).filter((id) => selectedPeople[id]);
+      const result = await postJson<{ changed: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-grade`,
+        { personIds, grade: bulkGradeValue, from: bulkGradeFrom.trim() });
+      people = await getJson<Person[]>(base);
+      selectedPeople = {};
+      bulkGraded = result.changed;
+    } catch (err) {
+      bulkGradeError = err instanceof HttpError && err.status === 400
+        ? 'Choose a grade, and a from-date as YYYY-MM-DD.'
+        : 'The grades could not be changed.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   /** The claims selected for a bulk action, by id. */
   let selectedClaims = $state<Record<number, true>>({});
   let bulkOpening = $state(false);
@@ -757,6 +795,22 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
+  <div data-testid="bulk-people">
+    <label>Grade
+      <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}
+          <option value={g}>{g}</option>
+        {/each}
+      </select>
+    </label>
+    <label>from
+      <input data-testid="bulk-grade-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={bulkGrade}>Grade selected</button>
+    {#if bulkGraded !== null}<span>Changed <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
+    {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+  </div>
+
   <div data-testid="bulk-claims">
     <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>Open selected</button>
     {#if bulkResult}
@@ -779,6 +833,7 @@
     <ul data-testid="people-list">
       {#each shownPeople as person (person.id)}
         <li data-testid="person-row-{person.id}">
+          <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>

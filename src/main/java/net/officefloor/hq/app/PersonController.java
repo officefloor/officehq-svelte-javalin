@@ -192,38 +192,92 @@ public final class PersonController {
                 ctx.status(HttpStatus.PRECONDITION_FAILED).json(current);
                 return;
             }
-            requireUniqueName(c, sheet, form.name(), id);
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            LocalDate today = SheetController.today(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, terms = ?, version = version + 1"
-                            + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
-                ps.setString(1, form.name());
-                ps.setObject(2, form.terms());
-                ps.setLong(3, id);
-                ps.setString(4, sheet);
-                ps.setLong(5, current.version());
-                if (executeUnique(ps) == 0) {
-                    // a save that raced past the check above
-                    ctx.status(HttpStatus.PRECONDITION_FAILED).json(person(c, sheet, id));
-                    return;
-                }
+            Person saved = save(c, sheet, user, current, form);
+            if (saved == null) {
+                // a save that raced past the check above
+                ctx.status(HttpStatus.PRECONDITION_FAILED).json(person(c, sheet, id));
+                return;
             }
-            // a save leaving the grade as the row showed it, with the from-date blank, records nothing;
-            // any other records the form's grade from its from-date (blank: the sheet's today)
-            if (!(form.grade().equals(current.grade()) && form.gradeFrom() == null)) {
-                PersonGrades.record(c, sheet, id, form.grade(),
-                        form.gradeFrom() == null ? today : form.gradeFrom());
-            }
-            Person saved = person(c, sheet, id);
-            List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
-            // terms changed from what the row showed: their new value, empty when cleared
-            if (!java.util.Objects.equals(form.terms(), current.terms())) {
-                fields.add("terms=" + (form.terms() == null ? "" : form.terms()));
-            }
-            Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
-            Rollup.audit(c, sheet, user, before);
             ctx.json(saved);
+        });
+    }
+
+    /**
+     * Save a validated form over the person as stored, with its audit records: null when the stored
+     * version moved on since {@code current} was read. Refused (409) when the name is in use.
+     */
+    private static Person save(Connection c, String sheet, String user, Person current, ValidForm form)
+            throws SQLException {
+        long id = current.id();
+        requireUniqueName(c, sheet, form.name(), id);
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        LocalDate today = SheetController.today(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET name = ?, terms = ?, version = version + 1"
+                        + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+            ps.setString(1, form.name());
+            ps.setObject(2, form.terms());
+            ps.setLong(3, id);
+            ps.setString(4, sheet);
+            ps.setLong(5, current.version());
+            if (executeUnique(ps) == 0) {
+                return null;
+            }
+        }
+        // a save leaving the grade as the row showed it, with the from-date blank, records nothing;
+        // any other records the form's grade from its from-date (blank: the sheet's today)
+        if (!(form.grade().equals(current.grade()) && form.gradeFrom() == null)) {
+            PersonGrades.record(c, sheet, id, form.grade(),
+                    form.gradeFrom() == null ? today : form.gradeFrom());
+        }
+        Person saved = person(c, sheet, id);
+        List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
+        // terms changed from what the row showed: their new value, empty when cleared
+        if (!java.util.Objects.equals(form.terms(), current.terms())) {
+            fields.add("terms=" + (form.terms() == null ? "" : form.terms()));
+        }
+        Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
+        Rollup.audit(c, sheet, user, before);
+        return saved;
+    }
+
+    /** The bulk grade form: the selected people, the grade, and its from-date (blank: the sheet's today). */
+    public record BulkGradeForm(List<Long> personIds, String grade, String from) {
+    }
+
+    /** How many people a bulk grade changed. */
+    public record BulkGradeResult(int changed) {
+    }
+
+    /**
+     * Give the selected people a grade together from a date (blank: the sheet's today): each, in list
+     * order, is saved exactly as the person form would save them with their name and terms left as
+     * they are, with the same PERSON_EDITED and rollup records. Refused (400) for a grade not A, B or
+     * C or a date not YYYY-MM-DD, (404) for a person not on the sheet; a refusal changes nothing.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkGradeForm form = ctx.bodyAsClass(BulkGradeForm.class);
+        List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
+        ValidForm valid = validate(new PersonForm("-", form == null ? null : form.grade(),
+                form == null ? null : form.from(), null, null));
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            LocalDate from = valid.gradeFrom() == null ? SheetController.today(c, sheet) : valid.gradeFrom();
+            int changed = 0;
+            for (Person current : people(c, sheet)) {
+                if (!ids.contains(current.id())) {
+                    continue;
+                }
+                save(c, sheet, user, current, new ValidForm(current.name(), valid.grade(), from,
+                        current.version(), current.terms()));
+                changed++;
+            }
+            if (changed != ids.stream().distinct().count()) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            ctx.json(new BulkGradeResult(changed));
         });
     }
 

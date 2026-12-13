@@ -80,6 +80,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
+            config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
