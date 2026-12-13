@@ -1526,9 +1526,8 @@ public final class ClaimController {
     private static final Set<String> HOLDABLE = Set.of("OPEN", "PENDING");
 
     /**
-     * Holds an OPEN or PENDING claim, or releases a held one, inside the caller's transaction. While
-     * held it leaves the due figures (not claimed) as a held person's claims do (a figure bound by a statement stays
-     * in). Refuses a claim in any other status. Writes CLAIM_HELD or CLAIM_RELEASED naming the claim.
+     * Holds an OPEN or PENDING claim, or releases a held one, inside the caller's transaction. A held
+     * claim still counts in every total; the hold changes no figure. Refuses a claim in any other status. Writes CLAIM_HELD or CLAIM_RELEASED naming the claim.
      */
     private static void toggleHold(Connection c, String sheet, String user, long claimId) throws SQLException {
         String personName;

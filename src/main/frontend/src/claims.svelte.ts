@@ -25,7 +25,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lateEntry: boolean;
   /** Whether a steward waived the claim's late charge: it bears none from then on, whatever its overdue state. */
   waived: boolean;
-  /** Whether the claim is held: while OPEN or PENDING it leaves the live totals as a held person's claims do (a figure bound by a statement stays in). */
+  /** Whether the claim is held (OPEN or PENDING only); it still counts in every total. */
   held: boolean;
   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
   reminded: string | null;

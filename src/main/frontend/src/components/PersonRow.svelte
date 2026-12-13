@@ -22,7 +22,7 @@
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
-  // OPEN claims dated within a hold (and not bound by a statement) count in no due figure.
+  // The claims that count in the due figures (holds leave them counting).
   const live = $derived(liveClaims(person, claims));
   // Claimed counts held claims too, and leaves out corrections (claims that correct another).
   const claimed = $derived(sumAmounts(claimedClaims(person, claims).filter((c) => c.corrects === null)));

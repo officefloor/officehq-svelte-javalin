@@ -36,15 +36,14 @@ public final class Rollup {
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
      * SETTLED ones, OPEN or PENDING ones bound by a statement (whatever their date), and other OPEN or PENDING
-     * ones neither held themselves nor dated within one of their person's holds and whose person has not reached their retirement
-     * date ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
+     * ones whose person has not reached their retirement date (a hold, of the claim or its person, leaves
+     * every total alone: it only takes a person's cut out of the pools) ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
      */
     static final String COUNTS;
 
     /**
-     * The claims whose amount counts in claimed, over claim {@code cl}: those that count in a live
-     * total ({@link #COUNTS}) and also those left out of it only by a hold (held themselves or dated
-     * within one of their person's holds); a hold takes a claim out of the due figures only.
+     * The claims whose amount counts in claimed, over claim {@code cl}: the same as those that count in a
+     * live total ({@link #COUNTS}).
      */
     static final String CLAIMED;
 
@@ -58,9 +57,7 @@ public final class Rollup {
 
     static {
         COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
-                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT cl.held AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
-                + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
-                + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
+                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + ")))";
         CLAIMED = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
                 + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + ")))";
     }
@@ -72,10 +69,6 @@ public final class Rollup {
      */
     private static final String STATUS_AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = cl.id "
             + "AND l.sheet_id = cl.sheet_id AND l.on_date <= ? ORDER BY l.id DESC LIMIT 1)";
-
-    /** Whether claim {@code cl} is held itself or dated within one of its person's holds. */
-    private static final String HELD_SQL = "(cl.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id "
-            + "AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))";
 
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
@@ -337,7 +330,7 @@ public final class Rollup {
                     if (rs.getObject(10) == null) {
                         claimed.merge(person, amount, BigDecimal::add);
                     }
-                    // A held claim counts in claimed only: it leaves the due figures while held.
+                    // Only a claim that counts in a live total reaches the due figures.
                     if (!rs.getBoolean(13)) {
                         continue;
                     }
@@ -394,7 +387,7 @@ public final class Rollup {
      * A period's due-total as the screen shows it: the figures (as shown now) of the claims due by from
      * {@code from} to {@code to}, both inclusive, that count by the status they had at the end of
      * {@code to} as their status log records it (SETTLED, OPEN or PENDING bound by a statement, and OPEN or
-     * PENDING not within a hold; never one still deferred, nor one added after {@code to}), added
+     * PENDING whose person has not retired; never one still deferred, nor one added after {@code to}), added
      * up; a figure that is n/a adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -442,7 +435,7 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + "), cl.id, cl.waived FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", " + RETIRED_SQL + ", cl.id, cl.waived FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + (carried
                                 ? " AND cl.due_by < ? AND cl.due_by <= ? AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id "
@@ -459,7 +452,7 @@ public final class Rollup {
                     if (carried && !"OPEN".equals(then) && !"PENDING".equals(then)) {
                         continue;
                     }
-                    // A hold (or a retirement date reached) leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
+                    // A retirement date reached leaves out only a claim still OPEN or PENDING; one voided or settled since still counts.
                     String now = rs.getString(7);
                     boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));
                     boolean counts = "SETTLED".equals(then) || (("OPEN".equals(then) || "PENDING".equals(then)) && rs.getBoolean(5))

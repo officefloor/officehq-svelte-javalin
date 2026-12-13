@@ -1,7 +1,7 @@
 // The periods of the active sheet, earliest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { people, heldOn, retiredNow, liveClaims, type Person } from './people.svelte';
+import { people, retiredNow, liveClaims, type Person } from './people.svelte';
 import { claimsOf, isDeferred, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, hundredths } from './rates.svelte';
 
@@ -149,14 +149,13 @@ export function statusAsOf(c: Claim, day: string): ClaimStatus | undefined {
 }
 
 /** Whether a claim counts in a period's figures: by the status it had at the end of the period's
- *  last day, under the live rules (SETTLED; OPEN or PENDING bound by a statement; OPEN or PENDING neither held
- *  nor dated within a hold, nor of a person past their retirement date, while still OPEN or PENDING), never while it is deferred. */
+ *  last day, under the live rules (SETTLED; OPEN or PENDING bound by a statement; OPEN or PENDING not of a person past their retirement date, while still OPEN or PENDING), never while it is deferred. */
 function countsInPeriod(c: Claim, person: Person, period: Period): boolean {
   if (isDeferred(c)) return false;
   const status = statusAsOf(c, period.to);
   return status === 'SETTLED' || ((status === 'OPEN' || status === 'PENDING') && c.stated)
     || ((status === 'OPEN' || status === 'PENDING')
-      && !((c.status === 'OPEN' || c.status === 'PENDING') && (c.held || heldOn(person, c.date) || retiredNow(person))));
+      && !((c.status === 'OPEN' || c.status === 'PENDING') && retiredNow(person)));
 }
 
 /** A person's due-total for a period: the dues (as shown now) of their claims due by a day in it that count

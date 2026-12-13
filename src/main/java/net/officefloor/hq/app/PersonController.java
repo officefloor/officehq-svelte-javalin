@@ -771,7 +771,7 @@ public final class PersonController {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     History.Claim cl = claimsThen.get(id);
-                    if (cl == null || cl.personId() != personId || !countsAsOf(cl, date, retired, then.holds())) {
+                    if (cl == null || cl.personId() != personId || !countsAsOf(cl, date, retired)) {
                         unbound.add(id);
                         continue;
                     }
@@ -806,9 +806,9 @@ public final class PersonController {
     /**
      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
      * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
-     * statement, and other OPEN or PENDING ones neither held, dated within a hold nor of a retired person.
+     * statement, and other OPEN or PENDING ones not of a retired person (a hold leaves it counting).
      */
-    private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired, List<History.Hold> holds) {
+    private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired) {
         String status = cl.status();
         if ("OPEN".equals(status) && cl.deferredUntil() != null && cl.deferredUntil().isAfter(date)) {
             return false;
@@ -819,7 +819,7 @@ public final class PersonController {
         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
             return false;
         }
-        return !retired && !cl.held() && holds.stream().noneMatch(h -> h.covers(cl.date()));
+        return !retired;
     }
 
     /**

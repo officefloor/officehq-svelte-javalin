@@ -68,13 +68,8 @@ export type Hold = { from: string; to: string | null };
 /** A past retirement from `from` to `to` (yyyy-mm-dd), the day the person was unretired. */
 export type Retirement = { from: string; to: string };
 
-/** Whether `date` (yyyy-mm-dd) falls within one of the person's holds. */
-export function heldOn(person: Person, date: string): boolean {
-  return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
-}
-
 /** Whether the person has reached their retirement date: the sheet's today on or after it. Their
- *  OPEN and PENDING claims (unless bound by a statement) then count in no live total, as a hold's. */
+ *  OPEN and PENDING claims (unless bound by a statement) then count in no live total. */
 export function retiredNow(person: Person): boolean {
   return person.retiredFrom !== null && !!session.today && person.retiredFrom <= session.today;
 }
@@ -232,11 +227,11 @@ export async function undoTransfer(id: number): Promise<void> {
 }
 
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN or PENDING ones bound by a
- *  statement (whatever their date), and other OPEN or PENDING ones neither held themselves nor dated within a hold, while the
+ *  statement (whatever their date), and other OPEN or PENDING ones (held or not: a hold only takes a cut out of the pools) while the
  *  person has not reached their retirement date; never a claim still deferred. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
   return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && c.stated)
-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !c.held && !heldOn(person, c.date) && !retiredNow(person))));
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !retiredNow(person))));
 }
 
 /** The claims whose amount counts in claimed: those that count (see liveClaims) and those a hold
