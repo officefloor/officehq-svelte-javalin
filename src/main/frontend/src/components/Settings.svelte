@@ -1,0 +1,131 @@
+<script lang="ts" module>
+  /** A user's role on the sheet; any name not listed is a clerk. */
+  export type Role = { user: string; role: string };
+
+  /** The sheet's settings: the roles set, and the clerk limit ("1.50"; null: no limit). */
+  export type SheetSettings = { roles: Role[]; clerkLimit: string | null };
+</script>
+
+<script lang="ts">
+  import { getJson, putJson } from '../api/http';
+
+  let { sheet }: { sheet: string } = $props();
+
+  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null });
+  let loadError = $state('');
+
+  let roleUser = $state('');
+  let roleValue = $state('');
+  let roleError = $state('');
+  let roleSaving = $state(false);
+
+  let clerkLimit = $state('');
+  let settingsError = $state('');
+  let settingsSaving = $state(false);
+
+  const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/settings`);
+
+  $effect(() => {
+    const at = url;
+    loadError = '';
+    getJson<SheetSettings>(at)
+      .then((loaded) => {
+        if (at !== url) return;
+        settings = loaded;
+        clerkLimit = loaded.clerkLimit ?? '';
+      })
+      .catch(() => (loadError = 'The settings could not be loaded.'));
+  });
+
+  async function saveRole(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (roleSaving) return;
+    roleError = '';
+    const user = roleUser.trim();
+    const role = roleValue.trim();
+    if (!user) {
+      roleError = 'Type a user name.';
+      return;
+    }
+    if (role !== 'clerk' && role !== 'steward') {
+      roleError = 'A role is clerk or steward.';
+      return;
+    }
+    roleSaving = true;
+    try {
+      settings = await putJson<SheetSettings>(`/api/sheets/${encodeURIComponent(sheet)}/roles`, { user, role });
+    } catch {
+      roleError = 'The role could not be set.';
+    } finally {
+      roleSaving = false;
+    }
+  }
+
+  async function saveSettings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (settingsSaving) return;
+    settingsError = '';
+    const limit = clerkLimit.trim();
+    if (limit !== '' && !/^\d+(\.\d{1,2})?$/.test(limit)) {
+      settingsError = 'A clerk limit is an amount of 0.00 or more with up to two decimals, or blank for no limit.';
+      return;
+    }
+    settingsSaving = true;
+    try {
+      settings = await putJson<SheetSettings>(url, { clerkLimit: limit });
+      clerkLimit = settings.clerkLimit ?? '';
+    } catch {
+      settingsError = 'The settings could not be saved.';
+    } finally {
+      settingsSaving = false;
+    }
+  }
+</script>
+
+<section data-testid="settings">
+  <h3>Settings</h3>
+  {#if loadError}<p data-testid="settings-load-error" role="alert">{loadError}</p>{/if}
+  <form data-testid="settings-form" onsubmit={saveSettings}>
+    <label>
+      Clerk limit
+      <input
+        data-testid="setting-clerk-limit"
+        placeholder="blank: no limit"
+        bind:value={clerkLimit}
+        oninput={() => (settingsError = '')}
+      />
+    </label>
+    <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
+    {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+  </form>
+  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
+
+  <h4>Roles</h4>
+  <form data-testid="role-form" onsubmit={saveRole}>
+    <label>User <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} /></label>
+    <label>
+      Role
+      <input
+        data-testid="role-form-role"
+        placeholder="clerk or steward"
+        list="role-options"
+        bind:value={roleValue}
+        oninput={() => (roleError = '')}
+      />
+    </label>
+    <datalist id="role-options">
+      <option value="clerk"></option>
+      <option value="steward"></option>
+    </datalist>
+    <button type="submit" data-testid="role-form-submit" disabled={roleSaving}>Set role</button>
+    {#if roleError}<p data-testid="role-form-error" role="alert">{roleError}</p>{/if}
+  </form>
+  <p>Anyone not listed is a clerk.</p>
+  <ul data-testid="role-rows">
+    {#each settings.roles as r (r.user)}
+      <li data-testid="role-row-{r.user}">
+        <span data-testid="role-user">{r.user}</span>: <span data-testid="role-value">{r.role}</span>
+      </li>
+    {/each}
+  </ul>
+</section>

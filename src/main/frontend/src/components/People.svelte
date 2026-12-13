@@ -4,6 +4,7 @@
   import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
+  import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
   /** `version` goes up with every save; an editor saves against the version it loaded. */
@@ -296,6 +297,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
+  <Settings {sheet} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>

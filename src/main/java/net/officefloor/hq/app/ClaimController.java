@@ -220,6 +220,14 @@ public final class ClaimController {
             if (action == Action.SETTLE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
             }
+            // a clerk settles only a claim whose due is at or below the clerk limit (n/a is within any)
+            if (action == Action.SETTLE && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal due = figure(c, sheet, grade, current);
+                if (limit != null && due != null && due.compareTo(limit) > 0) {
+                    throw new ForbiddenResponse("A clerk can settle a claim only when its due is at or below the clerk limit");
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, action.to);

@@ -39,6 +39,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+            config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+            config.routes.put("/api/sheets/{id}/settings", SettingsController::save);
+            config.routes.put("/api/sheets/{id}/roles", SettingsController::setRole);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);

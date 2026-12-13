@@ -81,7 +81,7 @@
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
           : err instanceof HttpError && err.status === 403
-            ? 'The user who opened a claim cannot settle it.'
+            ? 'You may not settle this claim: its opener cannot, and a clerk only up to the clerk limit.'
             : 'The claim could not be changed.';
     } finally {
       changing = null;
