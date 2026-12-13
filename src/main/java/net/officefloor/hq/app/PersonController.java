@@ -137,6 +137,66 @@ public final class PersonController {
         }
     }
 
+    /** The import box's input: lines of {@code name,grade,terms,contact}. */
+    public record ImportForm(String text) {
+    }
+
+    /** How many people an import added. */
+    public record ImportResult(int added) {
+    }
+
+    /**
+     * Import lines of {@code name,grade,terms,contact} (terms and contact may be absent or blank;
+     * blank lines are skipped): every line is checked first by the person form's rules, and a name
+     * or contact repeated within the paste refuses it as one already in use would; when any line
+     * fails nothing is added, otherwise each person is added in order as the form adds them.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        ImportForm body = ctx.bodyAsClass(ImportForm.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<ValidForm> checked = new ArrayList<>();
+        int lineNo = 0;
+        for (String line : text.split("\\r?\\n")) {
+            lineNo++;
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("Line " + lineNo + ": type name,grade,terms,contact");
+            }
+            checked.add(validate(new PersonForm(f[0], f[1], null, null,
+                    f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null)));
+        }
+        if (checked.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact");
+        }
+        Set<String> names = new java.util.HashSet<>();
+        Set<String> contacts = new java.util.HashSet<>();
+        for (ValidForm form : checked) {
+            if (!names.add(PersonAliases.key(form.name()))) {
+                throw nameInUse();
+            }
+            if (form.contact() != null && !contacts.add(form.contact())) {
+                throw new ConflictResponse("That contact is already in use on this sheet");
+            }
+        }
+        Audit.deferred(() -> Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            for (ValidForm form : checked) {
+                requireUniqueName(c, sheet, form.name(), null);
+                requireUniqueInTree(c, sheet, form.name());
+                requireUniqueContact(c, sheet, form.contact(), null);
+            }
+            for (ValidForm form : checked) {
+                insert(c, sheet, user, form);
+            }
+            ctx.status(201).json(new ImportResult(checked.size()));
+        }));
+    }
+
     /** The quick-add bar's input: a person's name and a claim amount. */
     public record QuickAddForm(String name, String amount) {
     }

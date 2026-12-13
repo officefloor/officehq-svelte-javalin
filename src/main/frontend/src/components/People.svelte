@@ -995,6 +995,36 @@
     }
   }
 
+  let importText = $state('');
+  let importError = $state('');
+  let importing = $state(false);
+  /** How many people the last import added; null while one runs or before any. */
+  let importAdded = $state<number | null>(null);
+
+  /** Import lines of name,grade,terms,contact: a person per line, all or none. */
+  async function importPeople(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importError = '';
+    importAdded = null;
+    importing = true;
+    try {
+      const result = await postJson<{ added: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text: importText });
+      people = await getJson<Person[]>(base);
+      importAdded = result.added;
+    } catch (err) {
+      importError =
+        err instanceof HttpError && err.status === 409
+          ? 'A name or contact is already in use on the sheet or repeated in the paste; nothing was imported.'
+          : err instanceof HttpError && err.status === 400
+          ? 'Every line must be name,grade,terms,contact by the person form\'s rules; nothing was imported.'
+          : 'The people could not be imported.';
+    } finally {
+      importing = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     // a second submit before the first has answered is dropped, so it stores nothing twice
@@ -1102,6 +1132,16 @@
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
     {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+  </form>
+
+  <form data-testid="import-form" onsubmit={importPeople}>
+    <label>
+      Import people (name,grade,terms,contact per line; terms and contact may be left out)
+      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
+    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />

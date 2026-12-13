@@ -86,6 +86,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/quick-add", PersonController::quickAdd);
+            config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", ClaimTemplates::addClaim);
