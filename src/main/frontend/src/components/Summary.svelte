@@ -1,10 +1,10 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
+  import { people, isActive, gradeOf, GRADES } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
-  import { statusCounts, reviewLateCount, classicSheetDueCents } from '../totals.svelte';
+  import { statusCounts, reviewLateCount, classicSheetDueCents, gradeDueCents } from '../totals.svelte';
   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
-  import { personDueCents, showDue, showHundredths } from '../rates.svelte';
+  import { showDue, showHundredths } from '../rates.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
 
@@ -13,15 +13,13 @@
   const byGrade = $derived(
     GRADES.map((grade) => {
       let count = 0;
-      let cents = 0n;
       let active = 0;
       for (const p of people.list) {
         if (p.retiredFrom !== null || gradeOf(p) !== grade) continue;
         count += 1;
         if (isActive(p, claimsOf(p.id))) active += 1;
-        cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
       }
-      return { grade, count, total: showDue(cents), active };
+      return { grade, count, total: showDue(gradeDueCents(grade)), active };
     }),
   );
 

@@ -1,12 +1,23 @@
 // The sheet-wide figures shown in more than one place (the header, the rollup, the summary),
 // computed once here so every place that repeats one shows the same value.
-import { people, liveClaims } from './people.svelte';
+import { people, liveClaims, gradeOf, type Grade } from './people.svelte';
 import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
 import { crews, crewDueCents } from './crews.svelte';
 import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+
+/** The due-total of the people on the grade today (retired people left out), as their rows show
+ *  them (a due-total that is n/a adds nothing). */
+export function gradeDueCents(grade: Grade): bigint {
+  let cents = 0n;
+  for (const p of people.list) {
+    if (p.retiredFrom !== null || gradeOf(p) !== grade) continue;
+    cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
+  }
+  return cents;
+}
 
 /** Per status: how many claims on the sheet have it. */
 export function statusCounts(): { status: ClaimStatus; count: number }[] {

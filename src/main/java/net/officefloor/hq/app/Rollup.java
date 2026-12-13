@@ -269,6 +269,59 @@ public final class Rollup {
         return new Totals(s.people.size(), s.dueTotal, s.overdueTotal);
     }
 
+    /**
+     * Per grade (in force on the sheet's today), the due-totals of the people on it, retired people
+     * (any with a retirement date) left out, as their rows show them (n/a adds nothing); and per
+     * status, how many claims on the sheet have it.
+     */
+    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
+    }
+
+    public static final List<String> GRADES = List.of("A", "B", "C");
+    public static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /** The sheet's {@link Breakdown}. */
+    public static Breakdown breakdown(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
+        Map<Long, Boolean> retired = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, retired_from FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.put(rs.getLong(1), rs.getObject(2) != null);
+                }
+            }
+        }
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            gradeDue.put(g, BigDecimal.ZERO);
+        }
+        for (Map.Entry<Long, Figures> e : take(c, sheet).people.entrySet()) {
+            if (retired.getOrDefault(e.getKey(), false) || e.getValue().due() == null) {
+                continue;
+            }
+            String grade = gradeOn(grades, e.getKey(), today);
+            if (grade != null && gradeDue.containsKey(grade)) {
+                gradeDue.merge(grade, e.getValue().due(), BigDecimal::add);
+            }
+        }
+        Map<String, Integer> statusCount = new LinkedHashMap<>();
+        for (String st : STATUSES) {
+            statusCount.put(st, 0);
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    statusCount.merge(rs.getString(1), rs.getInt(2), Integer::sum);
+                }
+            }
+        }
+        return new Breakdown(gradeDue, statusCount);
+    }
+
     /** One person's live due-total as their row shows it (null when n/a). */
     public record PersonDue(long id, String name, BigDecimal due) {
     }

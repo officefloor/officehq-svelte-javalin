@@ -189,6 +189,10 @@ public final class SheetController {
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
         Map<String, Object> self = null;
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        Rollup.GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
+        Map<String, Integer> statusCount = new LinkedHashMap<>();
+        Rollup.STATUSES.forEach(st -> statusCount.put(st, 0));
         try (Connection c = Database.store().getConnection()) {
             Set<String> seen = new LinkedHashSet<>();
             seen.add(sheet);
@@ -218,6 +222,9 @@ public final class SheetController {
                 }
                 people += t.people();
                 due = due.add(t.dueTotal());
+                Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, at) : AsOf.read(at, asOf, ac -> Rollup.breakdown(ac, at));
+                b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+                b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
                 overdue = overdue.add(t.overdueTotal());
             }
         }
@@ -225,6 +232,10 @@ public final class SheetController {
         m.put("people", people);
         m.put("dueTotal", due.setScale(2).toPlainString());
         m.put("overdueTotal", overdue.setScale(2).toPlainString());
+        Map<String, String> grades = new LinkedHashMap<>();
+        gradeDue.forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
+        m.put("gradeDue", grades);
+        m.put("statusCount", statusCount);
         m.put("self", self);
         ctx.json(m);
     }
