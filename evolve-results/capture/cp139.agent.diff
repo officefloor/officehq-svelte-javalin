@@ -1,0 +1,57 @@
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index b7a945a..4ef06cc 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
+ 
+ /**
+  * The audit viewer: lists a sheet's audit lines exactly as the audit file holds them, newest
+- * first, optionally only those about one person. It reads the file; it keeps no record of its own.
++ * first, optionally only those about one person (then also those of the sheet's descendants). It reads the file; it keeps no record of its own.
+  */
+ public final class AuditController {
+ 
+@@ -31,6 +31,12 @@ public final class AuditController {
+         String want = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+         List<String> all = Audit.lines();
+         List<String> out = linesOf(all, sheet, want);
++        // Filtered by a name: then the matching lines of the sheet's descendants, each sheet's newest first, sheets by id.
++        if (!want.isEmpty()) {
++            for (String d : descendantsOf(sheet)) {
++                out.addAll(linesOf(all, d, want));
++            }
++        }
+         // A person transferred here: after this sheet's lines come those about them from the sheet they came from.
+         String from = want.isEmpty() ? null : transferredFrom(sheet, want);
+         if (from != null) {
+@@ -55,6 +61,30 @@ public final class AuditController {
+         return out;
+     }
+ 
++    /** The sheet's descendants (children, their children, and so on; the sheet itself left out), by id. */
++    private static List<String> descendantsOf(String sheet) {
++        java.util.Set<String> seen = new java.util.TreeSet<>();
++        java.util.Deque<String> todo = new java.util.ArrayDeque<>();
++        todo.add(sheet);
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
++            while (!todo.isEmpty()) {
++                ps.setString(1, todo.poll());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String child = rs.getString(1);
++                        if (!child.equals(sheet) && seen.add(child)) {
++                            todo.add(child);
++                        }
++                    }
++                }
++            }
++        } catch (SQLException e) {
++            throw new IllegalStateException(e);
++        }
++        return new ArrayList<>(seen);
++    }
++
+     /** The sheet the person of that name on this sheet was transferred from (null when none). */
+     private static String transferredFrom(String sheet, String want) {
+         try (Connection c = Database.dataSource().getConnection();
