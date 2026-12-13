@@ -1,0 +1,183 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonMerge.java b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+index f5d53c22..32ffbe50 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonMerge.java
++++ b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+@@ -15,12 +15,12 @@ import java.util.List;
+ /**
+  * Merging a person into another on the same sheet; only a steward may. The merged person's claims
+  * move to the other (numbers and dates kept, listed after the other's claims in the order they were
+- * added, each losing any figure a statement bound); their name and aliases become the other's
++ * added, each keeping any figure a statement bound); their name and aliases become the other's
+  * aliases; their patrons are added to the other's (not the other themselves, no repeats); anyone
+  * naming them as patron names the other instead (no repeats); their pool memberships move to the
+  * other (shares added where the other is already a member), and their figures for closed periods
+- * add to the other's. Their statements, holds, watchers, grades and contact are dropped, and the
+- * person leaves the sheet.
++ * add to the other's. Their statements join the other's ({@link #combineStatements}). Their holds,
++ * watchers, grades and contact are dropped, and the person leaves the sheet.
+  */
+ public final class PersonMerge {
+ 
+@@ -66,8 +66,9 @@ public final class PersonMerge {
+             movePatrons(c, sheet, id, intoId);
+             movePools(c, sheet, id, intoId);
+             movePeriodTotals(c, sheet, id, intoId);
++            combineStatements(c, sheet, id, sheet, intoId);
+             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
+-            for (String table : List.of("person_alias", "statement", "person_hold", "person_watch",
++            for (String table : List.of("person_alias", "person_hold", "person_watch",
+                     "person_grade", "grade_history", "retire_history", "person_retirement")) {
+                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
+             }
+@@ -88,7 +89,56 @@ public final class PersonMerge {
+         });
+     }
+ 
+-    /** The claims, in the order they were listed (oldest first), become the other's newest; each is unbound. */
++    /**
++     * The merged person's statements join the receiving person's: the count becomes their own plus
++     * the other's, and the receiving person's last statement stays theirs (or, having none, becomes
++     * the other's). The other's statements are numbered first, so the receiving person's own
++     * statements stay the latest and cancelling goes back through them, then through the other's.
++     */
++    static void combineStatements(Connection c, String fromSheet, long fromId, String toSheet, long intoId)
++            throws SQLException {
++        int fromCount = statementCount(c, fromSheet, fromId);
++        int intoCount = statementCount(c, toSheet, intoId);
++        // the receiving person's own statements move up past the other's (highest first, keys stay unique)
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT seq FROM statement WHERE person_id = ? ORDER BY seq DESC")) {
++            ps.setLong(1, intoId);
++            List<Integer> seqs = new ArrayList<>();
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    seqs.add(rs.getInt(1));
++                }
++            }
++            for (int seq : seqs) {
++                execute(c, "UPDATE statement SET seq = ? WHERE person_id = ? AND seq = ?", seq + fromCount, intoId, seq);
++            }
++        }
++        execute(c, "UPDATE statement SET person_id = ?, sheet_id = ? WHERE person_id = ? AND sheet_id = ?",
++                intoId, toSheet, fromId, fromSheet);
++        if (intoCount == 0) {
++            execute(c, "UPDATE person t SET statement_count = ?,"
++                    + " stated_total = (SELECT f.stated_total FROM person f WHERE f.sheet_id = ? AND f.id = ?),"
++                    + " statement_date = (SELECT f.statement_date FROM person f WHERE f.sheet_id = ? AND f.id = ?)"
++                    + " WHERE t.sheet_id = ? AND t.id = ?",
++                    fromCount, fromSheet, fromId, fromSheet, fromId, toSheet, intoId);
++        } else {
++            execute(c, "UPDATE person SET statement_count = ? WHERE sheet_id = ? AND id = ?",
++                    intoCount + fromCount, toSheet, intoId);
++        }
++    }
++
++    private static int statementCount(Connection c, String sheet, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT statement_count FROM person WHERE sheet_id = ? AND id = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getInt(1) : 0;
++            }
++        }
++    }
++
++    /** The claims, in the order they were listed (oldest first), become the other's newest; each keeps its binding. */
+     private static void moveClaims(Connection c, String sheet, long id, long intoId) throws SQLException {
+         List<Long> claims = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -102,14 +152,13 @@ public final class PersonMerge {
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++                "UPDATE claim SET person_id = ?,"
+                         + " list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
+             for (long claim : claims) {
+                 ps.setLong(1, intoId);
+                 ps.setLong(2, claim);
+                 ps.setString(3, sheet);
+                 ps.executeUpdate();
+-                History.bind(c, sheet, claim, false, null);
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonTransfer.java b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+index b3d9c880..ecc84495 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+@@ -25,16 +25,18 @@ import java.util.Set;
+  * their claims with their status, dates, notes, tags, frozen figures, logs and comments. Each claim
+  * that had a number receives the next number of the other sheet, in the order the claims were opened
+  * (by the sheet's today each was opened on, then by the order they were added). Figures a statement
+- * bound are lost, the statement count starts at 0, and references and settle batches are not carried.
++ * bound are kept, as are the person's statements (count, last statement and history); references and
++ * settle batches are not carried.
+  * Their patron links (both ways), pool memberships, holds, watches and closed-period figures are
+  * dropped, and the person leaves this sheet entirely. The person keeps this sheet's id as the sheet
+  * they came from, and the name they had on it.
+  *
+  * <p>When the other sheet already has a person whose name or alias equals (as names are compared) the
+  * arriving person's name or an alias, the arriving person is merged into them as {@link PersonMerge}
+- * does: their claims (renumbered as above, bound figures lost) are listed after the other's in the
+- * order they were added, their name and aliases join the other's aliases, and their grades and contact
+- * are dropped. The other sheet records the transfer, then the merge.
++ * does: their claims (renumbered as above, bound figures kept) are listed after the other's in the
++ * order they were added, their statements join the other's (the count is the sum; the other's last
++ * statement stays theirs, or, having none, becomes the arriving person's), their name and aliases join
++ * the other's aliases, and their grades and contact are dropped. The other sheet records the transfer, then the merge.
+  */
+ public final class PersonTransfer {
+ 
+@@ -107,7 +109,7 @@ public final class PersonTransfer {
+ 
+             // dropped: what links the person to this sheet's other people and lists
+             execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheet, id, id);
+-            for (String table : List.of("pool_member", "person_watch", "person_hold", "statement", "retire_history", "person_retirement")) {
++            for (String table : List.of("pool_member", "person_watch", "person_hold", "retire_history", "person_retirement")) {
+                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
+             }
+             execute(c, "DELETE FROM period_person_total WHERE person_id = ?"
+@@ -117,11 +119,10 @@ public final class PersonTransfer {
+                 // carried: the person (with their tags), their grades and aliases
+                 ClaimController.useTags(c, to, person.tags());
+                 // the person goes to the end of the receiving sheet's list
+-                execute(c, "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL,"
+-                        + " statement_date = NULL, version = version + 1, origin_sheet = ?, origin_name = name,"
++                execute(c, "UPDATE person SET sheet_id = ?, version = version + 1, origin_sheet = ?, origin_name = name,"
+                         + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
+                         + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
+-                for (String table : List.of("person_grade", "grade_history", "person_alias")) {
++                for (String table : List.of("person_grade", "grade_history", "person_alias", "statement")) {
+                     execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
+                 }
+                 moveClaims(c, sheet, to, id);
+@@ -144,6 +145,7 @@ public final class PersonTransfer {
+                     execute(c, "UPDATE claim SET person_id = ?, list_seq = NEXT VALUE FOR claim_list_seq"
+                             + " WHERE sheet_id = ? AND id = ?", into.id(), to, claim);
+                 }
++                PersonMerge.combineStatements(c, sheet, id, to, into.id());
+                 for (String table : List.of("person_alias", "person_grade", "grade_history")) {
+                     execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
+                 }
+@@ -193,15 +195,14 @@ public final class PersonTransfer {
+                 }
+             }
+         }
+-        // a claim's number, reference and statement binding belong to this sheet
+-        execute(c, "UPDATE claim SET sheet_id = ?, number = NULL, ref = NULL, ref_key = NULL, stated = FALSE,"
+-                + " stated_due = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
++        // a claim's number and reference belong to this sheet; its statement binding goes with it
++        execute(c, "UPDATE claim SET sheet_id = ?, number = NULL, ref = NULL, ref_key = NULL,"
++                + " settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
+         Set<String> tags = new LinkedHashSet<>();
+         for (Moved claim : claims) {
+             execute(c, "UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
+             execute(c, "UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
+-            execute(c, "DELETE FROM claim_bind WHERE sheet_id = ? AND claim_id = ?", sheet, claim.id());
+-            History.bind(c, to, claim.id(), false, null);
++            execute(c, "UPDATE claim_bind SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
+             if (claim.tags() != null) {
+                 tags.addAll(ClaimController.readTags(claim.tags()));
+             }

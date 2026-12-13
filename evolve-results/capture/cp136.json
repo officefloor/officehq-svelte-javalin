@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c88cfd41d0c33e46d80d83a6d14f5f5c371c80c3",
+  "reset_sha": "",
+  "preagent_sha": "c22a7e4fe0f182ef5e4c2ef3475bb55e00578c5e",
+  "prev_sha": "c22a7e4fe0f182ef5e4c2ef3475bb55e00578c5e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5559196000000001,
+    "input_tokens": 22,
+    "output_tokens": 7759,
+    "cache_read_tokens": 371338,
+    "cache_creation_tokens": 40798,
+    "num_turns": 12,
+    "duration_ms": 187743,
+    "duration_api_ms": 82603,
+    "model": "claude-opus-5-5",
+    "session_id": "1c9b266d-a9d8-4826-8a4a-4ca4b1c40776",
+    "stop_reason": "success",
+    "result_text": "Claims that move with a merge or a transfer now keep the figure their statement bound them to. The receiving person's statement count becomes their own plus the other's. All 4 tests in `bin/e2e` pass. Only the server changed: `PersonMerge.java` and `PersonTransfer.java`.\n\n**How it works:**\n- **Merge:** claims move with their statement binding intact instead of being unbound. The merged person's statement history moves to the receiving person rather than being deleted. A new helper, `PersonMerge.combineStatements`, then sets the count to the sum. The receiving person's last statement total and date stay theirs; if they had no statements, they take the other's.\n- **Transfer that merges into someone on the other sheet:** this uses the same helper. The claims keep their bindings, and the binding history now moves to the other sheet instead of being deleted. That history is what statements taken \"as of\" an earlier date read.\n- **Cancelling a statement still works after a merge:** the other person's statements are numbered first and the receiving person's own come after them. So cancelling goes back through the receiving person's statements first, then the other's.\n\n**Decision for you:** the request only spells out the case where a transfer lands on an existing person. For a plain transfer, where the person arrives on the other sheet as someone new, I made them keep their own statement count, last statement and history along with their bound figures. Before, these were reset to zero. If only the claims kept their figures while the count went back to 0, the person would have bound claims but no statement to cancel. If you'd rather a plain transfer still start at 0, it's a small change in `PersonTransfer.java`; no test covers that case.\n\nI also updated the comments at the top of both classes to describe the new behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5559196000000001,
+        "num_turns": 12,
+        "duration_ms": 187743,
+        "duration_api_ms": 82603,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
