@@ -1,0 +1,437 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c7816032..230ce5a0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1367,7 +1367,7 @@
+ 
+   <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
+-  <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
++  <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+ 
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 4f2fd365..0d2d9de9 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -23,6 +23,16 @@
+     return periods.find((p) => p.from <= date && date <= p.to) ?? null;
+   }
+ 
++  /**
++   * The fiscal year a date (YYYY-MM-DD) falls in, named FY<yyyy> by the calendar year its first day
++   * falls in: a fiscal year starts on the first of the start month (1 to 12).
++   */
++  export function fiscalYearOf(date: string, startMonth: number): string {
++    const year = Number(date.slice(0, 4));
++    const month = Number(date.slice(5, 7));
++    return `FY${month >= startMonth ? year : year - 1}`;
++  }
++
+   /**
+    * A person's due-total for a period as shown, in cents: when the period is closed, the figure fixed
+    * for them then (0 for a person added later); while it is open, their live figure.
+@@ -41,11 +51,14 @@
+   let {
+     sheet,
+     periods,
++    fiscalStartMonth,
+     dueTotal,
+     onsaved,
+   }: {
+     sheet: string;
+     periods: Period[];
++    /** The sheet's fiscal year start month (1 to 12). */
++    fiscalStartMonth: number;
+     /** A period's due-total as shown, in cents: the sum of the people's figures for it. */
+     dueTotal: (period: Period) => number;
+     onsaved: (periods: Period[]) => void;
+@@ -140,6 +153,36 @@
+   }
+ 
+ 
++  let fyYear = $state('');
++
++  /** Generate the twelve monthly periods of a fiscal year, as the period generator does. */
++  async function generateFy(): Promise<void> {
++    if (generating) return;
++    genError = '';
++    generated = null;
++    const y = fyYear.trim();
++    if (y !== '' && !/^\d{4}$/.test(y)) {
++      genError = 'A fiscal year is a four-digit year (YYYY).';
++      return;
++    }
++    generating = true;
++    try {
++      const result = await postJson<{ made: number; periods: Period[] }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/periods/generate-fy`,
++        { year: y },
++      );
++      onsaved(result.periods);
++      generated = result.made;
++    } catch (err) {
++      genError =
++        err instanceof HttpError && err.status === 400
++          ? 'A fiscal year is a four-digit year (YYYY).'
++          : 'The periods could not be generated.';
++    } finally {
++      generating = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return;
+@@ -190,6 +233,8 @@
+     <label>From <input data-testid="period-generate-from" placeholder="YYYY-MM-DD" bind:value={genFrom} oninput={() => (genError = '')} /></label>
+     <label>To <input data-testid="period-generate-to" placeholder="YYYY-MM-DD" bind:value={genTo} oninput={() => (genError = '')} /></label>
+     <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
++    <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
++    <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
+     {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
+     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+   </div>
+@@ -198,6 +243,7 @@
+       <li data-testid="period-row-{p.name}">
+         <span data-testid="period-name">{p.name}</span>
+         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
++        <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
+         Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
+         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
+         {#if !p.closed || p.soft}
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 8f64b1e1..77970470 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -21,6 +21,9 @@
+     graceDays: string;
+     /** The pot ("10.00"; '' when blank: none), not dated: each balanced pool's members share it. */
+     pot: string;
++    /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
++     *  from the first of that month in calendar year yyyy for twelve months. */
++    fiscalStartMonth: number;
+     /** The parent sheet's id ('' when none), not dated: a grade with no rate in force on a date on
+      *  this sheet takes the parent's rate for it (then its parent's, up to three levels up). */
+     parent: string;
+@@ -107,7 +110,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -135,6 +138,8 @@
+   let graceDaysTyped = $state(false);
+   let pot = $state('');
+   let potTyped = $state(false);
++  let fiscalStartMonth = $state('');
++  let fiscalStartMonthTyped = $state(false);
+   let parent = $state('');
+   let parentTyped = $state(false);
+   let cap = $state('');
+@@ -198,6 +203,8 @@
+         graceDaysTyped = false;
+         pot = loaded.pot;
+         potTyped = false;
++        fiscalStartMonth = String(loaded.fiscalStartMonth);
++        fiscalStartMonthTyped = false;
+         parent = loaded.parent;
+         parentTyped = false;
+         cap = loaded.cap;
+@@ -336,6 +343,11 @@
+       settingsError = 'A pot is an amount of 0.00 or more with up to two decimals, or blank for none.';
+       return;
+     }
++    const fiscalValue = fiscalStartMonth.trim();
++    if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
++      settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
++      return;
++    }
+     const capValue = cap.trim();
+     if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
+       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
+@@ -381,6 +393,7 @@
+         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+         graceDays: graceDaysTyped ? graceValue : null,
+         pot: potTyped ? potValue : null,
++        fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
+         parent: parentTyped ? parent.trim() : null,
+         gradeTerms: gradeValues,
+         gradeGrace: graceValues,
+@@ -416,6 +429,8 @@
+       graceDaysTyped = false;
+       pot = settings.pot;
+       potTyped = false;
++      fiscalStartMonth = String(settings.fiscalStartMonth);
++      fiscalStartMonthTyped = false;
+       parent = settings.parent;
+       parentTyped = false;
+       latePct = settings.latePct;
+@@ -658,6 +673,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Fiscal year start month
++      <input
++        data-testid="setting-fiscal-start-month"
++        placeholder="1 to 12; blank: 1"
++        bind:value={fiscalStartMonth}
++        onfocus={() => (fiscalStartMonthTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          fiscalStartMonthTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Parent sheet
+       <input
+@@ -808,6 +836,7 @@
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+   <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
++  <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 87231339..8a64d724 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -79,6 +79,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
++            config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 887553ac..015fd41c 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -133,39 +133,87 @@ public final class PeriodController {
+             if (to.isBefore(from)) {
+                 throw new BadRequestResponse("The to-date is before the from-date");
+             }
+-            List<Period> existing = periods(c, sheet);
+-            int made = 0;
+-            for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+-                String name = m.toString();
+-                LocalDate first = m.atDay(1);
+-                LocalDate last = m.atEndOfMonth();
+-                boolean clash = false;
+-                for (Period p : existing) {
+-                    if (p.name().equalsIgnoreCase(name)
+-                            || (!first.isAfter(LocalDate.parse(p.to())) && !last.isBefore(LocalDate.parse(p.from())))) {
+-                        clash = true;
+-                        break;
+-                    }
+-                }
+-                if (clash) {
+-                    continue;
+-                }
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+-                    ps.setString(1, sheet);
+-                    ps.setString(2, name);
+-                    ps.setDate(3, Date.valueOf(first));
+-                    ps.setDate(4, Date.valueOf(last));
+-                    ps.executeUpdate();
++            int made = generateMonths(c, sheet, user, YearMonth.from(from), YearMonth.from(to));
++            ctx.json(new Generated(made, periods(c, sheet)));
++        });
++    }
++
++    /**
++     * Make one period per calendar month from the first month to the last, each from the first to the
++     * last day of its month and named yyyy-mm, leaving out a month whose name is already a period or
++     * whose days overlap one; returns how many were made. The caller holds the sheet's period lock.
++     */
++    private static int generateMonths(Connection c, String sheet, String user, YearMonth firstMonth, YearMonth lastMonth)
++            throws SQLException {
++        List<Period> existing = periods(c, sheet);
++        int made = 0;
++        for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
++            String name = m.toString();
++            LocalDate first = m.atDay(1);
++            LocalDate last = m.atEndOfMonth();
++            boolean clash = false;
++            for (Period p : existing) {
++                if (p.name().equalsIgnoreCase(name)
++                        || (!first.isAfter(LocalDate.parse(p.to())) && !last.isBefore(LocalDate.parse(p.from())))) {
++                    clash = true;
++                    break;
+                 }
+-                Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
+-                existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false));
+-                made++;
+             }
++            if (clash) {
++                continue;
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, name);
++                ps.setDate(3, Date.valueOf(first));
++                ps.setDate(4, Date.valueOf(last));
++                ps.executeUpdate();
++            }
++            Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
++            existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false));
++            made++;
++        }
++        return made;
++    }
++
++    public record FiscalYearForm(String year) {
++    }
++
++    /**
++     * Generate a fiscal year's twelve monthly periods exactly as {@link #generate} does: the fiscal
++     * year FY&lt;yyyy&gt; starts on the first of the sheet's fiscal start month in calendar year yyyy. A
++     * blank year is the fiscal year the sheet's today falls in; anything but a four-digit year is
++     * refused (400).
++     */
++    public static void generateFiscalYear(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        FiscalYearForm form = ctx.bodyAsClass(FiscalYearForm.class);
++        String yearText = form == null || form.year() == null ? "" : form.year().trim();
++        if (!yearText.isEmpty() && !yearText.matches("\\d{4}")) {
++            throw new BadRequestResponse("A fiscal year is a four-digit year (YYYY)");
++        }
++        Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.executeQuery().close();
++            }
++            int startMonth = SettingsController.fiscalStartMonth(c, sheet);
++            int year = yearText.isEmpty() ? fiscalYear(SheetController.today(c, sheet), startMonth)
++                    : Integer.parseInt(yearText);
++            YearMonth first = YearMonth.of(year, startMonth);
++            int made = generateMonths(c, sheet, user, first, first.plusMonths(11));
+             ctx.json(new Generated(made, periods(c, sheet)));
+         });
+     }
+ 
++    /** The fiscal year (by the calendar year its first day falls in) that a date falls in. */
++    static int fiscalYear(LocalDate date, int startMonth) {
++        return date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
++    }
++
+     /**
+      * Close a period, fixing its due-total as it stands now; refused (409) when already closed. A
+      * soft-closed period can be closed, which fixes its figures afresh.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index f77520ff..197f555d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -44,6 +44,9 @@ import java.util.regex.Pattern;
+  * this sheet takes the parent's rate for it, then the parent's parent's, up to three levels up (see
+  * {@link RateController#rateOn}). The parent must be a sheet that exists, not the sheet itself, and not a
+  * sheet that has this sheet as an ancestor.
++ * <p>
++ * And the fiscal year start month (1 to 12; 1 unless set, not dated): a fiscal year FY&lt;yyyy&gt; runs
++ * from the first of that month in calendar year yyyy for twelve months.
+  */
+ public final class SettingsController {
+ 
+@@ -59,6 +62,7 @@ public final class SettingsController {
+     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+     static final int DEFAULT_TERMS = 14;
++    static final int DEFAULT_FISCAL_START_MONTH = 1;
+     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+     static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
+@@ -134,7 +138,7 @@ public final class SettingsController {
+     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
++            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -146,7 +150,7 @@ public final class SettingsController {
+             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
+             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
+             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
+-            Map<String, String> gradeProofThreshold, String pot, String parent) {
++            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -222,6 +226,14 @@ public final class SettingsController {
+             throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
+         }
+         BigDecimal pot = potText == null || potText.isEmpty() ? null : new BigDecimal(potText).setScale(2);
++        // the fiscal year start month: 1 to 12; blank takes its default (1)
++        String fiscalText = form == null || form.fiscalStartMonth() == null ? null : form.fiscalStartMonth().trim();
++        if (fiscalText != null && !fiscalText.isEmpty() && (!fiscalText.matches("\\d{1,2}")
++                || Integer.parseInt(fiscalText) < 1 || Integer.parseInt(fiscalText) > 12)) {
++            throw new BadRequestResponse("The fiscal year start month is a whole number from 1 to 12");
++        }
++        Integer fiscalStartMonth = fiscalText == null ? null
++                : fiscalText.isEmpty() ? DEFAULT_FISCAL_START_MONTH : Integer.valueOf(fiscalText);
+         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
+         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
+             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+@@ -457,6 +469,14 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=pot",
+                         "value=" + (pot == null ? "" : pot.toPlainString()));
+             }
++            if (fiscalStartMonth != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
++                    ps.setInt(1, fiscalStartMonth);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=fiscal-start-month", "value=" + fiscalStartMonth);
++            }
+             if (capText != null) {
+                 record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), fromGiven, today);
+             }
+@@ -610,6 +630,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's fiscal year start month (1 to 12; 1 unless set). */
++    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getInt(1) : DEFAULT_FISCAL_START_MONTH;
++            }
++        }
++    }
++
+     /** The sheet's pot, or null when there is none. */
+     static BigDecimal pot(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+@@ -812,7 +842,7 @@ public final class SettingsController {
+                 grace == null ? "" : String.valueOf(grace),
+                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
+                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
+-                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent);
++                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet));
+     }
+ 
+     /** Every dated setting's recorded values, by key, oldest from-date first. */
+diff --git a/src/main/resources/db/migration/V79__fiscal_start_month.sql b/src/main/resources/db/migration/V79__fiscal_start_month.sql
+new file mode 100644
+index 00000000..8a9b2599
+--- /dev/null
++++ b/src/main/resources/db/migration/V79__fiscal_start_month.sql
+@@ -0,0 +1,3 @@
++-- The sheet's fiscal year start month (1 to 12; 1 unless set, not dated). A fiscal year is named
++-- FY<yyyy> by the calendar year its first day falls in.
++ALTER TABLE sheet ADD COLUMN fiscal_start_month INT NOT NULL DEFAULT 1;
