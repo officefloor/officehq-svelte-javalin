@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 584982a9..96b35a00 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -43,6 +43,21 @@
+     return isOpen(claim) || claim.status === 'SETTLED';
+   }
+ 
++  /**
++   * The status a claim had at the end of a day, as its status log records it (each line dated with the
++   * sheet's today when it was written): the last line dated on or before that day; null when the claim
++   * was added after it.
++   */
++  export function statusAsOf(claim: Claim, day: string): ClaimStatus | null {
++    let status: ClaimStatus | null = null;
++    for (const line of claim.log) {
++      const at = line.lastIndexOf(' on ');
++      const date = at < 0 ? '' : line.slice(at + 4, at + 14);
++      if (date !== '' && date <= day) status = line.slice(0, line.indexOf(' ')) as ClaimStatus;
++    }
++    return status;
++  }
++
+   /** A claim's due-by (YYYY-MM-DD), as fixed when it was created. */
+   export function dueBy(claim: Claim): string {
+     return claim.dueBy;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 008c341d..ccd6be36 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { getJson, HttpError, postJson, putJson } from '../api/http';
+   import { cents, formatCents } from '../money';
+-  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
++  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+   import Rates, { rateOn, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
+   import Summary from './Summary.svelte';
+@@ -159,11 +159,26 @@
+   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
+   const overdueTotalAll = $derived(people.reduce((sum, p) => sum + overdueTotal(p), 0));
+ 
+-  /** A person's live due-total for a period in cents: the due of their counting claims dated in it. */
++  /**
++   * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
++   * period's last day (a claim added after then does not count), with the live rules for deferred and
++   * held claims applied to that status.
++   */
++  function countsAtEnd(person: Person, claim: Claim, period: Period): boolean {
++    const status = statusAsOf(claim, period.to);
++    if (status === null) return false;
++    const asOf: Claim = { ...claim, status };
++    return countsLive(person, asOf) && !deferred(claim, session.today);
++  }
++
++  /**
++   * A person's live due-total for a period in cents: the due shown now of their claims dated in it
++   * that counted at the end of its last day.
++   */
+   function personPeriodLive(p: Person, period: Period): number {
+     let sum = 0;
+     for (const c of p.claims) {
+-      if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
++      if (c.date < period.from || c.date > period.to || !countsAtEnd(p, c, period)) continue;
+       sum += claimDue(p, c) ?? 0;
+     }
+     return sum;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 436caa6f..31776e30 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -110,6 +110,39 @@ public final class ClaimController {
+             // a deferred claim counts in no total until the sheet's today reaches its date
+             return counts() && !deferred && !(open() && !bound() && PersonHolds.covers(holds, date));
+         }
++
++        /**
++         * The status the claim had at the end of a day, as its status log records it (each line dated
++         * with the sheet's today when written): the last line dated on or before it; null when the
++         * claim was added after that day.
++         */
++        String statusAsOf(LocalDate day) {
++            String out = null;
++            for (String line : log) {
++                int at = line.lastIndexOf(" on ");
++                if (at < 0 || line.length() < at + 14) {
++                    continue;
++                }
++                if (!LocalDate.parse(line.substring(at + 4, at + 14)).isAfter(day)) {
++                    out = line.substring(0, line.indexOf(' '));
++                }
++            }
++            return out;
++        }
++
++        /**
++         * Whether the claim counts in a period ending on a day: by the status it had at the end of that
++         * day (not at all when added after it), with the live rules for deferred and held claims.
++         */
++        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds) {
++            String then = statusAsOf(day);
++            if (then == null) {
++                return false;
++            }
++            Claim asOf = new Claim(id, personId, amount, date, note, then, number, settledDue, openedBy, stated,
++                    statedDue, corrects, dueBy, log, deferredUntil, false, proofs);
++            return asOf.countsLive(holds) && !deferred;
++        }
+     }
+ 
+     /** A status change: the status it leads to, the statuses it may start from and its audit event. */
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index ebbfa4b0..76679672 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -225,8 +225,8 @@ public final class PeriodController {
+     }
+ 
+     /**
+-     * Each person's due-total for a period as the screen shows it, by person id: the due figures of
+-     * their counting claims dated in it.
++     * Each person's due-total for a period as the screen shows it, by person id: the due shown now of
++     * their claims dated in it that counted at the end of its last day.
+      */
+     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+@@ -240,7 +240,7 @@ public final class PeriodController {
+                     BigDecimal total = BigDecimal.ZERO.setScale(2);
+                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
+                         LocalDate date = LocalDate.parse(claim.date());
+-                        if (!claim.countsLive(holds.getOrDefault(rs.getLong(1), List.of())) || date.isBefore(from) || date.isAfter(to)) {
++                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()))) {
+                             continue;
+                         }
+                         BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(rs.getLong(1), List.of()), claim);
