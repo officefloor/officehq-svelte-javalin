@@ -1,0 +1,351 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 1b60e57..7eead3b 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { HttpError } from '../api/http';
+-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
++  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+   import { showDue } from '../rates.svelte';
+   import { fiscalYearOf } from '../settings.svelte';
+ 
+@@ -107,6 +107,37 @@
+     }
+   }
+ 
++  let openingText = $state('');
++  let openingError = $state('');
++  // How many lines the last paste put through: gone while a paste runs.
++  let openingDone = $state<number | null>(null);
++  let openingRunning = false;
++
++  /** The paste box changed: its old result and error no longer apply. */
++  function openingChanged(): void {
++    openingError = '';
++    openingDone = null;
++  }
++
++  async function runOpenings(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (openingRunning) return;
++    openingChanged();
++    if (openingText.trim() === '') {
++      openingError = 'Paste at least one line of name,period,amount.';
++      return;
++    }
++    openingRunning = true;
++    try {
++      openingDone = await importOpenings(openingText);
++    } catch (e) {
++      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      openingError = message ? `No opening balance was set: ${message}.` : 'No opening balance was set.';
++    } finally {
++      openingRunning = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (submitting) return;
+@@ -174,6 +205,15 @@
+     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+   </form>
+ 
++  <form data-testid="opening-import-form" onsubmit={runOpenings} oninput={openingChanged}>
++    <label>Paste opening balances, one per line: name,period,amount
++      <textarea data-testid="opening-import" rows="4" bind:value={openingText}></textarea>
++    </label>
++    <button type="submit" data-testid="opening-import-submit">Import opening balances</button>
++    {#if openingDone !== null}<span>Lines: <strong data-testid="opening-import-done">{openingDone}</strong></span>{/if}
++    {#if openingError}<p data-testid="opening-error" role="alert">{openingError}</p>{/if}
++  </form>
++
+   <table data-testid="periods-list">
+     <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th></th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 574c2ef..721aae6 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -17,6 +17,8 @@ export type Period = {
+   personTotals?: Record<string, string>;
+   /** Each person's carried figure, fixed when the period was (soft-)closed (by person id). */
+   personCarried?: Record<string, string>;
++  /** Each person's opening balance for it (by person id), added to their carried figure. */
++  personOpening?: Record<string, string>;
+ };
+ 
+ export const periods = $state({ sheet: '', list: [] as Period[] });
+@@ -47,6 +49,16 @@ export async function addPeriod(name: string, from: string, to: string, cap = ''
+   return p;
+ }
+ 
++/** Adds the amount of every line of `text` (name,period,amount) to that person's opening balance for
++ *  that period, or none when any line is refused; then re-reads the periods. Answers how many lines
++ *  went through. */
++export async function importOpenings(text: string): Promise<number> {
++  const sheet = session.sheet;
++  const res = await postJson<{ set: number }>(`${base(sheet)}/openings`, { text }, session.user);
++  await loadPeriods(sheet);
++  return res.set;
++}
++
+ /** Generates one period per calendar month from `from`'s month to `to`'s month (blank dates are the
+  *  sheet's today), leaving out a month whose name is in use or whose days overlap a period; the store
+  *  refuses a to-date before the from-date. Re-reads the periods and answers how many were made. */
+@@ -172,14 +184,15 @@ export function classicPeriodDueCents(period: Period): bigint {
+ /** A person's carried figure for a period: the dues (as shown now) of their claims that count which
+  *  belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
+  *  period (by the status log, under the same rules as the period figures), added up; a due that is
+- *  n/a adds nothing. A closed or soft-closed period keeps the figure the person had when it was
++ *  n/a adds nothing, plus their opening balance pasted for it. A closed or soft-closed period keeps the figure the person had when it was
+  *  closed (0.00 for a person added since). */
+ export function personPeriodCarriedCents(period: Period, person: Person): bigint {
+   if (isFixed(period) && period.personCarried) {
+     const fixed = period.personCarried[String(person.id)];
+     return fixed === undefined ? 0n : hundredths(fixed);
+   }
+-  let cents = 0n;
++  const opening = period.personOpening?.[String(person.id)];
++  let cents = opening === undefined ? 0n : hundredths(opening);
+   for (const c of claimsOf(person.id)) {
+     const home = periodOf(c.dueBy);
+     if (!home || home.to >= period.from) continue;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b6b1bcf..a02627b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -130,6 +130,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/periods", AsOf.read(PeriodController::list));
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
++            config.routes.post("/api/sheets/{id}/periods/openings", PeriodController::importOpenings);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 8d335c4..70dd61e 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -67,7 +67,19 @@ public final class PeriodController {
+                     }
+                 }
+             }
++            Map<Long, Map<String, String>> openings = new LinkedHashMap<>();
++            try (PreparedStatement ops = c.prepareStatement(
++                    "SELECT period_id, person_id, amount FROM period_opening WHERE sheet_id = ? ORDER BY person_id")) {
++                ops.setString(1, sheet);
++                try (ResultSet rs = ops.executeQuery()) {
++                    while (rs.next()) {
++                        openings.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
++                                .put(Long.toString(rs.getLong(2)), rs.getBigDecimal(3).setScale(2).toPlainString());
++                    }
++                }
++            }
+             for (Map<String, Object> p : periods) {
++                p.put("personOpening", openings.getOrDefault((Long) p.get("id"), Map.of()));
+                 if (Boolean.TRUE.equals(p.get("closed")) || Boolean.TRUE.equals(p.get("soft"))) {
+                     p.put("personTotals", fixed.getOrDefault((Long) p.get("id"), Map.of()));
+                     p.put("personCarried", fixedCarried.getOrDefault((Long) p.get("id"), Map.of()));
+@@ -599,6 +611,113 @@ public final class PeriodController {
+         }
+     }
+ 
++    private static final java.util.regex.Pattern AMOUNT = java.util.regex.Pattern.compile("\\d{1,12}\\.\\d{2}");
++
++    /** An opening balance as checked: the person, the period and the amount. */
++    private record Opening(long personId, String personName, long periodId, String periodName, BigDecimal amount) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/openings {text} — lines of {@code name,period,amount}: a person on
++     * the sheet by name or alias, a period on the sheet by name and an amount of two decimals, 0.00 or
++     * more (blank lines are skipped). Every line is checked before anything is written, so one bad line
++     * refuses the whole paste (400); then each adds its amount to the person's opening balance for the
++     * period, counted in their carried figure for it, with an OPENING_SET record. Answers {set}.
++     */
++    public static void importOpenings(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = text(ctx.header("X-User"));
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String pasted = body.get("text") == null ? "" : body.get("text").toString();
++        int set;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new BadRequestResponse("Load the sheet first");
++                        }
++                    }
++                }
++                List<Opening> entries = new ArrayList<>();
++                int n = 0;
++                for (String l : pasted.split("\\r?\\n|\\r")) {
++                    n++;
++                    if (l.isBlank()) {
++                        continue;
++                    }
++                    String[] parts = l.split(",", -1);
++                    if (parts.length != 3) {
++                        throw new BadRequestResponse("Line " + n + ": give name,period,amount");
++                    }
++                    String name = parts[0].trim();
++                    String periodName = parts[1].trim();
++                    String amountText = parts[2].trim();
++                    Map<String, Object> person = name.isEmpty() ? null : PersonController.findByName(c, sheet, name);
++                    if (person == null) {
++                        throw new BadRequestResponse("Line " + n + ": no person " + name + " on the sheet");
++                    }
++                    Long periodId = null;
++                    try (PreparedStatement ps = c.prepareStatement("SELECT id FROM period WHERE sheet_id = ? AND name = ?")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, periodName);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (rs.next()) {
++                                periodId = rs.getLong(1);
++                            }
++                        }
++                    }
++                    if (periodId == null) {
++                        throw new BadRequestResponse("Line " + n + ": no period " + periodName + " on the sheet");
++                    }
++                    if (!AMOUNT.matcher(amountText).matches()) {
++                        throw new BadRequestResponse("Line " + n + ": the amount must have two decimals, 0.00 or more");
++                    }
++                    entries.add(new Opening(((Number) person.get("id")).longValue(), (String) person.get("name"),
++                            periodId, periodName, new BigDecimal(amountText).setScale(2)));
++                }
++                if (entries.isEmpty()) {
++                    throw new BadRequestResponse("Paste at least one line");
++                }
++                for (Opening e : entries) {
++                    int updated;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE period_opening SET amount = amount + ? WHERE period_id = ? AND person_id = ?")) {
++                        ps.setBigDecimal(1, e.amount());
++                        ps.setLong(2, e.periodId());
++                        ps.setLong(3, e.personId());
++                        updated = ps.executeUpdate();
++                    }
++                    if (updated == 0) {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "INSERT INTO period_opening (period_id, person_id, sheet_id, amount) VALUES (?, ?, ?, ?)")) {
++                            ps.setLong(1, e.periodId());
++                            ps.setLong(2, e.personId());
++                            ps.setString(3, sheet);
++                            ps.setBigDecimal(4, e.amount());
++                            ps.executeUpdate();
++                        }
++                    }
++                }
++                c.commit();
++                set = entries.size();
++                for (Opening e : entries) {
++                    Audit.change("OPENING_SET", sheet, user, "name=" + e.personName(), "period=" + e.periodName(),
++                            "amount=" + e.amount().toPlainString());
++                }
++            } catch (RuntimeException | SQLException ex) {
++                c.rollback();
++                throw ex;
++            }
++        }
++        ctx.json(Map.of("set", set));
++    }
++
+     private static Map<String, Object> period(long id, String name, LocalDate from, LocalDate to, boolean closed,
+             BigDecimal closedTotal, boolean soft, Integer cap) {
+         Map<String, Object> m = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9c6b48e..7da853d 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1545,6 +1545,29 @@ public final class PersonController {
+             ps.setLong(2, personId);
+             ps.executeUpdate();
+         }
++        // Opening balances: the merged person's are added to the other's.
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE period_opening t SET amount = amount + (SELECT f.amount FROM period_opening f "
++                        + "WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? "
++                        + "AND EXISTS (SELECT 1 FROM period_opening f WHERE f.period_id = t.period_id AND f.person_id = ?)")) {
++            ps.setLong(1, personId);
++            ps.setLong(2, intoId);
++            ps.setLong(3, personId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM period_opening f WHERE f.person_id = ? "
++                        + "AND EXISTS (SELECT 1 FROM period_opening t WHERE t.period_id = f.period_id AND t.person_id = ?)")) {
++            ps.setLong(1, personId);
++            ps.setLong(2, intoId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE period_opening SET person_id = ? WHERE person_id = ?")) {
++            ps.setLong(1, intoId);
++            ps.setLong(2, personId);
++            ps.executeUpdate();
++        }
+         // Statements: the other's count becomes their own plus the merged person's; their last statement
+         // stays theirs (or, having none, becomes the merged person's). The merged person's statements
+         // are kept in their history before the other's own, so the last one is still the other's.
+@@ -1956,6 +1979,7 @@ public final class PersonController {
+                         // A crew they lead stays, without a lead.
+                         "UPDATE crew SET lead_id = NULL WHERE lead_id = ?",
+                         "DELETE FROM period_person_total WHERE person_id = ?",
++                        "DELETE FROM period_opening WHERE person_id = ?",
+                         "DELETE FROM statement WHERE person_id = ?",
+                         "DELETE FROM person WHERE id = ?")) {
+                     try (PreparedStatement ps = c.prepareStatement(sql)) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 025f9c5..71bed19 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -470,6 +470,24 @@ public final class Rollup {
+                 }
+             }
+         }
++        if (carried) {
++            // Opening balances pasted for the period add to the carried figure.
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT o.person_id, o.amount FROM period_opening o JOIN period pd ON pd.id = o.period_id "
++                            + "WHERE o.sheet_id = ? AND pd.sheet_id = ? AND pd.from_date = ? AND pd.to_date = ?")) {
++                ps.setString(1, sheet);
++                ps.setString(2, sheet);
++                ps.setDate(3, Date.valueOf(from));
++                ps.setDate(4, Date.valueOf(to));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (byPerson.containsKey(rs.getLong(1))) {
++                            byPerson.merge(rs.getLong(1), rs.getBigDecimal(2), BigDecimal::add);
++                        }
++                    }
++                }
++            }
++        }
+         byPerson.replaceAll((k, v) -> v.setScale(2));
+         return byPerson;
+     }
+diff --git a/src/main/resources/db/migration/V98__period_opening.sql b/src/main/resources/db/migration/V98__period_opening.sql
+new file mode 100644
+index 0000000..0309c55
+--- /dev/null
++++ b/src/main/resources/db/migration/V98__period_opening.sql
+@@ -0,0 +1,9 @@
++-- Each person's opening balance for a period: pasted amounts added up, counted in the person's
++-- carried figure for the period (live, and in the figure fixed when the period is closed).
++CREATE TABLE period_opening (
++    period_id BIGINT         NOT NULL REFERENCES period (id),
++    person_id BIGINT         NOT NULL REFERENCES person (id),
++    sheet_id  VARCHAR(200)   NOT NULL,
++    amount    DECIMAL(16, 2) NOT NULL,
++    PRIMARY KEY (period_id, person_id)
++);
