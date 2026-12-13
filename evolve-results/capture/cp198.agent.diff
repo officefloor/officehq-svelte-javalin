@@ -1,0 +1,68 @@
+diff --git a/src/main/frontend/src/components/Duplicates.svelte b/src/main/frontend/src/components/Duplicates.svelte
+new file mode 100644
+index 0000000..7c1146f
+--- /dev/null
++++ b/src/main/frontend/src/components/Duplicates.svelte
+@@ -0,0 +1,42 @@
++<script lang="ts">
++  import { people } from '../people.svelte';
++  import { claimsOf } from '../claims.svelte';
++  import { hundredths, showHundredths } from '../rates.svelte';
++
++  // Whether the duplicate claims are shown (the show button reveals them).
++  let shown = $state(false);
++
++  // Per person (in list order), the dates and amounts with two or more claims, VOID and DELETED
++  // claims left out; by date, then by amount.
++  const lines = $derived.by(() => {
++    const out: string[] = [];
++    for (const p of people.list) {
++      const groups = new Map<string, { date: string; cents: bigint; count: number }>();
++      for (const c of claimsOf(p.id)) {
++        if (c.status === 'VOID' || c.status === 'DELETED') continue;
++        const cents = hundredths(c.amount);
++        const key = `${c.date} ${cents}`;
++        const g = groups.get(key);
++        if (g) g.count += 1;
++        else groups.set(key, { date: c.date, cents, count: 1 });
++      }
++      const dups = [...groups.values()]
++        .filter((g) => g.count >= 2)
++        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.cents < b.cents ? -1 : a.cents > b.cents ? 1 : 0));
++      for (const g of dups) out.push(`${p.name} ${g.date} ${showHundredths(g.cents)} x${g.count}`);
++    }
++    return out;
++  });
++</script>
++
++<section data-testid="dups">
++  <h2>Duplicate claims</h2>
++  <button type="button" data-testid="dups-show" onclick={() => (shown = true)}>Show duplicates</button>
++  {#if shown}
++    <ul>
++      {#each lines as line, i (i)}
++        <li data-testid="dup-line">{line}</li>
++      {/each}
++    </ul>
++  {/if}
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2f58137..a369bbe 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -26,6 +26,7 @@
+   import AuditViewer from './AuditViewer.svelte';
+   import Activity from './Activity.svelte';
+   import Summary from './Summary.svelte';
++  import Duplicates from './Duplicates.svelte';
+   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+   import { loadHolidays } from '../holidays.svelte';
+@@ -555,6 +556,7 @@
+ <Activity />
+ 
+ <Summary />
++<Duplicates />
+ 
+ <section data-testid="people">
+   <h2>People</h2>
