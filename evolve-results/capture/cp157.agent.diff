@@ -1,0 +1,702 @@
+diff --git a/src/main/frontend/src/components/ClaimTemplates.svelte b/src/main/frontend/src/components/ClaimTemplates.svelte
+index 1b5bc20c..a61638bb 100644
+--- a/src/main/frontend/src/components/ClaimTemplates.svelte
++++ b/src/main/frontend/src/components/ClaimTemplates.svelte
+@@ -5,7 +5,7 @@
+ 
+ <script lang="ts">
+   import { putJson, getJson } from '../api/http';
+-  import { validClaimAmount } from '../money';
++  import { validClaimAmount, figure } from '../money';
+ 
+   let {
+     sheet,
+@@ -72,7 +72,7 @@
+     {#each templates as t (t.name)}
+       <li data-testid={`template-row-${t.name}`}>
+         <span data-testid="template-name">{t.name}</span>
+-        <span data-testid="template-amount">{t.amount}</span>
++        <span data-testid="template-amount">{figure(t.amount)}</span>
+         <span data-testid="template-note">{t.note}</span>
+       </li>
+     {/each}
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 2bc7d9c1..25d891ab 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts" module>
+-  import { cents, dueCents, type Rounding } from '../money';
++  import { cents, dueCents, type Rounding, figure } from '../money';
+ 
+   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+@@ -894,7 +894,7 @@
+       <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(claim.id)}
+         onchange={(e) => onselect(claim.id, e.currentTarget.checked)} />
+       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
+-      <span data-testid="claim-amount">{claim.amount}</span>
++      <span data-testid="claim-amount">{figure(claim.amount)}</span>
+       <span data-testid="claim-date">{claim.date}</span>
+       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
+       <span data-testid="claim-note">{claim.note}</span>
+@@ -912,7 +912,7 @@
+       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
+       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
+       <span data-testid="claim-status">{claim.status}</span>
+-      <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
++      <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
+       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
+       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
+       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
+diff --git a/src/main/frontend/src/components/ClassicSummary.svelte b/src/main/frontend/src/components/ClassicSummary.svelte
+index 4561c005..0ad9fac4 100644
+--- a/src/main/frontend/src/components/ClassicSummary.svelte
++++ b/src/main/frontend/src/components/ClassicSummary.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { formatCents } from '../money';
++  import { formatCents, figure } from '../money';
+ 
+   let {
+     periods,
+@@ -20,10 +20,10 @@
+       {#each periods as p (p.name)}
+         <tr>
+           <td>{p.name}</td>
+-          <td data-testid="classic-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{figure(formatCents(p.dueTotal))}</td>
+         </tr>
+       {/each}
+     </tbody>
+   </table>
+-  <p>Due total <strong data-testid="classic-due-total">{formatCents(dueTotal)}</strong></p>
++  <p>Due total <strong data-testid="classic-due-total">{figure(formatCents(dueTotal))}</strong></p>
+ </section>
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 9daae99a..0dd61721 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { formatCents } from '../money';
++  import { formatCents, figure } from '../money';
+ 
+   let {
+     peopleCount,
+@@ -26,8 +26,8 @@
+   {#each statuses as s (s.status)}
+     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
+   {/each}
+-  <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
+-  <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
+-  <span>My due <strong data-testid="my-due-total">{mine.dueTotal}</strong></span>
+-  <span>My overdue <strong data-testid="my-overdue-total">{mine.overdueTotal}</strong></span>
++  <span>Due <strong data-testid="header-due-total">{figure(formatCents(dueTotal))}</strong></span>
++  <span>Overdue <strong data-testid="header-overdue-total">{figure(formatCents(overdueTotal))}</strong></span>
++  <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
++  <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
+ </header>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index e0ff16e3..d4547ab6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { getJson, HttpError, postJson, putJson } from '../api/http';
+-  import { cents, dueCents, formatCents } from '../money';
++  import { cents, dueCents, formatCents, figure } from '../money';
+   import { csvValue, downloadCsv } from '../csv';
+   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+   import Rates, { rateInherited, type Rate } from './Rates.svelte';
+@@ -1348,8 +1348,8 @@
+   <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} />
+   <p data-testid="consolidated">
+     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
+-    due <strong data-testid="consolidated-due-total">{formatCents(consolidated.dueTotal)}</strong>,
+-    overdue <strong data-testid="consolidated-overdue-total">{formatCents(consolidated.overdueTotal)}</strong>
++    due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
++    overdue <strong data-testid="consolidated-overdue-total">{figure(formatCents(consolidated.overdueTotal))}</strong>
+   </p>
+   <h3>People</h3>
+   <form data-testid="person-form" onsubmit={submit}>
+@@ -1432,17 +1432,17 @@
+   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
+   <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+ 
+-  <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+-  <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
+-  <p>Settled total <strong data-testid="rollup-settled-total">{formatCents(settledTotalAll)}</strong></p>
+-  <p>Open total <strong data-testid="rollup-open-total">{formatCents(openTotalAll)}</strong></p>
++  <p>Claimed total <strong data-testid="rollup-claimed-total">{figure(formatCents(claimedTotal))}</strong></p>
++  <p>Due total <strong data-testid="rollup-due-total">{figure(formatCents(dueTotalAll))}</strong></p>
++  <p>Settled total <strong data-testid="rollup-settled-total">{figure(formatCents(settledTotalAll))}</strong></p>
++  <p>Open total <strong data-testid="rollup-open-total">{figure(formatCents(openTotalAll))}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
+-    totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
+-  <p>Cut total <strong data-testid="rollup-cut-total">{formatCents(cutTotalAll)}</strong></p>
++    totalling <strong data-testid="rollup-overdue-total">{figure(formatCents(overdueTotalAll))}</strong></p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{figure(formatCents(cutTotalAll))}</strong></p>
+   {#if sheetTags.length > 0}
+     <ul data-testid="tag-totals">
+       {#each sheetTags as tag (tag)}
+-        <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{formatCents(tagDueTotal(tag))}</strong></li>
++        <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{figure(formatCents(tagDueTotal(tag)))}</strong></li>
+       {/each}
+     </ul>
+   {/if}
+@@ -1450,7 +1450,7 @@
+   {#if sheetMonths.length > 0}
+     <ul data-testid="month-totals">
+       {#each sheetMonths as month (month)}
+-        <li>Month {month}: due <strong data-testid="month-{month}-due-total">{formatCents(monthDueTotal(month))}</strong></li>
++        <li>Month {month}: due <strong data-testid="month-{month}-due-total">{figure(formatCents(monthDueTotal(month)))}</strong></li>
+       {/each}
+     </ul>
+   {/if}
+@@ -1565,23 +1565,23 @@
+           <button type="button" data-testid="person-alias-add" disabled={addingAlias === person.id} onclick={() => addAlias(person)}>Add alias</button>
+           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
+           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
+-          <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+-          <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
++          <span>Claimed <strong data-testid="person-claimed">{figure(formatCents(claimed(person)))}</strong></span>
++          <span>Due <strong data-testid="person-due-total">{figure(showDue(dueTotal(person)))}</strong></span>
+           <span>Snapshots
+             {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
+           </span>
+-          <span>Settled <strong data-testid="person-settled-total">{formatCents(settledTotal(person))}</strong></span>
+-          <span>Open <strong data-testid="person-open-total">{formatCents(openTotal(person))}</strong></span>
++          <span>Settled <strong data-testid="person-settled-total">{figure(formatCents(settledTotal(person)))}</strong></span>
++          <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
+           {#each periods as period (period.id)}
+-            <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDue(person, period))}</strong></span>
++            <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>
+           {/each}
+-          <span>Aged 0–30 <strong data-testid="person-aged-0-30">{formatCents(agedTotal(person, 0, 30))}</strong></span>
+-          <span>31–60 <strong data-testid="person-aged-31-60">{formatCents(agedTotal(person, 31, 60))}</strong></span>
+-          <span>61+ <strong data-testid="person-aged-61">{formatCents(agedTotal(person, 61, null))}</strong></span>
+-          <span>Cut <strong data-testid="person-cut-total">{formatCents(personCuts[person.id] ?? 0)}</strong></span>
+-          <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
++          <span>Aged 0–30 <strong data-testid="person-aged-0-30">{figure(formatCents(agedTotal(person, 0, 30)))}</strong></span>
++          <span>31–60 <strong data-testid="person-aged-31-60">{figure(formatCents(agedTotal(person, 31, 60)))}</strong></span>
++          <span>61+ <strong data-testid="person-aged-61">{figure(formatCents(agedTotal(person, 61, null)))}</strong></span>
++          <span>Cut <strong data-testid="person-cut-total">{figure(formatCents(personCuts[person.id] ?? 0))}</strong></span>
++          <span>Excess <strong data-testid="person-excess">{figure(formatCents(excess(person)))}</strong></span>
+           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
+-          <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
++          <span>totalling <strong data-testid="person-overdue-total">{figure(formatCents(overdueTotal(person)))}</strong></span>
+           <label>
+             Statement as of
+             <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)" bind:value={statementAsOfs[person.id]} oninput={() => delete rowErrors[person.id]} />
+@@ -1589,7 +1589,7 @@
+           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
+           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
+           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
+-          <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
++          <span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>
+           <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
+           <span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>
+           <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
+@@ -1624,7 +1624,7 @@
+           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
+           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
+           <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
+-          <span>Backing <strong data-testid="person-backing">{formatCents(backing(person))}</strong></span>
++          <span>Backing <strong data-testid="person-backing">{figure(formatCents(backing(person)))}</strong></span>
+           <label>
+             Patron
+             <select data-testid="person-patron-select" bind:value={patronPicks[person.id]} onchange={() => delete patronErrors[person.id]}>
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 3fa2cd84..0fb842d8 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts" module>
+-  import { cents } from '../money';
++  import { cents, figure } from '../money';
+ 
+   /**
+    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
+@@ -256,8 +256,8 @@
+         <span data-testid="period-name">{p.name}</span>
+         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+         <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
+-        Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
+-        Cap <span data-testid="period-cap">{p.cap ?? ''}</span>
++        Due <strong data-testid="period-due-total">{figure(formatCents(dueTotal(p)))}</strong>
++        Cap <span data-testid="period-cap">{figure(p.cap ?? '')}</span>
+         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
+         {#if !p.closed || p.soft}
+           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 1ba6e82a..d7cac31f 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -11,6 +11,7 @@
+ </script>
+ 
+ <script lang="ts">
++  import { figure } from '../money';
+   import { HttpError, postJson } from '../api/http';
+ 
+   let { sheet, personId, plans, onadd }: {
+@@ -60,7 +61,7 @@
+   <ul>
+     {#each plans as plan (plan.id)}
+       <li data-testid="plan-row-{plan.id}">
+-        <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start}
++        <span data-testid="plan-amount-shown">{figure(plan.amount)}</span> from {plan.start}
+         {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
+         made <strong data-testid="plan-generated">{plan.generated}</strong>;
+         next <span data-testid="plan-next-dates">{plan.nextDates}</span>
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 0d757bd7..664e8345 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { getJson, postJson } from '../api/http';
+-  import { cents, formatCents } from '../money';
++  import { cents, formatCents, figure } from '../money';
+   import { csvValue, downloadCsv } from '../csv';
+   import { session } from '../session.svelte';
+ 
+@@ -286,15 +286,15 @@
+       {@const poolCuts = allCuts.get(pool.name) ?? null}
+       <li data-testid={`pool-row-${pool.name}`}>
+         <strong data-testid="pool-name">{pool.name}</strong>
+-        <span>Total share <strong data-testid="pool-total-share">{formatCents(total)}</strong></span>
++        <span>Total share <strong data-testid="pool-total-share">{figure(formatCents(total))}</strong></span>
+         <span>Balanced <strong data-testid="pool-balanced">{total === 10000 ? 'yes' : 'no'}</strong></span>
+         <ul>
+           {#each pool.members as m (key(m))}
+             <li data-testid={`pool-member-${pool.name}-${key(m)}`}>
+               <span data-testid="pool-member-name">{m.name}</span>
+-              <strong data-testid="pool-share">{m.share}</strong>
++              <strong data-testid="pool-share">{figure(m.share)}</strong>
+               {#if m.from !== null || m.to !== null}<span>{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
+-              <span>Cut <strong data-testid="pool-cut">{poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : ''}</strong></span>
++              <span>Cut <strong data-testid="pool-cut">{figure(poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : '')}</strong></span>
+               {#if retired(m)}<em>(retired)</em>{/if}
+             </li>
+           {/each}
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 000cf58f..34658982 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -57,7 +57,7 @@
+ 
+ <script lang="ts">
+   import { HttpError, getJson, postJson, putJson } from '../api/http';
+-  import { validRate } from '../money';
++  import { validRate, figure } from '../money';
+   import { session } from '../session.svelte';
+ 
+   let {
+@@ -218,7 +218,7 @@
+     {#if preview}
+       <p>
+         Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
+-        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
++        difference: <span data-testid="rate-preview-diff">{figure(preview.diff)}</span>
+       </p>
+     {/if}
+     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
+@@ -226,7 +226,7 @@
+   <ul data-testid="rates-list">
+     {#each grades as g (g)}
+       <li>
+-        Grade {g}: <strong data-testid="rate-current-{g}">{rateInherited(rates, inherited, g, session.today) ?? 'n/a'}</strong>
++        Grade {g}: <strong data-testid="rate-current-{g}">{figure(rateInherited(rates, inherited, g, session.today) ?? 'n/a')}</strong>
+       </li>
+     {/each}
+   </ul>
+@@ -234,7 +234,7 @@
+     {#each rates as r (`${r.grade}-${r.from ?? 'start'}`)}
+       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+         <span data-testid="rate-grade">{r.grade}</span> from {r.from ?? 'start'}:
+-        <span data-testid="rate-pct">{r.rate}</span>
++        <span data-testid="rate-pct">{figure(r.rate)}</span>
+         {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
+         {#if r.version != null}(version <span data-testid="rate-version">{r.version}</span>){/if}
+       </li>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index f13e183c..72718f7c 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -94,7 +94,7 @@
+ 
+ <script lang="ts">
+   import { getJson, putJson } from '../api/http';
+-  import { validRate } from '../money';
++  import { validRate, figure } from '../money';
+   import { session } from '../session.svelte';
+   import Delegations from './Delegations.svelte';
+   import Holidays from './Holidays.svelte';
+@@ -931,8 +931,8 @@
+     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+-  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{current.clerkLimit}</strong></p>
+-  <p>Floor now <strong data-testid="setting-floor-current">{current.floor}</strong></p>
++  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{figure(current.clerkLimit)}</strong></p>
++  <p>Floor now <strong data-testid="setting-floor-current">{figure(current.floor)}</strong></p>
+   <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> business days</p>
+   {#each GRADES as grade (grade)}
+     <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
+@@ -942,23 +942,23 @@
+     <p>Grace for grade {grade} now <strong data-testid="setting-grace-{grade}-current">{current.gradeGrace[grade]}</strong>
+       {current.gradeGrace[grade] ? 'days' : '(none)'}</p>
+   {/each}
+-  <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
++  <p>Late percent now <strong data-testid="setting-late-pct-current">{figure(current.latePct)}</strong></p>
+   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
+   <p>Entry date <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></p>
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+-  <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
+-  <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></p>
++  <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
++  <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
+   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+-  <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+-  <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
++  <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>
++  <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{figure(current.proofThreshold)}</strong></p>
+   {#each GRADES as grade (grade)}
+-    <p>Proof threshold for grade {grade} now <strong data-testid="setting-proof-threshold-{grade}-current">{current.gradeThreshold[grade]}</strong>
++    <p>Proof threshold for grade {grade} now <strong data-testid="setting-proof-threshold-{grade}-current">{figure(current.gradeThreshold[grade])}</strong>
+       {current.gradeThreshold[grade] ? '' : "(the sheet's)"}</p>
+   {/each}
+-  <p>Note threshold now <strong data-testid="setting-note-threshold-current">{current.noteThreshold}</strong></p>
+-  <p>Review threshold now <strong data-testid="setting-review-threshold-current">{current.reviewThreshold}</strong></p>
++  <p>Note threshold now <strong data-testid="setting-note-threshold-current">{figure(current.noteThreshold)}</strong></p>
++  <p>Review threshold now <strong data-testid="setting-review-threshold-current">{figure(current.reviewThreshold)}</strong></p>
+   <p>Rounding mode now <strong data-testid="setting-rounding-current">{current.rounding}</strong>
+     {current.rounding ? '' : '(by the policy date)'}</p>
+   {#each PERMISSIONS as p (p.action)}
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index db33095e..86478232 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { formatCents } from '../money';
++  import { formatCents, figure } from '../money';
+ 
+   let {
+     grades,
+@@ -28,7 +28,7 @@
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+-          <td data-testid="summary-grade-{g.grade}-due-total">{formatCents(g.dueTotal)}</td>
++          <td data-testid="summary-grade-{g.grade}-due-total">{figure(formatCents(g.dueTotal))}</td>
+         </tr>
+       {/each}
+     </tbody>
+@@ -39,8 +39,8 @@
+       {#each periods as p (p.name)}
+         <tr>
+           <td>{p.name}</td>
+-          <td data-testid="summary-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
+-          <td data-testid="summary-period-{p.name}-change">{p.change === null ? '' : formatCents(p.change)}</td>
++          <td data-testid="summary-period-{p.name}-due-total">{figure(formatCents(p.dueTotal))}</td>
++          <td data-testid="summary-period-{p.name}-change">{figure(p.change === null ? '' : formatCents(p.change))}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index ee05e722..69389802 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -1,5 +1,6 @@
+ // Money on screen: amounts travel as decimal strings ("10.00") and are summed in whole cents so
+ // totals never pick up floating-point error.
++import { session } from './session.svelte';
+ 
+ /** An amount string as whole cents (a leading minus makes it negative). */
+ export function cents(amount: string): number {
+@@ -16,6 +17,24 @@ export function formatCents(total: number): string {
+   return `${total < 0 ? '-' : ''}${Math.floor(size / 100)}.${String(size % 100).padStart(2, '0')}`;
+ }
+ 
++/**
++ * A figure as the signed-in user's locale shows it: under 'de' a text that is wholly a number
++ * with two decimals ("1234.56") is shown as "1.234,56"; any other text, and every text under 'en',
++ * is shown as it is. Display only: entries, exports and what is sent to the server keep the dot.
++ */
++export function figure(text: string | number | null | undefined): string {
++  const value = text === null || text === undefined ? '' : String(text);
++  if (session.locale !== 'de') return value;
++  const m = /^(-?)(\d+)\.(\d{2})$/.exec(value);
++  if (!m) return value;
++  return `${m[1]}${m[2].replace(/\B(?=(\d{3})+$)/g, '.')},${m[3]}`;
++}
++
++/** Whole cents as a figure shown to the signed-in user (see {@link figure}). */
++export function showCents(total: number): string {
++  return figure(formatCents(total));
++}
++
+ /** Whether a typed amount is a number of 0.00 or more with up to two decimals. */
+ export function validAmount(text: string): boolean {
+   return /^\d+(\.\d{1,2})?$/.test(text.trim());
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index b9c542e8..3875296f 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+-  import { session } from '../session.svelte';
+-  import { getJson, postJson, HttpError } from '../api/http';
++  import { session, LOCALES, type Locale } from '../session.svelte';
++  import { getJson, postJson, putJson, HttpError } from '../api/http';
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+@@ -21,6 +21,26 @@
+   let cloning = $state(false);
+   let asOfInput = $state('');
+   let asOfError = $state('');
++  let localeInput = $state<Locale>('en');
++  let localeError = $state('');
++  let savingLocale = $state(false);
++
++  /** Save the signed-in user's locale; the screen shows it once the store holds it. */
++  async function saveLocale(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (savingLocale) return;
++    localeError = '';
++    savingLocale = true;
++    try {
++      const res = await putJson<{ locale: Locale }>('/api/me/locale', { locale: localeInput });
++      session.locale = res.locale;
++      localeInput = res.locale;
++    } catch {
++      localeError = 'The locale could not be saved.';
++    } finally {
++      savingLocale = false;
++    }
++  }
+ 
+   /** Re-read the loaded sheet (as of the screen's date, when one is set). */
+   async function reloadSheet(): Promise<void> {
+@@ -57,8 +77,11 @@
+     event.preventDefault();
+     signinError = '';
+     try {
+-      const res = await postJson<{ name: string }>('/api/signin', { name });
++      const res = await postJson<{ name: string; locale: Locale }>('/api/signin', { name });
+       session.user = res.name;
++      session.locale = res.locale;
++      localeInput = res.locale;
++      localeError = '';
+       session.sheet = null;
+       session.shown = null;
+     } catch {
+@@ -175,6 +198,17 @@
+   </form>
+ {:else}
+   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
++  <form data-testid="user-locale-form" onsubmit={saveLocale}>
++    <label>
++      Locale
++      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
++        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="user-locale-save" disabled={savingLocale}>Save locale</button>
++    <span>Now <strong data-testid="user-locale-current">{session.locale}</strong></span>
++    {#if localeError}<p data-testid="user-locale-error" role="alert">{localeError}</p>{/if}
++  </form>
+   <form data-testid="sheet-form" onsubmit={loadSheet}>
+     <label>Sheet <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
+     <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 46358eb1..a3f8aa0b 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,13 +1,21 @@
++/** The locales a user may choose. */
++export const LOCALES = ['en', 'de'] as const;
++export type Locale = (typeof LOCALES)[number];
++
+ // The signed-in user and the active sheet, shared across the app. `today` is the active sheet's
+ // own date: every date-dependent decision and default date on screen uses it, never the clock.
+ // `showRetired` belongs to the screen: off when it is first opened, left as it is by loading a sheet.
+ // `sortBy` belongs to the screen too: it orders only what the people list shows.
+ // `asOf` belongs to the screen too: while it is set (YYYY-MM-DD) the sheet is shown as it stood at
+ // the end of that date, with it as the sheet's today, and every change is refused.
++// `locale` is the signed-in user's saved locale: under 'de' every figure on screen is shown as
++// 1.234,56; entries are still typed with a dot.
+ // `shown` is the sheet whose people are on screen: the sheet's id shows once they are, so a screen
+ // that shows a sheet's id shows its rows as the store holds them.
+ export const session = $state<{
+   user: string | null;
++  /** The signed-in user's locale ('en' unless they chose another). */
++  locale: Locale;
+   sheet: string | null;
+   today: string | null;
+   showRetired: boolean;
+@@ -20,6 +28,7 @@ export const session = $state<{
+   parent: string;
+ }>({
+   user: null,
++  locale: 'en',
+   sheet: null,
+   today: null,
+   showRetired: false,
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 53a2a8f5..48f0d359 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -51,6 +51,8 @@ public class Application {
+ 
+             // REST endpoints.
+             config.routes.post("/api/signin", SessionController::signIn);
++            config.routes.get("/api/me/locale", SessionController::locale);
++            config.routes.put("/api/me/locale", SessionController::setLocale);
+             config.routes.get("/api/sheets/{id}", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+diff --git a/src/main/java/net/officefloor/hq/app/Plans.java b/src/main/java/net/officefloor/hq/app/Plans.java
+index 22d4d77c..009fa8aa 100644
+--- a/src/main/java/net/officefloor/hq/app/Plans.java
++++ b/src/main/java/net/officefloor/hq/app/Plans.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+@@ -190,6 +191,7 @@ public final class Plans {
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+             LocalDate today = SheetController.today(c, sheet);
++            boolean viewer = SettingsController.isViewer(c, sheet, user);
+             int made = 0;
+             for (Plan plan : of(c, sheet)) {
+                 String person = personNameOrNull(c, sheet, plan.personId());
+@@ -210,6 +212,9 @@ public final class Plans {
+                     } catch (HttpResponseException refused) {
+                         continue;     // the form refuses this date: tried again next time
+                     }
++                    if (viewer) {
++                        throw new ForbiddenResponse("A viewer may change nothing");
++                    }
+                     ClaimController.Claim claim = ClaimController.insert(c, sheet, user, plan.personId(), person, v);
+                     try (PreparedStatement ps = c.prepareStatement(
+                             "INSERT INTO plan_claim (sheet_id, plan_id, plan_date, claim_id) VALUES (?, ?, ?, ?)")) {
+diff --git a/src/main/java/net/officefloor/hq/app/SessionController.java b/src/main/java/net/officefloor/hq/app/SessionController.java
+index b3be590e..af792a32 100644
+--- a/src/main/java/net/officefloor/hq/app/SessionController.java
++++ b/src/main/java/net/officefloor/hq/app/SessionController.java
+@@ -2,24 +2,74 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
+ import java.util.Map;
++import java.util.Set;
+ 
+ /** Sign-in by name (no password). The client then sends the name as the X-User header. */
+ public final class SessionController {
+ 
++    /** The locales a user may choose; figures are shown per the locale, entries are unchanged. */
++    static final Set<String> LOCALES = Set.of("en", "de");
++
+     private SessionController() {
+     }
+ 
+     public record SignIn(String name) {
+     }
+ 
+-    public static void signIn(Context ctx) {
++    public record LocaleForm(String locale) {
++    }
++
++    public static void signIn(Context ctx) throws SQLException {
+         SignIn body = ctx.bodyAsClass(SignIn.class);
+         String name = body == null || body.name() == null ? "" : body.name().trim();
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("A name is required");
+         }
+-        ctx.json(Map.of("name", name));
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Map.of("name", name, "locale", localeOf(c, name)));
++        }
++    }
++
++    /** The signed-in user's locale. */
++    public static void locale(Context ctx) throws SQLException {
++        String user = user(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Map.of("locale", localeOf(c, user)));
++        }
++    }
++
++    /** Save the signed-in user's locale; one not offered is refused (400). Not audited. */
++    public static void setLocale(Context ctx) throws SQLException {
++        String user = user(ctx);
++        LocaleForm form = ctx.bodyAsClass(LocaleForm.class);
++        String locale = form == null || form.locale() == null ? "" : form.locale().trim();
++        if (!LOCALES.contains(locale)) {
++            throw new BadRequestResponse("Choose a locale: en or de");
++        }
++        Database.inTransaction(c -> {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO user_locale (user_name, locale) KEY (user_name) VALUES (?, ?)")) {
++                ps.setString(1, user);
++                ps.setString(2, locale);
++                ps.executeUpdate();
++            }
++        });
++        ctx.json(Map.of("locale", locale));
++    }
++
++    /** A user's saved locale, 'en' when none is saved. */
++    static String localeOf(Connection c, String user) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT locale FROM user_locale WHERE user_name = ?")) {
++            ps.setString(1, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : "en";
++            }
++        }
+     }
+ 
+     /** The signed-in user of a request, or 400 when there is none. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b857f418..abeaad1d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -780,6 +780,11 @@ public final class SettingsController {
+         if (last.startsWith("bulk-")) {
+             return;
+         }
++        // generating plans' claims when none is due changes nothing: Plans.generate refuses a
++        // viewer only once it would make a claim
++        if (parts.length == 6 && parts[4].equals("plans") && last.equals("generate")) {
++            return;
++        }
+         String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
+         String user = ctx.header("X-User");
+         if (sheet.isEmpty() || user == null || user.isBlank()) {
+diff --git a/src/main/resources/db/migration/V87__user_locale.sql b/src/main/resources/db/migration/V87__user_locale.sql
+new file mode 100644
+index 00000000..5a782d6f
+--- /dev/null
++++ b/src/main/resources/db/migration/V87__user_locale.sql
+@@ -0,0 +1,5 @@
++-- Each user's locale: how figures are shown to them on screen ('en' when they have none saved).
++CREATE TABLE user_locale (
++    user_name VARCHAR(255) PRIMARY KEY,
++    locale VARCHAR(8) NOT NULL
++);
