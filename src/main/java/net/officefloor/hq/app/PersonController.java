@@ -251,7 +251,7 @@ public final class PersonController {
             }
             String gradeToday = PersonGrades.on(current.grades(), today);
             boolean rateToday = gradeToday != null && RateController.rateOn(c, sheet, gradeToday, today) != null;
-            BigDecimal dueTotal = rateToday || figured ? total : null;
+            BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? total : null);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                             + " WHERE id = ? AND sheet_id = ?")) {

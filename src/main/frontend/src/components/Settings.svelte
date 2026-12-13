@@ -14,7 +14,9 @@
      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
     periodNumberingFrom: string;
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
-    gradeTerms: Record<string, string> };
+    gradeTerms: Record<string, string>;
+    /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
+    cap: string };
 
   /** The grades that may have terms of their own. */
   const GRADES = ['A', 'B', 'C'] as const;
@@ -41,7 +43,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' } });
+    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '' });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -63,6 +65,8 @@
   let policyDateTyped = $state(false);
   let periodNumberingFrom = $state('');
   let periodNumberingFromTyped = $state(false);
+  let cap = $state('');
+  let capTyped = $state(false);
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
@@ -87,6 +91,8 @@
         policyDateTyped = false;
         periodNumberingFrom = loaded.periodNumberingFrom;
         periodNumberingFromTyped = false;
+        cap = loaded.cap;
+        capTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -165,6 +171,11 @@
       settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
       return;
     }
+    const capValue = cap.trim();
+    if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
+      settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
+      return;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
@@ -175,7 +186,10 @@
         policyDate: policyDateTyped ? policyValue : null,
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         gradeTerms: gradeValues,
+        cap: capTyped ? capValue : null,
       });
+      cap = settings.cap;
+      capTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
       policyDate = settings.policyDate;
@@ -296,6 +310,19 @@
         }}
       />
     </label>
+    <label>
+      Cap
+      <input
+        data-testid="setting-cap"
+        placeholder="blank: none"
+        bind:value={cap}
+        onfocus={() => (capTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          capTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -309,6 +336,7 @@
   <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+  <p>Cap now <strong data-testid="setting-cap-current">{settings.cap}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

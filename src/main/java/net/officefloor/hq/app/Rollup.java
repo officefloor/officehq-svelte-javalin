@@ -65,7 +65,7 @@ public final class Rollup {
                         figured |= figure != null;
                     }
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
-                    BigDecimal dueTotal = rateToday || figured ? due.setScale(2) : null;
+                    BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal));
                     claimedTotal = claimedTotal.add(claimed);
                     if (dueTotal != null) {

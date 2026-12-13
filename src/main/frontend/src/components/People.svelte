@@ -44,6 +44,8 @@
   let latePct = $state('0.00');
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
   let policyDate = $state('');
+  /** The sheet's cap ('' when blank: none): a person's due-total is at most it. */
+  let cap = $state('');
 
   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
   function gradeOn(person: Person, date: string | null): string | null {
@@ -103,7 +105,7 @@
    * no rate in force on the sheet's today, unless a counting claim has a figure (a settled or stated
    * one's fixed figure, or one at the grade in force on its date).
    */
-  function dueTotal(person: Person): number | null {
+  function figuresTotal(person: Person): number | null {
     const counted = person.claims.filter((c) => countsLive(person, c));
     const hasRateToday = personRateOn(person, session.today) !== null;
     if (!hasRateToday && !counted.some((c) => claimDue(person, c) !== null)) return null;
@@ -111,6 +113,20 @@
       (sum, c) => sum + (claimDue(person, c) ?? 0),
       0,
     );
+  }
+
+  /** A person's due-total in cents: the sum of their figures, held to the sheet's cap (n/a is not capped). */
+  function dueTotal(person: Person): number | null {
+    const sum = figuresTotal(person);
+    if (sum === null || cap === '') return sum;
+    return Math.min(sum, cents(cap));
+  }
+
+  /** How far the sum of a person's figures is above the cap, in cents; 0 when it is not. */
+  function excess(person: Person): number {
+    const sum = figuresTotal(person);
+    const due = dueTotal(person);
+    return sum === null || due === null ? 0 : sum - due;
   }
 
   function showDue(due: number | null): string {
@@ -529,7 +545,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; }} />
+  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; cap = loaded.cap; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -567,6 +583,7 @@
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>

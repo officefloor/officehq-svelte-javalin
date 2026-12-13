@@ -50,7 +50,7 @@ public final class SettingsController {
 
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
     }
 
     public record Role(String user, String role) {
@@ -59,7 +59,7 @@ public final class SettingsController {
     /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
-            String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms) {
+            String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -109,6 +109,11 @@ public final class SettingsController {
         if (floorText != null && !floorText.isEmpty() && !LIMIT.matcher(floorText).matches()) {
             throw new BadRequestResponse("A floor is an amount of 0.00 or more with up to two decimals");
         }
+        String capText = form == null || form.cap() == null ? null : form.cap().trim();
+        if (capText != null && !capText.isEmpty() && !LIMIT.matcher(capText).matches()) {
+            throw new BadRequestResponse("A cap is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal cap = capText == null || capText.isEmpty() ? null : new BigDecimal(capText).setScale(2);
         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
@@ -239,6 +244,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
             }
+            if (capText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET cap = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, cap);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=cap",
+                        "value=" + (cap == null ? "" : cap.toPlainString()));
+            }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
             ctx.json(settings(c, sheet));
@@ -339,6 +353,25 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's cap, or null when there is none: a person's due-total is at most it. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : null;
+            }
+        }
+    }
+
+    /** A due-total held to the sheet's cap; n/a (null) is not capped. */
+    static BigDecimal capped(Connection c, String sheet, BigDecimal dueTotal) throws SQLException {
+        if (dueTotal == null) {
+            return null;
+        }
+        BigDecimal cap = cap(c, sheet);
+        return cap != null && dueTotal.compareTo(cap) > 0 ? cap : dueTotal;
+    }
+
     /** The sheet's clerk limit, or null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
@@ -364,6 +397,7 @@ public final class SettingsController {
         LocalDate policy = policyDateSet(c, sheet);
         LocalDate numbering = periodNumberingFrom(c, sheet);
         Map<String, Integer> own = gradeTerms(c, sheet);
+        BigDecimal cap = cap(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
             gradeTerms.put(grade, own.containsKey(grade) ? String.valueOf(own.get(grade)) : "");
@@ -371,7 +405,8 @@ public final class SettingsController {
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
                 latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString(),
-                numbering == null ? "" : numbering.toString(), gradeTerms);
+                numbering == null ? "" : numbering.toString(), gradeTerms,
+                cap == null ? "" : cap.toPlainString());
     }
 
     private static String sheetId(Context ctx) {
