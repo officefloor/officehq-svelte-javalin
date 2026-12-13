@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * The sheet's rates for each grade: a percent with two decimals, set through the rate form, each
  * with an optional from-date (none: in force from the beginning of time). A claim uses the rate of
  * its person's grade whose from-date is the latest on or before the claim's date; with none, its
- * due is n/a. A claim's due (its amount times that rate, divided by 100, rounded half up to cents)
+ * due is n/a. A claim's due (its amount times that rate, divided by 100, rounded half to even to cents)
  * is worked out on screen from these rates, except a settled claim's, which is fixed when it is
  * settled (see ClaimController). Setting a rate for a grade and from-date already set replaces it.
  */

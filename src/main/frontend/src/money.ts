@@ -24,9 +24,13 @@ export function validRate(text: string): boolean {
 
 /**
  * Whole cents times a percent (given as a two-decimal string, "12.50"), divided by 100, rounded
- * half up to whole cents (a half rounds away from zero). Worked in BigInt so no float error creeps in.
+ * half to even to whole cents (1.025 becomes 1.02, 1.035 becomes 1.04). Worked in BigInt so no
+ * float error creeps in.
  */
 export function dueCents(amountCents: number, rate: string): number {
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
-  return Number((product + 5000n) / 10000n);
+  const whole = product / 10000n;
+  const rest = product % 10000n;
+  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  return Number(up ? whole + 1n : whole);
 }

@@ -192,7 +192,7 @@ public final class ClaimController {
                     : null;
             BigDecimal settledDue = rate != null
                     ? new BigDecimal(current.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
-                            RoundingMode.HALF_UP)
+                            RoundingMode.HALF_EVEN)
                     : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
-  import { cents, dueCents, formatCents } from '../money';
-  import Claims, { counts, type Claim } from './Claims.svelte';
+  import { cents, formatCents } from '../money';
+  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import { session } from '../session.svelte';
 
@@ -27,12 +27,18 @@
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
 
   /**
-   * A person's due-total in cents: their claimed times their grade's rate in force on the sheet's
-   * today, or null when no rate is in force.
+   * A person's due-total in cents: the sum of the already-rounded due figures of the claims that
+   * count (a claim with no figure adds nothing), 0 with none. It is null (n/a) when the grade has
+   * no rate in force on the sheet's today, unless a counting settled claim keeps a fixed figure.
    */
   function dueTotal(person: Person): number | null {
-    const rate = rateOn(rates, person.grade, session.today);
-    return rate === null ? null : dueCents(claimed(person), rate);
+    const counted = person.claims.filter(counts);
+    const hasRateToday = rateOn(rates, person.grade, session.today) !== null;
+    if (!hasRateToday && !counted.some((c) => c.settledDue !== null)) return null;
+    return counted.reduce(
+      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date)) ?? 0),
+      0,
+    );
   }
 
   function showDue(due: number | null): string {
