@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "99892ff49e892462e7e237a8b2358622356b58de",
+  "reset_sha": "",
+  "preagent_sha": "fc12e2d8c9832738273307953f33c1bd1c1ee4d5",
+  "prev_sha": "fc12e2d8c9832738273307953f33c1bd1c1ee4d5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.42132479999999994,
+    "input_tokens": 14,
+    "output_tokens": 5816,
+    "cache_read_tokens": 181224,
+    "cache_creation_tokens": 33588,
+    "num_turns": 8,
+    "duration_ms": 80772,
+    "duration_api_ms": 53193,
+    "model": "claude-opus-5-5",
+    "session_id": "f2cfaf32-043d-49f1-9822-4a6fa8aef840",
+    "stop_reason": "success",
+    "result_text": "I added the people list to the sheet, and the Playwright test now passes when run with `bin/e2e`.\n\n**What it does:**\n- **Adding:** one form takes a name and a grade (A, B or C, starting at A). An empty or all-spaces name is refused with an error under the form. The server checks this too and writes nothing. The error clears as soon as you change a field or submit again.\n- **Editing:** each person's row has an Edit button. It fills the same form with their values and turns its button into \"Save person\", with a Cancel button beside it. After a save, or on cancel, the form goes back to adding.\n- **Listing:** people show in the order they were added, each with their name and grade. The list is re-read from the store every time the sheet is loaded, so a second user sees changes after reloading.\n- **Names are stored exactly as typed.** The test expects `\" ada \"` to come back with its spaces, so nothing is trimmed.\n\n**Changes:**\n- **Stored data:** a new migration, `V3__person.sql`, adds a `person` table kept per sheet. The database only accepts grades A, B or C.\n- **Server:** a new `PersonController.java` with three endpoints, registered in `Application.java`: list (`GET /api/sheets/{id}/people`), add (`POST` to the same path) and edit (`PUT /api/sheets/{id}/people/{personId}`).\n- **Front end:** a new component, `components/People.svelte`, shown on the home page in place of the old \"Nothing here yet\" text. That text now shows only while the sheet has no people, and it keeps its `home-empty` test id. I also added a `putJson` helper to `api/http.ts`.\n\nThe request didn't ask for an audit record, so this change writes none.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.42132479999999994,
+        "num_turns": 8,
+        "duration_ms": 80772,
+        "duration_api_ms": 53193,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
