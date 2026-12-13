@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index b8deb99..e2a8a59 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -7,7 +7,8 @@ import { hundredths, showHundredths } from './rates.svelte';
+ 
+ /** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade in force on its date; `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
+ /** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure. */
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++/** A DELETED claim is a DRAFT that was deleted; it counts nowhere and can be restored to a DRAFT on the sheet's today it was deleted. */
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null; dueBy: string; log: string[];
+   /** The date an OPEN claim was deferred to (yyyy-mm-dd); null when it was never deferred. See isDeferred. */
+   deferredUntil: string | null;
+@@ -29,7 +30,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   comments: string[];
+   /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
+   batch: number | null };
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+ export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
+ 
+ /** `tags` is every tag ever used on the sheet, sorted. */
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 45986fe..b73c5b1 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -333,6 +333,8 @@
+     { action: 'approve', label: 'Approve' },
+     { action: 'reject', label: 'Reject' },
+     { action: 'resettle', label: 'Re-settle' },
++    { action: 'delete', label: 'Delete' },
++    { action: 'restore', label: 'Restore' },
+   ];
+ 
+   // The reason typed for rejecting each claim, by claim id.
+@@ -368,6 +370,8 @@
+           ? 'A settled claim can only be voided within 7 days of its settlement.'
+           : isNeedsProof(e)
+           ? 'The claim is due above the proof threshold; add a proof before it is settled.'
++          : e instanceof HttpError && e.status === 409 && action === 'restore' && c.status === 'DELETED'
++          ? 'A deleted claim can only be restored on the day it was deleted.'
+           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
+           ? `The claim is deferred until ${c.deferredUntil}; it cannot be settled before then.`
+           : e instanceof HttpError && e.status === 409
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 53bcff5..cf170ae 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -328,7 +328,9 @@ public final class ClaimController {
+             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
+             "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED"),
+             "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
+-            "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"));
++            "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"),
++            "delete", new Transition("DELETED", Set.of("DRAFT"), "CLAIM_DELETED"),
++            "restore", new Transition("DRAFT", Set.of("DELETED"), "CLAIM_RESTORED"));
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/{action} {reason?} — opens, settles or voids a claim, or
+@@ -669,6 +671,14 @@ public final class ClaimController {
+         if (!t.from().contains(status)) {
+             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
+         }
++        // A DELETED claim is restored only on the sheet's today it was deleted (its last DELETED log line).
++        if ("restore".equals(action)) {
++            LocalDate deletedOn = loggedOn(c, sheet, claimId, "DELETED");
++            if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
++                throw new ConflictResponse("A deleted claim can only be restored on the day it was deleted",
++                        Map.of("reason", "RESTORE_WINDOW"));
++            }
++        }
+         // Only a steward voids a SETTLED claim, and only within VOID_SETTLED_DAYS of its settlement
+         // (the status log's last SETTLED date) by the sheet's today.
+         boolean reversing = "void".equals(action) && "SETTLED".equals(status);
+@@ -804,6 +814,19 @@ public final class ClaimController {
+     /** How many days after its settlement a steward may still void a SETTLED claim. */
+     private static final int VOID_SETTLED_DAYS = 7;
+ 
++    /** The date of a claim's last status log line with the given status (null when it has none). */
++    private static LocalDate loggedOn(Connection c, String sheet, long claimId, String status) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            ps.setString(3, status);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getDate(1).toLocalDate() : null;
++            }
++        }
++    }
++
+     /** The date of a claim's last SETTLED status log line (null when it has none). */
+     private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V69__claim_deleted.sql b/src/main/resources/db/migration/V69__claim_deleted.sql
+new file mode 100644
+index 0000000..4ea3f8a
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__claim_deleted.sql
+@@ -0,0 +1,8 @@
++-- A DRAFT claim can be deleted (DELETED) and, on the sheet's today it was deleted, restored to a
++-- DRAFT. A DELETED claim counts nowhere. The status column is rebuilt with the wider check because
++-- H2 gave its check a generated name.
++ALTER TABLE claim ADD COLUMN new_status VARCHAR(10) NOT NULL DEFAULT 'DRAFT'
++    CHECK (new_status IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED'));
++UPDATE claim SET new_status = status;
++ALTER TABLE claim DROP COLUMN status;
++ALTER TABLE claim ALTER COLUMN new_status RENAME TO status;
