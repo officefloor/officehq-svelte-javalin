@@ -21,7 +21,8 @@
 
   // OPEN claims dated within a hold (and not bound by a statement) count in neither figure.
   const live = $derived(liveClaims(person, claims));
-  const claimed = $derived(sumAmounts(live));
+  // Claimed leaves out corrections (claims that correct another).
+  const claimed = $derived(sumAmounts(live.filter((c) => c.corrects === null)));
   const dueTotal = $derived(showDue(personDueCents(live, person)));
   // How far the sum of their figures is above the sheet's cap (0.00 when it is not).
   const excess = $derived(showHundredths(personExcessCents(live, person)));

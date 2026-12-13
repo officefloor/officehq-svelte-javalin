@@ -51,7 +51,7 @@
   });
 
   // OPEN claims dated within a hold (unless bound by a statement) count in no total.
-  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
+  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id))).filter((c) => c.corrects === null)));
 
   // The sheet's totals, the same figures the header repeats.
   const dueTotal = $derived(sheetDueTotal());

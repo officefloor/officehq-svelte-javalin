@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * The figures of a sheet — each person's claimed and due-total, and the sheet's claimed-total and
+ * The figures of a sheet — each person's claimed (corrections left out) and due-total, and the sheet's claimed-total and
  * due-total — worked out as the screen shows them. A change takes a {@link #before} snapshot inside
  * its transaction, makes its change and writes its own audit lines, then calls {@link #audit} to
  * follow them with one ROLLUP line per person whose figures (claimed, due-total or overdue-total) moved (people in the order they were
@@ -257,7 +257,7 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -279,7 +279,10 @@ public final class Rollup {
                     BigDecimal shown = fixed != null ? fixed
                             : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
                                     lateFrom, rs.getDate(8).toLocalDate(), late);
-                    claimed.merge(person, amount, BigDecimal::add);
+                    // Claimed leaves out corrections: only claims that do not correct another add up.
+                    if (rs.getObject(10) == null) {
+                        claimed.merge(person, amount, BigDecimal::add);
+                    }
                     // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);
                     if (("OPEN".equals(status) || "PENDING".equals(status))
