@@ -56,15 +56,17 @@ public final class PersonController {
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
-            String contact, List<String> aliases, boolean clashing, String origin) {
+            String contact, List<String> aliases, boolean clashing, String origin,
+            List<PersonRetirements.Retirement> retirements) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
-                Integer terms, String contact, List<String> aliases, boolean clashing, String origin) {
+                Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+                List<PersonRetirements.Retirement> retirements) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin);
+                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -135,7 +137,8 @@ public final class PersonController {
             Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
-                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null);
+                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
+                    List.of());
         }
     }
 
@@ -759,6 +762,39 @@ public final class PersonController {
         Rollup.audit(c, sheet, user, before);
     }
 
+    /**
+     * Unretire a retired person on the sheet's today: they are no longer retired, and the retirement
+     * is kept as a past one, from its date to today. Refused (422) for anyone not retired.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            Person current = person(c, sheet, id);
+            if (current == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            if (!current.retired()) {
+                throw new HttpResponseException(422, "The person is not retired");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            PersonRetirements.add(c, sheet, id, LocalDate.parse(current.retiredFrom()), today);
+            History.retire(c, sheet, id, null);
+            Audit.change("PERSON_UNRETIRED", sheet, user, "name=" + current.name(), "on=" + today);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(person(c, sheet, id));
+        });
+    }
+
     /** The bulk retire form: the selected people and the date they retire from (blank: the sheet's today). */
     public record BulkRetireForm(List<Long> personIds, String date) {
     }
@@ -1021,6 +1057,11 @@ public final class PersonController {
                 }
             }
         }
+        PersonRetirements.Retirement past = PersonRetirements.covering(c, sheet, personId, date);
+        if (past != null) {
+            throw new HttpResponseException(422,
+                    "The person was retired from " + past.from() + " to " + past.to());
+        }
     }
 
     private static String money(BigDecimal value) {
@@ -1050,7 +1091,7 @@ public final class PersonController {
                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
-                        rs.getString(9));
+                        rs.getString(9), PersonRetirements.of(c, sheet, id));
             }
         }
     }
@@ -1144,6 +1185,7 @@ public final class PersonController {
         var holds = PersonHolds.bySheet(c, sheet);
         var aliases = PersonAliases.bySheet(c, sheet);
         var treeKeys = PersonAliases.treeKeys(c, sheet);
+        var retirements = PersonRetirements.bySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
@@ -1159,7 +1201,7 @@ public final class PersonController {
                             patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
-                            rs.getString(10)));
+                            rs.getString(10), retirements.getOrDefault(id, List.of())));
                 }
             }
         }

@@ -68,7 +68,7 @@ public final class PersonMerge {
             movePeriodTotals(c, sheet, id, intoId);
             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
             for (String table : List.of("person_alias", "statement", "person_hold", "person_watch",
-                    "person_grade", "grade_history", "retire_history")) {
+                    "person_grade", "grade_history", "retire_history", "person_retirement")) {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
             execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, id);

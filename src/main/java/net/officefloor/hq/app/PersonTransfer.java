@@ -90,7 +90,7 @@ public final class PersonTransfer {
 
             // dropped: what links the person to this sheet's other people and lists
             execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheet, id, id);
-            for (String table : List.of("pool_member", "person_watch", "person_hold", "statement", "retire_history")) {
+            for (String table : List.of("pool_member", "person_watch", "person_hold", "statement", "retire_history", "person_retirement")) {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
             execute(c, "DELETE FROM period_person_total WHERE person_id = ?"

@@ -26,6 +26,8 @@
     statementCount: number; statedTotal: string | null; statementDate: string | null;
     /** The date the person is retired from; set means retired, whatever the date. */
     retiredFrom: string | null;
+    /** The person's past retirements, in the order they ended: each from its date to the day unretired. */
+    retirements: { from: string; to: string }[];
     /** Whether the person has any hold. */
     held: boolean;
     /** The person's holds, in the order made: each from its from-date to its to-date (null: open ended). */
@@ -453,6 +455,26 @@
           : 'The person could not be retired.';
     } finally {
       retiring = null;
+    }
+  }
+
+  let unretiring = $state<number | null>(null);
+
+  /** Unretire the person on the sheet's today; the stored person replaces the row. */
+  async function unretire(person: Person): Promise<void> {
+    if (unretiring === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    unretiring = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/unretire`, {});
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch (err) {
+      rowErrors[person.id] = err instanceof HttpError && err.status === 422
+        ? 'Only a retired person can be unretired.'
+        : 'The person could not be unretired.';
+    } finally {
+      unretiring = null;
     }
   }
 
@@ -1355,6 +1377,12 @@
             <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-retire" disabled={retiring === person.id} onclick={() => retire(person)}>Retire</button>
+          <button type="button" data-testid="person-unretire" disabled={unretiring === person.id} onclick={() => unretire(person)}>Unretire</button>
+          <ul>
+            {#each person.retirements ?? [] as r, i (i)}
+              <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+            {/each}
+          </ul>
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
           <ul>
             {#each person.holds as h (h.id)}

@@ -100,13 +100,13 @@ final class History {
         }
     }
 
-    /** A person's retirement date set now. */
+    /** A person's retirement date set now (null: unretired now). */
     static void retire(Connection c, String sheet, long personId, LocalDate from) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO retire_history (sheet_id, person_id, retired_from, made_on) VALUES (?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
-            ps.setDate(3, Date.valueOf(from));
+            ps.setDate(3, from == null ? null : Date.valueOf(from));
             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
             ps.executeUpdate();
         }
@@ -292,7 +292,8 @@ final class History {
             ps.setLong(2, personId);
             ps.setDate(3, Date.valueOf(asOf));
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getDate(1).toLocalDate() : null;
+                Date from = rs.next() ? rs.getDate(1) : null;
+                return from == null ? null : from.toLocalDate();
             }
         }
     }
