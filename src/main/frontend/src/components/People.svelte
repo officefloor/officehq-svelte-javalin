@@ -8,6 +8,9 @@
   import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
+  /** A hold: its from-date and to-date (YYYY-MM-DD, both inclusive; `to` null: open ended). */
+  type Hold = { id: number; from: string; to: string | null };
+
   /** A grade a person holds from its from-date (YYYY-MM-DD; null: from the beginning of time). */
   type GradeFrom = { grade: string; from: string | null };
 
@@ -19,8 +22,10 @@
     statementCount: number; statedTotal: string | null; statementDate: string | null;
     /** The date the person is retired from; set means retired, whatever the date. */
     retiredFrom: string | null;
-    /** On hold: their OPEN claims count in no live total; their SETTLED claims still count. */
+    /** Whether the person has any hold. */
     held: boolean;
+    /** The person's holds, in the order made: each from its from-date to its to-date (null: open ended). */
+    holds: Hold[];
     /** The ids of the person's patrons: other people on the sheet. */
     patrons: number[] };
 
@@ -71,9 +76,18 @@
   let formError = $state('');
   let saving = $state(false);
 
-  /** Whether the person's claim counts in a live total: a held person's OPEN or PENDING claims do not. */
+  /** Whether a claim's date is within one of the person's holds. */
+  function heldOn(person: Person, date: string): boolean {
+    return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+  }
+
+  /**
+   * Whether the person's claim counts in a live total: an OPEN or PENDING claim dated within one of
+   * their holds does not, unless a statement binds it (a pending claim is not bound while pending).
+   */
   function countsLive(person: Person, claim: Claim): boolean {
-    return counts(claim) && !(person.held && isOpen(claim));
+    const bound = claim.stated && claim.status !== 'PENDING';
+    return counts(claim) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
   }
 
   function claimed(person: Person): number {
@@ -220,17 +234,24 @@
 
   let holding = $state<number | null>(null);
 
-  /** Put the person on hold, or take them off it; the stored person replaces the row. */
-  async function toggleHold(person: Person): Promise<void> {
+  /** The hold form's dates, per person id (blank from: the sheet's today; blank to: open ended). */
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
+
+  /** Add a hold for the person over the typed dates; the stored person replaces the row. */
+  async function addHold(person: Person): Promise<void> {
     if (holding === person.id) return;
     delete rowErrors[person.id];
     delete patronErrors[person.id];
     holding = person.id;
     try {
-      const saved = await postJson<Person>(`${base}/${person.id}/hold`, {});
+      const saved = await postJson<Person>(`${base}/${person.id}/hold`,
+        { from: holdFroms[person.id] ?? '', to: holdTos[person.id] ?? '' });
       people = people.map((p) => (p.id === saved.id ? saved : p));
-    } catch {
-      rowErrors[person.id] = person.held ? 'The person could not be released.' : 'The person could not be held.';
+      delete holdFroms[person.id];
+      delete holdTos[person.id];
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be held.';
     } finally {
       holding = null;
     }
@@ -558,7 +579,20 @@
           </label>
           <button type="button" data-testid="person-retire" disabled={retiring === person.id} onclick={() => retire(person)}>Retire</button>
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
-          <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
+          <ul>
+            {#each person.holds as h (h.id)}
+              <li data-testid="person-hold-line">held {h.from} to {h.to ?? 'open'}</li>
+            {/each}
+          </ul>
+          <label>
+            Hold from
+            <input data-testid="person-hold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={holdFroms[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <label>
+            to
+            <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTos[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
           <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
           <span>Backing <strong data-testid="person-backing">{formatCents(backing(person))}</strong></span>
           <label>

@@ -81,9 +81,17 @@ public final class ClaimController {
             return status.equals("OPEN") || status.equals("PENDING");
         }
 
-        /** Whether the claim counts in a live total: an open claim of a held person does not. */
-        boolean countsLive(boolean held) {
-            return counts() && !(held && open());
+        /** Whether a statement binds the claim: a pending claim is not bound while pending. */
+        boolean bound() {
+            return stated && !status.equals("PENDING");
+        }
+
+        /**
+         * Whether the claim counts in a live total: an open claim dated within one of its person's
+         * holds does not, unless a statement binds it.
+         */
+        boolean countsLive(List<PersonHolds.Hold> holds) {
+            return counts() && !(open() && !bound() && PersonHolds.covers(holds, date));
         }
     }
 
