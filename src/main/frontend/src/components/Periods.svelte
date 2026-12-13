@@ -97,6 +97,46 @@
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  /** How many periods the last generate made; null while one runs or before any. */
+  let generated = $state<number | null>(null);
+  let generating = $state(false);
+
+  async function generate(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const f = genFrom.trim();
+    const t = genTo.trim();
+    if ((f !== '' && !DATE.test(f)) || (t !== '' && !DATE.test(t))) {
+      genError = 'A from and a to date are YYYY-MM-DD.';
+      return;
+    }
+    if (f !== '' && t !== '' && t < f) {
+      genError = 'The to-date is before the from-date.';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/periods/generate`,
+        { from: f, to: t },
+      );
+      onsaved(result.periods);
+      generated = result.made;
+    } catch (err) {
+      genError =
+        err instanceof HttpError && err.status === 400
+          ? 'The to-date is before the from-date.'
+          : 'The periods could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
@@ -143,6 +183,13 @@
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
   </form>
+  <div data-testid="period-generate-form">
+    <label>From <input data-testid="period-generate-from" placeholder="YYYY-MM-DD" bind:value={genFrom} oninput={() => (genError = '')} /></label>
+    <label>To <input data-testid="period-generate-to" placeholder="YYYY-MM-DD" bind:value={genTo} oninput={() => (genError = '')} /></label>
+    <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
+    {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
+    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </div>
   <ul data-testid="periods-list">
     {#each periods as p (p.id)}
       <li data-testid="period-row-{p.name}">

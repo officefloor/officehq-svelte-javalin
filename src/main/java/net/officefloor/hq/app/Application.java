@@ -47,6 +47,7 @@ public class Application {
             config.routes.put("/api/sheets/{id}/roles", SettingsController::setRole);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+            config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
