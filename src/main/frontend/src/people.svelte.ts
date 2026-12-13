@@ -3,6 +3,7 @@ import { getJson, postJson, HttpError } from './api/http';
 import { claims, loadClaims, isDeferred, noteTags, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
 import { loadPools } from './pools.svelte';
+import { loadCrews } from './crews.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -172,7 +173,7 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
   await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId }, session.user);
   if (session.sheet === sheet) {
     selectedPeople.delete(id);
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadCrews(sheet)]);
   }
 }
 
@@ -184,7 +185,7 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { toSheet }, session.user);
   if (session.sheet === sheet) {
     selectedPeople.delete(id);
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadCrews(sheet)]);
   }
 }
 

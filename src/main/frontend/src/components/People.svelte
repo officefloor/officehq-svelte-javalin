@@ -17,6 +17,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
+  import Crews from './Crews.svelte';
   import { sheetCutTotal } from '../pools.svelte';
   import { loadPlans, generatePlans } from '../plans.svelte';
   import AuditViewer from './AuditViewer.svelte';
@@ -528,6 +529,7 @@
 <Templates />
 
 <Pools />
+<Crews />
 <AuditViewer />
 
 <Summary />

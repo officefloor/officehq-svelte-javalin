@@ -97,6 +97,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/pools", AsOf.read(PoolController::list));
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
             config.routes.post("/api/sheets/{id}/pools/members", PoolController::addMember);
+            config.routes.get("/api/sheets/{id}/crews", AsOf.read(CrewController::list));
+            config.routes.post("/api/sheets/{id}/crews", CrewController::add);
+            config.routes.post("/api/sheets/{id}/crews/members", CrewController::addMember);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
             config.routes.get("/api/sheets/{id}/claims/settle-batch", AsOf.read(ClaimController::lastSettleBatch));

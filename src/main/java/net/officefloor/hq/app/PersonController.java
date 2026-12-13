@@ -1475,6 +1475,35 @@ public final class PersonController {
             ps.setString(3, sheet);
             ps.executeUpdate();
         }
+        // Crews: the merged person's leads and memberships become the other's (no repeats, and never a
+        // member of a crew they lead).
+        try (PreparedStatement ps = c.prepareStatement("UPDATE crew SET lead_id = ? WHERE lead_id = ? AND sheet_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM crew_member f WHERE f.person_id = ? AND f.sheet_id = ? "
+                        + "AND EXISTS (SELECT 1 FROM crew_member m WHERE m.crew_id = f.crew_id AND m.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE crew_member SET person_id = ? WHERE person_id = ? AND sheet_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM crew_member m WHERE m.sheet_id = ? "
+                        + "AND EXISTS (SELECT 1 FROM crew k WHERE k.id = m.crew_id AND k.lead_id = m.person_id)")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
         // A closed period's figure for the merged person is the other's from now on.
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE period_person_total t SET due = due + (SELECT f.due FROM period_person_total f "
@@ -1900,6 +1929,9 @@ public final class PersonController {
                 for (String sql : List.of(
                         "DELETE FROM claim WHERE person_id = ?",
                         "DELETE FROM pool_member WHERE person_id = ?",
+                        "DELETE FROM crew_member WHERE person_id = ?",
+                        "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)",
+                        "DELETE FROM crew WHERE lead_id = ?",
                         "DELETE FROM period_person_total WHERE person_id = ?",
                         "DELETE FROM statement WHERE person_id = ?",
                         "DELETE FROM person WHERE id = ?")) {

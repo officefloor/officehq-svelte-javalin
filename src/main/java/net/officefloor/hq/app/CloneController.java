@@ -196,6 +196,41 @@ public final class CloneController {
             }
         }
 
+        // Crews, their leads and members.
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, lead_id FROM crew WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, from);
+            List<long[]> crews = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    crews.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                }
+            }
+            for (long[] crew : crews) {
+                Long lead = personIds.get(crew[1]);
+                if (lead == null) {
+                    continue;
+                }
+                long newCrew = insert(c, "INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, " + lead + " FROM crew WHERE id = ?", to, crew[0]);
+                try (PreparedStatement mp = c.prepareStatement("SELECT person_id FROM crew_member WHERE crew_id = ? ORDER BY id");
+                        PreparedStatement ins = c.prepareStatement(
+                                "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
+                    mp.setLong(1, crew[0]);
+                    try (ResultSet rs = mp.executeQuery()) {
+                        while (rs.next()) {
+                            Long person = personIds.get(rs.getLong(1));
+                            if (person == null) {
+                                continue;
+                            }
+                            ins.setString(1, to);
+                            ins.setLong(2, newCrew);
+                            ins.setLong(3, person);
+                            ins.executeUpdate();
+                        }
+                    }
+                }
+            }
+        }
+
         // Periods, every one open.
         update(c, "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) "
                 + "SELECT ?, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id", to, from);
