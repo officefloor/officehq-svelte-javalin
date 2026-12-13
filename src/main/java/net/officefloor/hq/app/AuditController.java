@@ -96,6 +96,27 @@ public final class AuditController {
         ctx.json(out);
     }
 
+    /**
+     * GET /api/sheets/{id}/activity: for every user and event in the sheet's audit lines, one line
+     * {@code <user> <EVENT> <count>}, sorted by user then event. It reads the file; it records nothing.
+     */
+    public static void activity(Context ctx) {
+        String sheet = ctx.pathParam("id").trim();
+        java.util.Map<String, java.util.Map<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : linesOf(Audit.lines(), sheet, "")) {
+            int space = line.indexOf(' ');
+            String event = space < 0 ? line : line.substring(0, space);
+            String user = field(line, "by").map(String::trim).orElse(null);
+            if (user == null || user.isEmpty() || event.isEmpty()) {
+                continue;
+            }
+            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(event, 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(out);
+    }
+
     /** The sheet's lines, newest first, only those about the person when one is wanted. */
     private static List<String> linesOf(List<String> all, String sheet, String want) {
         List<String> out = new ArrayList<>();

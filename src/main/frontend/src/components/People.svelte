@@ -24,6 +24,7 @@
   import { sheetCutTotal } from '../pools.svelte';
   import { loadPlans, generatePlans } from '../plans.svelte';
   import AuditViewer from './AuditViewer.svelte';
+  import Activity from './Activity.svelte';
   import Summary from './Summary.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
@@ -551,6 +552,7 @@
 <Pools />
 <Crews />
 <AuditViewer />
+<Activity />
 
 <Summary />
 
