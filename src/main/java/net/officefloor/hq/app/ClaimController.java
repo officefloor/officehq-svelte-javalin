@@ -1768,6 +1768,22 @@ public final class ClaimController {
      * that rate's to-date is before the date.
      */
     static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        BigDecimal own = ownPct(c, sheet, grade, date);
+        if (own != null) {
+            return own;
+        }
+        // None in force here: the parent's rate, then the parent's parent's, up to three levels up.
+        for (String ancestor : RateController.ancestors(c, sheet)) {
+            BigDecimal theirs = ownPct(c, ancestor, grade, date);
+            if (theirs != null) {
+                return theirs;
+            }
+        }
+        return null;
+    }
+
+    /** The rate of a grade in force on a date on the sheet itself, ignoring its parents. */
+    private static BigDecimal ownPct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
                         + "ORDER BY from_date DESC NULLS LAST LIMIT 1")) {

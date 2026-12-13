@@ -137,7 +137,25 @@ public final class Rollup {
         return value == null ? "n/a" : value.setScale(2).toPlainString();
     }
 
-    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    /** A rate of a grade; {@code level} is 0 for the sheet's own, 1 for its parent's, and so on. */
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+        Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+            this(grade, pct, from, to, 0);
+        }
+    }
+
+    /** The rates given, followed by those of the sheet's ancestors (up to three levels up), each at its level. */
+    static List<Rate> withAncestors(Connection c, String sheet, List<Rate> own, LocalDate asOf) throws SQLException {
+        List<Rate> all = new ArrayList<>(own);
+        int level = 0;
+        for (String ancestor : RateController.ancestors(c, sheet)) {
+            level++;
+            List<Rate> theirs = asOf == null ? ownRates(c, ancestor) : History.ratesAsOf(c, ancestor, asOf);
+            for (Rate r : theirs) {
+                all.add(new Rate(r.grade(), r.pct(), r.from(), r.to(), level));
+            }
+        }
+        return all;
     }
 
     private static Snapshot take(Connection c, String sheet) throws SQLException {
@@ -309,6 +327,11 @@ public final class Rollup {
     }
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+        return withAncestors(c, sheet, ownRates(c, sheet), null);
+    }
+
+    /** The sheet's own rates. */
+    static List<Rate> ownRates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
@@ -337,9 +360,20 @@ public final class Rollup {
 
     /** As {@link ClaimController#pct}, from rates already read. */
     static BigDecimal pct(List<Rate> rates, String grade, LocalDate date) {
+        // The sheet's own rate in force, else its parent's, and so on up.
+        for (int level = 0; level <= RateController.MAX_LEVELS; level++) {
+            BigDecimal pct = pctAt(rates, grade, date, level);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal pctAt(List<Rate> rates, String grade, LocalDate date, int level) {
         Rate found = null;
         for (Rate r : rates) {
-            if (!r.grade.equals(grade) || (r.from != null && r.from.isAfter(date))) {
+            if (r.level != level || !r.grade.equals(grade) || (r.from != null && r.from.isAfter(date))) {
                 continue;
             }
             if (found == null || (r.from != null && (found.from == null || r.from.isAfter(found.from)))) {

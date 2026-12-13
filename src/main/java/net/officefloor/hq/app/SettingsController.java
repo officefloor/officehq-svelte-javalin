@@ -107,6 +107,16 @@ public final class SettingsController {
         m.put("entryDate", entry == null ? "" : entry.toString());
         BigDecimal pot = pot(c, sheet);
         m.put("pot", pot == null ? "" : pot.toPlainString());
+        // The parent is not dated: an as-of screen shows it as the store holds it now.
+        String parent;
+        if (Database.dataSource() == Database.store()) {
+            parent = RateController.parentOf(c, sheet);
+        } else {
+            try (Connection live = Database.store().getConnection()) {
+                parent = RateController.parentOf(live, sheet);
+            }
+        }
+        m.put("parent", parent == null ? "" : parent);
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
         List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct"));
@@ -211,6 +221,8 @@ public final class SettingsController {
         boolean setGrace = body.containsKey("graceDays");
         boolean setEntry = body.containsKey("entryDate");
         boolean setPot = body.containsKey("pot");
+        boolean setParent = body.containsKey("parent");
+        String parent = setParent ? text(body.get("parent")) : null;
         BigDecimal pot = null;
         if (setPot) {
             String text = text(body.get("pot"));
@@ -314,6 +326,10 @@ public final class SettingsController {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
+            if (setParent && !parent.isEmpty()) {
+                // Checked before anything is written, so a refused parent leaves the whole save unmade.
+                refuseParent(c, sheet, parent);
+            }
             for (DatedSave save : saves) {
                 // The floor, the cap and the late percent move live figures, so the figures they move
                 // are told after them. A claim's due-by is fixed when it is created, so the terms move
@@ -398,6 +414,17 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=pot", "value=" + (pot == null ? "" : pot.toPlainString()));
+            }
+            if (setParent) {
+                // The parent's rates stand in for rates this sheet lacks, so the figures it moves are told after it.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                    ps.setString(1, parent.isEmpty() ? null : parent);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=parent", "value=" + parent);
+                Rollup.audit(c, sheet, by, before);
             }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
@@ -698,6 +725,30 @@ public final class SettingsController {
     /** The clerk limit in force on the sheet's today, or null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return history(c, sheet).clerkLimit(SheetController.today(c, sheet));
+    }
+
+    /**
+     * Refuses a parent the sheet may not name: itself, a sheet never loaded, or a sheet that has this
+     * sheet among its ancestors (naming it would make a loop).
+     */
+    private static void refuseParent(Connection c, String sheet, String parent) throws SQLException {
+        if (parent.equals(sheet)) {
+            throw new BadRequestResponse("A sheet cannot be its own parent");
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ?")) {
+            ps.setString(1, parent);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("The parent must be a sheet that has been loaded");
+                }
+            }
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String at = parent; at != null && seen.add(at); at = RateController.parentOf(c, at)) {
+            if (at.equals(sheet)) {
+                throw new BadRequestResponse("The parent cannot be a sheet that has this sheet as an ancestor");
+            }
+        }
     }
 
     private static void lockSheet(Connection c, String sheet) throws SQLException {

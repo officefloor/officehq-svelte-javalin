@@ -10,7 +10,9 @@ import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
  *  `to` is null. */
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
-export const rates = $state({ sheet: '', list: [] as Rate[] });
+/** `list` is the sheet's own rates; `inherited` its ancestors' rates, nearest first (the parent's,
+ *  then the parent's parent's, up to three levels up). */
+export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
 
 /** A rate as entered: a percent, 0.00 or more, with up to two decimals. */
 export const PCT = /^\d{1,4}(\.\d{1,2})?$/;
@@ -27,10 +29,21 @@ export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet !== sheet) {
     rates.sheet = sheet;
     rates.list = [];
+    rates.inherited = [];
   }
   if (!sheet) return;
-  const list = await getJson<Rate[]>(base(sheet));
-  if (session.sheet === sheet) rates.list = list;
+  const [list, inherited] = await Promise.all([getJson<Rate[]>(base(sheet)), getJson<Rate[][]>(`${base(sheet)}/inherited`)]);
+  if (session.sheet === sheet) {
+    rates.list = list;
+    rates.inherited = inherited;
+  }
+}
+
+/** Re-read the ancestors' rates of `sheet` (after its parent changed). */
+export async function loadInheritedRates(sheet: string): Promise<void> {
+  if (!sheet) return;
+  const inherited = await getJson<Rate[][]>(`${base(sheet)}/inherited`);
+  if (session.sheet === sheet) rates.inherited = inherited;
 }
 
 /** Sets the rate of `grade` from `from` (blank: from the beginning of time) through `to` (blank: no
@@ -55,8 +68,18 @@ export function ratesOf(grade: Grade): Rate[] {
  *  before it, or undefined when none applies — also when that rate's to-date is before the date. */
 export function rateOn(grade: Grade | undefined, date: string): string | undefined {
   if (grade === undefined) return undefined;
+  // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up.
+  for (const list of [rates.list, ...rates.inherited]) {
+    const pct = inForce(list, grade, date);
+    if (pct !== undefined) return pct;
+  }
+  return undefined;
+}
+
+/** The rate of `grade` in force on `date` among `list`, or undefined when none applies. */
+function inForce(list: Rate[], grade: Grade, date: string): string | undefined {
   let found: Rate | undefined;
-  for (const r of ratesOf(grade)) {
+  for (const r of list.filter((x) => x.grade === grade).sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''))) {
     if (r.from === null || r.from <= date) found = r;
   }
   if (found?.to != null && found.to < date) return undefined;

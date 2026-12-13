@@ -489,7 +489,7 @@ public final class PersonController {
             throw new ConflictResponse("The person had not been added by that date", Map.of("reason", "NOT_YET_ADDED"));
         }
         Map<Long, History.Claim> claimsThen = History.claimsAsOf(c, sheet, date);
-        List<Rollup.Rate> rates = History.ratesAsOf(c, sheet, date);
+        List<Rollup.Rate> rates = Rollup.withAncestors(c, sheet, History.ratesAsOf(c, sheet, date), date);
         History.Settings settings = History.settingsAsOf(c, sheet, date);
         LocalDate policy = settings.policyDateSet() != null ? settings.policyDateSet() : date;
         ClaimController.Late late = new ClaimController.Late(date, settings.dated(), policy);

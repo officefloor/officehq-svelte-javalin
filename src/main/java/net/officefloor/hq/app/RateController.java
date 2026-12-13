@@ -144,6 +144,55 @@ public final class RateController {
         ctx.json(rate(grade, pct, from, to));
     }
 
+    /** How many levels up a sheet's rates are looked for: its parent, the parent's parent, and one more. */
+    static final int MAX_LEVELS = 3;
+
+    /** The sheet's parent sheet id, or null when it names none. */
+    static String parentOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's ancestors whose rates it falls back on, nearest first: at most {@link #MAX_LEVELS}. */
+    static List<String> ancestors(Connection c, String sheet) throws SQLException {
+        List<String> found = new ArrayList<>();
+        String at = sheet;
+        while (found.size() < MAX_LEVELS) {
+            String parent = parentOf(c, at);
+            if (parent == null || parent.equals(sheet) || found.contains(parent)) {
+                break;
+            }
+            found.add(parent);
+            at = parent;
+        }
+        return found;
+    }
+
+    /**
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (up to
+     * three levels up), each a list as {@link #list} gives; as of the screen's as-of date when it has one.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        LocalDate asOf = AsOf.requested(ctx);
+        List<List<Map<String, Object>>> levels = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            for (String ancestor : ancestors(c, sheet)) {
+                List<Rollup.Rate> theirs = asOf == null ? Rollup.ownRates(c, ancestor) : History.ratesAsOf(c, ancestor, asOf);
+                List<Map<String, Object>> shown = new ArrayList<>();
+                for (Rollup.Rate r : theirs) {
+                    shown.add(rate(r.grade(), r.pct(), r.from(), r.to()));
+                }
+                levels.add(shown);
+            }
+        }
+        ctx.json(levels);
+    }
+
     private static Map<String, Object> rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("grade", grade);

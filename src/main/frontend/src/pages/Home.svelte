@@ -3,6 +3,7 @@
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
   import { releaseLocks } from '../claims.svelte';
+  import { settings } from '../settings.svelte';
 
   let name = $state('');
   let sheetInput = $state('');
@@ -142,6 +143,7 @@
       <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
       {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
     </form>
+    <p>Parent sheet: <strong data-testid="sheet-parent">{settings.parent}</strong></p>
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>

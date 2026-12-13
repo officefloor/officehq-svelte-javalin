@@ -38,6 +38,8 @@
   let entryDate = $state('');
   // The pot: blank means none (not dated).
   let pot = $state('');
+  // The parent sheet: blank means none (not dated).
+  let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
   let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' });
   const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' };
@@ -51,7 +53,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -119,6 +121,10 @@
   $effect(() => {
     const inForce = settings.pot;
     if (!touched.pot) pot = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.parent;
+    if (!touched.parent) parent = inForce;
   });
   // The permission matrix: each action's roles, comma separated; blank keeps the standing rule.
   let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
@@ -338,6 +344,14 @@
       }
       values.pot = value;
     }
+    if (touched.parent) {
+      const value = parent.trim();
+      if (value && value === session.sheet) {
+        settingsError = 'A sheet cannot be its own parent.';
+        return;
+      }
+      values.parent = value;
+    }
     for (const a of PERM_ACTIONS) {
       if (!permsTouched[a]) continue;
       const roles = perms[a].split(',').map((r) => r.trim()).filter((r) => r !== '');
@@ -351,7 +365,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -488,6 +502,11 @@
         onfocus={() => (touched.pot = true)} oninput={() => (touched.pot = true)} />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{settings.pot}</strong></span>
+    <label>Parent sheet
+      <input data-testid="setting-parent" placeholder="none" bind:value={parent}
+        onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-parent-current">{settings.parent}</strong></span>
     <h3>Permissions</h3>
     <p>Roles that may take each action, comma separated; blank keeps the standing rule.</p>
     {#each PERM_ACTIONS as a (a)}

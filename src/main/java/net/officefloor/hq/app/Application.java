@@ -95,6 +95,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", AsOf.read(RateController::list));
+            // The ancestors' rates are read from the store itself: the as-of copy holds only this sheet.
+            config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/settings", AsOf.read(SettingsController::get));
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
