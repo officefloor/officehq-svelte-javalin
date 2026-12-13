@@ -59,7 +59,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
-            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}",ClaimController::changeStatus);
         }).start(port);
     }
 

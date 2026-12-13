@@ -458,6 +458,80 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Re-settle a SETTLED claim: freeze it again at the figure it would have today as an open claim
+     * bound by no statement (today's rates, grades, floor and late charge). Only a steward may;
+     * refused (403) for anyone else, (409) for a claim that is not SETTLED, (423) for a claim in a
+     * closed period.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can re-settle a claim");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            Claim current;
+            String person;
+            List<PersonGrades.GradeFrom> grades;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
+                            + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString());
+                    person = rs.getString(6);
+                    grades = PersonGrades.of(c, sheet, current.personId());
+                }
+            }
+            if (!current.status().equals("SETTLED")) {
+                throw new ConflictResponse("Only a SETTLED claim can be re-settled");
+            }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
+            // the figure it would have today as an open claim bound by no statement
+            Claim asOpen = new Claim(id, current.personId(), current.amount(), current.date(), current.note(),
+                    "OPEN", current.number(), null, current.openedBy(), false, null, current.corrects(),
+                    current.dueBy());
+            BigDecimal settledDue = due(c, sheet, grades, asOpen);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                ps.setBigDecimal(1, settledDue);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim's status was changed meanwhile");
+                }
+            }
+            Claim claim = new Claim(id, current.personId(), current.amount(), current.date(), current.note(),
+                    current.status(), current.number(), money(settledDue), current.openedBy(), current.stated(),
+                    current.statedDue(), current.corrects(), current.dueBy());
+            List<String> fields = new ArrayList<>(List.of(
+                    "person=" + person, "amount=" + claim.amount(), "date=" + claim.date()));
+            if (claim.number() != null) {
+                fields.add("number=" + claim.number());
+            }
+            fields.add("old=" + (current.settledDue() == null ? "n/a" : current.settledDue()));
+            fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
+            Audit.change("CLAIM_RESETTLED", sheet, user, fields.toArray(String[]::new));
+            Rollup.audit(c, sheet, user, before);
+            log(c, sheet, user, claim, settledDue);
+            ctx.json(claim.withLog(logOf(c, sheet, id)));
+        });
+    }
+
     public record ReassignForm(Long personId) {
     }
 

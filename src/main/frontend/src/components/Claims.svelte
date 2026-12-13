@@ -234,6 +234,27 @@
     }
   }
 
+  /** Re-settle a SETTLED claim at today's figure; only a steward may, and not in a closed period. */
+  async function resettle(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/resettle`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward may re-settle a claim.'
+          : err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only a SETTLED claim can be re-settled.'
+          : 'The claim could not be re-settled.';
+    } finally {
+      changing = null;
+    }
+  }
+
   const sheetBase = $derived(`/api/sheets/${encodeURIComponent(sheet)}`);
 
   function resetForm(): void {
@@ -353,6 +374,7 @@
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-resettle" disabled={changing === claim.id} onclick={() => resettle(claim)}>Re-settle</button>
       <button type="button" data-testid="claim-approve" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'approve')}>Approve</button>
       <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="reason"
         value={rejectReasons[claim.id] ?? ''}
