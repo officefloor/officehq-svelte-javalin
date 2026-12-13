@@ -1547,11 +1547,16 @@ public final class ClaimController {
     /** Puts on each claim of the sheet its status log ({@code log}: its lines, oldest first), its deferred-until date ({@code deferredUntil}, null when never deferred) and its proofs count ({@code proofs}). */
     static void withLogs(Connection c, String sheet, List<Map<String, Object>> claims) throws SQLException {
         Map<Long, List<String>> logs = new java.util.HashMap<>();
+        // Each claim's review day: the sheet's today its last REVIEW log line was written.
+        Map<Long, String> reviewOn = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    if ("REVIEW".equals(rs.getString(2))) {
+                        reviewOn.put(rs.getLong(1), rs.getDate(4).toLocalDate().toString());
+                    }
                     logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
                             + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
                 }
@@ -1632,6 +1637,7 @@ public final class ClaimController {
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
             claim.put("reminded", reminded.get((Long) claim.get("id")));
+            claim.put("reviewOn", reviewOn.get((Long) claim.get("id")));
             claim.put("ref", refs.get((Long) claim.get("id")));
             String t = tagsOf.get((Long) claim.get("id"));
             claim.put("tags", t == null ? List.of() : List.of(t.split(",")));

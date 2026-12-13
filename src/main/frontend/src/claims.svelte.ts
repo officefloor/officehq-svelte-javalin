@@ -23,6 +23,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lateEntry: boolean;
   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
   reminded: string | null;
+  /** The sheet's today the claim last went to REVIEW (yyyy-mm-dd); null when it never did.  See isReviewLate (rates). */
+  reviewOn: string | null;
   /** The claim's external reference (null for none); unique on the sheet without regard to case. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */

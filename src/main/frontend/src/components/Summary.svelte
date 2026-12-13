@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
-  import { statusCounts, classicSheetDueCents } from '../totals.svelte';
+  import { statusCounts, reviewLateCount, classicSheetDueCents } from '../totals.svelte';
   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
   import { personDueCents, showDue, showHundredths } from '../rates.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -46,6 +46,9 @@
 
   // Per status: how many claims on the sheet have it.
   const byStatus = $derived(statusCounts());
+
+  // How many REVIEW claims are past the review SLA.
+  const reviewLate = $derived(reviewLateCount());
 </script>
 
 <section data-testid="summary">
@@ -86,6 +89,7 @@
       {/each}
     </tbody>
   </table>
+  <p>Late for review: <span data-testid="summary-review-late-count">{reviewLate}</span></p>
   <table data-testid="summary-void-reasons">
     <thead><tr><th>Void reason</th><th>Claims voided with it</th></tr></thead>
     <tbody>

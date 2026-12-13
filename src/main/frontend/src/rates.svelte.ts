@@ -195,6 +195,13 @@ function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Whether a REVIEW claim is late for review: the sheet has a review SLA and the claim's review day
+ *  (the sheet's today it went to REVIEW) plus the SLA days is before the sheet's today. */
+export function isReviewLate(c: Claim): boolean {
+  if (c.status !== 'REVIEW' || settings.reviewSla === '' || !c.reviewOn) return false;
+  return addDays(c.reviewOn, Number(settings.reviewSla)) < session.today;
+}
+
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
  *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a

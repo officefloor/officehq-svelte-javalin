@@ -39,6 +39,7 @@
   // Grace days: blank means off (no period is closed when the sheet's today moves).
   let graceDays = $state('');
   let escalateAfter = $state('');
+  let reviewSla = $state('');
   // The month (1 to 12) the fiscal year starts in; not dated.
   let fiscalStartMonth = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
@@ -62,7 +63,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -134,6 +135,10 @@
   $effect(() => {
     const inForce = settings.escalateAfter;
     if (!touched.escalateAfter) escalateAfter = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.reviewSla;
+    if (!touched.reviewSla) reviewSla = inForce;
   });
   $effect(() => {
     const inForce = settings.fiscalStartMonth;
@@ -383,6 +388,14 @@
       }
       values.escalateAfter = value;
     }
+    if (touched.reviewSla) {
+      const value = reviewSla.trim();
+      if (value && !/^\d{1,4}$/.test(value)) {
+        settingsError = 'The review SLA must be a whole number of days, 0 or more.';
+        return;
+      }
+      values.reviewSla = value;
+    }
     if (touched.fiscalStartMonth) {
       const value = fiscalStartMonth.trim();
       if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
@@ -436,7 +449,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -586,6 +599,11 @@
         onfocus={() => (touched.escalateAfter = true)} oninput={() => (touched.escalateAfter = true)} />
     </label>
     <span>In force: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></span>
+    <label>Review SLA (days)
+      <input data-testid="setting-review-sla" inputmode="numeric" placeholder="none" bind:value={reviewSla}
+        onfocus={() => (touched.reviewSla = true)} oninput={() => (touched.reviewSla = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></span>
     <label>Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
         onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />

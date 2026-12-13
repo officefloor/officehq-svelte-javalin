@@ -110,6 +110,8 @@ public final class SettingsController {
         m.put("graceDays", grace == null ? "" : grace.toString());
         Integer escalate = escalateAfter(c, sheet);
         m.put("escalateAfter", escalate == null ? "" : escalate.toString());
+        Integer reviewSla = reviewSla(c, sheet);
+        m.put("reviewSla", reviewSla == null ? "" : reviewSla.toString());
         m.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
         LocalDate entry = entryDate(c, sheet);
         m.put("entryDate", entry == null ? "" : entry.toString());
@@ -219,7 +221,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -234,6 +236,7 @@ public final class SettingsController {
         boolean setNumbering = body.containsKey("periodNumberingFrom");
         boolean setGrace = body.containsKey("graceDays");
         boolean setEscalate = body.containsKey("escalateAfter");
+        boolean setReviewSla = body.containsKey("reviewSla");
         boolean setFiscal = body.containsKey("fiscalStartMonth");
         int fiscal = 1;
         if (setFiscal) {
@@ -299,6 +302,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("The escalation gap must be a whole number of days, 0 or more");
                 }
                 escalate = Integer.parseInt(text);
+            }
+        }
+        Integer reviewSla = null;
+        if (setReviewSla) {
+            String text = text(body.get("reviewSla"));
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more");
+                }
+                reviewSla = Integer.parseInt(text);
             }
         }
         List<DatedSave> saves = new ArrayList<>();
@@ -458,6 +471,19 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=escalate-after", "value=" + (escalate == null ? "" : escalate));
             }
+            if (setReviewSla) {
+                // The review SLA only marks REVIEW claims late; it moves no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                    if (reviewSla == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, reviewSla);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=review-sla", "value=" + (reviewSla == null ? "" : reviewSla));
+            }
             if (setFiscal) {
                 // The fiscal year start month only names fiscal years; it moves no figure.
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -595,6 +621,20 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getInt(1) >= 1 ? rs.getInt(1) : 1;
+            }
+        }
+    }
+
+    /** The sheet's review SLA in days, or null when blank (none). */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }
