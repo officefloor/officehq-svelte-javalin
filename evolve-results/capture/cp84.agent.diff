@@ -1,0 +1,223 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 88568580..3149075a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -29,7 +29,7 @@
+     holds: Hold[];
+     /** The ids of the person's patrons: other people on the sheet. */
+     patrons: number[];
+-    /** The person's own terms in days (null: none); a new claim of theirs is due by its date plus these. */
++    /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
+     terms: number | null };
+ 
+   let { sheet }: { sheet: string } = $props();
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 90ce83d4..f3b4bee3 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -3,7 +3,7 @@
+   export type Role = { user: string; role: string };
+ 
+   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
+-   *  ("1.00": no live due is below it) and the terms (days: a claim is due by its date plus these). */
++   *  ("1.00": no live due is below it) and the terms (business days: a claim is due by the terms-th business day after its date). */
+   export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number;
+     /** The late percent ("0.00"): an overdue claim gains it of its figure every full 30 days. */
+     latePct: string;
+@@ -639,10 +639,10 @@
+   </form>
+   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{current.clerkLimit}</strong></p>
+   <p>Floor now <strong data-testid="setting-floor-current">{current.floor}</strong></p>
+-  <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> days</p>
++  <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> business days</p>
+   {#each GRADES as grade (grade)}
+     <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
+-      {current.gradeTerms[grade] ? 'days' : "(the sheet's terms)"}</p>
++      {current.gradeTerms[grade] ? 'business days' : "(the sheet's terms)"}</p>
+   {/each}
+   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
+   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
+diff --git a/src/main/java/db/migration/V53__business_day_terms.java b/src/main/java/db/migration/V53__business_day_terms.java
+new file mode 100644
+index 00000000..a4485841
+--- /dev/null
++++ b/src/main/java/db/migration/V53__business_day_terms.java
+@@ -0,0 +1,61 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.Holidays;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Terms count business days: every claim's due-by is worked out again as the terms-th business day
++ * after its date (skipping Saturdays, Sundays and the sheet's holidays as they are now). The terms a
++ * claim was fixed with are recovered from its stored due-by: its date plus the terms, moved past any
++ * holiday to the next day that is not one; so the terms are the days from its date to the start of
++ * the run of holidays (if any) just before its due-by.
++ */
++public class V53__business_day_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id, holiday_date FROM holiday");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        record Row(long id, String sheet, LocalDate date, LocalDate dueBy) {
++        }
++        List<Row> rows = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, sheet_id, claim_date, due_by FROM claim");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            for (Row r : rows) {
++                Set<LocalDate> sheetHolidays = holidays.getOrDefault(r.sheet(), Set.of());
++                LocalDate start = r.dueBy();
++                while (start.isAfter(r.date()) && sheetHolidays.contains(start.minusDays(1))) {
++                    start = start.minusDays(1);
++                }
++                int terms = (int) Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(r.date(), start));
++                ps.setDate(1, Date.valueOf(Holidays.businessDaysAfter(sheetHolidays, r.date(), terms)));
++                ps.setLong(2, r.id());
++                ps.addBatch();
++            }
++            ps.executeBatch();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 89038069..0fce147d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -46,7 +46,8 @@ public final class ClaimController {
+      * who opened it (null until it is opened), and whether it is bound to a statement ({@code stated})
+      * with the figure it was bound to ({@code statedDue}; null when that figure was n/a), and the number
+      * of the settled claim it corrects (null unless it is a correction: a negative amount), and its
+-     * due-by (YYYY-MM-DD), fixed when it was created from its person's own terms, else the terms of their grade in force on
++     * due-by (YYYY-MM-DD), fixed when it was created as the terms-th business day after its date (skipping Saturdays,
++     * Sundays and the sheet's holidays then) with its person's own terms, else the terms of their grade in force on
+      * its date (else the sheet's terms); it does not follow later changes to the terms or its date.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -332,13 +333,13 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The due-by a new claim of the person dated on a date would be fixed with: its date plus the
+-     * terms it would get, moved past any of the sheet's holidays (to the next day that is not one).
++     * The due-by a new claim of the person dated on a date would be fixed with: the terms-th business
++     * day after its date (skipping Saturdays, Sundays and the sheet's holidays).
+      * The claim belongs to the period containing this day.
+      */
+     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
+-        return Holidays.pastHolidays(c, sheet, date.plusDays(termsFor(c, sheet, personId, grade, date)));
++        return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, grade, date));
+     }
+ 
+     /** Add a validated DRAFT claim for the person, with its audit records. */
+diff --git a/src/main/java/net/officefloor/hq/app/Holidays.java b/src/main/java/net/officefloor/hq/app/Holidays.java
+index 85566ae2..ada5082a 100644
+--- a/src/main/java/net/officefloor/hq/app/Holidays.java
++++ b/src/main/java/net/officefloor/hq/app/Holidays.java
+@@ -16,9 +16,9 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /**
+- * The sheet's list of holidays. A claim's due-by, when it is fixed at creation, is moved past any
+- * holiday on the list then: when its date plus the terms falls on a holiday, the due-by is the next
+- * day that is not a holiday. A holiday added later leaves existing due-by dates as they are.
++ * The sheet's list of holidays. A claim's due-by, when it is fixed at creation, is the terms-th
++ * business day after its date: counting forward from the day after, skipping every Saturday, Sunday
++ * and holiday on the list then. A holiday added later leaves existing due-by dates as they are.
+  */
+ public final class Holidays {
+ 
+@@ -79,16 +79,31 @@ public final class Holidays {
+         return out;
+     }
+ 
+-    /** The day itself, or when it is a holiday of the sheet the next day that is not one. */
+-    static LocalDate pastHolidays(Connection c, String sheet, LocalDate day) throws SQLException {
+-        Set<LocalDate> holidays = of(c, sheet);
+-        LocalDate d = day;
+-        while (holidays.contains(d)) {
++    /**
++     * The terms-th business day after a date on the sheet: counting from the day after, skipping
++     * Saturdays, Sundays and the sheet's holidays. Terms of 0 give the date itself.
++     */
++    static LocalDate businessDaysAfter(Connection c, String sheet, LocalDate date, int terms) throws SQLException {
++        return businessDaysAfter(of(c, sheet), date, terms);
++    }
++
++    /** The terms-th business day after a date, skipping Saturdays, Sundays and these holidays. */
++    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int terms) {
++        LocalDate d = date;
++        for (int left = terms; left > 0; ) {
+             d = d.plusDays(1);
++            if (isBusinessDay(holidays, d)) {
++                left--;
++            }
+         }
+         return d;
+     }
+ 
++    private static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
++        java.time.DayOfWeek w = d.getDayOfWeek();
++        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
++    }
++
+     private static List<String> list(Connection c, String sheet) throws SQLException {
+         List<String> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 862961ac..345e2383 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -151,7 +151,8 @@ public final class PersonController {
+             // a person added here has grade A and no own terms
+             PeriodController.refuseIfClosed(c, sheet, found != null
+                     ? ClaimController.dueByFor(c, sheet, found, claim.date())
+-                    : claim.date().plusDays(SettingsController.termsFor(c, sheet, "A", claim.date())));
++                    : Holidays.businessDaysAfter(c, sheet, claim.date(),
++                            SettingsController.termsFor(c, sheet, "A", claim.date())));
+             // quick-add names no claim to correct, so a negative amount is refused
+             ClaimController.refuseBadCorrection(c, sheet, null, claim);
+             Long id = found;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index d6028808..936ecc68 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -27,11 +27,11 @@ import java.util.regex.Pattern;
+  * and the clerk limit (two decimals; null: no limit). A clerk may settle a claim only when its due
+  * is at or below the limit (a due of n/a is within any limit); a steward settles anything. And the
+  * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
+- * (whole days; 14 to start with): a claim is due by its date plus the terms. And the late percent
++ * (whole business days; 14 to start with): a claim is due by the terms-th business day after its date. And the late percent
+  * (two decimals; 0.00 to start with): an overdue claim gains, for every full 30 days, the percent in
+  * force on that boundary date of its figure.
+  * And the terms per grade (whole days, or blank): a claim of a person whose grade has its own terms
+- * is due by its date plus those; a grade without them uses the sheet's terms. A claim's due-by is
++ * is due by that many business days after its date; a grade without them uses the sheet's terms. A claim's due-by is
+  * fixed when it is created.
+  * <p>
+  * Every setting that carries a figure is dated: a save records its value from a from-date (the
