@@ -1350,7 +1350,9 @@ public final class ClaimController {
 
     /**
      * Reminds an OPEN or PENDING claim inside the caller's transaction, once per sheet-today: its
-     * reminded date becomes the sheet's today. Writes REMIND naming the claim.
+     * reminded date becomes the sheet's today. Writes REMIND naming the claim, then ESCALATE when the
+     * sheet has an escalation gap, the previous reminder was at least that many days before today and
+     * the claim was never escalated before.
      */
     private static Map<String, Object> remind(Connection c, String sheet, String user, long claimId)
             throws SQLException {
@@ -1359,8 +1361,9 @@ public final class ClaimController {
         String status;
         String number;
         Date remindedOn;
+        boolean escalated;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.reminded_on "
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.reminded_on, cl.escalated "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -1374,6 +1377,7 @@ public final class ClaimController {
                 status = rs.getString(5);
                 number = rs.getString(6);
                 remindedOn = rs.getDate(8);
+                escalated = rs.getBoolean(9);
             }
         }
         if (!REMINDABLE.contains(status)) {
@@ -1396,6 +1400,17 @@ public final class ClaimController {
             }
         }
         audit("REMIND", sheet, user, personName, f, number);
+        Integer gap = SettingsController.escalateAfter(c, sheet);
+        if (gap != null && !escalated && remindedOn != null
+                && !remindedOn.toLocalDate().plusDays(gap).isAfter(today)) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            audit("ESCALATE", sheet, user, personName, f, number);
+        }
         return read(c, sheet, claimId);
     }
 

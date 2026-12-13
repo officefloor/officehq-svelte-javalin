@@ -38,6 +38,7 @@
   let periodNumberingFrom = $state('');
   // Grace days: blank means off (no period is closed when the sheet's today moves).
   let graceDays = $state('');
+  let escalateAfter = $state('');
   // The month (1 to 12) the fiscal year starts in; not dated.
   let fiscalStartMonth = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
@@ -61,7 +62,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -129,6 +130,10 @@
   $effect(() => {
     const inForce = settings.graceDays;
     if (!touched.graceDays) graceDays = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.escalateAfter;
+    if (!touched.escalateAfter) escalateAfter = inForce;
   });
   $effect(() => {
     const inForce = settings.fiscalStartMonth;
@@ -370,6 +375,14 @@
       }
       values.graceDays = value;
     }
+    if (touched.escalateAfter) {
+      const value = escalateAfter.trim();
+      if (value && !/^\d{1,4}$/.test(value)) {
+        settingsError = 'The escalation gap must be a whole number of days, 0 or more.';
+        return;
+      }
+      values.escalateAfter = value;
+    }
     if (touched.fiscalStartMonth) {
       const value = fiscalStartMonth.trim();
       if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
@@ -423,7 +436,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -568,6 +581,11 @@
         onfocus={() => (touched.graceDays = true)} oninput={() => (touched.graceDays = true)} />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></span>
+    <label>Escalate after (days)
+      <input data-testid="setting-escalate-after" placeholder="off" bind:value={escalateAfter}
+        onfocus={() => (touched.escalateAfter = true)} oninput={() => (touched.escalateAfter = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></span>
     <label>Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
         onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />

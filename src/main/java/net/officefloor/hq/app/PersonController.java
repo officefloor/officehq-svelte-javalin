@@ -538,8 +538,9 @@ public final class PersonController {
                         }
                     }
                 }
+                // As the person form: with no from-date, a person already on the grade records nothing.
                 for (long personId : ordered) {
-                    gradeOne(c, sheet, user, personId, from, grade);
+                    gradeOne(c, sheet, user, personId, from, grade, gradeFrom != null);
                 }
                 c.commit();
                 ctx.json(Map.of("graded", ids.size()));
@@ -1779,10 +1780,10 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
-                                + "corrects, split_from, stated, stated_due) "
+                                + "corrects, split_from, stated, stated_due, escalated) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
                                 + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "stated, stated_due "
+                                + "stated, stated_due, escalated "
                                 + "FROM claim WHERE id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     for (Moved m : claims) {

@@ -98,9 +98,9 @@ public final class CloneController {
 
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         // The sheet itself, with its today and the settings kept on it; its numbering starts afresh.
-        update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, "
+        update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, escalate_after, entry_date, "
                 + "pot, alert_threshold, parent_id, last_settle_batch) "
-                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, parent_id, "
+                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, entry_date, pot, alert_threshold, parent_id, "
                 + "last_settle_batch FROM sheet WHERE id = ?", to, user, from);
         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
@@ -224,10 +224,10 @@ public final class CloneController {
                         }
                         long now = insert(c, "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, "
                                 + "opened_by, due_by, due, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, "
-                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch) "
+                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch, escalated) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, "
                                 + "proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "ext_ref, settle_batch FROM claim WHERE id = ?", to, p.getValue(), was);
+                                + "ext_ref, settle_batch, escalated FROM claim WHERE id = ?", to, p.getValue(), was);
                         claims.add(new Copied(was, now, number != null, opened.toLocalDate(),
                                 rs.getDate(6).toLocalDate(), number));
                     }
