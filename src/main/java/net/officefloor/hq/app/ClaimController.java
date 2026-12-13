@@ -1735,7 +1735,7 @@ public final class ClaimController {
 
     /**
      * An overdue claim's late charge: for every full 30 days past its due-by, the late percent in force
-     * on that boundary date of its figure, rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
+     * on that boundary date of its figure plus the charges of the boundaries before it (compounding), rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
      * today. Never bound by a statement: it keeps following the sheet's today. Zero for a claim that is not overdue.
      */
     static BigDecimal lateCharge(Connection c, String sheet, Claim claim, BigDecimal figure) throws SQLException {
@@ -1755,7 +1755,7 @@ public final class ClaimController {
             return zero;
         }
         // each full 30 days adds the late percent in force on that boundary date (the due-by plus
-        // 30, 60, 90 ... days) of the figure, rounded like the claim; a boundary at 0.00 adds nothing
+        // 30, 60, 90 ... days) of the figure plus the earlier boundaries' charges, rounded like the claim; a boundary at 0.00 adds nothing
         RoundingMode mode = rounding(c, sheet, claim);
         BigDecimal total = zero;
         for (long k = 1; k <= periods; k++) {
@@ -1763,7 +1763,8 @@ public final class ClaimController {
             if (pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+            // compounding: the charge is on the figure plus the charges of the boundaries before it
+            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
         }
         return total.setScale(2);
     }

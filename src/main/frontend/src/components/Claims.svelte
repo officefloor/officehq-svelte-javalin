@@ -125,8 +125,8 @@
 
   /**
    * An overdue claim's late charge in cents: for every full 30 days past its due-by plus its grace, the late percent
-   * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure, rounded like a
-   * due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
+   * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure plus the charges
+   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
@@ -136,7 +136,8 @@
     const periods = Math.floor(daysBetween(from, late.today) / 30);
     let total = 0;
     for (let k = 1; k <= periods; k++) {
-      total += dueCents(figure, late.latePctOn(addDays(from, 30 * k)), rounding);
+      // compounding: each boundary charges on the figure plus the charges of the boundaries before it
+      total += dueCents(figure + total, late.latePctOn(addDays(from, 30 * k)), rounding);
     }
     return total;
   }

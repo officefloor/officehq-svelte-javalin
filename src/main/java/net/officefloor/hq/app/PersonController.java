@@ -516,7 +516,7 @@ public final class PersonController {
         for (long k = 1; k <= periods; k++) {
             BigDecimal pct = History.moneyOn(c, sheet, "late-pct", dueBy.plusDays(30 * k), day, zero);
             if (pct.signum() != 0) {
-                total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+                total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
             }
         }
         return total.setScale(2);
