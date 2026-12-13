@@ -1,6 +1,7 @@
 <script lang="ts">
   import { COLUMNS, shows, setColumnShown } from '../columns.svelte';
   import { fig } from '../locale.svelte';
+  import { csvValue, downloadCsv } from '../csv';
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
@@ -69,10 +70,6 @@
 
   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
   // a quote or a line break.
-  function csvValue(v: string): string {
-    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  }
-
   // Downloads every person, retired ones included, in list order, with the figures their rows show.
   // Both exports re-read the sheet first (as of the screen's as-of date when it has one), so a file
   // never carries figures from before the screen last changed what it shows.
@@ -96,7 +93,7 @@
       const due = showDue(personDueCents(liveClaims(p, claimsOf(p.id)), p));
       lines.push([p.name, gradeOf(p) ?? '', p.retiredFrom ?? '', due].map(csvValue).join(','));
     }
-    download(lines, `people-${session.sheet}.csv`);
+    downloadCsv(lines, `people-${session.sheet}.csv`);
   }
 
   // Downloads every claim: people in list order (retired ones included), each person's claims
@@ -110,18 +107,7 @@
         lines.push([p.name, c.number ?? '', c.date, c.amount, due, c.status, periodOf(c.dueBy)?.name ?? ''].map(csvValue).join(','));
       }
     }
-    download(lines, `claims-${session.sheet}.csv`);
-  }
-
-  // Saves the lines, each ended by a line feed, as a CSV file.
-  function download(lines: string[], fileName: string): void {
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    downloadCsv(lines, `claims-${session.sheet}.csv`);
   }
 
   let editingId = $state<number | null>(null);

@@ -8,8 +8,9 @@
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
-    selectedClaims,
+    selectedClaims, loadClaims,
   } from '../claims.svelte';
+  import { csvValue, downloadCsv } from '../csv';
   import { session } from '../session.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { personCutCents } from '../pools.svelte';
@@ -1193,6 +1194,33 @@
         ? `Could not ${what} the claim: check the amount and date.`
         : `Could not ${what} the claim.`;
   }
+  // Downloads the person's statement: the claims their last statement bound, oldest first, each
+  // with the figure it was bound to as the claim shows it. The claims are re-read from the store
+  // first, so the file carries what the store holds now.
+  let exportingStatement = false;
+  async function exportStatement(): Promise<void> {
+    if (exportingStatement) return;
+    exportingStatement = true;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const sheet = session.sheet;
+    try {
+      await loadClaims(sheet);
+    } catch {
+      personError = 'Could not read the statement.';
+      return;
+    } finally {
+      exportingStatement = false;
+    }
+    if (session.sheet !== sheet) return;
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of [...claimsOf(person.id)].reverse()) {
+      if (!c.stated) continue;
+      lines.push([c.number ?? '', c.date, c.amount, showDue(c.statedDue === null ? null : hundredths(c.statedDue)), c.status].map(csvValue).join(','));
+    }
+    downloadCsv(lines, `statement-${sheet}-${person.id}.csv`);
+  }
 </script>
 
 <li data-testid="person-row-{person.id}" class="person">
@@ -1282,6 +1310,7 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
+    <button type="button" data-testid="person-export-statement" onclick={exportStatement}>Export statement</button>
     {#if shows('patrons')}<span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>{/if}
     {#if shows('backing')}<span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>{/if}
     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
