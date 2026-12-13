@@ -57,6 +57,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+            config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);

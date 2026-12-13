@@ -37,7 +37,7 @@
 </script>
 
 <script lang="ts">
-  import { getJson, putJson } from '../api/http';
+  import { HttpError, getJson, postJson, putJson } from '../api/http';
   import { validRate } from '../money';
   import { session } from '../session.svelte';
 
@@ -68,6 +68,32 @@
   let previewError = $state('');
   let previewing = $state(false);
   let preview: { count: number; diff: string } | null = $state(null);
+
+  let importText = $state('');
+  let importError = $state('');
+  let importing = $state(false);
+  let imported: number | null = $state(null);
+
+  /** Sets every pasted grade,rate,from,to line, or none when any line fails the rate form's rules. */
+  async function runImport(): Promise<void> {
+    if (importing) return;
+    importError = '';
+    imported = null;
+    importing = true;
+    try {
+      const result = await postJson<{ set: number; rates: Rate[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/rates/import`,
+        { text: importText },
+      );
+      onsaved(result.rates);
+      imported = result.set;
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : undefined;
+      importError = typeof title === 'string' && title ? title : 'The rates could not be imported; none were set.';
+    } finally {
+      importing = false;
+    }
+  }
 
   /** Shows what the candidate rate would change for the grade; nothing is saved. */
   async function runPreview(): Promise<void> {
@@ -150,6 +176,15 @@
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
+  <div data-testid="import-rates-panel">
+    <label>
+      Import rates (grade,rate,from,to per line)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="button" data-testid="import-rates-submit" disabled={importing} onclick={runImport}>Import rates</button>
+    {#if imported !== null}<p>Set: <span data-testid="import-rates-set">{imported}</span></p>{/if}
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
+  </div>
   <div data-testid="rate-preview-panel">
     <label>
       Grade

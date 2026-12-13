@@ -59,37 +59,89 @@ public final class RateController {
         Rate rate = validate(ctx.bodyAsClass(RateForm.class));
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            Date from = rate.from() == null ? null : Date.valueOf(rate.from());
-            Date to = rate.to() == null ? null : Date.valueOf(rate.to());
-            try (PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
-                ps.setString(1, sheet);
-                ps.setString(2, rate.grade());
-                ps.setDate(3, from);
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, rate.grade());
-                ps.setBigDecimal(3, new BigDecimal(rate.rate()));
-                ps.setDate(4, from);
-                ps.setDate(5, to);
-                ps.executeUpdate();
-            }
-            History.rate(c, sheet, rate.grade(), new BigDecimal(rate.rate()), from, to);
-            List<String> fields = new ArrayList<>(List.of("grade=" + rate.grade(), "rate=" + rate.rate()));
-            if (rate.from() != null) {
-                fields.add("from=" + rate.from());
-            }
-            if (rate.to() != null) {
-                fields.add("to=" + rate.to());
-            }
-            Audit.change("RATE_SET", sheet, user, fields.toArray(String[]::new));
-            Rollup.audit(c, sheet, user, before);
+            apply(c, sheet, user, rate);
             ctx.json(rates(c, sheet));
         });
+    }
+
+    public record ImportForm(String text) {
+    }
+
+    /** What an import reports: how many rates were set, and the sheet's rates after. */
+    public record Imported(int set, List<Rate> rates) {
+    }
+
+    /**
+     * Sets rates pasted as lines of grade,rate,from,to (from and to may be absent or blank; blank lines
+     * are skipped). Every line is checked by the rate form's rules first; if any fails, nothing is set.
+     * Otherwise each is set in order exactly as the rate form would set it.
+     */
+    public static void importRates(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        ImportForm form = ctx.bodyAsClass(ImportForm.class);
+        String text = form == null || form.text() == null ? "" : form.text();
+        List<Rate> parsed = new ArrayList<>();
+        int number = 0;
+        for (String line : text.split("\\r?\\n")) {
+            number++;
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] parts = line.split(",", -1);
+            if (parts.length < 2 || parts.length > 4) {
+                throw new BadRequestResponse("Line " + number + ": expected grade,rate,from,to");
+            }
+            try {
+                parsed.add(validate(new RateForm(parts[0], parts[1],
+                        parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null)));
+            } catch (HttpResponseException e) {
+                throw new BadRequestResponse("Line " + number + ": " + e.getMessage());
+            }
+        }
+        if (parsed.isEmpty()) {
+            throw new BadRequestResponse("No rates to import");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            for (Rate rate : parsed) {
+                apply(c, sheet, user, rate);
+            }
+            ctx.json(new Imported(parsed.size(), rates(c, sheet)));
+        });
+    }
+
+    /** Sets one checked rate as the rate form does: replaces one for the same grade and from-date, audits RATE_SET and the rollup. */
+    private static void apply(Connection c, String sheet, String user, Rate rate) throws SQLException {
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        Date from = rate.from() == null ? null : Date.valueOf(rate.from());
+        Date to = rate.to() == null ? null : Date.valueOf(rate.to());
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, rate.grade());
+            ps.setDate(3, from);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, rate.grade());
+            ps.setBigDecimal(3, new BigDecimal(rate.rate()));
+            ps.setDate(4, from);
+            ps.setDate(5, to);
+            ps.executeUpdate();
+        }
+        History.rate(c, sheet, rate.grade(), new BigDecimal(rate.rate()), from, to);
+        List<String> fields = new ArrayList<>(List.of("grade=" + rate.grade(), "rate=" + rate.rate()));
+        if (rate.from() != null) {
+            fields.add("from=" + rate.from());
+        }
+        if (rate.to() != null) {
+            fields.add("to=" + rate.to());
+        }
+        Audit.change("RATE_SET", sheet, user, fields.toArray(String[]::new));
+        Rollup.audit(c, sheet, user, before);
     }
 
     /** What a preview of a candidate rate reports: how many claims' due would change, and by how much in all. */
