@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { people } from '../people.svelte';
+  import { people, displayName } from '../people.svelte';
   import { addCrewMember, crewDueTotal, type Crew } from '../crews.svelte';
 
   let { crew }: { crew: Crew } = $props();
@@ -11,6 +11,9 @@
   let submitting = false;
 
   const dueTotal = $derived(crewDueTotal(crew));
+  // The lead as the screen shows a name: with their grade in force on the sheet's today.
+  const leadPerson = $derived(people.list.find((p) => p.id === crew.leadId));
+  const leadShown = $derived(leadPerson ? displayName(leadPerson) : crew.lead);
 
   async function add(): Promise<void> {
     if (submitting) return;
@@ -43,7 +46,7 @@
 
 <li data-testid="crew-row-{crew.name}">
   <span data-testid="crew-name">{crew.name}</span>
-  Lead <span data-testid="crew-lead">{crew.lead}</span>
+  Lead <span data-testid="crew-lead">{leadShown}</span>
   Due <span data-testid="crew-due-total">{fig(dueTotal)}</span>
   <ul>
     {#each crew.members as m (m.personId)}

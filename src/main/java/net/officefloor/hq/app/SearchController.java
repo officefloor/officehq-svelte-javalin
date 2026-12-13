@@ -20,7 +20,7 @@ public final class SearchController {
 
     /**
      * GET /api/sheets/{id}/tree-search?q=text — every person of the sheet's tree whose name or an
-     * alias contains the text (case ignored), as "sheet name due-total" lines: this sheet's people
+     * alias contains the text (case ignored), as "sheet name (grade) due-total" lines, the grade being the one in force on that sheet's today,: this sheet's people
      * first in list order, then the other sheets' by sheet id.
      */
     public static void treeSearch(Context ctx) throws SQLException {
@@ -38,9 +38,13 @@ public final class SearchController {
             }
             for (String s : order) {
                 Set<Long> byAlias = aliasMatches(c, s, needle);
+                java.time.LocalDate today = SheetController.today(c, s);
+                Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, s);
                 for (Rollup.PersonDue p : Rollup.personDues(c, s)) {
                     if (p.name().toLowerCase(Locale.ROOT).contains(needle) || byAlias.contains(p.id())) {
-                        lines.add(s + " " + p.name() + " " + (p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
+                        String grade = PersonController.gradeOn(grades.getOrDefault(p.id(), List.of()), today);
+                        String shown = grade == null ? p.name() : p.name() + " (" + grade + ")";
+                        lines.add(s + " " + shown + " " + (p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
                     }
                 }
             }

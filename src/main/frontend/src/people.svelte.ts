@@ -93,6 +93,13 @@ export function gradeOf(person: Person): Grade | undefined {
   return gradeOn(person, session.today);
 }
 
+/** The person's name as the screen shows it: "name (grade in force on the sheet's today)", or
+ *  the plain name while no grade is in force. Selects, exports and audit lines use the plain name. */
+export function displayName(person: Person): string {
+  const grade = gradeOf(person);
+  return grade ? `${person.name} (${grade})` : person.name;
+}
+
 /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
 export const view = $state({ showRetired: false, sortBy: 'added' as SortKey });
 

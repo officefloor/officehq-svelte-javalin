@@ -4,7 +4,7 @@
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -53,9 +53,9 @@
   });
   const patronNames = $derived(
     patrons
-      .map((p, i) => ({ name: p.name, share: shares[i] }))
+      .map((p, i) => ({ name: p.name, shown: displayName(p), share: shares[i] }))
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((x) => `${x.name} ${showHundredths(x.share)}`)
+      .map((x) => `${x.shown} ${showHundredths(x.share)}`)
       .join(', '),
   );
   // Backing: over the patrons, the frozen figures of their SETTLED claims dated within the
@@ -1185,7 +1185,7 @@
     <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
       checked={selectedPeople.has(person.id)}
       onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
-    <span data-testid="person-name">{person.name}</span>
+    <span data-testid="person-name">{displayName(person)}</span>
     <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move('up')}>↑</button>
     <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move('down')}>↓</button>
     {#if shows('aliases')}<span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>{/if}
