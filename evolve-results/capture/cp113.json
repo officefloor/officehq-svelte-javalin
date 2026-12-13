@@ -1,0 +1,64 @@
+{
+  "checkpoint": 113,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp113_import-people",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be pasted in as lines of name,grade,terms,contact into an import box (the last two may\nbe absent or blank). Every line is checked first with exactly the person form's rules (names, aliases,\ncontacts, grades, terms; a name or contact repeated within the paste is an error): if any line\nfails, an error shows on the box and nothing is imported; otherwise every person is added in order,\neach as the form would add them (PERSON_ADDED with the same fields). Show how many were added.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be pasted in as lines of name,grade,terms,contact into an import box (the last two may\nbe absent or blank). Every line is checked first with exactly the person form's rules (names, aliases,\ncontacts, grades, terms; a name or contact repeated within the paste is an error): if any line\nfails, an error shows on the box and nothing is imported; otherwise every person is added in order,\neach as the form would add them (PERSON_ADDED with the same fields). Show how many were added.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "568203aa834a606fbacbe9db90d15a6bee41e056",
+  "reset_sha": "",
+  "preagent_sha": "97884e79ab3243bea8b50d8100302ac8759081c8",
+  "prev_sha": "97884e79ab3243bea8b50d8100302ac8759081c8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6572956000000001,
+    "input_tokens": 34,
+    "output_tokens": 7167,
+    "cache_read_tokens": 662258,
+    "cache_creation_tokens": 47671,
+    "num_turns": 17,
+    "duration_ms": 193995,
+    "duration_api_ms": 85655,
+    "model": "claude-opus-5-5",
+    "session_id": "d1d70658-7cf2-4500-80c9-2603a4d812d6",
+    "stop_reason": "success",
+    "result_text": "You can now paste people into a new import box on the main screen, and all four tests in `bin/e2e` pass.\n\n**How it works**\n- Each line is `name,grade,terms,contact`, and the last two can be missing or blank. Blank lines are skipped.\n- Every line is checked with the same rules as the person form before anything is saved. The paste is refused if a name or contact appears twice in it, case-insensitively.\n- If any line fails, the box shows an error and nothing is saved or written to the audit file.\n- Otherwise each person is added in order, exactly as the form adds them. Each gets its own `PERSON_ADDED` line followed by its `ROLLUP` line, and the box shows how many were added.\n- Viewers can't import; the existing viewer block refuses it.\n\n**Changes**\n- **Server:** a new `PersonController.importPeople` handles `POST /api/sheets/{id}/people/import`, registered in `Application.java`. I split the person form's field checks so the form and the import share the same rules.\n- **Front end:** an `importPeople` call in `people.svelte.ts` reloads the people list after an import. The box itself is in `components/People.svelte`, using the test ids `import-people`, `import-submit`, `import-added` and `import-error`. It follows the existing paste-claims box: the old count clears when you press import again, and the error clears when you edit the text.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6572956000000001,
+        "num_turns": 17,
+        "duration_ms": 193995,
+        "duration_api_ms": 85655,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp113.agent.jsonl",
+  "agent_diff_file": "cp113.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

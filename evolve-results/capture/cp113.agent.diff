@@ -1,0 +1,208 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d60febb..6a668b6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+   import {
+-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
++    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+@@ -82,6 +82,9 @@
+     pasteText = '';
+     pasteAdded = null;
+     pasteError = '';
++    importText = '';
++    importAdded = null;
++    importError = '';
+     bulkResult = null;
+     bulkError = '';
+     settleResult = null;
+@@ -255,6 +258,32 @@
+     }
+   }
+ 
++  // The import box: lines of name,grade,terms,contact; the last import's count is gone while one runs.
++  let importText = $state('');
++  let importAdded = $state<number | null>(null);
++  let importError = $state('');
++  let importing = false;
++
++  async function submitImport(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return;
++    importAdded = null;
++    importError = '';
++    if (!importText.trim()) {
++      importError = 'Paste at least one line of name,grade,terms,contact.';
++      return;
++    }
++    importing = true;
++    try {
++      importAdded = await importPeople(importText);
++    } catch (e) {
++      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      importError = message ? `Nobody was imported: ${message}.` : 'Nobody was imported.';
++    } finally {
++      importing = false;
++    }
++  }
++
+   function reset(): void {
+     editingId = null;
+     name = '';
+@@ -393,6 +422,15 @@
+     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+   </form>
+ 
++  <form data-testid="import-box" onsubmit={submitImport} oninput={() => (importError = '')}>
++    <label>Import people (name,grade,terms,contact per line)
++      <textarea data-testid="import-people" rows="4" bind:value={importText}></textarea>
++    </label>
++    <button type="submit" data-testid="import-submit">Import people</button>
++    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
++    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
++  </form>
++
+   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+   <p>Settled total: <strong data-testid="rollup-settled-total">{settledOpen.settled}</strong></p>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 4eb87c8..5d7eae6 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -277,6 +277,17 @@ export async function pasteClaims(text: string): Promise<number> {
+   return r.added;
+ }
+ 
++/** The import box: lines of `name,grade,terms,contact` (the last two may be absent or blank), each
++ *  a person added in order as the person form would. One change: if any line fails the form's rules,
++ *  or repeats a name or contact of the paste, nothing is added. Answers how many were added; the
++ *  people are re-read so they show in the store's order. */
++export async function importPeople(text: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ added: number }>(`${base(sheet)}/import`, { text }, session.user);
++  if (session.sheet === sheet) await loadPeople(sheet);
++  return r.added;
++}
++
+ /** Gives the selected people `grade` from `gradeFrom` (blank: the sheet's today) together, each in
+  *  list order as the person form would. One change: a refusal writes nothing. Answers how many were
+  *  changed; the selection is cleared and the people re-read. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b568701..029949b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -64,6 +64,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 254fd4f..6fd839c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -14,6 +14,7 @@ import java.sql.SQLException;
+ import java.sql.Statement;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.HashMap;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -78,6 +79,76 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/import {text} — lines of {@code name,grade,terms,contact} (the last
++     * two may be absent or blank). Every line is checked by the person form's rules, and a name or
++     * contact given twice in the paste is refused, before anything is written; then each person is
++     * added in order as the form adds them. One bad line refuses the whole paste. Answers {added}.
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        String user = text(ctx.header("X-User"));
++        Object pastedValue = ctx.bodyAsClass(Map.class).get("text");
++        String pasted = pastedValue == null ? "" : pastedValue.toString();
++        List<Fields> lines = new ArrayList<>();
++        java.util.Set<String> names = new java.util.HashSet<>();
++        java.util.Set<String> contacts = new java.util.HashSet<>();
++        int n = 0;
++        for (String l : pasted.split("\\r?\\n|\\r")) {
++            n++;
++            if (l.isBlank()) {
++                continue;
++            }
++            String[] parts = l.split(",", 4);
++            if (parts.length < 2) {
++                throw new BadRequestResponse("Line " + n + ": give name,grade,terms,contact");
++            }
++            Map<String, Object> input = new HashMap<>();
++            input.put("name", parts[0]);
++            input.put("grade", parts[1]);
++            input.put("terms", parts.length > 2 ? parts[2] : "");
++            input.put("contact", parts.length > 3 ? parts[3] : "");
++            Fields f;
++            try {
++                f = fields(input);
++            } catch (BadRequestResponse e) {
++                throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
++            }
++            if (!names.add(f.name().toLowerCase(java.util.Locale.ROOT))) {
++                throw new BadRequestResponse("Line " + n + ": the name " + f.name() + " is given twice");
++            }
++            if (f.contact() != null && !contacts.add(f.contact())) {
++                throw new BadRequestResponse("Line " + n + ": the contact " + f.contact() + " is given twice");
++            }
++            lines.add(f);
++        }
++        if (lines.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Audit.hold();
++            try {
++                for (Fields f : lines) {
++                    requireUniqueName(c, sheet, f.name(), null);
++                    requireUniqueContact(c, sheet, f.contact(), null);
++                }
++                for (Fields f : lines) {
++                    Rollup.Snapshot before = Rollup.before(c, sheet);
++                    insert(c, sheet, user, f.name(), f.grade(), f.terms(), f.contact());
++                    Rollup.audit(c, sheet, user, before);
++                }
++                c.commit();
++                Audit.release();
++                ctx.json(Map.of("added", lines.size()));
++            } catch (RuntimeException | SQLException e) {
++                Audit.discard();
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * Adds a person inside the caller's transaction and writes its PERSON_ADDED line (the caller
+      * follows it with the rollup); refuses a name already in use on the sheet.
+@@ -1707,7 +1778,11 @@ public final class PersonController {
+     }
+ 
+     private static Fields fields(Context ctx) {
+-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        return fields(ctx.bodyAsClass(Map.class));
++    }
++
++    /** The person form's fields read from a body by the form's rules. */
++    private static Fields fields(Map<?, ?> body) {
+         String name = text(body.get("name"));
+         String grade = text(body.get("grade"));
+         if (name.isEmpty()) {
