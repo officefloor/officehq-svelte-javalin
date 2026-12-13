@@ -204,11 +204,14 @@ export async function settlePartClaim(id: number, amount: string): Promise<Claim
   return res.split;
 }
 
-/** Whether a claim is deferred: OPEN and deferred to a date after the sheet's today. Until the sheet's
- *  today reaches that date it counts in no total, is not overdue, cannot be settled and is left unbound
- *  by a statement; from that day on it is an OPEN claim like any other. */
+/** Whether a claim is deferred: OPEN (or SETTLED while a statement bound it), deferred to a date after
+ *  the sheet's today, and not bound by a statement. Until the sheet's today reaches that date it counts in
+ *  no total, is not overdue, cannot be settled and is left unbound by a statement; from that day on it is
+ *  an OPEN claim like any other. A claim a statement binds stays in the totals and can be settled: its
+ *  deferral takes effect only once the binding ends (the statement is cancelled, or the next statement
+ *  leaves it unbound). */
 export function isDeferred(c: Claim): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && c.deferredUntil > figureDay();
+  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated && c.deferredUntil !== null && c.deferredUntil > figureDay();
 }
 
 /** Defers an OPEN claim to `until` (yyyy-mm-dd), a date after the sheet's today; the store refuses a

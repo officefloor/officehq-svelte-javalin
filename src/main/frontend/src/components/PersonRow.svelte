@@ -1524,7 +1524,7 @@
             <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button></td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
-          <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > figureDay() ? 'yes' : 'no'}</span>
+          <td><span data-testid="claim-deferred">{!c.stated && c.deferredUntil !== null && c.deferredUntil > figureDay() ? 'yes' : 'no'}</span>
             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
           <td><span data-testid="claim-proofs">{c.proofs}</span>
             {#each PROOF_KINDS as k (k)}

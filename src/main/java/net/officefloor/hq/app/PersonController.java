@@ -868,12 +868,13 @@ public final class PersonController {
 
     /**
      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
-     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
+     * it with that date for the sheet's today: never while deferred past it (and not bound by a statement); SETTLED, OPEN or PENDING bound by a
      * statement, and other OPEN or PENDING ones not of a retired person (a hold leaves it counting).
      */
     private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired) {
         String status = cl.status();
-        if ("OPEN".equals(status) && cl.deferredUntil() != null && cl.deferredUntil().isAfter(date)) {
+        if (("OPEN".equals(status) || "SETTLED".equals(status)) && !cl.stated() && cl.deferredUntil() != null
+                && cl.deferredUntil().isAfter(date)) {
             return false;
         }
         if ("SETTLED".equals(status) || (("OPEN".equals(status) || "PENDING".equals(status)) && cl.stated())) {

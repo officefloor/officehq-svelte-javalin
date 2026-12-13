@@ -28,10 +28,12 @@ public final class Rollup {
     }
 
     /**
-     * Whether claim {@code cl} is deferred: OPEN and deferred to a date after the sheet's today (the
-     * real date when the sheet has none set). Declared before {@link #COUNTS}, which uses it.
+     * Whether claim {@code cl} is deferred: OPEN (or SETTLED while a statement bound it) and deferred to a
+     * date after the sheet's today (the real date when the sheet has none set), and not bound by a statement:
+     * a deferral takes effect only once the binding ends (the statement is cancelled, or the next one leaves
+     * the claim unbound). Declared before {@link #COUNTS}, which uses it.
      */
-    static final String DEFERRED_SQL = "(cl.status = 'OPEN' AND cl.deferred_until IS NOT NULL "
+    static final String DEFERRED_SQL = "(cl.status IN ('OPEN', 'SETTLED') AND NOT cl.stated AND cl.deferred_until IS NOT NULL "
             + "AND cl.deferred_until > COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
 
     /**

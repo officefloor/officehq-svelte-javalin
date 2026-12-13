@@ -1249,7 +1249,9 @@ public final class ClaimController {
     /**
      * Defers an OPEN claim (not in a closed period) to {@code until}, a date after the sheet's today,
      * inside the caller's transaction: until the sheet's today reaches that date it counts in no
-     * total, is not overdue, cannot be settled and is left unbound by a statement. Writes
+     * total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
+     * binds stays in the totals and can be settled while bound: its deferral takes effect only once the
+     * binding ends (the statement is cancelled, or the next one leaves it unbound). Writes
      * CLAIM_DEFERRED and the rollup.
      */
     private static Map<String, Object> defer(Connection c, String sheet, String user, long claimId, LocalDate until)
