@@ -459,14 +459,23 @@ public final class ClaimController {
     static void add(Context ctx, Connection c, String sheet, String user, long personId, ClaimForm form)
             throws SQLException {
         String person = personName(c, sheet, personId);
-        Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
-        PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
-        PersonController.refuseIfRetired(c, sheet, personId, v.date());
-        refuseBadCorrection(c, sheet, personId, v);
+        Valid v = checked(c, sheet, personId, form);
         if (refusedUsedRef(ctx, c, sheet, v.ref(), null)) {
             return;
         }
         ctx.status(201).json(insert(c, sheet, user, personId, person, v));
+    }
+
+    /**
+     * The claim form checked by its rules for the person (a closed period, a retirement, a bad
+     * correction refuse it, by throwing); the external reference is not checked here.
+     */
+    static Valid checked(Connection c, String sheet, long personId, ClaimForm form) throws SQLException {
+        Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
+        PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
+        PersonController.refuseIfRetired(c, sheet, personId, v.date());
+        refuseBadCorrection(c, sheet, personId, v);
+        return v;
     }
 
     public record PasteForm(String text) {

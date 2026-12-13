@@ -9,6 +9,7 @@
   import Pools from './Pools.svelte';
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
   import Header from './Header.svelte';
+  import PersonPlans, { type Plan } from './PersonPlans.svelte';
   import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
   import { session } from '../session.svelte';
 
@@ -1019,6 +1020,10 @@
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
     const batchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/settle-batches`;
+    const plansUrl = `/api/sheets/${encodeURIComponent(sheet)}/plans`;
+    getJson<Plan[]>(plansUrl).then((loaded) => {
+      if (url === base) plans = loaded;
+    }).catch(() => (plans = []));
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
       getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl)])
       .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches]) => {
@@ -1089,6 +1094,30 @@
           : 'The claim could not be added.';
     } finally {
       quickSaving = false;
+    }
+  }
+
+  /** The sheet's plans, in the order they were added. */
+  let plans = $state<Plan[]>([]);
+  let generating = $state(false);
+  /** How many claims the last generate made; null while one runs or before any. */
+  let planGenerated = $state<number | null>(null);
+  let planGenerateError = $state('');
+
+  /** Make the plans' due claims; the people and plans are read again. */
+  async function generatePlans(): Promise<void> {
+    if (generating) return;
+    planGenerateError = '';
+    planGenerated = null;
+    generating = true;
+    try {
+      const result = await postJson<{ made: number }>(`/api/sheets/${encodeURIComponent(sheet)}/plans/generate`, {});
+      [people, plans] = await Promise.all([getJson<Person[]>(base), getJson<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)]);
+      planGenerated = result.made;
+    } catch {
+      planGenerateError = 'The plans\' claims could not be made.';
+    } finally {
+      generating = false;
     }
   }
 
@@ -1257,6 +1286,12 @@
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
+
+  <div data-testid="plan-generate-panel">
+    <button type="button" data-testid="plan-generate" disabled={generating} onclick={generatePlans}>Generate plan claims</button>
+    {#if planGenerated !== null}<p>Made <span data-testid="plan-generated-count">{planGenerated}</span></p>{/if}
+    {#if planGenerateError}<p data-testid="plan-generate-error" role="alert">{planGenerateError}</p>{/if}
+  </div>
 
   <form data-testid="paste-form" onsubmit={pasteClaims}>
     <label>
@@ -1447,6 +1482,8 @@
             <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTos[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
+          <PersonPlans {sheet} personId={person.id} plans={plans.filter((p) => p.personId === person.id)}
+            onadd={(plan) => (plans = [...plans, plan])} />
           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
           <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>

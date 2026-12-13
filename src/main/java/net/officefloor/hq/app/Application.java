@@ -104,6 +104,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonTransfer::transfer);
+            config.routes.get("/api/sheets/{id}/plans", Plans::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/plans", Plans::add);
+            config.routes.post("/api/sheets/{id}/plans/generate", Plans::generate);
             config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
