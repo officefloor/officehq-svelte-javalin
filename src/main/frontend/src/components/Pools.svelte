@@ -153,8 +153,9 @@
    * Each member's cut in cents, by member key, or null when the pool is unbalanced or its every
    * current member is retired: the pot times the share over the shares of the members with a cut,
    * half to even (0 for a retired member or one held on the sheet's today, their share spread over
-   * the others in proportion to theirs), with the remainder going to the member with a cut with the
-   * largest share, the earliest added on a tie (every cut 0 when no member has one). A member
+   * the others in proportion to theirs), with the remainder going to the member with the smallest
+   * non-zero cut, the latest added on a tie (a member with no cut gets none; when no cut is
+   * non-zero it goes to the last member with a share; every cut 0 when no member has one). A member
    * whose dates do not include the sheet's today has no cut at all.
    */
   function cuts(pool: Pool, potCents: number): Map<string, number> | null {
@@ -165,15 +166,22 @@
     const shareOf = (m: Member): number => (retired(m) || heldToday(m) ? 0 : cents(m.share));
     const over = members.reduce((sum, m) => sum + shareOf(m), 0);
     let sum = 0;
-    let largest: Member | null = null;
+    let smallest: Member | null = null;
+    let smallestCut = 0;
+    let lastWithShare: Member | null = null;
     for (const m of members) {
       const share = shareOf(m);
       const cut = share === 0 ? 0 : spreadCents(potCents, share, over);
       out.set(key(m), cut);
       sum += cut;
-      if (share > 0 && (largest === null || share > cents(largest.share))) largest = m;
+      if (share > 0) lastWithShare = m;
+      if (cut > 0 && (smallest === null || cut <= smallestCut)) {
+        smallest = m;
+        smallestCut = cut;
+      }
     }
-    if (largest !== null) out.set(key(largest), (out.get(key(largest)) ?? 0) + potCents - sum);
+    const taker = smallest ?? lastWithShare;
+    if (taker !== null) out.set(key(taker), (out.get(key(taker)) ?? 0) + potCents - sum);
     return out;
   }
 
