@@ -1,11 +1,15 @@
 <script lang="ts" module>
   /**
    * A grade's rate on the sheet: a percent with two decimals ("12.50"), in force from its from-date
-   * (YYYY-MM-DD; null: from the beginning of time) until the grade's next one.
+   * (YYYY-MM-DD; null: from the beginning of time) until the grade's next one, or through its to-date
+   * (null: no end).
    */
-  export type Rate = { grade: string; rate: string; from: string | null };
+  export type Rate = { grade: string; rate: string; from: string | null; to: string | null };
 
-  /** The grade's rate in force on a date: the one with the latest from-date on or before it, or null. */
+  /**
+   * The grade's rate in force on a date: the one with the latest from-date on or before it, or null;
+   * null too when that rate's to-date is before the date.
+   */
   export function rateOn(rates: Rate[], grade: string, date: string | null): string | null {
     let best: Rate | null = null;
     for (const r of rates) {
@@ -13,7 +17,8 @@
       if (r.from !== null && (date === null || r.from > date)) continue;
       if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
     }
-    return best?.rate ?? null;
+    if (best === null || (best.to !== null && date !== null && best.to < date)) return null;
+    return best.rate;
   }
 </script>
 
@@ -32,6 +37,7 @@
   let grade = $state('A');
   let pct = $state('');
   let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -48,12 +54,21 @@
       error = 'A from-date is YYYY-MM-DD, or blank for from the start.';
       return;
     }
+    if (to.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to.trim())) {
+      error = 'A to-date is YYYY-MM-DD, or blank for no end.';
+      return;
+    }
+    if (to.trim() !== '' && from.trim() !== '' && to.trim() < from.trim()) {
+      error = 'A to-date is on or after the from-date.';
+      return;
+    }
     saving = true;
     try {
       onsaved(await putJson<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`, {
         grade,
         rate: pct.trim(),
         from: from.trim(),
+        to: to.trim(),
       }));
     } catch {
       error = 'The rate could not be saved.';
@@ -79,6 +94,10 @@
       From
       <input data-testid="rate-form-from" placeholder="YYYY-MM-DD (blank: from the start)" bind:value={from} oninput={() => (error = '')} />
     </label>
+    <label>
+      To
+      <input data-testid="rate-form-to" placeholder="YYYY-MM-DD (blank: no end)" bind:value={to} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
@@ -94,6 +113,7 @@
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
         <span data-testid="rate-grade">{r.grade}</span> from {r.from ?? 'start'}:
         <span data-testid="rate-pct">{r.rate}</span>
+        {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
       </li>
     {/each}
   </ul>
