@@ -1,0 +1,267 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 4b4d0ec..c5e4054 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -40,6 +40,8 @@
+   let entryDate = $state('');
+   // The pot: blank means none (not dated).
+   let pot = $state('');
++  // The alert threshold: blank means off (not dated).
++  let alertThreshold = $state('');
+   // The parent sheet: blank means none (not dated).
+   let parent = $state('');
+   // The from-date of each dated setting: blank means the sheet's today.
+@@ -55,7 +57,7 @@
+     seenToday = today;
+     if (!first) loadSettings(sheet).catch(() => {});
+   });
+-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false });
++  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+   $effect(() => {
+     const inForce = settings.clerkLimit ?? '';
+     if (!touched.limit) limit = inForce;
+@@ -128,6 +130,10 @@
+     const inForce = settings.pot;
+     if (!touched.pot) pot = inForce;
+   });
++  $effect(() => {
++    const inForce = settings.alertThreshold;
++    if (!touched.alertThreshold) alertThreshold = inForce;
++  });
+   $effect(() => {
+     const inForce = settings.parent;
+     if (!touched.parent) parent = inForce;
+@@ -358,6 +364,14 @@
+       }
+       values.pot = value;
+     }
++    if (touched.alertThreshold) {
++      const value = alertThreshold.trim();
++      if (value && !LIMIT.test(value)) {
++        settingsError = 'The alert threshold must be 0.00 or more, with up to two decimals.';
++        return;
++      }
++      values.alertThreshold = value;
++    }
+     if (touched.parent) {
+       const value = parent.trim();
+       if (value && value === session.sheet) {
+@@ -379,7 +393,7 @@
+     try {
+       await saveSettings(values);
+       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false };
++      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+       gradeTermsTouched = { A: false, B: false, C: false };
+       gradeGraceTouched = { A: false, B: false, C: false };
+       gradeProofThresholdTouched = { A: false, B: false, C: false };
+@@ -521,6 +535,11 @@
+         onfocus={() => (touched.pot = true)} oninput={() => (touched.pot = true)} />
+     </label>
+     <span>In force: <strong data-testid="setting-pot-current">{settings.pot}</strong></span>
++    <label>Alert threshold
++      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="off" bind:value={alertThreshold}
++        onfocus={() => (touched.alertThreshold = true)} oninput={() => (touched.alertThreshold = true)} />
++    </label>
++    <span>In force: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></span>
+     <label>Parent sheet
+       <input data-testid="setting-parent" placeholder="none" bind:value={parent}
+         onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 27a7c0b..c439436 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -43,7 +43,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Permissions = Record<PermAction, string>;
+ const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+ 
+-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; fiscalStartMonth: string; entryDate: string; pot: string; parent: string };
++type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; parent: string };
+ 
+ /** Every value is the one in force on the sheet's today.
+  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
+@@ -59,7 +59,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
+  *  `noteThreshold` likewise the figure above which a claim's due needs a note before it is opened;
+  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
+  *  today), or '' when off. */
+-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', fiscalStartMonth: '1', entryDate: '', pot: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
++export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+ 
+ /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
+ function inForceOn(values: DatedValues, date: string, start: string): string {
+@@ -118,6 +118,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.fiscalStartMonth = '1';
+     settings.entryDate = '';
+     settings.pot = '';
++    settings.alertThreshold = '';
+     settings.parent = '';
+     settings.dated = { ...NO_DATED };
+     settings.permissions = { ...NO_PERMISSIONS };
+@@ -143,6 +144,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.fiscalStartMonth = s.fiscalStartMonth;
+     settings.entryDate = s.entryDate;
+     settings.pot = s.pot;
++    settings.alertThreshold = s.alertThreshold;
+     settings.parent = s.parent;
+     settings.dated = s.dated;
+     settings.permissions = s.permissions;
+@@ -179,11 +181,11 @@ export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'te
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ 
+ /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
+-export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'parent' | `perm-${PermAction}`, string>>;
++export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'alertThreshold' | 'parent' | `perm-${PermAction}`, string>>;
+ 
+ /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap, proof or note threshold means none, a blank floor, terms or late percent the
+  *  default, blank terms of a grade the sheet's terms, blank grace days of a grade none, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
+- *  blank grace days turn the closing of periods past them off, a blank entry date turns it off, a blank pot means none. */
++ *  blank grace days turn the closing of periods past them off, a blank entry date turns it off, a blank pot means none, a blank alert threshold turns alerts off. */
+ export async function saveSettings(values: SettingsValues): Promise<void> {
+   const sheet = session.sheet;
+   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
+@@ -204,6 +206,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
+     settings.fiscalStartMonth = r.fiscalStartMonth;
+     settings.entryDate = r.entryDate;
+     settings.pot = r.pot;
++    settings.alertThreshold = r.alertThreshold;
+     settings.parent = r.parent;
+     settings.dated = r.dated;
+     settings.permissions = r.permissions;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index e8debb9..130d750 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -99,8 +99,8 @@ public final class CloneController {
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         // The sheet itself, with its today and the settings kept on it; its numbering starts afresh.
+         update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, "
+-                + "pot, parent_id, last_settle_batch) "
+-                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, parent_id, "
++                + "pot, alert_threshold, parent_id, last_settle_batch) "
++                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, parent_id, "
+                 + "last_settle_batch FROM sheet WHERE id = ?", to, user, from);
+         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
+                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index f9752e4..7eb46b6 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -120,6 +120,27 @@ public final class Rollup {
+             Audit.change("TOTALS", sheet, user, "claimed-total=" + show(after.claimedTotal),
+                     "due-total=" + show(after.dueTotal), "overdue-total=" + show(after.overdueTotal));
+         }
++        alerts(c, sheet, user, before, after);
++    }
++
++    /**
++     * Writes one ALERT line, in list order, per person whose due-total went from at or below the
++     * sheet's alert threshold (or no due-total) to above it; none while the threshold is off.
++     */
++    private static void alerts(Connection c, String sheet, String user, Snapshot before, Snapshot after)
++            throws SQLException {
++        BigDecimal threshold = SettingsController.alertThreshold(c, sheet);
++        if (threshold == null) {
++            return;
++        }
++        for (Map.Entry<Long, Figures> e : after.people.entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before == null ? null : before.people.get(e.getKey());
++            boolean wasAbove = was != null && was.due != null && was.due.compareTo(threshold) > 0;
++            if (!wasAbove && now.due != null && now.due.compareTo(threshold) > 0) {
++                Audit.change("ALERT", sheet, user, "name=" + now.name, "due-total=" + show(now.due));
++            }
++        }
+     }
+ 
+     /** Writes a ROLLUP line for every person on the sheet, in list order, then its TOTALS line. */
+@@ -132,6 +153,7 @@ public final class Rollup {
+         }
+         Audit.change("TOTALS", sheet, user, "claimed-total=" + show(now.claimedTotal),
+                 "due-total=" + show(now.dueTotal), "overdue-total=" + show(now.overdueTotal));
++        alerts(c, sheet, user, null, now);
+     }
+ 
+     /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 718eab0..2704a92 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -108,6 +108,8 @@ public final class SettingsController {
+         m.put("entryDate", entry == null ? "" : entry.toString());
+         BigDecimal pot = pot(c, sheet);
+         m.put("pot", pot == null ? "" : pot.toPlainString());
++        BigDecimal alert = alertThreshold(c, sheet);
++        m.put("alertThreshold", alert == null ? "" : alert.toPlainString());
+         // The parent is not dated: an as-of screen shows it as the store holds it now.
+         String parent;
+         if (Database.dataSource() == Database.store()) {
+@@ -206,7 +208,7 @@ public final class SettingsController {
+ 
+     /**
+      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
+-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, fiscalStartMonth?, entryDate?, pot?} — sets the settings the body carries. A setting
++     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
+      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
+      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
+@@ -233,6 +235,17 @@ public final class SettingsController {
+         }
+         boolean setEntry = body.containsKey("entryDate");
+         boolean setPot = body.containsKey("pot");
++        boolean setAlert = body.containsKey("alertThreshold");
++        BigDecimal alert = null;
++        if (setAlert) {
++            String text = text(body.get("alertThreshold"));
++            if (!text.isEmpty()) {
++                if (!LIMIT.matcher(text).matches()) {
++                    throw new BadRequestResponse("The alert threshold must be 0.00 or more, with up to two decimals");
++                }
++                alert = new BigDecimal(text).setScale(2);
++            }
++        }
+         boolean setParent = body.containsKey("parent");
+         String parent = setParent ? text(body.get("parent")) : null;
+         BigDecimal pot = null;
+@@ -436,6 +449,16 @@ public final class SettingsController {
+                 }
+                 Audit.change("SETTING_CHANGED", sheet, by, "key=pot", "value=" + (pot == null ? "" : pot.toPlainString()));
+             }
++            if (setAlert) {
++                // The alert threshold moves no figure: it is read when a later change tells its rollup.
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, alert);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, by, "key=alert-threshold",
++                        "value=" + (alert == null ? "" : alert.toPlainString()));
++            }
+             if (setParent) {
+                 // The parent's rates stand in for rates this sheet lacks, so the figures it moves are told after it.
+                 Rollup.Snapshot before = Rollup.before(c, sheet);
+@@ -491,6 +514,17 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's alert threshold, or null when it is blank (off; not dated). */
++    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                BigDecimal t = rs.next() ? rs.getBigDecimal(1) : null;
++                return t == null ? null : t.setScale(2);
++            }
++        }
++    }
++
+     /** The sheet's pot, or null when it is blank (none; not dated). */
+     static BigDecimal pot(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V82__alert_threshold.sql b/src/main/resources/db/migration/V82__alert_threshold.sql
+new file mode 100644
+index 0000000..653650d
+--- /dev/null
++++ b/src/main/resources/db/migration/V82__alert_threshold.sql
+@@ -0,0 +1,2 @@
++-- The sheet's alert threshold (null: off), not dated: a person whose due-total crosses above it is told by an ALERT line.
++ALTER TABLE sheet ADD COLUMN alert_threshold DECIMAL(14, 2);
