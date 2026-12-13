@@ -43,8 +43,39 @@ public final class Audit {
         ACTOR.remove();
     }
 
+    /** Lines held back on this thread while an all-or-nothing change runs (null when none is held). */
+    private static final ThreadLocal<java.util.List<String>> HELD = new ThreadLocal<>();
+
+    /** Holds back this thread's audit lines until {@link #release()} writes them or {@link #discard()} drops them. */
+    static void hold() {
+        HELD.set(new java.util.ArrayList<>());
+    }
+
+    /** Writes the held lines in the order they were recorded and stops holding. */
+    static void release() {
+        java.util.List<String> held = HELD.get();
+        HELD.remove();
+        if (held != null) {
+            held.forEach(Audit::record);
+        }
+    }
+
+    /** Drops the held lines and stops holding. */
+    static void discard() {
+        HELD.remove();
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
-    public static synchronized void record(String entry) {
+    public static void record(String entry) {
+        java.util.List<String> held = HELD.get();
+        if (held != null) {
+            held.add(entry);
+            return;
+        }
+        append(entry);
+    }
+
+    private static synchronized void append(String entry) {
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {

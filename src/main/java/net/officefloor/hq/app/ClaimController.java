@@ -445,14 +445,55 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/settle {ids} — settles the given claims together. Each is settled
-     * in list order (people in list order, newest claim first within a person) by the rules of
-     * settling it alone, by the signed-in user; one that goes to PENDING counts as settled, one that
-     * cannot be settled is left as it is. Answers how many were settled and how many were refused.
+     * POST /api/sheets/{id}/claims/settle {ids} — settles the given claims together, all or nothing.
+     * If any of them cannot be settled by the signed-in user (any refusal settling it alone would give;
+     * going to PENDING is not one), none is settled, every one counts as refused and nothing is
+     * written. Otherwise each is settled in list order (people in list order, newest claim first
+     * within a person) by the rules of settling it alone, in one transaction, and after the claims'
+     * own lines a BATCH_SETTLED line gives the batch number, the claims in it and the frozen figures
+     * of those SETTLED added up. Answers how many were settled and how many were refused.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        int[] counts = bulk(ctx, "settle");
-        ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Set<Long> wanted = wantedIds(ctx);
+        List<Long> ordered = listOrder(sheet, wanted);
+        if (ordered.size() < wanted.size()) {
+            ctx.json(Map.of("settled", 0, "refused", wanted.size()));
+            return;
+        }
+        Transition t = TRANSITIONS.get("settle");
+        long batch = 0;
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Audit.hold();
+            try {
+                for (long claimId : ordered) {
+                    Map<String, Object> claim = changeStatus(c, sheet, user, claimId, "settle", t, "");
+                    batch = joinSettleBatch(c, sheet, claimId, batch);
+                    if ("SETTLED".equals(claim.get("status")) && claim.get("due") != null) {
+                        total = total.add(new BigDecimal((String) claim.get("due")));
+                    }
+                }
+                if (batch != 0) {
+                    Audit.change("BATCH_SETTLED", sheet, user, "batch=" + batch, "count=" + ordered.size(),
+                            "total=" + total.setScale(2).toPlainString());
+                }
+                c.commit();
+                Audit.release();
+            } catch (io.javalin.http.HttpResponseException e) {
+                c.rollback();
+                Audit.discard();
+                ctx.json(Map.of("settled", 0, "refused", wanted.size()));
+                return;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                Audit.discard();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("settled", ordered.size(), "refused", 0));
     }
 
     /** GET /api/sheets/{id}/claims/settle-batch — the number of the sheet's last settle batch (0 for none). */
@@ -473,7 +514,7 @@ public final class ClaimController {
 
     /**
      * Puts a claim just settled by a bulk settle into the batch: the first claim it settles takes the
-     * sheet's next batch number, inside that claim's transaction; answers the batch number.
+     * sheet's next batch number, inside the bulk settle's transaction; answers the batch number.
      */
     private static long joinSettleBatch(Connection c, String sheet, long claimId, long batch) throws SQLException {
         if (batch == 0) {
@@ -507,28 +548,17 @@ public final class ClaimController {
     private static int[] bulk(Context ctx, String action) throws SQLException {
         String sheet = sheet(ctx);
         String user = text(ctx.header("X-User"));
-        Object raw = ctx.bodyAsClass(Map.class).get("ids");
-        if (!(raw instanceof List<?> given)) {
-            throw new BadRequestResponse("The claims are required");
-        }
-        Set<Long> wanted = new java.util.HashSet<>();
-        for (Object o : given) {
-            wanted.add(id(text(o), "No such claim"));
-        }
+        Set<Long> wanted = wantedIds(ctx);
         // The selected claims of the sheet in list order; any id not on the sheet is refused.
         List<Long> ordered = listOrder(sheet, wanted);
         int done = 0;
         int refused = wanted.size() - ordered.size();
         Transition t = TRANSITIONS.get(action);
-        long batch = 0;
         for (long claimId : ordered) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
                     changeStatus(c, sheet, user, claimId, action, t, "");
-                    if ("settle".equals(action)) {
-                        batch = joinSettleBatch(c, sheet, claimId, batch);
-                    }
                     c.commit();
                     done++;
                 } catch (io.javalin.http.HttpResponseException e) {
@@ -538,6 +568,19 @@ public final class ClaimController {
             }
         }
         return new int[] {done, refused};
+    }
+
+    /** The distinct claim ids of the body's {@code ids}. */
+    private static Set<Long> wantedIds(Context ctx) {
+        Object raw = ctx.bodyAsClass(Map.class).get("ids");
+        if (!(raw instanceof List<?> given)) {
+            throw new BadRequestResponse("The claims are required");
+        }
+        Set<Long> wanted = new java.util.HashSet<>();
+        for (Object o : given) {
+            wanted.add(id(text(o), "No such claim"));
+        }
+        return wanted;
     }
 
     /** The {@code wanted} claims of the sheet in list order (people in list order, newest claim first). */
