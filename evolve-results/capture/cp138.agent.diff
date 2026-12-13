@@ -1,0 +1,178 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 65e0578..320ce90 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+   import { untrack } from 'svelte';
+   import {
+-    takeStatement, cancelStatement, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
++    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+   } from '../people.svelte';
+   import {
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+@@ -323,6 +323,30 @@
+     }
+   }
+ 
++  let inlineGrade = $state<Grade | ''>('');
++  let gradeSaving = false;
++
++  async function saveInlineGrade(): Promise<void> {
++    if (gradeSaving) return;
++    personError = '';
++    patronError = '';
++    rowError = null;
++    const g = inlineGrade || gradeOf(person);
++    if (!g) {
++      personError = 'Choose a grade.';
++      return;
++    }
++    gradeSaving = true;
++    try {
++      await setPersonGrade(person.id, g);
++      inlineGrade = '';
++    } catch {
++      personError = 'Could not save the grade.';
++    } finally {
++      gradeSaving = false;
++    }
++  }
++
+   let retireDate = $state('');
+   let retiring = false;
+ 
+@@ -1000,6 +1024,11 @@
+       oninput={() => (personError = '')} /></label>
+     <button type="button" data-testid="person-alias-add" onclick={nameAlias}>Add alias</button>
+     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
++    <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeOf(person) ?? '')}
++      onchange={(e) => { inlineGrade = e.currentTarget.value as Grade; personError = ''; }}>
++      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++    <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
+     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
+     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
+     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 37f0edf..f58731d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -98,6 +98,15 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
+   return p;
+ }
+ 
++/** Gives the person `grade` from the sheet's today, as the person form would. The
++ *  store refuses a viewer. */
++export async function setPersonGrade(id: number, grade: Grade): Promise<Person> {
++  const sheet = session.sheet;
++  const p = await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade }, session.user);
++  replace(sheet, p);
++  return p;
++}
++
+ /** Unretires the person on the sheet's today; the store refuses anyone not retired. */
+ export async function unretirePerson(id: number): Promise<Person> {
+   const sheet = session.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bccbcdc..c5e1aa7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -70,6 +70,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9425eca..43c2339 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -400,6 +400,64 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * Gives one person the grade from the date inside the caller's transaction, as the person form
++     * would: the version raised, the grade recorded, PERSON_EDITED and the rollup lines. Answers the
++     * person as saved.
++     */
++    private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
++            LocalDate from, String grade) throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet);
++        Map<String, Object> current = find(c, sheet, personId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        }
++        recordGrade(c, sheet, personId, from, grade);
++        Map<String, Object> saved = find(c, sheet, personId);
++        Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
++                "grade=" + saved.get("grade"));
++        Rollup.audit(c, sheet, user, before);
++        return saved;
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/grade {grade} — the row's own grade select: gives the
++     * person the grade from the sheet's today exactly as the person form would (the version raised,
++     * PERSON_EDITED and the rollup lines). A bad grade or an unknown person is refused and nothing is
++     * written; a viewer is refused before this runs. Answers the person as saved.
++     */
++    public static void inlineGrade(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        long personId;
++        try {
++            personId = Long.parseLong(ctx.pathParam("personId"));
++        } catch (NumberFormatException e) {
++            throw new NotFoundResponse("No such person");
++        }
++        String user = text(ctx.header("X-User"));
++        String grade = text(ctx.bodyAsClass(Map.class).get("grade"));
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("The grade must be A, B or C");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (find(c, sheet, personId) == null) {
++                    throw new NotFoundResponse("No such person");
++                }
++                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade);
++                c.commit();
++                ctx.json(saved);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/grade {ids, grade, gradeFrom} — gives the selected people the grade
+      * from the from-date (blank: the sheet's today) together. Each, in list order, is given it exactly
+@@ -465,19 +523,7 @@ public final class PersonController {
+                     }
+                 }
+                 for (long personId : ordered) {
+-                    Rollup.Snapshot before = Rollup.before(c, sheet);
+-                    Map<String, Object> current = find(c, sheet, personId);
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+-                        ps.setLong(1, personId);
+-                        ps.setString(2, sheet);
+-                        ps.executeUpdate();
+-                    }
+-                    recordGrade(c, sheet, personId, from, grade);
+-                    Map<String, Object> saved = find(c, sheet, personId);
+-                    Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
+-                            "grade=" + saved.get("grade"));
+-                    Rollup.audit(c, sheet, user, before);
++                    gradeOne(c, sheet, user, personId, from, grade);
+                 }
+                 c.commit();
+                 ctx.json(Map.of("graded", ids.size()));
