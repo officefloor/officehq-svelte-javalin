@@ -23,7 +23,7 @@
 </script>
 
 <script lang="ts">
-  import { putJson } from '../api/http';
+  import { getJson, putJson } from '../api/http';
   import { validRate } from '../money';
   import { session } from '../session.svelte';
 
@@ -41,6 +41,33 @@
   let error = $state('');
   let saving = $state(false);
 
+  let previewGrade = $state('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let previewing = $state(false);
+  let preview: { count: number; diff: string } | null = $state(null);
+
+  /** Shows what the candidate rate would change for the grade; nothing is saved. */
+  async function runPreview(): Promise<void> {
+    if (previewing) return;
+    previewError = '';
+    preview = null;
+    if (!validRate(previewPct)) {
+      previewError = 'A rate is a percent of 0.00 or more with up to two decimals.';
+      return;
+    }
+    previewing = true;
+    try {
+      const query = new URLSearchParams({ grade: previewGrade, rate: previewPct.trim() });
+      preview = await getJson<{ count: number; diff: string }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/rates/preview?${query}`,
+      );
+    } catch {
+      previewError = 'The rate could not be previewed.';
+    } finally {
+      previewing = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -101,6 +128,25 @@
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
+  <div data-testid="rate-preview-panel">
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={() => (previewError = '')}>
+        {#each grades as g (g)}
+          <option value={g}>{g}</option>
+        {/each}
+      </select>
+    </label>
+    <label>Candidate rate % <input data-testid="rate-preview-pct" bind:value={previewPct} oninput={() => (previewError = '')} /></label>
+    <button type="button" data-testid="rate-preview" disabled={previewing} onclick={runPreview}>Preview</button>
+    {#if preview}
+      <p>
+        Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
+        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
+      </p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
+  </div>
   <ul data-testid="rates-list">
     {#each grades as g (g)}
       <li>

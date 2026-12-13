@@ -1916,6 +1916,15 @@ public final class ClaimController {
      */
     static BigDecimal figure(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
             throws SQLException {
+        return figure(c, sheet, grades, claim, null, null);
+    }
+
+    /**
+     * {@link #figure(Connection, String, List, Claim)} as it would be were {@code rate} the rate of
+     * {@code grade} on every date (both null: the sheet's own rates).
+     */
+    static BigDecimal figure(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim,
+            String overGrade, BigDecimal overRate) throws SQLException {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
@@ -1925,7 +1934,8 @@ public final class ClaimController {
         }
         LocalDate date = LocalDate.parse(claim.date());
         String grade = PersonGrades.on(grades, date);
-        BigDecimal rate = grade == null ? null : RateController.rateOn(c, sheet, grade, date);
+        BigDecimal rate = grade == null ? null
+                : grade.equals(overGrade) ? overRate : RateController.rateOn(c, sheet, grade, date);
         if (rate == null) {
             return null;
         }
@@ -1940,7 +1950,13 @@ public final class ClaimController {
      */
     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
             throws SQLException {
-        BigDecimal figure = figure(c, sheet, grades, claim);
+        return due(c, sheet, grades, claim, null, null);
+    }
+
+    /** {@link #due(Connection, String, List, Claim)} were {@code rate} the rate of {@code grade} on every date. */
+    static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim,
+            String overGrade, BigDecimal overRate) throws SQLException {
+        BigDecimal figure = figure(c, sheet, grades, claim, overGrade, overRate);
         if (figure == null || claim.settledDue() != null) {
             return figure;
         }

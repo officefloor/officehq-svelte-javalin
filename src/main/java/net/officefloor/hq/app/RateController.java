@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -89,6 +90,55 @@ public final class RateController {
             Rollup.audit(c, sheet, user, before);
             ctx.json(rates(c, sheet));
         });
+    }
+
+    /** What a preview of a candidate rate reports: how many claims' due would change, and by how much in all. */
+    public record Preview(int count, String diff) {
+    }
+
+    /**
+     * Previews a candidate rate for a grade as if in force on every date: the OPEN and PENDING claims
+     * of people on that grade on the claim's date whose due would differ, and the sum of new due minus
+     * current due. A claim bound by a statement keeps its figure; a settled claim is not counted.
+     * Nothing is saved or audited.
+     */
+    public static void preview(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        String grade = ctx.queryParam("grade") == null ? "" : ctx.queryParam("grade").trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("A grade is one of A, B or C");
+        }
+        String text = ctx.queryParam("rate") == null ? "" : ctx.queryParam("rate").trim();
+        if (!PCT.matcher(text).matches()) {
+            throw new BadRequestResponse("A rate is a percent of 0.00 or more with up to two decimals");
+        }
+        BigDecimal candidate = new BigDecimal(text).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+            Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
+            int count = 0;
+            BigDecimal diff = BigDecimal.ZERO.setScale(2);
+            for (Map.Entry<Long, List<ClaimController.Claim>> e : claims.entrySet()) {
+                List<PersonGrades.GradeFrom> grades = gradesBySheet.getOrDefault(e.getKey(), List.of());
+                for (ClaimController.Claim claim : e.getValue()) {
+                    if (!claim.open() || claim.bound()
+                            || !grade.equals(PersonGrades.on(grades, LocalDate.parse(claim.date())))) {
+                        continue;
+                    }
+                    BigDecimal now = ClaimController.due(c, sheet, grades, claim);
+                    BigDecimal then = ClaimController.due(c, sheet, grades, claim, grade, candidate);
+                    boolean differs = now == null || then == null ? now != then : now.compareTo(then) != 0;
+                    if (differs) {
+                        count++;
+                        diff = diff.add((then == null ? BigDecimal.ZERO : then)
+                                .subtract(now == null ? BigDecimal.ZERO : now));
+                    }
+                }
+            }
+            ctx.json(new Preview(count, diff.setScale(2).toPlainString()));
+        }
     }
 
     private static Rate validate(RateForm form) {
