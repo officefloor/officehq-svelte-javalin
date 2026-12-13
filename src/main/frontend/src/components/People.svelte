@@ -309,6 +309,39 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** The claims selected for a bulk action, by id. */
+  let selectedClaims = $state<Record<number, true>>({});
+  let bulkOpening = $state(false);
+  /** The last bulk open's counts; null while one runs or before any. */
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+
+  function selectClaim(id: number, selected: boolean): void {
+    if (selected) selectedClaims[id] = true;
+    else delete selectedClaims[id];
+  }
+
+  /** Open every selected claim that can be opened, in list order; the server numbers them. */
+  async function bulkOpen(): Promise<void> {
+    if (bulkOpening) return;
+    bulkResult = null;
+    bulkError = '';
+    bulkOpening = true;
+    try {
+      // list order: people as listed, each person's newest claim first
+      const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+      const result = await postJson<{ opened: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/bulk-open`, { claimIds });
+      people = await getJson<Person[]>(base);
+      selectedClaims = {};
+      bulkResult = result;
+    } catch {
+      bulkError = 'The claims could not be opened.';
+    } finally {
+      bulkOpening = false;
+    }
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -483,6 +516,15 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
+  <div data-testid="bulk-claims">
+    <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>Open selected</button>
+    {#if bulkResult}
+      <span>Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong></span>
+      <span>refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
+    {/if}
+    {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+  </div>
+
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
   {#if shownPeople.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
@@ -524,7 +566,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} />
         </li>
       {/each}
     </ul>

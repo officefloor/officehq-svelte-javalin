@@ -105,6 +105,8 @@
     policyDate,
     periodFor,
     onsaved,
+    isSelected,
+    onselect,
   }: {
     sheet: string;
     personId: number;
@@ -124,6 +126,9 @@
     /** The name of the period whose dates contain a date, or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
+    /** Whether a claim is selected for a bulk action. */
+    isSelected: (id: number) => boolean;
+    onselect: (id: number, selected: boolean) => void;
   } = $props();
 
   function due(claim: Claim): string {
@@ -272,6 +277,8 @@
 <ul data-testid="claims-list">
   {#each claims as claim (claim.id)}
     <li data-testid="claim-row-{claim.id}">
+      <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(claim.id)}
+        onchange={(e) => onselect(claim.id, e.currentTarget.checked)} />
       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>

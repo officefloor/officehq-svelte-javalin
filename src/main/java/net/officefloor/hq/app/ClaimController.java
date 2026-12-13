@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -234,6 +235,59 @@ public final class ClaimController {
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            ctx.json(change(c, sheet, user, id, action));
+        });
+    }
+
+    public record BulkForm(List<Long> claimIds) {
+    }
+
+    public record BulkResult(int opened, int refused) {
+    }
+
+    /**
+     * Open the selected claims together: each that can be opened is opened (and numbered) in list
+     * order, people in the order they were added and each person's newest claim first; each that
+     * cannot is left as it is, counted as refused.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkForm form = ctx.bodyAsClass(BulkForm.class);
+        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
+        // the selected claims of this sheet in list order; any other id is refused
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (ids.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        int opened = 0;
+        int refused = (int) ids.stream().distinct().count() - ordered.size();
+        for (long id : ordered) {
+            try {
+                // each claim in its own transaction: a refused one writes nothing
+                Database.inTransaction(c -> change(c, sheet, user, id, Action.OPEN));
+                opened++;
+            } catch (HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkResult(opened, refused));
+    }
+
+    /** Move one claim to a new status with its audit records; refused by an HTTP exception. */
+    private static Claim change(Connection c, String sheet, String user, long id, Action action)
+            throws SQLException {
+        {
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
             String person;
@@ -315,8 +369,8 @@ public final class ClaimController {
             // a voided claim keeps its number, and its record carries it
             audit(action.event, sheet, user, person, claim);
             Rollup.audit(c, sheet, user, before);
-            ctx.json(claim);
-        });
+            return claim;
+        }
     }
 
     /**
