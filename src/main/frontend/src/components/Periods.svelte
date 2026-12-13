@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, rolloverYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -120,6 +120,36 @@
       genError = 'Could not generate the fiscal year.';
     } finally {
       generating = false;
+    }
+  }
+
+  let rollYear = $state('');
+  let rollError = $state('');
+  // How many periods the last rollover made: gone while a rollover runs.
+  let rolled = $state<number | null>(null);
+  let rolling = false;
+
+  async function rollover(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (rolling) return;
+    rollError = '';
+    rolled = null;
+    const y = rollYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      rollError = 'The year must be a year, yyyy.';
+      return;
+    }
+    rolling = true;
+    try {
+      rolled = await rolloverYear(y);
+    } catch (e) {
+      rollError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can roll the year over.'
+        : e instanceof HttpError && e.status === 409
+          ? `FY${y} has no periods.`
+          : 'Could not roll the year over.';
+    } finally {
+      rolling = false;
     }
   }
 
@@ -242,6 +272,13 @@
   <form data-testid="period-generate-fy-form" onsubmit={generateFy} oninput={() => (genError = '')}>
     <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="yyyy" bind:value={fyYear} /></label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="rollover-form" onsubmit={rollover} oninput={() => (rollError = '')}>
+    <label>Roll over fiscal year <input data-testid="rollover-year" placeholder="yyyy" bind:value={rollYear} /></label>
+    <button type="submit" data-testid="rollover">Roll the year over</button>
+    {#if rolled !== null}<span>Periods made: <strong data-testid="rollover-made">{rolled}</strong></span>{/if}
+    {#if rollError}<p data-testid="rollover-error" role="alert">{rollError}</p>{/if}
   </form>
 
   <form data-testid="period-generate-quarters-form" onsubmit={generateQuartersOf} oninput={() => (genError = '')}>

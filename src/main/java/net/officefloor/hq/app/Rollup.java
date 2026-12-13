@@ -498,11 +498,29 @@ public final class Rollup {
      */
     public static Map<Long, BigDecimal> periodCarriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
-        return byPerson(c, sheet, from, to, true);
+        return byPerson(c, sheet, from, to, true, null, null);
+    }
+
+    /**
+     * Each person's open figure at the end of {@code yearTo}: the figures (as shown now) of their claims
+     * that count which belong to a period starting from {@code yearFrom} to {@code yearTo} (their due-by
+     * falls in one) and were still OPEN or PENDING at the end of {@code end} by their status log, under
+     * the same rules as {@link #periodCarriedByPerson} (no opening balance added); for every person on
+     * the sheet, people in the order they were added.
+     */
+    public static Map<Long, BigDecimal> openAtEndByPerson(Connection c, String sheet, LocalDate yearFrom,
+            LocalDate yearTo, LocalDate end) throws SQLException {
+        return byPerson(c, sheet, end.plusDays(1), end, true, yearFrom, yearTo);
     }
 
     private static Map<Long, BigDecimal> byPerson(Connection c, String sheet, LocalDate from, LocalDate to,
             boolean carried) throws SQLException {
+        return byPerson(c, sheet, from, to, carried, null, null);
+    }
+
+    private static Map<Long, BigDecimal> byPerson(Connection c, String sheet, LocalDate from, LocalDate to,
+            boolean carried, LocalDate homeFrom, LocalDate homeTo) throws SQLException {
+        boolean home = homeFrom != null;
         Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER)) {
             ps.setString(1, sheet);
@@ -521,12 +539,17 @@ public final class Rollup {
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + (carried
                                 ? " AND cl.due_by < ? AND cl.due_by <= ? AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id "
-                                        + "AND hp.from_date <= cl.due_by AND hp.to_date >= cl.due_by)"
+                                        + "AND hp.from_date <= cl.due_by AND hp.to_date >= cl.due_by"
+                                        + (home ? " AND hp.from_date BETWEEN ? AND ?" : "") + ")"
                                 : " AND cl.due_by BETWEEN ? AND ?"))) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
             ps.setDate(3, Date.valueOf(from));
             ps.setDate(4, Date.valueOf(to));
+            if (home) {
+                ps.setDate(5, Date.valueOf(homeFrom));
+                ps.setDate(6, Date.valueOf(homeTo));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     // Counted by its status at the end of the period's last day, under the live rules.
@@ -560,7 +583,7 @@ public final class Rollup {
                 }
             }
         }
-        if (carried) {
+        if (carried && !home) {
             // Opening balances pasted for the period add to the carried figure.
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT o.person_id, o.amount FROM period_opening o JOIN period pd ON pd.id = o.period_id "

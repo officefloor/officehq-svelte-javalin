@@ -81,6 +81,17 @@ export async function generateFiscalYear(year: string): Promise<number> {
   return res.made;
 }
 
+/** Rolls fiscal year FY`year` over: generates the next fiscal year's twelve periods and carries each
+ *  person's open figure at the end of the old year into the new year's first period. The store
+ *  refuses a bad year, a year with no periods and anyone but a steward. Re-reads the periods (and
+ *  their openings) and answers how many periods were made. */
+export async function rolloverYear(year: string): Promise<number> {
+  const sheet = session.sheet;
+  const res = await postJson<{ made: number }>(`${base(sheet)}/rollover`, { year }, session.user);
+  await loadPeriods(sheet);
+  return res.made;
+}
+
 /** Generates the four calendar quarters of `year`, named `year`-Q1 to `year`-Q4, leaving out a
  *  quarter whose name is in use or whose days overlap a period; the store refuses a year that is
  *  not yyyy. Re-reads the periods and answers how many were made. */

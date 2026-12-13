@@ -831,24 +831,7 @@ public final class PeriodController {
                     throw new BadRequestResponse("Paste at least one line");
                 }
                 for (Opening e : entries) {
-                    int updated;
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE period_opening SET amount = amount + ? WHERE period_id = ? AND person_id = ?")) {
-                        ps.setBigDecimal(1, e.amount());
-                        ps.setLong(2, e.periodId());
-                        ps.setLong(3, e.personId());
-                        updated = ps.executeUpdate();
-                    }
-                    if (updated == 0) {
-                        try (PreparedStatement ps = c.prepareStatement(
-                                "INSERT INTO period_opening (period_id, person_id, sheet_id, amount) VALUES (?, ?, ?, ?)")) {
-                            ps.setLong(1, e.periodId());
-                            ps.setLong(2, e.personId());
-                            ps.setString(3, sheet);
-                            ps.setBigDecimal(4, e.amount());
-                            ps.executeUpdate();
-                        }
-                    }
+                    addOpening(c, sheet, e);
                 }
                 c.commit();
                 set = entries.size();
@@ -862,6 +845,137 @@ public final class PeriodController {
             }
         }
         ctx.json(Map.of("set", set));
+    }
+
+    /** Adds an opening balance to the person's for the period, inside the caller's transaction. */
+    private static void addOpening(Connection c, String sheet, Opening e) throws SQLException {
+        int updated;
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_opening SET amount = amount + ? WHERE period_id = ? AND person_id = ?")) {
+            ps.setBigDecimal(1, e.amount());
+            ps.setLong(2, e.periodId());
+            ps.setLong(3, e.personId());
+            updated = ps.executeUpdate();
+        }
+        if (updated == 0) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_opening (period_id, person_id, sheet_id, amount) VALUES (?, ?, ?, ?)")) {
+                ps.setLong(1, e.periodId());
+                ps.setLong(2, e.personId());
+                ps.setString(3, sheet);
+                ps.setBigDecimal(4, e.amount());
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover {year} — rolls fiscal year FY{year} over: generates the
+     * twelve monthly periods of FY{year+1} exactly as {@link #generateFiscalYear} does, then adds each
+     * person's open figure at the end of the old year's last period (the dues of their claims that
+     * count, belonging to a period of the old year, OPEN or PENDING at that period's end) to their
+     * opening balance for the new year's first period with OPENING_SET records, and writes ROLLOVER.
+     * Refused when the year is not yyyy (400), the caller is not a steward (403) or the old year has
+     * no periods (409). Answers {made}.
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String yearText = text(body.get("year"));
+        if (!yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("The year must be a year, yyyy");
+        }
+        int year = Integer.parseInt(yearText);
+        int made;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new BadRequestResponse("Load the sheet first");
+                        }
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward can roll the year over", Map.of("reason", "NOT_STEWARD"));
+                }
+                YearMonth oldFirst = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+                LocalDate oldFrom = oldFirst.atDay(1);
+                LocalDate oldTo = oldFirst.plusMonths(11).atEndOfMonth();
+                // The old year's periods are those starting inside it; its last one ends last.
+                LocalDate lastEnd = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT MAX(to_date) FROM period WHERE sheet_id = ? AND from_date BETWEEN ? AND ?")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldFrom));
+                    ps.setDate(3, Date.valueOf(oldTo));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getDate(1) != null) {
+                            lastEnd = rs.getDate(1).toLocalDate();
+                        }
+                    }
+                }
+                if (lastEnd == null) {
+                    throw new ConflictResponse("FY" + year + " has no periods");
+                }
+                Map<Long, BigDecimal> open = Rollup.openAtEndByPerson(c, sheet, oldFrom, oldTo, lastEnd);
+                YearMonth newFirst = oldFirst.plusMonths(12);
+                made = generateMonths(c, sheet, user, newFirst, newFirst.plusMonths(11));
+                // The new year's first period: the earliest one starting inside it.
+                Long periodId = null;
+                String periodName = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM period WHERE sheet_id = ? AND from_date BETWEEN ? AND ? "
+                                + "ORDER BY from_date, id LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(newFirst.atDay(1)));
+                    ps.setDate(3, Date.valueOf(newFirst.plusMonths(11).atEndOfMonth()));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            periodId = rs.getLong(1);
+                            periodName = rs.getString(2);
+                        }
+                    }
+                }
+                List<Opening> entries = new ArrayList<>();
+                if (periodId != null) {
+                    Map<Long, String> names = new LinkedHashMap<>();
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ?")) {
+                        ps.setString(1, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                names.put(rs.getLong(1), rs.getString(2));
+                            }
+                        }
+                    }
+                    for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
+                        if (e.getValue().signum() > 0) {
+                            entries.add(new Opening(e.getKey(), names.get(e.getKey()), periodId, periodName,
+                                    e.getValue().setScale(2)));
+                        }
+                    }
+                }
+                for (Opening e : entries) {
+                    addOpening(c, sheet, e);
+                }
+                c.commit();
+                for (Opening e : entries) {
+                    Audit.change("OPENING_SET", sheet, user, "name=" + e.personName(), "period=" + e.periodName(),
+                            "amount=" + e.amount().toPlainString());
+                }
+                Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("made", made));
     }
 
     private static Map<String, Object> period(long id, String name, LocalDate from, LocalDate to, boolean closed,
