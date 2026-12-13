@@ -77,6 +77,7 @@ public final class ClaimController {
             SheetController.ensure(c, sheet, user);
             String person = personName(c, sheet, personId);
             Valid v = validate(form, SheetController.today(c, sheet));
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -93,6 +94,7 @@ public final class ClaimController {
                 }
                 Claim claim = claim(id, personId, v, "DRAFT", null, null, null, false, null);
                 audit("CLAIM_ADDED", sheet, user, person, claim);
+                Rollup.audit(c, sheet, user, before);
                 ctx.status(201).json(claim);
             }
         });
@@ -106,6 +108,7 @@ public final class ClaimController {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             Valid v = validate(form, SheetController.today(c, sheet));
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             long personId;
             String person;
             String status;
@@ -145,6 +148,7 @@ public final class ClaimController {
             }
             Claim claim = claim(id, personId, v, status, number, settledDue, openedBy, stated, statedDue);
             audit("CLAIM_EDITED", sheet, user, person, claim);
+            Rollup.audit(c, sheet, user, before);
             ctx.json(claim);
         });
     }
@@ -162,6 +166,7 @@ public final class ClaimController {
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
             String person;
             String grade;
@@ -231,6 +236,7 @@ public final class ClaimController {
                     action.to, number, money(settledDue), openedBy, current.stated(), current.statedDue());
             // a void's record carries the number the claim had
             audit(action.event, sheet, user, person, action == Action.VOID ? current : claim);
+            Rollup.audit(c, sheet, user, before);
             ctx.json(claim);
         });
     }

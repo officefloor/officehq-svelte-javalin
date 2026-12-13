@@ -38,15 +38,18 @@ public final class SheetController {
         String id = sheetId(ctx);
         TodayChange body = ctx.bodyAsClass(TodayChange.class);
         LocalDate today = parseDate(body == null ? null : body.today());
-        try (Connection c = Database.dataSource().getConnection()) {
+        Database.inTransaction(c -> {
             ensure(c, id, user);
+            Rollup.Snapshot before = Rollup.snapshot(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);
                 ps.executeUpdate();
             }
+            // no record of its own: only the figures it moved
+            Rollup.audit(c, id, user, before);
             ctx.json(view(id, today(c, id)));
-        }
+        });
     }
 
     /** The sheet's today: the date every date-dependent rule and default date uses. */

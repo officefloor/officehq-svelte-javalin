@@ -54,6 +54,7 @@ public final class PersonController {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             requireUniqueName(c, sheet, form.name(), null);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -67,6 +68,7 @@ public final class PersonController {
                     id = keys.getLong(1);
                 }
                 Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
+                Rollup.audit(c, sheet, user, before);
                 ctx.status(201).json(new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null));
             }
         });
@@ -88,6 +90,7 @@ public final class PersonController {
                 return;
             }
             requireUniqueName(c, sheet, form.name(), id);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, grade = ?, version = version + 1"
                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
@@ -102,6 +105,7 @@ public final class PersonController {
                     return;
                 }
                 Audit.change("PERSON_EDITED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
+                Rollup.audit(c, sheet, user, before);
                 ctx.json(new Person(id, form.name(), form.grade(), current.version() + 1,
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
                         current.statementCount(), current.statedTotal(), current.statementDate()));
@@ -125,6 +129,7 @@ public final class PersonController {
             if (current == null) {
                 throw new NotFoundResponse("No such person on this sheet");
             }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean fixed = false;
@@ -161,6 +166,7 @@ public final class PersonController {
             }
             Audit.change("STATEMENT", sheet, user, "name=" + current.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : money(dueTotal)), "claims=" + counted);
+            Rollup.audit(c, sheet, user, before);
             ctx.json(person(c, sheet, id));
         });
     }

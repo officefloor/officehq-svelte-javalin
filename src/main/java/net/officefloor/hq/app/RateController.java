@@ -53,6 +53,7 @@ public final class RateController {
         Rate rate = validate(ctx.bodyAsClass(RateForm.class));
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Date from = rate.from() == null ? null : Date.valueOf(rate.from());
             try (PreparedStatement ps = c.prepareStatement(
                     "DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
@@ -74,6 +75,7 @@ public final class RateController {
                 fields.add("from=" + rate.from());
             }
             Audit.change("RATE_SET", sheet, user, fields.toArray(String[]::new));
+            Rollup.audit(c, sheet, user, before);
             ctx.json(rates(c, sheet));
         });
     }

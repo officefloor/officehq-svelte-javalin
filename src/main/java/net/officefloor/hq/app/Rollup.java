@@ -1,0 +1,99 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
+ * claimed-total and due-total. A change takes a {@link #snapshot} before it alters anything and,
+ * after its own audit record, calls {@link #audit} to record one ROLLUP line per person whose figures
+ * moved (in the order people were added; a new person counts as moved) and a TOTALS line when the
+ * sheet's totals moved.
+ */
+public final class Rollup {
+
+    private Rollup() {
+    }
+
+    /** A person's figures: claimed, and due-total (null: n/a). */
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal) {
+    }
+
+    /** The sheet's figures, per person id in the order they were added, and its two totals. */
+    public record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
+    }
+
+    /** The sheet's figures as stored now. */
+    public static Snapshot snapshot(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, Figures> people = new LinkedHashMap<>();
+        BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal dueAll = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    String grade = rs.getString(3);
+                    BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                    BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    boolean fixed = false;
+                    for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        if (!claim.counts()) {
+                            continue;
+                        }
+                        claimed = claimed.add(new BigDecimal(claim.amount()));
+                        BigDecimal figure = ClaimController.figure(c, sheet, grade, claim);
+                        if (figure != null) {
+                            due = due.add(figure);
+                        }
+                        fixed |= claim.settledDue() != null || (claim.stated() && claim.statedDue() != null);
+                    }
+                    boolean rateToday = RateController.rateOn(c, sheet, grade, today) != null;
+                    BigDecimal dueTotal = rateToday || fixed ? due.setScale(2) : null;
+                    people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal));
+                    claimedTotal = claimedTotal.add(claimed);
+                    if (dueTotal != null) {
+                        dueAll = dueAll.add(dueTotal);
+                    }
+                }
+            }
+        }
+        return new Snapshot(people, claimedTotal.setScale(2), dueAll.setScale(2));
+    }
+
+    /** Record the figures that moved since {@code before}; nothing when none did. */
+    public static void audit(Connection c, String sheet, String user, Snapshot before) throws SQLException {
+        Snapshot after = snapshot(c, sheet);
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            if (was == null || !same(was.claimed(), now.claimed()) || !same(was.dueTotal(), now.dueTotal())) {
+                Audit.change("ROLLUP", sheet, user, "person=" + now.name(), "claimed=" + money(now.claimed()),
+                        "due-total=" + money(now.dueTotal()));
+            }
+        }
+        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())) {
+            Audit.change("TOTALS", sheet, user, "claimed-total=" + money(after.claimedTotal()),
+                    "due-total=" + money(after.dueTotal()));
+        }
+    }
+
+    private static boolean same(BigDecimal a, BigDecimal b) {
+        return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
+    }
+
+    private static String money(BigDecimal value) {
+        return value == null ? "n/a" : value.setScale(2).toPlainString();
+    }
+}
