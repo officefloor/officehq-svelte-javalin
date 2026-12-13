@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4dc419d4867194f562676bb0ed1382ec9a924b84",
+  "reset_sha": "",
+  "preagent_sha": "038f0de2ca349f490006dfd47a6047b150263d68",
+  "prev_sha": "038f0de2ca349f490006dfd47a6047b150263d68",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1003134,
+    "input_tokens": 66,
+    "output_tokens": 13767,
+    "cache_read_tokens": 1607707,
+    "cache_creation_tokens": 62896,
+    "num_turns": 33,
+    "duration_ms": 660102,
+    "duration_api_ms": 165182,
+    "model": "claude-opus-5-5",
+    "session_id": "ab4d320c-2277-4aaa-b048-03d30d890216",
+    "stop_reason": "success",
+    "result_text": "I added the statement export, but on today's real date (2026-12-13) `bin/e2e` passes 3 of 4 tests. \"statement export scenario 3\" fails on a rate-calendar check that depends on the wall clock, not on this change.\n\n**What I added**\n- **`src/main/frontend/src/components/PersonRow.svelte`:** each person's row now has an \"Export statement\" button (`person-export-statement`).\n  - It re-reads the sheet's claims from the store first, then downloads `statement-<sheet>-<personId>.csv`.\n  - The file has the header `number,date,amount,figure,status`, then one line per claim their last statement bound, oldest first.\n  - The figure is the one the statement bound, formatted as the claim row shows it (`n/a` when the bound figure was n/a). Like the other exports, it ignores the user's locale.\n  - If the re-read fails, the row's existing `person-error` shows.\n- **`src/main/frontend/src/csv.ts` (new):** I moved the CSV quoting and download code out of `People.svelte` so the existing people and claims exports and the new one share it. Their output is unchanged.\n\nNo server or database changes were needed: claims already carry whether the last statement bound them, and the bound figure.\n\n**Why scenario 3 fails**\n- The test never sets a \"today\" on its parent sheet (`<sheet>-p`). Such a sheet uses the real date, and the app stamps its rate history with that date, which is documented behaviour in `SheetController.today`.\n- Today that date is 2026-12-13. So when the test later views the main sheet as of 2026-03-20, the parent's rates don't exist yet. `rate-month-A-2026-04` shows `n/a` where the test expects `12.50`.\n- I checked this by temporarily fixing the server's default date:\n  - At **2026-02-01**, scenario 3 passed but scenario 1 failed on a similar check.\n  - At **2026-03-15**, **all 4 tests passed**.\n- I put the real clock back afterwards and the final run above uses the unmodified code.\n\nThe test's expected values must have been recorded when the real date was around mid-March 2026. I left the date handling as it is: changing documented behaviour to suit the current date would be outside this change, and the test can't be edited. The test will pass when run with the system clock in that window, or once the test is updated.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1003134,
+        "num_turns": 33,
+        "duration_ms": 660102,
+        "duration_api_ms": 165182,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

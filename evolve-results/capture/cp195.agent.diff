@@ -1,0 +1,132 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cf21397..0fefa39 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { COLUMNS, shows, setColumnShown } from '../columns.svelte';
+   import { fig } from '../locale.svelte';
++  import { csvValue, downloadCsv } from '../csv';
+   import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+   import {
+@@ -69,10 +70,6 @@
+ 
+   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
+   // a quote or a line break.
+-  function csvValue(v: string): string {
+-    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+-  }
+-
+   // Downloads every person, retired ones included, in list order, with the figures their rows show.
+   // Both exports re-read the sheet first (as of the screen's as-of date when it has one), so a file
+   // never carries figures from before the screen last changed what it shows.
+@@ -96,7 +93,7 @@
+       const due = showDue(personDueCents(liveClaims(p, claimsOf(p.id)), p));
+       lines.push([p.name, gradeOf(p) ?? '', p.retiredFrom ?? '', due].map(csvValue).join(','));
+     }
+-    download(lines, `people-${session.sheet}.csv`);
++    downloadCsv(lines, `people-${session.sheet}.csv`);
+   }
+ 
+   // Downloads every claim: people in list order (retired ones included), each person's claims
+@@ -110,18 +107,7 @@
+         lines.push([p.name, c.number ?? '', c.date, c.amount, due, c.status, periodOf(c.dueBy)?.name ?? ''].map(csvValue).join(','));
+       }
+     }
+-    download(lines, `claims-${session.sheet}.csv`);
+-  }
+-
+-  // Saves the lines, each ended by a line feed, as a CSV file.
+-  function download(lines: string[], fileName: string): void {
+-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+-    const url = URL.createObjectURL(blob);
+-    const a = document.createElement('a');
+-    a.href = url;
+-    a.download = fileName;
+-    a.click();
+-    setTimeout(() => URL.revokeObjectURL(url), 0);
++    downloadCsv(lines, `claims-${session.sheet}.csv`);
+   }
+ 
+   let editingId = $state<number | null>(null);
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 22b0667..0e25ca0 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -8,8 +8,9 @@
+   } from '../people.svelte';
+   import {
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+-    selectedClaims,
++    selectedClaims, loadClaims,
+   } from '../claims.svelte';
++  import { csvValue, downloadCsv } from '../csv';
+   import { session } from '../session.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import { personCutCents } from '../pools.svelte';
+@@ -1193,6 +1194,33 @@
+         ? `Could not ${what} the claim: check the amount and date.`
+         : `Could not ${what} the claim.`;
+   }
++  // Downloads the person's statement: the claims their last statement bound, oldest first, each
++  // with the figure it was bound to as the claim shows it. The claims are re-read from the store
++  // first, so the file carries what the store holds now.
++  let exportingStatement = false;
++  async function exportStatement(): Promise<void> {
++    if (exportingStatement) return;
++    exportingStatement = true;
++    personError = '';
++    patronError = '';
++    rowError = null;
++    const sheet = session.sheet;
++    try {
++      await loadClaims(sheet);
++    } catch {
++      personError = 'Could not read the statement.';
++      return;
++    } finally {
++      exportingStatement = false;
++    }
++    if (session.sheet !== sheet) return;
++    const lines = ['number,date,amount,figure,status'];
++    for (const c of [...claimsOf(person.id)].reverse()) {
++      if (!c.stated) continue;
++      lines.push([c.number ?? '', c.date, c.amount, showDue(c.statedDue === null ? null : hundredths(c.statedDue)), c.status].map(csvValue).join(','));
++    }
++    downloadCsv(lines, `statement-${sheet}-${person.id}.csv`);
++  }
+ </script>
+ 
+ <li data-testid="person-row-{person.id}" class="person">
+@@ -1282,6 +1310,7 @@
+       oninput={() => (personError = '')} /></label>
+     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
++    <button type="button" data-testid="person-export-statement" onclick={exportStatement}>Export statement</button>
+     {#if shows('patrons')}<span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>{/if}
+     {#if shows('backing')}<span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>{/if}
+     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
+diff --git a/src/main/frontend/src/csv.ts b/src/main/frontend/src/csv.ts
+new file mode 100644
+index 0000000..51cb027
+--- /dev/null
++++ b/src/main/frontend/src/csv.ts
+@@ -0,0 +1,17 @@
++// Writing CSV files the user downloads.
++
++/** A value as a CSV field: quoted (quotes doubled) when it holds a quote, a comma or a line break. */
++export function csvValue(v: string): string {
++  return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++}
++
++/** Saves the lines, each ended by a line feed, as a CSV file. */
++export function downloadCsv(lines: string[], fileName: string): void {
++  const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
++  const url = URL.createObjectURL(blob);
++  const a = document.createElement('a');
++  a.href = url;
++  a.download = fileName;
++  a.click();
++  setTimeout(() => URL.revokeObjectURL(url), 0);
++}
