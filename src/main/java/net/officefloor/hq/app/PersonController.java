@@ -49,20 +49,21 @@ public final class PersonController {
      * last statement's due-total (null: n/a, or none taken) and date (null: none taken), and the ids
      * of their patrons (other people on the sheet). {@code grade} is the grade in force on the sheet's
      * today (null: none yet); {@code grades} every grade recorded, earliest first; {@code terms} the
-     * person's own terms in days (null: none); {@code contact} their contact (null: none).
+     * person's own terms in days (null: none); {@code contact} their contact (null: none);
+     * {@code aliases} their aliases, sorted as names are compared.
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
-            String contact) {
+            String contact, List<String> aliases) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
-                Integer terms, String contact) {
+                Integer terms, String contact, List<String> aliases) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
-                    !holds.isEmpty(), holds, patrons, grades, terms, contact);
+                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -130,7 +131,7 @@ public final class PersonController {
             Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
-                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact());
+                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of());
         }
     }
 
@@ -176,8 +177,14 @@ public final class PersonController {
         });
     }
 
-    /** The id of the person on the sheet with this name (trimmed, case-insensitive), or null. */
+    /** The id of the person on the sheet with this name or alias (trimmed, case-insensitive), or null. */
     static Long idByName(Connection c, String sheet, String name) throws SQLException {
+        Long byName = idByOwnName(c, sheet, name);
+        return byName != null ? byName : PersonAliases.personIdByAlias(c, sheet, name);
+    }
+
+    /** The id of the person on the sheet with this name (trimmed, case-insensitive), or null. */
+    private static Long idByOwnName(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
             ps.setString(1, sheet);
@@ -818,7 +825,7 @@ public final class PersonController {
     }
 
     /** One person as stored now, with their claims; null when not on the sheet. */
-    private static Person person(Connection c, String sheet, long id) throws SQLException {
+    static Person person(Connection c, String sheet, long id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
                         + " FROM person WHERE id = ? AND sheet_id = ?")) {
@@ -833,7 +840,7 @@ public final class PersonController {
                         rs.getLong(2), ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
                         rs.getInt(3), money(rs.getBigDecimal(4)), date(rs.getDate(5)), date(rs.getDate(6)), PersonHolds.of(c, sheet, id),
                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
-                        rs.getObject(7, Integer.class), rs.getString(8));
+                        rs.getObject(7, Integer.class), rs.getString(8), PersonAliases.of(c, sheet, id));
             }
         }
     }
@@ -869,19 +876,14 @@ public final class PersonController {
         return new ValidForm(name, grade, from, form.version(), terms, contact);
     }
 
-    /** Refuse a name already used on the sheet by another person (case-insensitive, trimmed). */
+    /**
+     * Refuse a name already used on the sheet by another person, or as any alias on the sheet
+     * (case-insensitive, trimmed).
+     */
     private static void requireUniqueName(Connection c, String sheet, String name, Long exceptId)
             throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
-            ps.setString(1, sheet);
-            ps.setString(2, name);
-            ps.setLong(3, exceptId == null ? -1 : exceptId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    throw nameInUse();
-                }
-            }
+        if (PersonAliases.nameOrAliasInUse(c, sheet, name, exceptId)) {
+            throw nameInUse();
         }
     }
 
@@ -923,6 +925,7 @@ public final class PersonController {
         var patrons = patronsBySheet(c, sheet);
         var grades = PersonGrades.bySheet(c, sheet);
         var holds = PersonHolds.bySheet(c, sheet);
+        var aliases = PersonAliases.bySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
@@ -936,14 +939,14 @@ public final class PersonController {
                             claims.getOrDefault(id, List.of()), rs.getInt(4), money(rs.getBigDecimal(5)),
                             date(rs.getDate(6)), date(rs.getDate(7)), holds.getOrDefault(id, List.of()),
                             patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
-                            rs.getString(9)));
+                            rs.getString(9), aliases.getOrDefault(id, List.of())));
                 }
             }
         }
         return out;
     }
 
-    private static String sheetId(Context ctx) {
+    static String sheetId(Context ctx) {
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");

@@ -47,6 +47,14 @@
     return claim.status === 'OPEN' && claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
   }
 
+  /**
+   * Whether the claim is shown as deferred: it was deferred until a date the sheet's today has not
+   * reached, whatever its status has become since (only while OPEN does the deferral take effect).
+   */
+  export function shownDeferred(claim: Claim, today: string | null): boolean {
+    return claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
+  }
+
   /** An OPEN or PENDING claim: it goes overdue, bears the late charge, and a hold takes it out. */
   export function isOpen(claim: Claim): boolean {
     return claim.status === 'OPEN' || claim.status === 'PENDING';
@@ -759,7 +767,7 @@
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
-      <span>Deferred <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span></span>
+      <span>Deferred <span data-testid="claim-deferred">{shownDeferred(claim, today) ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span></span>
       <span>Split from #<span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span></span>
       <span>Late entry <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span></span>

@@ -33,7 +33,9 @@
     /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
     terms: number | null;
     /** The person's contact, trimmed and lower-cased (null: none). */
-    contact: string | null };
+    contact: string | null;
+    /** The person's aliases, sorted as names are compared. */
+    aliases: string[] };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -483,6 +485,46 @@
     } finally {
       holding = null;
     }
+  }
+
+  /** The alias typed on each row, by person id. */
+  let aliasInputs = $state<Record<number, string>>({});
+  let addingAlias = $state<number | null>(null);
+
+  /** Give the person the typed alias; the stored person replaces the row. */
+  async function addAlias(person: Person): Promise<void> {
+    if (addingAlias === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    const alias = (aliasInputs[person.id] ?? '').trim();
+    if (alias === '') {
+      rowErrors[person.id] = 'An alias is required.';
+      return;
+    }
+    addingAlias = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/aliases`, { alias });
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete aliasInputs[person.id];
+    } catch (e) {
+      rowErrors[person.id] =
+        e instanceof HttpError && e.status === 409
+          ? 'That name or alias is already in use on this sheet.'
+          : e instanceof HttpError && e.message ? e.message : 'The alias could not be added.';
+    } finally {
+      addingAlias = null;
+    }
+  }
+
+  /** A person's aliases, sorted as names are compared, comma and space separated. */
+  function aliasList(person: Person): string {
+    return [...person.aliases]
+      .sort((a, b) => {
+        const x = a.toLowerCase();
+        const y = b.toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      })
+      .join(', ');
   }
 
   /** A person's patrons' names, sorted, comma and space separated. */
@@ -1025,6 +1067,12 @@
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
+          <span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>
+          <label>
+            Alias
+            <input data-testid="person-alias-input" bind:value={aliasInputs[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-alias-add" disabled={addingAlias === person.id} onclick={() => addAlias(person)}>Add alias</button>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
