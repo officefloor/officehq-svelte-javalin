@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ff987ccf0f302f142c04b0a0cab02b33cee67efb",
+  "reset_sha": "",
+  "preagent_sha": "6283b47534fde361b3c3149f2a37b69cd283468c",
+  "prev_sha": "6283b47534fde361b3c3149f2a37b69cd283468c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2038789999999997,
+    "input_tokens": 68,
+    "output_tokens": 15916,
+    "cache_read_tokens": 1741315,
+    "cache_creation_tokens": 67128,
+    "num_turns": 35,
+    "duration_ms": 544514,
+    "duration_api_ms": 179715,
+    "model": "claude-opus-5-5",
+    "session_id": "2c02b242-a45a-44a5-9efb-d40ddd1d46e0",
+    "stop_reason": "success",
+    "result_text": "The escalation gap is in, and `bin/e2e` now passes all 4 tests in the spec. To get there I also had to fix an existing bulk-grade bug that scenario 3 ran into.\n\n**What I built**\n- **Setting:** a new undated \"Escalate after (days)\" field in settings (`setting-escalate-after` / `setting-escalate-after-current`). Blank means off; otherwise it takes a whole number of days, 0 or more. Saving it writes `SETTING_CHANGED key=escalate-after value=<days>`. It's stored on the sheet by a new migration, `V93__escalate_after.sql`, and the server side is in `SettingsController`.\n- **Escalation:** in `ClaimController.remind`, the `REMIND` line is written first. Then, if a gap is set, the claim had a previous reminder, that reminder was at least the gap's days before the sheet's today, and the claim has never been escalated, the claim is marked as escalated and an `ESCALATE` line naming it is written. That flag stops a claim from escalating twice.\n- **Copies:** the new sheet value and claim flag are carried along when a sheet is cloned and when claims are moved to another person.\n\n**The extra fix**\nScenario 3 kept failing at \"save person\" even though nothing in it touched escalation. Bulk grade, with no from-date, recorded the grade from today even for people already on that grade. The person form records nothing in that case, and bulk grade's own description says it should act exactly like the form. Because of the stray record, Cam had a grade C from 2026-03-10, which outranked the later edit to grade A from 2026-03-09. The test expected A. I changed `PersonController.bulkGrade` so that with no from-date it skips people already on the grade. It still writes `PERSON_EDITED` for every selected person, as before. This changes existing behaviour, so let me know if you'd rather handle it separately.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2038789999999997,
+        "num_turns": 35,
+        "duration_ms": 544514,
+        "duration_api_ms": 179715,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
