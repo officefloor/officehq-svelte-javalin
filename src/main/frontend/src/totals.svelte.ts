@@ -30,17 +30,28 @@ export function trimmedSum(figures: bigint[]): bigint {
 /** Everyone's due-total added up (trimmed, see trimmedSum); a person whose due-total is n/a has no
  *  figure and is skipped. */
 export function sheetDueTotal(): string {
+  return showDue(sheetDueCents());
+}
+
+/** The sheet's due-total (see sheetDueTotal) in cents. */
+export function sheetDueCents(): bigint {
   const figures: bigint[] = [];
   for (const p of people.list) {
     const due = personDueCents(liveClaims(p, claimsOf(p.id)), p);
     if (due !== null) figures.push(due);
   }
-  return showDue(trimmedSum(figures));
+  return trimmedSum(figures);
 }
 
 /** Everyone's overdue claims that count, and their dues added up (each person's overdue-total is a
  *  figure; the total is trimmed, see trimmedSum — the count is not). */
 export function sheetOverdue(): { count: number; total: string } {
+  const o = sheetOverdueCents();
+  return { count: o.count, total: showHundredths(o.cents) };
+}
+
+/** The sheet's overdue count and overdue-total (see sheetOverdue), the total in cents. */
+export function sheetOverdueCents(): { count: number; cents: bigint } {
   let count = 0;
   const figures: bigint[] = [];
   for (const p of people.list) {
@@ -48,7 +59,7 @@ export function sheetOverdue(): { count: number; total: string } {
     count += o.count;
     figures.push(o.cents);
   }
-  return { count, total: showHundredths(trimmedSum(figures)) };
+  return { count, cents: trimmedSum(figures) };
 }
 
 /** Everyone's settled-total and open-total, each simply added up (not trimmed). */

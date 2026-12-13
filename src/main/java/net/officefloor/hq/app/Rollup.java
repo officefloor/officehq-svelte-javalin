@@ -158,6 +158,16 @@ public final class Rollup {
         return all;
     }
 
+    /** A sheet's headline figures as its screen shows them: people, due-total and overdue-total. */
+    public record Totals(int people, BigDecimal dueTotal, BigDecimal overdueTotal) {
+    }
+
+    /** The sheet's people count, due-total and overdue-total, worked out as {@link #audit} does. */
+    public static Totals totals(Connection c, String sheet) throws SQLException {
+        Snapshot s = take(c, sheet);
+        return new Totals(s.people.size(), s.dueTotal, s.overdueTotal);
+    }
+
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);

@@ -13,7 +13,13 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.math.BigDecimal;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** Sign-in and sheet loading. The signed-in user is sent by the client in the X-User header. */
 public final class SheetController {
@@ -165,6 +171,50 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             return null;
         }
+    }
+
+    /**
+     * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
+     * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
+     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}.
+     */
+    public static void descendants(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        int people = 0;
+        BigDecimal due = BigDecimal.ZERO;
+        BigDecimal overdue = BigDecimal.ZERO;
+        try (Connection c = Database.dataSource().getConnection()) {
+            Set<String> seen = new LinkedHashSet<>();
+            seen.add(sheet);
+            Deque<String> todo = new ArrayDeque<>();
+            todo.add(sheet);
+            while (!todo.isEmpty()) {
+                String at = todo.poll();
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+                    ps.setString(1, at);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String child = rs.getString(1);
+                            if (seen.add(child)) {
+                                todo.add(child);
+                            }
+                        }
+                    }
+                }
+                if (at.equals(sheet)) {
+                    continue;
+                }
+                Rollup.Totals t = Rollup.totals(c, at);
+                people += t.people();
+                due = due.add(t.dueTotal());
+                overdue = overdue.add(t.overdueTotal());
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("people", people);
+        m.put("dueTotal", due.setScale(2).toPlainString());
+        m.put("overdueTotal", overdue.setScale(2).toPlainString());
+        ctx.json(m);
     }
 
     private static String text(Object value) {

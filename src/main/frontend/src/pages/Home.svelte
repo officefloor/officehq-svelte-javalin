@@ -2,6 +2,7 @@
   import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
+  import Consolidated from '../components/Consolidated.svelte';
   import { releaseLocks } from '../claims.svelte';
   import { settings } from '../settings.svelte';
 
@@ -144,6 +145,7 @@
       {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
     </form>
     <p>Parent sheet: <strong data-testid="sheet-parent">{settings.parent}</strong></p>
+    <Consolidated />
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>
