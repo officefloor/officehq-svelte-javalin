@@ -1,0 +1,57 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 66fb243..a530a61 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -5,11 +5,11 @@
+     people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
+-  import { loadRates, personDueCents, showDue } from '../rates.svelte';
++  import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import Rates from './Rates.svelte';
+   import Periods from './Periods.svelte';
+-  import { loadPeriods } from '../periods.svelte';
++  import { loadPeriods, periodOf } from '../periods.svelte';
+   import Settings from './Settings.svelte';
+   import Holidays from './Holidays.svelte';
+   import VoidReasons from './VoidReasons.svelte';
+@@ -48,11 +48,29 @@
+       const due = showDue(personDueCents(liveClaims(p, claimsOf(p.id)), p));
+       lines.push([p.name, gradeOf(p) ?? '', p.retiredFrom ?? '', due].map(csvValue).join(','));
+     }
++    download(lines, `people-${session.sheet}.csv`);
++  }
++
++  // Downloads every claim: people in list order (retired ones included), each person's claims
++  // oldest first, with the figures their rows show.
++  function exportClaims(): void {
++    const lines = ['person,number,date,amount,due,status,period'];
++    for (const p of people.list) {
++      for (const c of [...claimsOf(p.id)].reverse()) {
++        const due = showDue(claimDueCents(c, p));
++        lines.push([p.name, c.number ?? '', c.date, c.amount, due, c.status, periodOf(c.dueBy)?.name ?? ''].map(csvValue).join(','));
++      }
++    }
++    download(lines, `claims-${session.sheet}.csv`);
++  }
++
++  // Saves the lines, each ended by a line feed, as a CSV file.
++  function download(lines: string[], fileName: string): void {
+     const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+     const url = URL.createObjectURL(blob);
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${session.sheet}.csv`;
++    a.download = fileName;
+     a.click();
+     setTimeout(() => URL.revokeObjectURL(url), 0);
+   }
+@@ -490,6 +508,7 @@
+   {/if}
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
++  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+ 
+   <p>
+     <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected ({selectedClaims.size})</button>
