@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index de41e34..7ba4e1c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -51,7 +51,7 @@
+   });
+ 
+   // OPEN claims dated within a hold (unless bound by a statement) count in no total.
+-  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
++  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id))).filter((c) => c.corrects === null)));
+ 
+   // The sheet's totals, the same figures the header repeats.
+   const dueTotal = $derived(sheetDueTotal());
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index a03122b..2d496c1 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -21,7 +21,8 @@
+ 
+   // OPEN claims dated within a hold (and not bound by a statement) count in neither figure.
+   const live = $derived(liveClaims(person, claims));
+-  const claimed = $derived(sumAmounts(live));
++  // Claimed leaves out corrections (claims that correct another).
++  const claimed = $derived(sumAmounts(live.filter((c) => c.corrects === null)));
+   const dueTotal = $derived(showDue(personDueCents(live, person)));
+   // How far the sum of their figures is above the sheet's cap (0.00 when it is not).
+   const excess = $derived(showHundredths(personExcessCents(live, person)));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4bd9495..b3dde72 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -14,7 +14,7 @@ import java.util.Map;
+ import java.util.Objects;
+ 
+ /**
+- * The figures of a sheet — each person's claimed and due-total, and the sheet's claimed-total and
++ * The figures of a sheet — each person's claimed (corrections left out) and due-total, and the sheet's claimed-total and
+  * due-total — worked out as the screen shows them. A change takes a {@link #before} snapshot inside
+  * its transaction, makes its change and writes its own audit lines, then calls {@link #audit} to
+  * follow them with one ROLLUP line per person whose figures (claimed, due-total or overdue-total) moved (people in the order they were
+@@ -257,7 +257,7 @@ public final class Rollup {
+         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
+-                        + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
++                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects FROM claim cl "
+                         + "JOIN person p ON p.id = cl.person_id "
+                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
+             ps.setString(1, sheet);
+@@ -279,7 +279,10 @@ public final class Rollup {
+                     BigDecimal shown = fixed != null ? fixed
+                             : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
+                                     lateFrom, rs.getDate(8).toLocalDate(), late);
+-                    claimed.merge(person, amount, BigDecimal::add);
++                    // Claimed leaves out corrections: only claims that do not correct another add up.
++                    if (rs.getObject(10) == null) {
++                        claimed.merge(person, amount, BigDecimal::add);
++                    }
+                     // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
+                     String status = rs.getString(7);
+                     if (("OPEN".equals(status) || "PENDING".equals(status))
