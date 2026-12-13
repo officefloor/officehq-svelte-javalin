@@ -194,9 +194,11 @@ public final class PersonMerge {
     private static void movePeriodTotals(Connection c, String sheet, long id, long intoId) throws SQLException {
         String ofSheet = " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)";
         execute(c, "UPDATE period_person_total t SET total = total + (SELECT f.total FROM period_person_total f"
-                + " WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE person_id = ? AND EXISTS"
+                + " WHERE f.period_id = t.period_id AND f.person_id = ?), carried = COALESCE(carried, 0)"
+                + " + COALESCE((SELECT f.carried FROM period_person_total f"
+                + " WHERE f.period_id = t.period_id AND f.person_id = ?), 0) WHERE person_id = ? AND EXISTS"
                 + " (SELECT 1 FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)"
-                + ofSheet, id, intoId, id, sheet);
+                + ofSheet, id, id, intoId, id, sheet);
         execute(c, "UPDATE period_person_total t SET person_id = ? WHERE person_id = ? AND NOT EXISTS"
                 + " (SELECT 1 FROM period_person_total o WHERE o.period_id = t.period_id AND o.person_id = ?)"
                 + ofSheet, intoId, id, intoId, sheet);

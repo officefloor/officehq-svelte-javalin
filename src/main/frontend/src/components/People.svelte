@@ -4,7 +4,7 @@
   import { csvValue, downloadCsv } from '../csv';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
-  import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
+  import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
   import ClassicSummary from './ClassicSummary.svelte';
   import VoidReasons from './VoidReasons.svelte';
@@ -367,12 +367,17 @@
     return personPeriodShownCents(period, p.id, () => personPeriodLive(p, period));
   }
 
-  /**
-   * A person's carried figure for a period in cents: the due shown now of their claims that count which
-   * belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
-   * period's last day, by the status log.
-   */
+  /** A person's carried figure for a period as shown: fixed while the period is closed, live while open. */
   function personPeriodCarried(p: Person, period: Period): number {
+    return personCarriedShownCents(period, p.id, () => personPeriodCarriedLive(p, period));
+  }
+
+  /**
+   * A person's live carried figure for a period in cents: the due shown now of their claims that count
+   * which belong to a period ending before this one starts and were still OPEN or PENDING at the end of
+   * this period's last day, by the status log.
+   */
+  function personPeriodCarriedLive(p: Person, period: Period): number {
     let sum = 0;
     for (const c of p.claims) {
       const from = periodOf(periods, c.dueBy);
@@ -1094,7 +1099,7 @@
 
   /** The figures of the sheet's descendants added up (people count, due-total and overdue-total in cents). */
   let descendants = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
-  /** The sheet's own figures as they stand now (in cents): consolidated with while an as-of date is shown. */
+  /** The sheet's own figures (in cents), as of the as-of date while one is shown: consolidated with then. */
   let own = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
 
   // the descendants' figures, re-read whenever the sheet is loaded
@@ -1114,7 +1119,7 @@
       .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
   });
 
-  /** The consolidated figures: the sheet's own (as they stand now while an as-of date is shown) and its descendants'. */
+  /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
   const consolidated = $derived(session.asOf
     ? { peopleCount: own.peopleCount + descendants.peopleCount, dueTotal: own.dueTotal + descendants.dueTotal, overdueTotal: own.overdueTotal + descendants.overdueTotal }
     : { peopleCount: people.length + descendants.peopleCount, dueTotal: dueTotalAll + descendants.dueTotal, overdueTotal: overdueTotalAll + descendants.overdueTotal });

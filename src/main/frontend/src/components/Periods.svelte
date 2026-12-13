@@ -15,6 +15,8 @@
     closed: boolean;
     closedTotal: string | null;
     personTotals: Record<string, string>;
+    /** Each person's carried figure fixed when it was closed, by person id (empty while open). */
+    personCarried: Record<string, string>;
     soft: boolean;
     /** The most OPEN or PENDING claims each person may have in the period; null for no cap. */
     cap: number | null;
@@ -42,6 +44,16 @@
   export function personPeriodShownCents(period: Period, personId: number, live: () => number): number {
     if (!period.closed) return live();
     const fixed = period.personTotals?.[String(personId)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
+
+  /**
+   * A person's carried figure for a period as shown, in cents: when the period is closed, the figure
+   * fixed for them then (0 for a person added later); while it is open, their live figure.
+   */
+  export function personCarriedShownCents(period: Period, personId: number, live: () => number): number {
+    if (!period.closed) return live();
+    const fixed = period.personCarried?.[String(personId)];
     return fixed === undefined ? 0 : cents(fixed);
   }
 </script>

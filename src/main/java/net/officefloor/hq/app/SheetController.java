@@ -46,31 +46,44 @@ public final class SheetController {
     /**
      * The figures of the sheet's descendants (its children, the sheets naming it as their parent, their
      * children, and so on), added up: how many people they have, and their due-totals and
-     * overdue-totals, each as that sheet shows it. The screen adds the sheet's own figures to these.
-     * Descendants are read as they stand now, also while the sheet is shown as of a date; so are the
-     * sheet's own figures, also answered here, which the screen adds instead while it shows an as-of date.
+     * overdue-totals, each as that sheet shows it; with the sheet's own figures too. While the sheet is
+     * shown as of a date, every sheet of the tree is read as it stood at the end of that day, with that
+     * date as its today; the tree itself is the one it is now.
      */
     public static void descendants(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String id = sheetId(ctx);
-        AsOf.live();
+        LocalDate asOf = AsOf.date();
+        // the sheet's own figures, as of the date while one is shown
+        Rollup.Snapshot own;
         try (Connection c = Database.dataSource().getConnection()) {
             ensure(c, id, user);
-            int people = 0;
-            java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
-            java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
-            for (String sheet : descendantsOf(c, id)) {
-                Rollup.Snapshot s = Rollup.snapshot(c, sheet);
-                people += s.people().size();
-                due = due.add(s.dueTotal());
-                overdue = overdue.add(s.overdueTotal());
-            }
-            // the sheet's own figures as they stand now: the screen uses them while it shows an as-of date
-            Rollup.Snapshot own = Rollup.snapshot(c, id);
-            ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
-                    "overdueTotal", overdue.setScale(2).toPlainString(),
-                    "ownPeopleCount", own.people().size(), "ownDueTotal", own.dueTotal().toPlainString(),
-                    "ownOverdueTotal", own.overdueTotal().toPlainString()));
+            own = Rollup.snapshot(c, id);
+        }
+        AsOf.live();
+        List<String> sheets;
+        try (Connection c = Database.dataSource().getConnection()) {
+            sheets = descendantsOf(c, id);
+        }
+        int people = 0;
+        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        for (String sheet : sheets) {
+            Rollup.Snapshot s = asOf == null ? liveSnapshot(sheet) : AsOf.readAsOf(sheet, asOf, () -> liveSnapshot(sheet));
+            people += s.people().size();
+            due = due.add(s.dueTotal());
+            overdue = overdue.add(s.overdueTotal());
+        }
+        ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
+                "overdueTotal", overdue.setScale(2).toPlainString(),
+                "ownPeopleCount", own.people().size(), "ownDueTotal", own.dueTotal().toPlainString(),
+                "ownOverdueTotal", own.overdueTotal().toPlainString()));
+    }
+
+    /** A sheet's figures, read through the data source as this thread is served now. */
+    private static Rollup.Snapshot liveSnapshot(String sheet) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return Rollup.snapshot(c, sheet);
         }
     }
 

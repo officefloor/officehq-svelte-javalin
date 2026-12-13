@@ -245,6 +245,26 @@ final class AsOf {
         drop();
     }
 
+    /** A read made on this thread. */
+    @FunctionalInterface
+    interface Read<T> {
+        T run() throws SQLException;
+    }
+
+    /**
+     * Run a read against another sheet as it stood at the end of a date (that date as its today),
+     * then serve this thread from the live tables again.
+     */
+    static <T> T readAsOf(String sheet, LocalDate asOf, Read<T> read) throws SQLException {
+        VIEW.set(viewFor(sheet, asOf));
+        DATE.set(asOf);
+        try {
+            return read.run();
+        } finally {
+            drop();
+        }
+    }
+
     private static void drop() {
         VIEW.remove();
         DATE.remove();
