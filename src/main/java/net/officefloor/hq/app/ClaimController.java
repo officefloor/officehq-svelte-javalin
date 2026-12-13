@@ -1677,6 +1677,7 @@ public final class ClaimController {
      */
     private static Map<String, Object> waive(Connection c, String sheet, String user, long claimId)
             throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
         String personName;
         Fields f;
         String status;
@@ -1718,6 +1719,7 @@ public final class ClaimController {
             }
         }
         audit("CLAIM_WAIVED", sheet, user, personName, f, number);
+        Rollup.audit(c, sheet, user, before);
         return read(c, sheet, claimId);
     }
 

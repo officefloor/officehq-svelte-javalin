@@ -43,6 +43,42 @@ public final class SearchController {
         ctx.json(Map.of("lines", lines));
     }
 
+    /**
+     * GET /api/sheets/{id}/tree-export — every person of the sheet's tree as CSV fields
+     * [sheet, name, grade, due-total] (the grade in force on that sheet's today, empty for none; the
+     * due-total "n/a" when it is n/a): this sheet's people first in list order, then the other
+     * sheets' by sheet id.
+     */
+    public static void treeExport(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<List<String>> rows = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> order = new ArrayList<>();
+            order.add(sheet);
+            for (String s : ClaimController.treeOf(c, sheet)) {
+                if (!s.equals(sheet)) {
+                    order.add(s);
+                }
+            }
+            for (String s : order) {
+                rows.addAll(AsOf.previewing(ctx, c, s, x -> exported(x, s)));
+            }
+        }
+        ctx.json(Map.of("rows", rows));
+    }
+
+    private static List<List<String>> exported(Connection c, String s) throws SQLException {
+        List<List<String>> rows = new ArrayList<>();
+        java.time.LocalDate today = SheetController.today(c, s);
+        Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, s);
+        for (Rollup.PersonDue p : Rollup.personDues(c, s)) {
+            String grade = PersonController.gradeOn(grades.getOrDefault(p.id(), List.of()), today);
+            rows.add(List.of(s, p.name(), grade == null ? "" : grade,
+                    p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
+        }
+        return rows;
+    }
+
     /** The lines of the people of {@code s} whose name or an alias contains the needle. */
     private static List<String> found(Connection c, String s, String needle) throws SQLException {
         List<String> lines = new ArrayList<>();

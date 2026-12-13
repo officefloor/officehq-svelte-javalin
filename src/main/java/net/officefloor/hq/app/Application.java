@@ -68,6 +68,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/compare/{other}", SheetController::compare);
             config.routes.get("/api/sheets/{id}/tree-search", SearchController::treeSearch);
+            config.routes.get("/api/sheets/{id}/tree-export", SearchController::treeExport);
             config.routes.get("/api/sheets/{id}/snapshot-compare", SnapshotController::compare);
             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
