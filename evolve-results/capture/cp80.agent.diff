@@ -1,0 +1,434 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index a4be41ab..2e9a08ea 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -179,7 +179,7 @@
+     today: string | null;
+     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
+     policyDate: string;
+-    /** The name of the period whose dates contain a date, or '' when none does. */
++    /** The name of the period whose dates contain a date (a claim's due-by), or '' when none does. */
+     periodFor: (date: string) => string;
+     onsaved: (claim: Claim) => void;
+     /** Whether a claim is selected for a bulk action. */
+@@ -217,7 +217,7 @@
+           : err instanceof HttpError && err.status === 409
+           ? `A ${claim.status} claim cannot be moved to another person.`
+           : err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 422
+           ? 'That person is retired before the claim\'s date.'
+           : 'The claim could not be moved.';
+@@ -271,7 +271,7 @@
+           : err instanceof HttpError && err.status === 400 && action === 'reject'
+           ? 'Give a reason to reject the claim.'
+           : err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 422
+           ? 'The claim\'s due is above the proof threshold: add a proof first.'
+           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
+@@ -308,7 +308,7 @@
+     } catch (err) {
+       rowErrors[claim.id] =
+         err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 409
+           ? 'Only an OPEN claim can be deferred.'
+           : err instanceof HttpError && err.status === 400
+@@ -340,7 +340,7 @@
+         err instanceof HttpError && err.status === 403
+           ? 'Only a steward can re-date a claim.'
+           : err instanceof HttpError && err.status === 423
+-          ? 'The claim or its new date is in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 422
+           ? 'The new date is after the person\'s retirement.'
+           : err instanceof HttpError && err.status === 409
+@@ -375,7 +375,7 @@
+     } catch (err) {
+       rowErrors[claim.id] =
+         err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 409
+           ? 'Only an OPEN claim that is not deferred can be split.'
+           : err instanceof HttpError && err.status === 403
+@@ -398,7 +398,7 @@
+     } catch (err) {
+       rowErrors[claim.id] =
+         err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 409
+           ? `A ${claim.status} claim takes no more proofs.`
+           : 'The proof could not be added.';
+@@ -418,7 +418,7 @@
+         err instanceof HttpError && err.status === 403
+           ? 'Only a steward may re-settle a claim.'
+           : err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period.'
++          ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 409
+           ? 'Only a SETTLED claim can be re-settled.'
+           : 'The claim could not be re-settled.';
+@@ -478,7 +478,7 @@
+           : err instanceof HttpError && err.status === 423 && err.body !== null
+           ? 'Another user is editing this claim: it is locked until they save or cancel.'
+           : err instanceof HttpError && err.status === 423
+-          ? 'The claim is dated in a closed period: it cannot be edited.'
++          ? 'The claim is due in a closed period: it cannot be edited.'
+           : err instanceof HttpError && err.status === 409
+           ? 'Only a DRAFT claim can be edited; void it and add a new one.'
+           : 'The claim\'s editor could not be opened.';
+@@ -538,7 +538,7 @@
+       }
+       error =
+         err instanceof HttpError && err.status === 423
+-          ? 'A claim dated in a closed period cannot be added or changed.'
++          ? 'A claim due in a closed period cannot be added or changed.'
+           : err instanceof HttpError && err.status === 422
+           ? 'The person is retired: a claim dated after their retirement date is refused.'
+           : err instanceof HttpError && err.status === 400 && cents(amount) < 0
+@@ -577,7 +577,7 @@
+       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
+       <span data-testid="claim-amount">{claim.amount}</span>
+       <span data-testid="claim-date">{claim.date}</span>
+-      <span>Period <span data-testid="claim-period">{periodFor(claim.date)}</span></span>
++      <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
+       <span data-testid="claim-note">{claim.note}</span>
+       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
+       <span data-testid="claim-status">{claim.status}</span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 33abff8a..8dc00104 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -227,13 +227,13 @@
+   }
+ 
+   /**
+-   * A person's live due-total for a period in cents: the due shown now of their claims dated in it
++   * A person's live due-total for a period in cents: the due shown now of their claims due by a day in it
+    * that counted at the end of its last day.
+    */
+   function personPeriodLive(p: Person, period: Period): number {
+     let sum = 0;
+     for (const c of p.claims) {
+-      if (c.date < period.from || c.date > period.to || !countsAtEnd(p, c, period)) continue;
++      if (c.dueBy < period.from || c.dueBy > period.to || !countsAtEnd(p, c, period)) continue;
+       sum += claimDue(p, c) ?? 0;
+     }
+     return sum;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d7150a85..fa03de8e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -20,7 +20,6 @@ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+-import java.util.Objects;
+ import java.util.regex.Pattern;
+ 
+ /** A person's claims: added from the person's row and edited through the same form. */
+@@ -64,7 +63,7 @@ public final class ClaimController {
+                     corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, false);
+         }
+ 
+-        /** The claim marked a late entry (added while its period was soft-closed) or not. */
++        /** The claim marked a late entry (added while the period of its due-by was soft-closed) or not. */
+         Claim withLateEntry(boolean late) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, late);
+@@ -244,7 +243,7 @@ public final class ClaimController {
+             SheetController.ensure(c, sheet, user);
+             String person = personName(c, sheet, personId);
+             Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
+-            PeriodController.refuseIfClosed(c, sheet, v.date());
++            PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
+             PersonController.refuseIfRetired(c, sheet, personId, v.date());
+             refuseBadCorrection(c, sheet, personId, v);
+             ctx.status(201).json(insert(c, sheet, user, personId, person, v));
+@@ -291,7 +290,7 @@ public final class ClaimController {
+                     throw new BadRequestResponse("Line " + lineNo + ": no such person on this sheet");
+                 }
+                 Valid v = validate(new ClaimForm(fields[1], fields[2], fields.length > 3 ? fields[3] : ""), today);
+-                PeriodController.refuseIfClosed(c, sheet, v.date());
++                PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
+                 PersonController.refuseIfRetired(c, sheet, personId, v.date());
+                 refuseBadCorrection(c, sheet, personId, v);
+                 checked.add(new PastedClaim(personId, personName(c, sheet, personId), v));
+@@ -316,13 +315,21 @@ public final class ClaimController {
+         return own != null ? own : SettingsController.termsFor(c, sheet, grade, date);
+     }
+ 
++    /**
++     * The due-by a new claim of the person dated on a date would be fixed with: its date plus the
++     * terms it would get. The claim belongs to the period containing this day.
++     */
++    static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
++        return date.plusDays(termsFor(c, sheet, personId, grade, date));
++    }
++
+     /** Add a validated DRAFT claim for the person, with its audit records. */
+     static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
+             throws SQLException {
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+-        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), v.date());
+-        LocalDate dueBy = v.date().plusDays(termsFor(c, sheet, personId, grade, v.date()));
+-        boolean late = PeriodController.softClosed(c, sheet, v.date());
++        LocalDate dueBy = dueByFor(c, sheet, personId, v.date());
++        boolean late = PeriodController.softClosed(c, sheet, dueBy);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+@@ -369,7 +376,6 @@ public final class ClaimController {
+             String openedBy;
+             boolean stated;
+             String statedDue;
+-            LocalDate was;
+             String dueBy;
+             String lockedBy;
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -390,7 +396,6 @@ public final class ClaimController {
+                     openedBy = rs.getString(6);
+                     stated = rs.getBoolean(7);
+                     statedDue = money(rs.getBigDecimal(8));
+-                    was = rs.getDate(9).toLocalDate();
+                     dueBy = rs.getDate(10).toLocalDate().toString();
+                     lockedBy = rs.getString(11);
+                 }
+@@ -403,9 +408,8 @@ public final class ClaimController {
+             if (!status.equals("DRAFT")) {
+                 throw new ConflictResponse("Only a DRAFT claim can be edited; void it and add a new one");
+             }
+-            // neither the date it had nor the date it moves to may be in a closed period
+-            PeriodController.refuseIfClosed(c, sheet, was);
+-            PeriodController.refuseIfClosed(c, sheet, v.date());
++            // its period is that of its due-by, fixed at creation, which an edit leaves as it is
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(dueBy));
+             PersonController.refuseIfRetired(c, sheet, personId, v.date());
+             refuseBadCorrection(c, sheet, personId, v);
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -455,7 +459,7 @@ public final class ClaimController {
+             LocalDate date;
+             String lockedBy;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT person_id, status, claim_date, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    "SELECT person_id, status, due_by, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                 ps.setLong(1, id);
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -642,7 +646,7 @@ public final class ClaimController {
+                     grades = PersonGrades.of(c, sheet, rs.getLong(9));
+                 }
+             }
+-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             if (!action.from.contains(current.status())) {
+                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
+             }
+@@ -726,7 +730,7 @@ public final class ClaimController {
+                 }
+             }
+             String number = switch (action) {
+-                case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.date()));
++                case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
+                 case VOID, SETTLE, APPROVE, REJECT -> current.number();
+             };
+             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
+@@ -816,7 +820,7 @@ public final class ClaimController {
+             if (!current.status().equals("SETTLED")) {
+                 throw new ConflictResponse("Only a SETTLED claim can be re-settled");
+             }
+-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             // the figure it would have today as an open claim bound by no statement
+             Claim asOpen = new Claim(id, current.personId(), current.amount(), current.date(), current.note(),
+                     "OPEN", current.number(), null, current.openedBy(), false, null, current.corrects(),
+@@ -905,7 +909,7 @@ public final class ClaimController {
+             if (current.correction()) {
+                 throw new BadRequestResponse("A correction cannot be moved to another person");
+             }
+-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             PersonController.refuseIfRetired(c, sheet, toId, LocalDate.parse(current.date()));
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+@@ -990,7 +994,7 @@ public final class ClaimController {
+             if (!until.isAfter(today)) {
+                 throw new BadRequestResponse("A claim is deferred to a date after today");
+             }
+-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET deferred_until = ?, deferred_on = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
+                 ps.setDate(1, Date.valueOf(until));
+@@ -1018,11 +1022,10 @@ public final class ClaimController {
+ 
+     /**
+      * Re-date an OPEN or PENDING claim; only a steward may. Its due-by stays as it was fixed and a
+-     * figure a statement bound it to stays bound; its period follows the new date. While period
+-     * numbering is on and the new date is in another period than the old, the claim takes the next
+-     * number of its new period's sequence (its old number is not given again). Refused (400) for a
++     * figure a statement bound it to stays bound; its period, being that of its due-by, and so its
++     * number stay as they were. Refused (400) for a
+      * missing or bad date, (403) for a user who is not a steward, (409) for a claim that is not OPEN or
+-     * PENDING, (423) when the old or the new date is in a closed period, (422) for a date after the
++     * PENDING, (423) when its due-by is in a closed period, (422) for a date after the
+      * person's retirement.
+      */
+     public static void redate(Context ctx) throws SQLException {
+@@ -1072,19 +1075,10 @@ public final class ClaimController {
+                 throw new ConflictResponse("Only an OPEN or PENDING claim can be re-dated");
+             }
+             LocalDate old = LocalDate.parse(current.date());
+-            // neither the date it has nor the date it moves to may be in a closed period
+-            PeriodController.refuseIfClosed(c, sheet, old);
+-            PeriodController.refuseIfClosed(c, sheet, date);
++            // its period is that of its due-by, which a re-date leaves as it is: so is its number
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             PersonController.refuseIfRetired(c, sheet, current.personId(), date);
+-            // moving to another period while period numbering is on: the next number of the new
+-            // period's sequence; the old number is never given again
+             String number = current.number();
+-            LocalDate numberingFrom = SettingsController.periodNumberingFrom(c, sheet);
+-            boolean numbering = numberingFrom != null && !today.isBefore(numberingFrom);
+-            if (numbering && !Objects.equals(PeriodController.periodName(c, sheet, old),
+-                    PeriodController.periodName(c, sheet, date))) {
+-                number = nextNumber(c, sheet, date);
+-            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET claim_date = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                 ps.setDate(1, Date.valueOf(date));
+@@ -1165,7 +1159,8 @@ public final class ClaimController {
+                 throw new ConflictResponse("A deferred claim cannot be split");
+             }
+             LocalDate date = LocalDate.parse(current.date());
+-            PeriodController.refuseIfClosed(c, sheet, date);
++            // a split is judged by the original claim alone
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             // the new claim is the user's to open
+             if (!SettingsController.allowed(c, sheet, user, "open")) {
+                 throw new ForbiddenResponse("Your role may not open a claim, so it may not split one");
+@@ -1189,14 +1184,13 @@ public final class ClaimController {
+             Claim original = new Claim(id, current.personId(), rest.toPlainString(), current.date(), current.note(),
+                     current.status(), current.number(), current.settledDue(), current.openedBy(), false, null,
+                     current.corrects(), current.dueBy());
+-            String number = nextNumber(c, sheet, date);
+-            List<PersonGrades.GradeFrom> grades = PersonGrades.of(c, sheet, current.personId());
+-            String grade = PersonGrades.on(grades, date);
+-            LocalDate dueBy = date.plusDays(termsFor(c, sheet, current.personId(), grade, date));
++            LocalDate dueBy = dueByFor(c, sheet, current.personId(), date);
++            String number = nextNumber(c, sheet, dueBy);
++            boolean late = lateEntryOf(c, sheet, id);
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by,"
+-                            + " due_by, split_from) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
++                            + " due_by, split_from, late_entry) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, current.personId());
+@@ -1207,6 +1201,8 @@ public final class ClaimController {
+                 ps.setString(7, user);
+                 ps.setDate(8, Date.valueOf(dueBy));
+                 ps.setString(9, current.number());
++                // judged by the original claim alone: the part is a late entry when the original is
++                ps.setBoolean(10, late);
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+@@ -1224,11 +1220,11 @@ public final class ClaimController {
+             Audit.change("CLAIM_SPLIT", sheet, user, fields.toArray(String[]::new));
+             audit(Action.OPEN.event, sheet, user, person, created);
+             Rollup.audit(c, sheet, user, before);
+-            log(c, sheet, user, created, due(c, sheet, grades, created));
++            log(c, sheet, user, created, due(c, sheet, PersonGrades.of(c, sheet, current.personId()), created));
+             ctx.json(new SplitResult(
+                     original.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id))
+                             .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)),
+-                    created.withLog(logOf(c, sheet, newId)).withDeferral(null, today).withSplitFrom(current.number())));
++                    created.withLog(logOf(c, sheet, newId)).withDeferral(null, today).withSplitFrom(current.number()).withLateEntry(late)));
+         });
+     }
+ 
+@@ -1266,7 +1262,7 @@ public final class ClaimController {
+             if (current.status().equals("SETTLED") || current.status().equals("VOID")) {
+                 throw new ConflictResponse("A " + current.status() + " claim takes no more proofs");
+             }
+-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
++            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                 ps.setLong(1, id);
+@@ -1342,10 +1338,10 @@ public final class ClaimController {
+      * at the same moment are numbered one after the other; a rolled-back open gives its number
+      * back, so there are no gaps.
+      */
+-    private static String nextNumber(Connection c, String sheet, LocalDate claimDate) throws SQLException {
++    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
+-            String prefix = PeriodController.periodName(c, sheet, claimDate);
++            String prefix = PeriodController.periodName(c, sheet, dueBy);
+             if (prefix == null) {
+                 prefix = "X";
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 4ca7e3d5..756d52a5 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -24,8 +24,8 @@ import java.util.Map;
+ /**
+  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to date,
+  * inclusive, with no two periods overlapping. A claim belongs to the period whose dates contain its
+- * date, or to none; the screen works that out, and each open period's due-total, from these dates.
+- * A closed period keeps the due-total it had when it was closed, and no claim dated in it can be
++ * due-by (as fixed when it was added), or to none; the screen works that out, and each open period's due-total, from these dates.
++ * A closed period keeps the due-total it had when it was closed, and no claim due by a day in it can be
+  * added, edited, opened, settled or voided (refused with 423 Locked). A steward can reopen a closed
+  * period, which makes its due-total live again. Closing also fixes each person's due-total for the
+  * period (a person added later has none: 0.00), and the period's fixed due-total is their sum.
+@@ -380,7 +380,7 @@ public final class PeriodController {
+ 
+     /**
+      * Each person's due-total for a period as the screen shows it, by person id: the due shown now of
+-     * their claims dated in it that counted at the end of its last day.
++     * their claims due by a day in it that counted at the end of its last day.
+      */
+     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+@@ -395,7 +395,7 @@ public final class PeriodController {
+                 while (rs.next()) {
+                     BigDecimal total = BigDecimal.ZERO.setScale(2);
+                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
+-                        LocalDate date = LocalDate.parse(claim.date());
++                        LocalDate date = LocalDate.parse(claim.dueBy());
+                         if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()),
+                                 PersonController.retiredOn(retiredFrom.get(rs.getLong(1)), today))) {
+                             continue;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 618782cc..862961ac 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -147,10 +147,14 @@ public final class PersonController {
+             SheetController.ensure(c, sheet, user);
+             ClaimController.Valid claim = ClaimController.validate(
+                     new ClaimController.ClaimForm(body.amount(), null, ""), SettingsController.claimDefaultDate(c, sheet));
+-            PeriodController.refuseIfClosed(c, sheet, claim.date());
++            Long found = idByName(c, sheet, form.name());
++            // a person added here has grade A and no own terms
++            PeriodController.refuseIfClosed(c, sheet, found != null
++                    ? ClaimController.dueByFor(c, sheet, found, claim.date())
++                    : claim.date().plusDays(SettingsController.termsFor(c, sheet, "A", claim.date())));
+             // quick-add names no claim to correct, so a negative amount is refused
+             ClaimController.refuseBadCorrection(c, sheet, null, claim);
+-            Long id = idByName(c, sheet, form.name());
++            Long id = found;
+             String name;
+             if (id == null) {
+                 Person added = insert(c, sheet, user, form);
