@@ -162,14 +162,14 @@ public final class PoolController {
 
     /**
      * Adds each crew of the sheet as a pool (keyed by the crew's id negated, so never a stored pool's
-     * id): its lead and members at equal shares of 100.00, the remainder on the lead.
+     * id): its lead (when still on the sheet) and members at equal shares of 100.00, the remainder on the first.
      */
     @SuppressWarnings("unchecked")
     private static void crewPools(Connection c, String sheet, Set<Long> held, Map<Long, Map<String, Object>> pools,
             Map<Long, BigDecimal> totals) throws SQLException {
         Map<Long, Map<String, Object>> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT k.id, k.name, p.id, p.name, p.retired_from FROM crew k JOIN person p ON p.id = k.lead_id AND p.sheet_id = k.sheet_id "
+                "SELECT k.id, k.name, p.id, p.name, p.retired_from FROM crew k LEFT JOIN person p ON p.id = k.lead_id AND p.sheet_id = k.sheet_id "
                         + "WHERE k.sheet_id = ? ORDER BY k.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -178,7 +178,10 @@ public final class PoolController {
                     m.put("name", rs.getString(2));
                     m.put("crew", true);
                     List<Map<String, Object>> members = new ArrayList<>();
-                    members.add(crewMember(rs.getLong(3), rs.getString(4), rs.getDate(5) != null, held));
+                    // A crew whose lead has left the sheet (or has none) is a pool of its members alone.
+                    if (rs.getObject(3) != null) {
+                        members.add(crewMember(rs.getLong(3), rs.getString(4), rs.getDate(5) != null, held));
+                    }
                     m.put("members", members);
                     crews.put(rs.getLong(1), m);
                 }

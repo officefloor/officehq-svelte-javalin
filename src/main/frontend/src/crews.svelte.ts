@@ -8,8 +8,9 @@ import { loadPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
 
-/** A crew: its name, its lead (a person of the sheet) and its members, other people of the sheet. */
-export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
+/** A crew: its name, its lead (a person of the sheet; none, with a blank `lead`, once the lead has
+ *  left the sheet) and its members, other people of the sheet. */
+export type Crew = { name: string; leadId: number | null; lead: string; members: CrewMember[] };
 
 export const crews = $state({ sheet: '', list: [] as Crew[] });
 
@@ -53,7 +54,7 @@ export function crewDueTotal(crew: Crew): string {
 /** A crew's due-total (see crewDueTotal) in cents. */
 export function crewDueCents(crew: Crew): bigint {
   let cents = 0n;
-  for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+  for (const id of [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]) {
     const p = people.list.find((x) => x.id === id);
     if (!p) continue;
     cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;

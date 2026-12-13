@@ -3,7 +3,13 @@
   import { session } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
-  import { rateOf, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
+  import { rateOf, rateOn, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
+
+  /** The months (yyyy-mm) of the sheet's today's calendar year. */
+  const months = $derived.by(() => {
+    const year = session.today.slice(0, 4);
+    return year ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`) : [];
+  });
 
   let grade = $state<Grade>('A');
   let pct = $state('');
@@ -168,4 +174,19 @@
       <span>Grade {g}: <strong data-testid="rate-current-{g}">{fig(rateOf(g) ?? NA)}</strong></span>{' '}
     {/each}
   </p>
+
+  <table data-testid="rate-calendar">
+    <caption>Rate on the first day of each month of {session.today.slice(0, 4)}</caption>
+    <thead><tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr></thead>
+    <tbody>
+      {#each GRADES as g (g)}
+        <tr>
+          <th>{g}</th>
+          {#each months as m (m)}
+            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? NA)}</td>
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 </section>

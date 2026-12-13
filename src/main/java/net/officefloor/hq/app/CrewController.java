@@ -32,15 +32,17 @@ public final class CrewController {
         Map<Long, Map<String, Object>> crews = new LinkedHashMap<>();
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT k.id, k.name, k.lead_id, p.name FROM crew k JOIN person p ON p.id = k.lead_id AND p.sheet_id = k.sheet_id "
+                    "SELECT k.id, k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id AND p.sheet_id = k.sheet_id "
                             + "WHERE k.sheet_id = ? ORDER BY k.id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         Map<String, Object> m = new LinkedHashMap<>();
                         m.put("name", rs.getString(2));
-                        m.put("leadId", rs.getLong(3));
-                        m.put("lead", rs.getString(4));
+                        // A crew whose lead left the sheet has none: no lead id, and a blank lead.
+                        boolean led = rs.getString(4) != null;
+                        m.put("leadId", led ? rs.getLong(3) : null);
+                        m.put("lead", led ? rs.getString(4) : "");
                         m.put("members", new ArrayList<Map<String, Object>>());
                         crews.put(rs.getLong(1), m);
                     }

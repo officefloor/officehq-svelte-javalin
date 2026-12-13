@@ -1954,8 +1954,8 @@ public final class PersonController {
                         "DELETE FROM claim WHERE person_id = ?",
                         "DELETE FROM pool_member WHERE person_id = ?",
                         "DELETE FROM crew_member WHERE person_id = ?",
-                        "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)",
-                        "DELETE FROM crew WHERE lead_id = ?",
+                        // A crew they lead stays, without a lead.
+                        "UPDATE crew SET lead_id = NULL WHERE lead_id = ?",
                         "DELETE FROM period_person_total WHERE person_id = ?",
                         "DELETE FROM statement WHERE person_id = ?",
                         "DELETE FROM person WHERE id = ?")) {

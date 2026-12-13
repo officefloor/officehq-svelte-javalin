@@ -204,12 +204,13 @@ public final class CloneController {
             List<long[]> crews = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    crews.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                    // A crew without a lead is kept as -1, cloned without one.
+                    crews.add(new long[] {rs.getLong(1), rs.getObject(2) == null ? -1 : rs.getLong(2)});
                 }
             }
             for (long[] crew : crews) {
-                Long lead = personIds.get(crew[1]);
-                if (lead == null) {
+                Long lead = crew[1] == -1 ? null : personIds.get(crew[1]);
+                if (lead == null && crew[1] != -1) {
                     continue;
                 }
                 long newCrew = insert(c, "INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, " + lead + " FROM crew WHERE id = ?", to, crew[0]);
