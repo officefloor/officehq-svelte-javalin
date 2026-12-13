@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "12c1b5d230d2987153ad191c9575d93a455a3e75",
+  "reset_sha": "",
+  "preagent_sha": "3ded087a113a8ec13e3de8e73e78e343b567a8be",
+  "prev_sha": "3ded087a113a8ec13e3de8e73e78e343b567a8be",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9300620000000003,
+    "input_tokens": 56,
+    "output_tokens": 10647,
+    "cache_read_tokens": 1199530,
+    "cache_creation_tokens": 59624,
+    "num_turns": 27,
+    "duration_ms": 390756,
+    "duration_api_ms": 133280,
+    "model": "claude-opus-5-5",
+    "session_id": "e51e9b8c-720c-4783-9bfc-2f539032753b",
+    "stop_reason": "success",
+    "result_text": "Each row now has Up and Down buttons that swap the person with the one above or below, and the list, rollup lines and bulk actions all follow those positions. All 4 tests pass with `bin/e2e`.\n\n**Stored data and server**\n- **New column:** `V70__person_position.sql` adds a position to each person. People already on a sheet keep the order they were added in.\n- **New people:** they get the next position, so they go to the end. A person transferred to another sheet goes to the end of that sheet's list.\n- **Move:** a new `POST /api/sheets/{id}/people/{personId}/move` endpoint swaps two neighbours and writes `PERSON_MOVED name=<name> position=<n>`. Moving the top row up or the bottom row down is refused with an error, and nothing is stored or written to the audit file.\n- **Order:** the people list, the rollup audit lines, the period due totals and the bulk-action order now sort by position. This is why bulk open numbers the claims 1, 2, 3 in the new list order.\n\n**Front end**\n- Each row has `person-move-up` and `person-move-down` buttons, and a refused move shows the row's `person-error`.\n- A row's error now also clears when you tick that row's checkbox or save one of its claims. Without this, the error from a refused move stayed on screen, and the next bulk grade in scenario 2 was read as a refusal.\n\nWhen \"show retired\" is off, retired people are hidden but still hold their places. So a move can swap someone with a hidden retired neighbour, and the row won't seem to change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9300620000000003,
+        "num_turns": 27,
+        "duration_ms": 390756,
+        "duration_api_ms": 133280,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
