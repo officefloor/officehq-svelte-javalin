@@ -1,0 +1,64 @@
+{
+  "checkpoint": 35,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp35_numbering-per-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a setting, period numbering from (a date; blank means off; SETTING_CHANGED\nkey=period-numbering-from value=<date>). While the setting is a date and the sheet's today is on\nor after it, a claim opened receives a number within its period: <period name>-<n>, counting from 1\nin each period, and a claim in no period is numbered X-<n> in its own sequence. Claims opened\nbefore that keep their sheet-wide numbers, and the sheet-wide sequence continues if the setting\nis cleared.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a setting, period numbering from (a date; blank means off; SETTING_CHANGED\nkey=period-numbering-from value=<date>). While the setting is a date and the sheet's today is on\nor after it, a claim opened receives a number within its period: <period name>-<n>, counting from 1\nin each period, and a claim in no period is numbered X-<n> in its own sequence. Claims opened\nbefore that keep their sheet-wide numbers, and the sheet-wide sequence continues if the setting\nis cleared.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f75e958eda944c7fbad7be6b50b2ecd00395e867",
+  "reset_sha": "",
+  "preagent_sha": "9f29e0515d3a3d875cd7d2a3adc940a3930c2e89",
+  "prev_sha": "9f29e0515d3a3d875cd7d2a3adc940a3930c2e89",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8414472000000002,
+    "input_tokens": 30,
+    "output_tokens": 10298,
+    "cache_read_tokens": 675796,
+    "cache_creation_tokens": 62526,
+    "num_turns": 16,
+    "duration_ms": 155379,
+    "duration_api_ms": 102327,
+    "model": "claude-opus-5-5",
+    "session_id": "c3377aa2-415e-4ce2-bbb2-db6d5c20268d",
+    "stop_reason": "success",
+    "result_text": "I added the period numbering setting, and all 4 acceptance tests pass under `bin/e2e`.\n\n**How it behaves**\n- The settings form has a new **Period numbering from** field (`setting-period-numbering-from`), with the value in force shown in `setting-period-numbering-from-current`. A blank means off. Each save writes `SETTING_CHANGED \u2026 key=period-numbering-from value=<date or blank>` to the audit file.\n- When a claim is opened, if the setting is a date and the sheet's today is on or after it, the claim gets the next number for its period, like `P2-1`. A claim in no period gets `X-<n>` from a separate sequence. Otherwise it gets the next sheet-wide number. That sequence carries on where it left off, so already-numbered claims keep their numbers and clearing the setting continues it.\n\n**What changed**\n- **Stored data** (`V26__period_numbering.sql`):\n  - The sheet has a new `period_numbering_from` column.\n  - A new `period_number` table holds one counter per sheet and prefix (a period's name, or `X`).\n  - `claim.number` and `claim.corrects` are now text, because a number can be `P2-1`. The unique index on number per sheet was rebuilt.\n- **Server:**\n  - `SettingsController` reads, checks and saves the new setting.\n  - `ClaimController.nextNumber` chooses between the period sequence and the sheet-wide one, and claim numbers are now strings.\n  - `PeriodController.periodName` finds which period a date falls in.\n- **Front end:** the new field is in `Settings.svelte`. In `Claims.svelte`, `number` and `corrects` are now strings, and the \"Corrects\" field accepts a number like `P2-1`.\n\n**Things to know**\n- Counters are kept by the number's prefix, so a period actually named `X` shares the no-period sequence. I did it this way so two claims on a sheet can never get the same number.\n- Periods' numbering keys off the period's name as it is now. A period can't be renamed today; if renaming is added later, its claims would start a new sequence under the new name.\n- A correction made after this change has to name the claim by its full number, e.g. `P2-1`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8414472000000002,
+        "num_turns": 16,
+        "duration_ms": 155379,
+        "duration_api_ms": 102327,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp35.agent.jsonl",
+  "agent_diff_file": "cp35.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
