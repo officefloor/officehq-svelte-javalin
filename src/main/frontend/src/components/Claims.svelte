@@ -34,6 +34,8 @@
     ref?: string | null;
     /** The claim's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
     tags?: string[];
+    /** The reason the claim was voided with, from the sheet's list; null (or absent) when none was given. */
+    voidReason?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -181,6 +183,7 @@
     onselect,
     people,
     onreassigned,
+    voidReasons,
   }: {
     sheet: string;
     personId: number;
@@ -207,7 +210,12 @@
     people: { id: number; name: string }[];
     /** A claim moved to another person: it now belongs to `claim.personId`. */
     onreassigned: (claim: Claim) => void;
+    /** The sheet's void reasons: while there are any, a void needs one chosen from them. */
+    voidReasons: string[];
   } = $props();
+
+  /** The void reason chosen for each claim, by claim id. */
+  let voidChoices = $state<Record<number, string>>({});
 
   /** The person chosen to move each claim to, by claim id. */
   let reassignTo = $state<Record<number, string>>({});
@@ -280,16 +288,25 @@
       rowErrors[claim.id] = 'Give a reason to reject the claim.';
       return;
     }
+    const voidReason = voidChoices[claim.id] ?? '';
+    if (action === 'void' && voidReasons.length > 0 && !voidReasons.includes(voidReason)) {
+      rowErrors[claim.id] = 'Choose a reason from the list to void the claim.';
+      return;
+    }
     changing = claim.id;
     try {
-      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : {}));
+      const body = action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason } : {};
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, body));
       if (action === 'reject') delete rejectReasons[claim.id];
+      if (action === 'void') delete voidChoices[claim.id];
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
           : err instanceof HttpError && err.status === 400 && action === 'reject'
           ? 'Give a reason to reject the claim.'
+          : err instanceof HttpError && err.status === 400 && action === 'void'
+          ? 'Choose a reason from the list to void the claim.'
           : err instanceof HttpError && err.status === 423
           ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
@@ -731,6 +748,14 @@
         value={rejectReasons[claim.id] ?? ''}
         oninput={(e) => { rejectReasons[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-reject" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'reject')}>Reject</button>
+      {#if voidReasons.length > 0}
+        <select data-testid="claim-void-reason" aria-label="Reason to void"
+          value={voidChoices[claim.id] ?? ''}
+          onchange={(e) => { voidChoices[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }}>
+          <option value="">Void reason…</option>
+          {#each voidReasons as r (r)}<option value={r}>{r}</option>{/each}
+        </select>
+      {/if}
       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
       <select data-testid="claim-reassign-to" aria-label="Move to"
         value={reassignTo[claim.id] ?? ''}

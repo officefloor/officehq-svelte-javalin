@@ -5,6 +5,7 @@
     grades,
     periods,
     statuses,
+    voids,
   }: {
     /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
     grades: { grade: string; count: number; active: number; dueTotal: number }[];
@@ -12,6 +13,8 @@
     periods: { name: string; dueTotal: number }[];
     /** Per status: the count of claims with it. */
     statuses: { status: string; count: number }[];
+    /** Per void reason on the sheet's list: the count of VOID claims voided with it. */
+    voids: { reason: string; count: number }[];
   } = $props();
 </script>
 
@@ -52,4 +55,17 @@
       {/each}
     </tbody>
   </table>
+  {#if voids.length > 0}
+    <table>
+      <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+      <tbody>
+        {#each voids as v (v.reason)}
+          <tr>
+            <td>{v.reason}</td>
+            <td data-testid="summary-void-{v.reason}-count">{v.count}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>

@@ -5,6 +5,7 @@
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
+  import VoidReasons from './VoidReasons.svelte';
   import Header from './Header.svelte';
   import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
   import { session } from '../session.svelte';
@@ -317,6 +318,17 @@
     STATUSES.map((status) => ({
       status,
       count: people.reduce((sum, p) => sum + p.claims.filter((c) => c.status === status).length, 0),
+    })),
+  );
+
+  /** The sheet's void reasons, in the order they were added. */
+  let voidReasons = $state<string[]>([]);
+
+  /** Per void reason on the list: how many VOID claims were voided with it. */
+  const voidSummary = $derived(
+    voidReasons.map((reason) => ({
+      reason,
+      count: people.reduce((sum, p) => sum + p.claims.filter((c) => c.status === 'VOID' && c.voidReason === reason).length, 0),
     })),
   );
 
@@ -872,7 +884,8 @@
     </ul>
   {/if}
 
-  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} />
+  <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
+  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
@@ -985,7 +998,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} />
         </li>
       {/each}
     </ul>
