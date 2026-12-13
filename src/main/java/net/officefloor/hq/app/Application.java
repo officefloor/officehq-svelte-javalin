@@ -56,6 +56,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/clone", SheetClone::cloneSheet);
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
+            config.routes.get("/api/sheets/{id}/search", SheetController::search);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);

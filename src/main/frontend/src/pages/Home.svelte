@@ -3,6 +3,7 @@
   import { getJson, postJson, HttpError } from '../api/http';
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -230,6 +231,9 @@
       {/key}
       {#key session.sheet}
         <AuditViewer sheet={session.sheet} />
+      {/key}
+      {#key session.sheet}
+        <TreeSearch sheet={session.sheet} />
       {/key}
     </section>
   {:else}
