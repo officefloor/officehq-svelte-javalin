@@ -1222,7 +1222,8 @@ public final class ClaimController {
     /**
      * The due figure a claim has now (as the screen shows it): the figure fixed when it was settled,
      * else the figure its statement bound it to, else its amount at the rate of the grade in force on its
-     * date, at that grade's rate in force on it, raised to the sheet's floor. Null when that is n/a.
+     * date, at that grade's rate in force on it (no floor: that is applied last, in {@link #due}). Null
+     * when that is n/a.
      */
     static BigDecimal figure(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
             throws SQLException {
@@ -1239,15 +1240,14 @@ public final class ClaimController {
         if (rate == null) {
             return null;
         }
-        BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
+        return new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
                 rounding(c, sheet, claim));
-        // a correction's due is its amount at the rate, with no floor
-        return claim.correction() ? due : due.max(SettingsController.floor(c, sheet, date));
     }
 
     /**
-     * The due a claim shows now: its {@link #figure} plus its late charge (a settled claim's frozen
-     * due already holds it). Null when the figure is n/a.
+     * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
+     * plus its late charge (a settled claim's frozen due stands as it is; a correction has no floor and
+     * no charge). Null when the figure is n/a.
      */
     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
             throws SQLException {
@@ -1255,7 +1255,11 @@ public final class ClaimController {
         if (figure == null || claim.settledDue() != null) {
             return figure;
         }
-        return figure.add(lateCharge(c, sheet, claim, figure));
+        if (claim.correction()) {
+            return figure;
+        }
+        return figure.add(lateCharge(c, sheet, claim, figure))
+                .max(SettingsController.floor(c, sheet, LocalDate.parse(claim.date())));
     }
 
     /**

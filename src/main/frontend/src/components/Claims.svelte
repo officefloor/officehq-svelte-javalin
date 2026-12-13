@@ -71,17 +71,16 @@
   }
 
   /**
-   * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
-   * to (unless it is PENDING: a pending claim keeps its live figure), else its amount at the rate in force on its date raised to the sheet's floor (null with no
-   * rate). A correction is not raised to the floor.
+   * A claim's figure in cents: the figure fixed at settling, else the figure its statement bound it
+   * to (unless it is PENDING: a pending claim keeps its live figure), else its amount at the rate in
+   * force on its date (null with no rate). The floor is not applied here: it is applied last, to the
+   * figure plus its late charge ({@link claimDueNowCents}).
    */
-  export function claimDueCents(claim: Claim, rate: string | null, floor: string, rounding: Rounding): number | null {
+  export function claimDueCents(claim: Claim, rate: string | null, rounding: Rounding): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
     if (claim.stated && claim.status !== 'PENDING') return claim.statedDue === null ? null : cents(claim.statedDue);
     if (rate === null) return null;
-    const due = dueCents(cents(claim.amount), rate, rounding);
-    // a correction's due has no floor
-    return claim.corrects !== null ? due : Math.max(due, cents(floor));
+    return dueCents(cents(claim.amount), rate, rounding);
   }
 
   /** What an overdue claim's late charge follows: the sheet's today and the late percent in force on a date. */
@@ -127,14 +126,17 @@
   }
 
   /**
-   * The due a claim shows now, in cents: its figure ({@link claimDueCents}) plus its late charge; a
-   * settled claim's fixed due already holds the charge. Null when the figure is n/a.
+   * The due a claim shows now, in cents: the greater of the floor in force on its date and its figure
+   * ({@link claimDueCents}) plus its late charge. A settled claim's fixed due stands as it is; a
+   * correction has no floor and no charge. Null when the figure is n/a.
    */
   export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
       rounding: Rounding): number | null {
-    const figure = claimDueCents(claim, rate, floor, rounding);
+    const figure = claimDueCents(claim, rate, rounding);
     if (figure === null || claim.settledDue !== null) return figure;
-    return figure + lateChargeCents(claim, figure, late, rounding);
+    // a correction's due has no floor and no late charge
+    if (claim.corrects !== null) return figure;
+    return Math.max(cents(floor), figure + lateChargeCents(claim, figure, late, rounding));
   }
 </script>
 
