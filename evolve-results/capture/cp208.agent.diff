@@ -1,0 +1,148 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7d4d185..d6ce861 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -960,11 +960,9 @@ public final class ClaimController {
+         // Opening records who opened it (also one going to REVIEW); it is kept from then on, also when
+         // the claim is voided or reviewed.
+         String newOpenedBy = "OPEN".equals(t.to()) && !"review".equals(action) ? user : openedBy;
+-        // The number the audit line carries: the one given on opening, or the one the claim had.
+-        String auditNumber = ("open".equals(action) && !toReview) || "review".equals(action)
+-                ? nextNumber(c, sheet, dueBy) : number;
+-        // A voided claim keeps its number (it is never reused).
+-        String newNumber = auditNumber;
++        // The number the audit line carries: the one the claim had (a claim already numbered keeps it);
++        // an unnumbered claim is given the next number of its sequence when it is settled or approved.
++        String auditNumber = number;
+         // Settling fixes the due at the figure it has now (the one a statement bound it to, if any,
+         // a PENDING claim's included); none when that figure is n/a.
+         boolean settling = "SETTLED".equals(to);
+@@ -994,6 +992,12 @@ public final class ClaimController {
+                 }
+             }
+         }
++        // A claim receives its number when it is settled or approved (not when it goes to PENDING);
++        // a voided claim keeps its number (it is never reused).
++        if (settling && auditNumber == null) {
++            auditNumber = nextNumber(c, sheet, dueBy);
++        }
++        String newNumber = auditNumber;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ?, "
+                         + "void_reason = CASE WHEN ? THEN ? ELSE void_reason END "
+@@ -1036,9 +1040,13 @@ public final class ClaimController {
+             }
+             Audit.change(event, sheet, user, fields.toArray(new String[0]));
+         } else if ("reject".equals(action)) {
+-            Audit.change(event, sheet, user, "person=" + personName,
+-                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+-                    "reason=" + reason);
++            List<String> fields = new ArrayList<>(List.of("person=" + personName,
++                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
++            if (auditNumber != null) {
++                fields.add("number=" + auditNumber);
++            }
++            fields.add("reason=" + reason);
++            Audit.change(event, sheet, user, fields.toArray(new String[0]));
+         } else if ("review".equals(action)) {
+             audit("CLAIM_REVIEWED", sheet, user, personName, f);
+             audit(event, sheet, user, personName, f, auditNumber);
+@@ -1153,9 +1161,8 @@ public final class ClaimController {
+                 throw new ConflictResponse("The claim was changed by someone else");
+             }
+         }
+-        Audit.change("CLAIM_DEFERRED", sheet, user, "person=" + personName,
+-                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + number,
+-                "until=" + until);
++        Audit.change("CLAIM_DEFERRED", sheet, user, withNumber(number, List.of("person=" + personName,
++                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date), "until=" + until));
+         Rollup.audit(c, sheet, user, before);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
+@@ -1175,8 +1182,8 @@ public final class ClaimController {
+      * A steward re-dates an OPEN or PENDING claim inside the caller's transaction. Refuses a claim in a
+      * closed period, a new date inside one or after its person's retirement, and anyone but a steward.
+      * The due-by and any figure a statement bound stay as they were; the claim's period follows the new
+-     * date, and while period numbering is on a claim whose period changes takes the next number of its
+-     * new period's sequence (its old number is never used again). Writes CLAIM_REDATED and the rollup.
++     * date. An OPEN or PENDING claim has no number yet: it takes one, by the date that places it then,
++     * when it is settled or approved. Writes CLAIM_REDATED and the rollup.
+      */
+     private static Map<String, Object> redate(Connection c, String sheet, String user, long claimId, LocalDate newDate)
+             throws SQLException {
+@@ -1227,9 +1234,8 @@ public final class ClaimController {
+                 throw new ConflictResponse("The claim was changed by someone else");
+             }
+         }
+-        Audit.change("CLAIM_REDATED", sheet, user, "person=" + personName,
+-                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + newDate, "number=" + newNumber,
+-                "old=" + oldDate, "new=" + newDate);
++        Audit.change("CLAIM_REDATED", sheet, user, withNumber(newNumber, List.of("person=" + personName,
++                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + newDate), "old=" + oldDate, "new=" + newDate));
+         Rollup.audit(c, sheet, user, before);
+         return read(c, sheet, claimId);
+     }
+@@ -2133,7 +2139,7 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/split {amount} — splits an OPEN claim (not deferred, not
+      * in a closed period) by a user whose role may open a claim: the claim keeps the rest of its amount
+      * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount (more
+-     * than 0.00 and less than the claim's), the same date and note, the next number, opened by the
++     * than 0.00 and less than the claim's), the same date and note, no number (it is given one when settled), opened by the
+      * user, its due-by fixed now from the terms in force on the sheet's today and split from the original's
+      * number, lists as the person's newest claim. Writes CLAIM_SPLIT, CLAIM_OPENED and the rollup.
+      * Answers both claims ({@code original}, {@code split}).
+@@ -2336,7 +2342,8 @@ public final class ClaimController {
+             }
+             int terms = PersonController.claimTerms(c, sheet, personId);
+             LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
+-            String newNumber = nextNumber(c, sheet, dueBy);
++            // The part split off is OPEN: it has no number until it is settled.
++            String newNumber = null;
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, status, number, "
+@@ -2363,8 +2370,13 @@ public final class ClaimController {
+                     newId = keys.getLong(1);
+                 }
+             }
+-            Audit.change("CLAIM_SPLIT", sheet, user, "person=" + personName,
+-                    "amount=" + rest.toPlainString(), "date=" + f.date, "number=" + number, "into=" + newNumber);
++            List<String> splitFields = new ArrayList<>(List.of("person=" + personName,
++                    "amount=" + rest.toPlainString(), "date=" + f.date));
++            if (number != null) {
++                splitFields.add("number=" + number);
++            }
++            splitFields.add("into=" + (newNumber == null ? "" : newNumber));
++            Audit.change("CLAIM_SPLIT", sheet, user, splitFields.toArray(new String[0]));
+             audit("CLAIM_OPENED", sheet, user, personName, new Fields(part, f.date, f.note, f.corrects), newNumber);
+             log(c, sheet, newId, "OPEN", user);
+             Rollup.audit(c, sheet, user, before);
+@@ -2544,7 +2556,7 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * Takes the next number for a claim being opened whose due-by is {@code date}. While the sheet's period
++     * Takes the next number for a claim being settled or approved whose due-by is {@code date}. While the sheet's period
+      * numbering is on (a from-date on or before the sheet's today) it is the next in the claim's
+      * period, {@code <period name>-<n>}, or {@code X-<n>} for a claim in no period; otherwise the next
+      * in the fiscal year of its due-by across the sheet's tree, {@code FY<yyyy>-<n>}. The updates lock their rows until the transaction ends, so claims opened at the
+@@ -2879,6 +2891,19 @@ public final class ClaimController {
+         audit(event, sheet, user, person, f, null);
+     }
+ 
++    /**
++     * An audit line's fields: {@code head}, then {@code number=<number>} when the claim has one (an
++     * unsettled claim has none), then {@code tail}.
++     */
++    private static String[] withNumber(String number, List<String> head, String... tail) {
++        List<String> fields = new ArrayList<>(head);
++        if (number != null) {
++            fields.add("number=" + number);
++        }
++        fields.addAll(List.of(tail));
++        return fields.toArray(new String[0]);
++    }
++
+     /** A claim's audit line; one about a claim with a number ends with it. */
+     private static void audit(String event, String sheet, String user, String person, Fields f, String number) {
+         if (number == null) {
