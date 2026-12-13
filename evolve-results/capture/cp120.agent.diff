@@ -1,0 +1,152 @@
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 8897b58..96cfd7d 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -6,7 +6,7 @@ import { hundredths, showHundredths } from './rates.svelte';
+ 
+ /** A pool member: a person of the sheet (`personId`) or another pool (`pool`, its name), and their
+  *  share percent (two decimals). A retired member (a person with a retirement date set, whatever the
+- *  date) counts 0.00 toward the pool's total. `cut` is their two-decimal cut of the pool's pot, as the
++ *  date) counts 0.00 toward the pool's total; a held member still counts their share. `cut` is their two-decimal cut of the pool's pot, as the
+  *  store works it out; null in an unbalanced pool or when the pool has no pot. A pool that is a
+  *  member of none shares out the sheet's pot; one that is a member of another shares out its cut there. */
+ export type PoolMember = {
+@@ -15,6 +15,8 @@ export type PoolMember = {
+   name: string;
+   share: string;
+   retired: boolean;
++  /** A person with a hold in force on the sheet's today: no cut, their share spread over the others. */
++  held: boolean;
+   cut: string | null;
+ };
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index e62d1da..5c88d3b 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -24,8 +24,11 @@ import java.util.regex.Pattern;
+  * in a pool and may be in several. A pool's total share counts a retired member's share (a member with
+  * a retirement date set, whatever the date) as 0.00; the pool is balanced when the total is exactly 100.00.
+  * While the sheet has a pot, each member of a balanced pool has a cut: the pot times their share over
+- * 100, rounded half to even to two decimals (a retired member's 0.00); the pot less the cuts added up
+- * goes to the member with the largest share (the earliest added on a tie), so the cuts total the pot.
++ * the shares of the members with a cut added up, rounded half to even to two decimals; a retired member,
++ * and a person with a hold in force on the sheet's today, has no cut (0.00) — their share is spread over
++ * the others in proportion to their shares. The pot less the cuts added up goes to the member with a cut
++ * with the largest share (the earliest added on a tie), so the cuts total the pot (all 0.00 when no member
++ * has a cut). A hold changes neither the pool's total share nor whether it is balanced.
+  * A member may also be another pool, with a share like a person's: a pool is a member of at most one
+  * pool, never contains itself through any chain, and a chain of pools is at most three deep. A pool that
+  * is a member of another has no pot of its own: its pot is its cut in the pool above.
+@@ -43,7 +46,7 @@ public final class PoolController {
+ 
+     /**
+      * GET /api/sheets/{id}/pools — the sheet's pools in the order they were added, each with its
+-     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, retired, cut}]}].
++     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, retired, held, cut}]}].
+      * A member is a person (personId set, pool null) or another pool (pool its name, personId null,
+      * never retired). A pool that is a member of none shares out the sheet's pot; a pool that is a
+      * member of another shares out its cut there. A member's cut is null in an unbalanced pool or when
+@@ -56,8 +59,10 @@ public final class PoolController {
+         // A member pool's id to its member entry in the pool above.
+         Map<Long, Map<String, Object>> asMember = new LinkedHashMap<>();
+         BigDecimal pot;
++        Set<Long> held;
+         try (Connection c = Database.dataSource().getConnection()) {
+             pot = SettingsController.pot(c, sheet);
++            held = heldOn(c, sheet, SheetController.today(c, sheet));
+             try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -95,6 +100,7 @@ public final class PoolController {
+                             m.put("personId", null);
+                             m.put("pool", mp.get("name"));
+                             m.put("name", mp.get("name"));
++                            m.put("held", false);
+                             asMember.put(memberPool, m);
+                         } else {
+                             if (rs.getString(3) == null) {
+@@ -104,6 +110,7 @@ public final class PoolController {
+                             m.put("personId", rs.getLong(2));
+                             m.put("pool", null);
+                             m.put("name", rs.getString(3));
++                            m.put("held", !retired && held.contains(rs.getLong(2)));
+                         }
+                         m.put("share", share.toPlainString());
+                         m.put("retired", retired);
+@@ -151,9 +158,11 @@ public final class PoolController {
+     }
+ 
+     /**
+-     * Puts each member's cut of the pot (null: none) on them: the pot times their share over 100,
+-     * rounded half to even to two decimals, 0.00 for a retired member; the remainder goes to the
+-     * member with the largest share, the earliest added on a tie.
++     * Puts each member's cut of the pot (null: none) on them. A retired member, and a person with a
++     * hold in force on the sheet's today, has 0.00; each other member has the pot times their share
++     * over the shares of the members with a cut added up, rounded half to even to two decimals; the
++     * remainder goes to the member with a cut with the largest share, the earliest added on a tie.
++     * When no member has a cut, each has 0.00.
+      */
+     private static void cuts(List<Map<String, Object>> members, BigDecimal pot) {
+         if (pot == null) {
+@@ -162,6 +171,12 @@ public final class PoolController {
+             }
+             return;
+         }
++        BigDecimal base = BigDecimal.ZERO.setScale(2);
++        for (Map<String, Object> m : members) {
++            if (hasCut(m)) {
++                base = base.add(new BigDecimal((String) m.get("share")));
++            }
++        }
+         List<BigDecimal> cuts = new ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         int largest = -1;
+@@ -169,11 +184,12 @@ public final class PoolController {
+         for (int i = 0; i < members.size(); i++) {
+             Map<String, Object> m = members.get(i);
+             BigDecimal share = new BigDecimal((String) m.get("share"));
+-            BigDecimal cut = Boolean.TRUE.equals(m.get("retired")) ? BigDecimal.ZERO.setScale(2)
+-                    : pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
++            boolean cutFor = hasCut(m) && base.signum() > 0;
++            BigDecimal cut = cutFor ? pot.multiply(share).divide(base, 2, RoundingMode.HALF_EVEN)
++                    : BigDecimal.ZERO.setScale(2);
+             cuts.add(cut);
+             sum = sum.add(cut);
+-            if (!Boolean.TRUE.equals(m.get("retired")) && (largestShare == null || share.compareTo(largestShare) > 0)) {
++            if (cutFor && (largestShare == null || share.compareTo(largestShare) > 0)) {
+                 largest = i;
+                 largestShare = share;
+             }
+@@ -182,8 +198,30 @@ public final class PoolController {
+             cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+         }
+         for (int i = 0; i < members.size(); i++) {
+-            members.get(i).put("cut", cuts.get(i).toPlainString());
++            members.get(i).put("cut", cuts.get(i).setScale(2).toPlainString());
++        }
++    }
++
++    /** Whether the member has a cut: neither retired nor on hold on the sheet's today. */
++    private static boolean hasCut(Map<String, Object> m) {
++        return !Boolean.TRUE.equals(m.get("retired")) && !Boolean.TRUE.equals(m.get("held"));
++    }
++
++    /** The ids of the sheet's people with a hold in force on `today` (one whose dates include it). */
++    private static Set<Long> heldOn(Connection c, String sheet, java.time.LocalDate today) throws SQLException {
++        Set<Long> held = new HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM person_hold WHERE sheet_id = ? "
++                + "AND from_date <= ? AND (to_date IS NULL OR to_date >= ?)")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, java.sql.Date.valueOf(today));
++            ps.setDate(3, java.sql.Date.valueOf(today));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    held.add(rs.getLong(1));
++                }
++            }
+         }
++        return held;
+     }
+ 
+     /** POST /api/sheets/{id}/pools {name} — adds a pool; a blank or repeated name is refused. */
