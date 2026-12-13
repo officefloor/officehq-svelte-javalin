@@ -951,11 +951,11 @@ public final class ClaimController {
             if (!judgedElsewhere) {
                 refuseWithoutProof(c, sheet, claimId, grade, f.date, due);
             }
-            // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
-            // any); one above it goes to PENDING for a steward to approve.
+            // A clerk settles only a claim whose due is at or below the clerk limit in force for its
+            // person's grade (n/a is within any); one above it goes to PENDING for a steward to approve.
             if ("settle".equals(action) && due != null
                     && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingsController.clerkLimitOf(c, sheet, personId);
                 if (limit != null && due.compareTo(limit) > 0) {
                     to = "PENDING";
                     event = "CLAIM_PENDING";

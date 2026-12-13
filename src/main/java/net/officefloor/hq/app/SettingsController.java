@@ -43,7 +43,7 @@ public final class SettingsController {
 
     /**
      * GET /api/sheets/{id}/settings — the values in force on the sheet's today: {clerkLimit, floor,
-     * cap, terms, gradeTerms, latePct, proofThreshold, gradeProofThreshold, policyDate, periodNumberingFrom, roles: [{user, role}]}.
+     * cap, terms, gradeTerms, gradeClerkLimit, latePct, proofThreshold, gradeProofThreshold, policyDate, periodNumberingFrom, roles: [{user, role}]}.
      */
     public static void get(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -72,6 +72,11 @@ public final class SettingsController {
         Map<String, Object> m = new HashMap<>();
         BigDecimal limit = h.clerkLimit(today);
         m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
+        Map<String, String> gradeClerkLimit = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            gradeClerkLimit.put(grade, h.on("clerk-limit-" + grade, today));
+        }
+        m.put("gradeClerkLimit", gradeClerkLimit);
         m.put("floor", h.floor(today).setScale(2).toPlainString());
         BigDecimal cap = h.cap(today);
         m.put("cap", cap == null ? null : cap.setScale(2).toPlainString());
@@ -194,6 +199,10 @@ public final class SettingsController {
         List<DatedKey> keys = new ArrayList<>();
         keys.add(new DatedKey("clerkLimit", "clerk-limit", LIMIT,
                 "The clerk limit must be 0.00 or more, with up to two decimals", true));
+        for (String grade : GRADES) {
+            keys.add(new DatedKey("clerk-limit-" + grade, "clerk-limit-" + grade, LIMIT,
+                    "The clerk limit of grade " + grade + " must be 0.00 or more, with up to two decimals", true));
+        }
         keys.add(new DatedKey("floor", "floor", LIMIT, "The floor must be 0.00 or more, with up to two decimals", true));
         keys.add(new DatedKey("cap", "cap", LIMIT, "The cap must be 0.00 or more, with up to two decimals", true));
         keys.add(new DatedKey("terms", "terms", DAYS, "The terms must be a whole number of days, 0 or more", false));
@@ -223,7 +232,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
+     * POST /api/sheets/{id}/settings {clerkLimit?, clerk-limit-A?, clerk-limit-B?, clerk-limit-C?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
      * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
@@ -820,6 +829,15 @@ public final class SettingsController {
             return v == null ? null : new BigDecimal(v);
         }
 
+        /**
+         * The clerk limit in force for a person of a grade on a date: the grade's own when one is in
+         * force then, else the sheet's; null when neither is.
+         */
+        BigDecimal clerkLimitOf(String grade, LocalDate date) {
+            String own = grade == null ? null : on("clerk-limit-" + grade.trim(), date);
+            return own != null ? new BigDecimal(own) : clerkLimit(date);
+        }
+
         /** The proof threshold in force on a date, or null when there is none. */
         BigDecimal proofThreshold(LocalDate date) {
             String v = on("proof-threshold", date);
@@ -962,6 +980,15 @@ public final class SettingsController {
         String set = permissions(c, sheet).getOrDefault(action, "");
         Set<String> roles = set.isEmpty() ? standing(action) : Set.of(set.split(","));
         return roles.contains(roleOf(c, sheet, user));
+    }
+
+    /**
+     * The clerk limit in force for a person's claim on the sheet's today: their grade's (on that day)
+     * when one is set, else the sheet's; null when there is none.
+     */
+    static BigDecimal clerkLimitOf(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        return history(c, sheet).clerkLimitOf(PersonController.gradeOn(c, personId, today), today);
     }
 
     /** The clerk limit in force on the sheet's today, or null when there is none. */

@@ -26,6 +26,9 @@
   // Grace days per grade: blank means the grade has none.
   let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeGraceTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // Clerk limit per grade: blank means the grade follows the sheet's.
+  let gradeClerkLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeClerkLimitTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let proofThreshold = $state('');
   // Proof threshold per grade: blank means the grade follows the sheet's.
@@ -56,8 +59,8 @@
   // The parent sheet: blank means none (not dated).
   let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '', reviewThreshold: '', rounding: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -72,6 +75,12 @@
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
+  });
+  $effect(() => {
+    for (const g of GRADES) {
+      const inForce = settings.gradeClerkLimit[g] ?? '';
+      if (!gradeClerkLimitTouched[g]) gradeClerkLimit[g] = inForce;
+    }
   });
   $effect(() => {
     const inForce = settings.floor;
@@ -266,6 +275,16 @@
       }
       values.clerkLimit = value;
       if (!dated('clerkLimit')) return;
+    }
+    for (const g of GRADES) {
+      if (!gradeClerkLimitTouched[g]) continue;
+      const value = gradeClerkLimit[g].trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = `The clerk limit of grade ${g} must be 0.00 or more, with up to two decimals.`;
+        return;
+      }
+      values[`clerk-limit-${g}`] = value;
+      if (!dated(`clerk-limit-${g}`)) return;
     }
     if (touched.floor) {
       const value = floor.trim();
@@ -482,6 +501,7 @@
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
+      gradeClerkLimitTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
       settingsError = 'Could not save the settings.';
@@ -503,6 +523,17 @@
       <input data-testid="setting-clerk-limit-from" placeholder="the sheet's today" bind:value={from['clerkLimit']}
         oninput={() => (touched.limit = true)} />
     </label>
+    {#each GRADES as g (g)}
+      <label>Clerk limit of grade {g}
+        <input data-testid="setting-clerk-limit-{g}" inputmode="decimal" placeholder="the sheet's" bind:value={gradeClerkLimit[g]}
+          onfocus={() => (gradeClerkLimitTouched[g] = true)} oninput={() => (gradeClerkLimitTouched[g] = true)} />
+      </label>
+      <span>Own limit: <strong data-testid="setting-clerk-limit-{g}-current">{fig(settings.gradeClerkLimit[g] ?? '')}</strong></span>
+      <label>From
+        <input data-testid="setting-clerk-limit-{g}-from" placeholder="the sheet's today" bind:value={from[`clerk-limit-${g}`]}
+          oninput={() => (gradeClerkLimitTouched[g] = true)} />
+      </label>
+    {/each}
     <label>Floor
       <input data-testid="setting-floor" inputmode="decimal" placeholder="1.00" bind:value={floor}
         onfocus={() => (touched.floor = true)} oninput={() => (touched.floor = true)} />
