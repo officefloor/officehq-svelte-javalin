@@ -47,6 +47,8 @@ import java.util.regex.Pattern;
  * <p>
  * And the fiscal year start month (1 to 12; 1 unless set, not dated): a fiscal year FY&lt;yyyy&gt; runs
  * from the first of that month in calendar year yyyy for twelve months.
+ * <p>
+ * And the alert threshold (two decimals, or blank: off; not dated): see {@link Rollup#audit}.
  */
 public final class SettingsController {
 
@@ -138,7 +140,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold) {
     }
 
     public record Role(String user, String role) {
@@ -150,7 +152,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
-            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth) {
+            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -226,6 +228,12 @@ public final class SettingsController {
             throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
         }
         BigDecimal pot = potText == null || potText.isEmpty() ? null : new BigDecimal(potText).setScale(2);
+        String alertText = form == null || form.alertThreshold() == null ? null : form.alertThreshold().trim();
+        if (alertText != null && !alertText.isEmpty() && !LIMIT.matcher(alertText).matches()) {
+            throw new BadRequestResponse("An alert threshold is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal alertThreshold = alertText == null || alertText.isEmpty() ? null
+                : new BigDecimal(alertText).setScale(2);
         // the fiscal year start month: 1 to 12; blank takes its default (1)
         String fiscalText = form == null || form.fiscalStartMonth() == null ? null : form.fiscalStartMonth().trim();
         if (fiscalText != null && !fiscalText.isEmpty() && (!fiscalText.matches("\\d{1,2}")
@@ -469,6 +477,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString()));
             }
+            if (alertText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, alertThreshold);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=alert-threshold",
+                        "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
+            }
             if (fiscalStartMonth != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
                     ps.setInt(1, fiscalStartMonth);
@@ -636,6 +653,16 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : DEFAULT_FISCAL_START_MONTH;
+            }
+        }
+    }
+
+    /** The sheet's alert threshold, or null when it is off. */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : null;
             }
         }
     }
@@ -813,6 +840,7 @@ public final class SettingsController {
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         BigDecimal pot = pot(c, sheet);
+        BigDecimal alertThreshold = alertThreshold(c, sheet);
         String parent = SheetController.parent(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
@@ -842,7 +870,8 @@ public final class SettingsController {
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
-                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet));
+                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet),
+                alertThreshold == null ? "" : alertThreshold.toPlainString());
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */
