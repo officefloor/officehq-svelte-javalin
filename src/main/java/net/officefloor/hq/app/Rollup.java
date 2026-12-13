@@ -79,7 +79,7 @@ public final class Rollup {
      * their score).
      */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue,
-            BigDecimal settled, int overdueCount) {
+            BigDecimal settled, int overdueCount, BigDecimal settledTotal, BigDecimal openTotal, BigDecimal cut) {
 
         /** Their score: settled / 100, minus 5 per overdue claim, rounded half to even to a whole number. */
         BigDecimal score() {
@@ -350,9 +350,10 @@ public final class Rollup {
 
     /**
      * One person's figures as their row shows them, with the keys their name and aliases are compared
-     * by (lower-cased): their due-total (null when n/a) and overdue-total.
+     * by (lower-cased): their due-total (null when n/a), overdue-total, settled-total, open-total and cut total.
      */
-    public record PersonFigures(Set<String> keys, BigDecimal due, BigDecimal overdue) {
+    public record PersonFigures(Set<String> keys, BigDecimal due, BigDecimal overdue, BigDecimal settled,
+            BigDecimal open, BigDecimal cut) {
     }
 
     /** Each person's {@link PersonFigures} on the sheet, in list order. */
@@ -371,7 +372,8 @@ public final class Rollup {
             Set<String> keys = new java.util.LinkedHashSet<>();
             keys.add(e.getValue().name().trim().toLowerCase(java.util.Locale.ROOT));
             keys.addAll(aliases.getOrDefault(e.getKey(), Set.of()));
-            all.add(new PersonFigures(keys, e.getValue().due(), e.getValue().overdue()));
+            Figures f = e.getValue();
+            all.add(new PersonFigures(keys, f.due(), f.overdue(), f.settledTotal(), f.openTotal(), f.cut()));
         }
         return all;
     }
@@ -390,7 +392,7 @@ public final class Rollup {
         List<Rate> rates = rates(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         BigDecimal cap = late.settings().cap(today);
-        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : PoolController.cutTotals(c, sheet);
+        Map<Long, BigDecimal> cuts = PoolController.cutTotals(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER)) {
@@ -407,6 +409,9 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         Map<Long, BigDecimal> settled = new LinkedHashMap<>();
         Map<Long, Integer> overdueCount = new LinkedHashMap<>();
+        // The settled-total and open-total as the rows show them: each counting claim's own part (and each held part) by its status.
+        Map<Long, BigDecimal> settledTotal = new LinkedHashMap<>();
+        Map<Long, BigDecimal> openTotal = new LinkedHashMap<>();
         Map<Long, List<long[]>> shares = shares(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
@@ -468,10 +473,12 @@ public final class Rollup {
                             }
                             own = own.subtract(part);
                             due.merge(h[0], part, BigDecimal::add);
+                            byStatus(status, h[0], part, settledTotal, openTotal);
                             anyFixed.merge(h[0], true, Boolean::logicalOr);
                         }
                     }
                     due.merge(person, own, BigDecimal::add);
+                    byStatus(status, person, own, settledTotal, openTotal);
                     // So does one dated on or before today under a rate that has since ended.
                     boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
                     anyFixed.merge(person, figure != null && (fixed != null || stated || otherGrade || past), Boolean::logicalOr);
@@ -492,7 +499,9 @@ public final class Rollup {
                             SettingsController.capLess(cap, cuts.getOrDefault(id, BigDecimal.ZERO)));
             BigDecimal personOverdue = overdue.getOrDefault(id, BigDecimal.ZERO);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue,
-                    settled.getOrDefault(id, BigDecimal.ZERO), overdueCount.getOrDefault(id, 0)));
+                    settled.getOrDefault(id, BigDecimal.ZERO), overdueCount.getOrDefault(id, 0),
+                    settledTotal.getOrDefault(id, BigDecimal.ZERO), openTotal.getOrDefault(id, BigDecimal.ZERO),
+                    cuts.getOrDefault(id, BigDecimal.ZERO)));
             overdueFigures.add(personOverdue);
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {
@@ -500,6 +509,16 @@ public final class Rollup {
             }
         }
         return new Snapshot(people, claimedTotal, trimmedSum(dueFigures), trimmedSum(overdueFigures));
+    }
+
+    /** Adds a claim's part to its person's settled-total (SETTLED) or open-total (OPEN or PENDING). */
+    private static void byStatus(String status, long person, BigDecimal part, Map<Long, BigDecimal> settledTotal,
+            Map<Long, BigDecimal> openTotal) {
+        if ("SETTLED".equals(status)) {
+            settledTotal.merge(person, part, BigDecimal::add);
+        } else if ("OPEN".equals(status) || "PENDING".equals(status)) {
+            openTotal.merge(person, part, BigDecimal::add);
+        }
     }
 
     /** A holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */

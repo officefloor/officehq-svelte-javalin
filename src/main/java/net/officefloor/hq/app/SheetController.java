@@ -189,7 +189,7 @@ public final class SheetController {
      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
      * as that sheet shows them, added up: {@code people}, {@code dueTotal}, {@code overdueTotal} and {@code overdueCount} (how many of their counting claims are overdue); each of their people's figures
      * ({@code persons}: {@code keys}, the lower-cased name and aliases names are compared by, {@code due},
-     * null when n/a, and {@code overdue}); and
+     * null when n/a, {@code overdue}, {@code settled}, {@code open} and {@code cut}); and
      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
      * Sent with an as-of date, every figure is as of that date: each sheet of the tree (its parent is not dated, as everywhere) as it stood at the end of
      * that day, with that date as the sheet's today. Sent with a preview date instead, each sheet of
@@ -242,6 +242,9 @@ public final class SheetController {
                     one.put("keys", new ArrayList<>(f.keys()));
                     one.put("due", f.due() == null ? null : f.due().setScale(2).toPlainString());
                     one.put("overdue", f.overdue().setScale(2).toPlainString());
+                    one.put("settled", f.settled().setScale(2).toPlainString());
+                    one.put("open", f.open().setScale(2).toPlainString());
+                    one.put("cut", f.cut().setScale(2).toPlainString());
                     figures.add(one);
                 }
                 Rollup.Breakdown b = AsOf.view(ctx, c, at, ac -> Rollup.breakdown(ac, at));

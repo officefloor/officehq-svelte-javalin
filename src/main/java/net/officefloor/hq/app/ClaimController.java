@@ -2424,14 +2424,7 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
-            // Its new person cannot also hold a share of their own claim.
-            try (PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM claim_share WHERE claim_id = ? AND sheet_id = ? AND person_id = ?")) {
-                ps.setLong(1, claimId);
-                ps.setString(2, sheet);
-                ps.setLong(3, toId);
-                ps.executeUpdate();
-            }
+            // Its shares stay as they are, a share its new person holds included.
             List<String> fields = new ArrayList<>(List.of("person=" + toName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
             if (number != null) {

@@ -3,6 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { people } from './people.svelte';
 import { hundredths, showHundredths } from './rates.svelte';
+import { trimmedSum } from './totals.svelte';
 
 /** A pool member: a person of the sheet (`personId`) or another pool (`pool`, its name), and their
  *  share percent (two decimals). A retired member (a person with a retirement date set, whatever the
@@ -96,9 +97,7 @@ export function personCutCents(personId: number): bigint {
   return cents;
 }
 
-/** The sheet's cut total: everyone's cut total (see personCutCents) added up. */
+/** The sheet's cut total: everyone's cut total (see personCutCents) added up, trimmed (see trimmedSum). */
 export function sheetCutTotal(): string {
-  let cents = 0n;
-  for (const p of people.list) cents += personCutCents(p.id);
-  return showHundredths(cents);
+  return showHundredths(trimmedSum(people.list.map((p) => personCutCents(p.id))));
 }

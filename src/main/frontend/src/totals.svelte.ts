@@ -112,16 +112,16 @@ export function sheetOverdueCents(): { count: number; cents: bigint } {
   return { count, cents: trimmedSum(figures) };
 }
 
-/** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+/** Everyone's settled-total and open-total, each added up trimmed (see trimmedSum). */
 export function sheetSettledOpen(): { settled: string; open: string } {
-  let settled = 0n;
-  let open = 0n;
+  const settled: bigint[] = [];
+  const open: bigint[] = [];
   for (const p of people.list) {
     const t = settledOpenOf(liveClaims(p, claimsOf(p.id)), p);
-    settled += t.settled;
-    open += t.open;
+    settled.push(t.settled);
+    open.push(t.open);
   }
-  return { settled: showHundredths(settled), open: showHundredths(open) };
+  return { settled: showHundredths(trimmedSum(settled)), open: showHundredths(trimmedSum(open)) };
 }
 
 /** Everyone's age buckets (see agedOf) added up, each simply added up (not trimmed). */

@@ -4,7 +4,8 @@
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
-export type PersonFigures = { keys: string[]; dueCents: bigint | null; overdueCents: bigint };
+export type PersonFigures = { keys: string[]; dueCents: bigint | null; overdueCents: bigint;
+  settledCents: bigint; openCents: bigint; cutCents: bigint };
 
 export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
   // How many of the descendants' counting claims are overdue (as each sheet's rollup counts them).
@@ -13,7 +14,7 @@ export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueC
   // status, how many of their claims have it.
   gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number>,
   // Each of the descendants' people: the keys their name and aliases are compared by (lower-cased),
-  // their due-total (null when n/a) and overdue-total.
+  // their due-total (null when n/a), overdue-total, settled-total, open-total and cut total.
   persons: [] as PersonFigures[],
   // The sheet's own figures as the store works them out (null until read), as of the same date.
   self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
@@ -41,7 +42,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
   if (!sheet) return;
   type Figures = { people: number; dueTotal: string; overdueTotal: string };
   const res = await getJson<Figures & { overdueCount: number; gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null;
-    persons: { keys: string[]; due: string | null; overdue: string }[] }>(
+    persons: { keys: string[]; due: string | null; overdue: string; settled: string; open: string; cut: string }[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
   if (session.sheet === sheet) {
     descendants.people = res.people;
@@ -51,7 +52,8 @@ export async function loadDescendants(sheet: string): Promise<void> {
     descendants.gradeDueCents = Object.fromEntries(Object.entries(res.gradeDue).map(([g, v]) => [g, cents(v)]));
     descendants.statusCounts = res.statusCount;
     descendants.persons = res.persons.map((p) => ({
-      keys: p.keys, dueCents: p.due === null ? null : cents(p.due), overdueCents: cents(p.overdue) }));
+      keys: p.keys, dueCents: p.due === null ? null : cents(p.due), overdueCents: cents(p.overdue),
+      settledCents: cents(p.settled), openCents: cents(p.open), cutCents: cents(p.cut) }));
     descendants.self = res.self
       ? { people: res.self.people, dueCents: cents(res.self.dueTotal), overdueCents: cents(res.self.overdueTotal) }
       : null;
