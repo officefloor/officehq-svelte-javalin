@@ -1,0 +1,42 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index dd9e88ef..33abff8a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -189,6 +189,27 @@
+     );
+   }
+ 
++  /** A claim's age in whole days on the sheet's today, from its date (a claim dated after today is 0). */
++  function ageDays(claim: Claim, today: string): number {
++    return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${claim.date}T00:00:00Z`)) / 86_400_000));
++  }
++
++  /**
++   * The due in cents of a person's OPEN and PENDING claims that count, whose age on the sheet's today
++   * is from `min` to `max` days (max null: no upper bound). A claim with no figure adds nothing.
++   */
++  function agedTotal(person: Person, min: number, max: number | null): number {
++    const today = session.today;
++    if (!today) return 0;
++    return person.claims
++      .filter((c) => isOpen(c) && countsLive(person, c))
++      .filter((c) => {
++        const age = ageDays(c, today);
++        return age >= min && (max === null || age <= max);
++      })
++      .reduce((sum, c) => sum + (claimDue(person, c) ?? 0), 0);
++  }
++
+   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
+   /** The sheet's overdue-total: everyone's overdue-total, trimmed. */
+   const overdueTotalAll = $derived(trimmedTotal(people.map(overdueTotal)));
+@@ -844,6 +865,9 @@
+           {#each periods as period (period.id)}
+             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDue(person, period))}</strong></span>
+           {/each}
++          <span>Aged 0–30 <strong data-testid="person-aged-0-30">{formatCents(agedTotal(person, 0, 30))}</strong></span>
++          <span>31–60 <strong data-testid="person-aged-31-60">{formatCents(agedTotal(person, 31, 60))}</strong></span>
++          <span>61+ <strong data-testid="person-aged-61">{formatCents(agedTotal(person, 61, null))}</strong></span>
+           <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
+           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
+           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
