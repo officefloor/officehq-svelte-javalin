@@ -99,8 +99,8 @@ public final class CloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         // The sheet itself, with its today and the settings kept on it; its numbering starts afresh.
         update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, "
-                + "pot, alert_threshold, proof_kinds, parent_id, last_settle_batch, cloned_from) "
-                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, pot, alert_threshold, proof_kinds, parent_id, "
+                + "pot, alert_threshold, proof_kinds, default_grade, parent_id, last_settle_batch, cloned_from) "
+                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, pot, alert_threshold, proof_kinds, default_grade, parent_id, "
                 + "last_settle_batch, id FROM sheet WHERE id = ?", to, user, from);
         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);

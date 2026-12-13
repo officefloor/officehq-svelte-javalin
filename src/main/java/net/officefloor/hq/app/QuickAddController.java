@@ -42,15 +42,16 @@ public final class QuickAddController {
                 ClaimController.Fields f = ClaimController.fields(claimInput, c, sheet);
                 Map<String, Object> person = PersonController.findByName(c, sheet, name);
                 boolean created = person == null;
-                // The claim's period is the one its due-by would fall in: a new person is of grade A.
+                // The claim's period is the one its due-by would fall in: a new person is of the sheet's default grade.
+                String grade = SettingsController.defaultGrade(c, sheet);
                 PeriodController.refuseIfClosed(c, sheet, created
-                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", SheetController.today(c, sheet)))
+                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, grade, SheetController.today(c, sheet)))
                         : ClaimController.dueByFor(c, sheet, ((Number) person.get("id")).longValue(), f.date()));
                 if (!created) {
                     PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
                 }
                 if (created) {
-                    person = PersonController.insert(c, sheet, user, name, "A");
+                    person = PersonController.insert(c, sheet, user, name, grade);
                     Rollup.audit(c, sheet, user, before);
                     before = Rollup.before(c, sheet);
                 }

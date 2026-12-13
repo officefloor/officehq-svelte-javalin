@@ -51,6 +51,8 @@
   let alertThreshold = $state('');
   // The proof kinds: a comma separated list of receipt and photo; blank means none (not dated).
   let proofKinds = $state('');
+  // The default grade (not dated): blank means A.
+  let defaultGrade = $state('');
   // The parent sheet: blank means none (not dated).
   let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
@@ -66,7 +68,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -162,6 +164,10 @@
   $effect(() => {
     const inForce = settings.proofKinds;
     if (!touched.proofKinds) proofKinds = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.defaultGrade;
+    if (!touched.defaultGrade) defaultGrade = inForce;
   });
   $effect(() => {
     const inForce = settings.parent;
@@ -443,6 +449,14 @@
       }
       values.proofKinds = [...new Set(kinds)].join(',');
     }
+    if (touched.defaultGrade) {
+      const value = defaultGrade.trim();
+      if (value && !(GRADES as string[]).includes(value)) {
+        settingsError = 'The default grade must be A, B or C, or blank.';
+        return;
+      }
+      values.defaultGrade = value;
+    }
     if (touched.parent) {
       const value = parent.trim();
       if (value && value === session.sheet) {
@@ -464,7 +478,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -644,6 +658,11 @@
         onfocus={() => (touched.proofKinds = true)} oninput={() => (touched.proofKinds = true)} />
     </label>
     <span>In force: <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong></span>
+    <label>Default grade
+      <input data-testid="setting-default-grade" placeholder="A" bind:value={defaultGrade}
+        onfocus={() => (touched.defaultGrade = true)} oninput={() => (touched.defaultGrade = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-default-grade-current">{settings.defaultGrade}</strong></span>
     <label>Parent sheet
       <input data-testid="setting-parent" placeholder="none" bind:value={parent}
         onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />

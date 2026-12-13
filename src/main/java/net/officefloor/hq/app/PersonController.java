@@ -130,12 +130,17 @@ public final class PersonController {
             }
             Map<String, Object> input = new HashMap<>();
             input.put("name", parts[0]);
-            input.put("grade", parts[1]);
+            // A blank grade is the sheet's default grade for a person added, and keeps a matched person's.
+            boolean blankGrade = parts[1].isBlank();
+            input.put("grade", blankGrade ? "A" : parts[1]);
             input.put("terms", parts.length > 2 ? parts[2] : "");
             input.put("contact", parts.length > 3 ? parts[3] : "");
             Fields f;
             try {
                 f = fields(input);
+                if (blankGrade) {
+                    f = new Fields(f.name(), null, f.terms(), f.contact());
+                }
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
             }
@@ -174,7 +179,8 @@ public final class PersonController {
                     Long id = matches.get(i);
                     Rollup.Snapshot before = Rollup.before(c, sheet);
                     if (id == null) {
-                        insert(c, sheet, user, f.name(), f.grade(), f.terms(), f.contact());
+                        String grade = f.grade() != null ? f.grade() : SettingsController.defaultGrade(c, sheet);
+                        insert(c, sheet, user, f.name(), grade, f.terms(), f.contact());
                         added++;
                     } else {
                         importUpdate(c, sheet, user, id, f);
@@ -222,7 +228,7 @@ public final class PersonController {
                 throw failure(e, "Could not save the person");
             }
         }
-        if (!f.grade().equals(current.get("grade"))) {
+        if (f.grade() != null && !f.grade().equals(current.get("grade"))) {
             recordGrade(c, sheet, personId, SheetController.today(c, sheet), f.grade());
         }
         Map<String, Object> saved = find(c, sheet, personId);
