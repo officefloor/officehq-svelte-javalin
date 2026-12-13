@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, dueCents, formatCents } from '../money';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
@@ -561,31 +561,49 @@
       .join(', ');
   }
 
-  /** A person's patrons' names, sorted, comma and space separated. */
+  /**
+   * A person's patrons with their shares in hundredths of a percent, in the order they were named:
+   * 100.00 split equally, each share rounded half to even to two decimals, the remainder (100.00
+   * minus the shares added up) going to the first-named patron.
+   */
+  function patronShares(person: Person): { patron: Person; share: number }[] {
+    const patrons = person.patrons
+      .map((id) => people.find((p) => p.id === id))
+      .filter((p): p is Person => p !== undefined);
+    const n = patrons.length;
+    if (n === 0) return [];
+    const whole = Math.floor(10000 / n);
+    const rest = 10000 % n;
+    const each = 2 * rest > n || (2 * rest === n && whole % 2 === 1) ? whole + 1 : whole;
+    const first = 10000 - each * (n - 1);
+    return patrons.map((patron, i) => ({ patron, share: i === 0 ? first : each }));
+  }
+
+  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   function patronNames(person: Person): string {
-    return person.patrons
-      .map((id) => people.find((p) => p.id === id)?.name)
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return patronShares(person)
+      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
+      .map(({ patron, share }) => `${patron.name} ${formatCents(share)}`)
       .join(', ');
   }
 
   /**
-   * A person's backing in cents: the sum of their patrons' settled figures over their SETTLED claims
-   * dated within the 90 days up to and including the sheet's today (each at its frozen figure); 0 with none.
+   * A person's backing in cents: the sum over their patrons of the patron's figure (their settled
+   * figures over their SETTLED claims dated within the 90 days up to and including the sheet's
+   * today, each at its frozen figure) times the patron's share divided by 100, rounded half to
+   * even; 0 with none.
    */
   function backing(person: Person): number {
     const today = session.today;
     if (!today) return 0;
     const since = addDays(today, -89);
-    return person.patrons.reduce((sum, id) => {
-      const patron = people.find((p) => p.id === id);
-      if (!patron) return sum;
-      return patron.claims.reduce(
+    return patronShares(person).reduce((sum, { patron, share }) => {
+      const figure = patron.claims.reduce(
         (s, c) => s + (c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= today
           ? cents(c.settledDue) : 0),
-        sum,
+        0,
       );
+      return sum + dueCents(figure, formatCents(share), 'half-even');
     }, 0);
   }
 

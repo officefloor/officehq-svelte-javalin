@@ -119,13 +119,13 @@ public final class PersonMerge {
         execute(c, "INSERT INTO person_patron (sheet_id, person_id, patron_id)"
                 + " SELECT sheet_id, ?, patron_id FROM person_patron p WHERE sheet_id = ? AND person_id = ?"
                 + " AND patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron q"
-                + " WHERE q.person_id = ? AND q.patron_id = p.patron_id)", intoId, sheet, id, intoId, intoId);
+                + " WHERE q.person_id = ? AND q.patron_id = p.patron_id) ORDER BY p.named_seq", intoId, sheet, id, intoId, intoId);
         execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND person_id = ?", sheet, id);
         // anyone naming the merged person names the other instead: not the other themselves, none twice
         execute(c, "INSERT INTO person_patron (sheet_id, person_id, patron_id)"
                 + " SELECT sheet_id, person_id, ? FROM person_patron p WHERE sheet_id = ? AND patron_id = ?"
                 + " AND person_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron q"
-                + " WHERE q.person_id = p.person_id AND q.patron_id = ?)", intoId, sheet, id, intoId, intoId);
+                + " WHERE q.person_id = p.person_id AND q.patron_id = ?) ORDER BY p.named_seq", intoId, sheet, id, intoId, intoId);
         execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheet, id);
     }
 

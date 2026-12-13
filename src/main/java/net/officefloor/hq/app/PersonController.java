@@ -755,7 +755,7 @@ public final class PersonController {
     private static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Long>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY patron_id")) {
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY named_seq, patron_id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
