@@ -1,0 +1,64 @@
+{
+  "checkpoint": 53,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp53_permission-matrix",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b3dda79d7dcccf5b592101c68a3672dd0d3539a3",
+  "reset_sha": "",
+  "preagent_sha": "3422d2e1e23584115d68e7cd1c09ce2320e47d30",
+  "prev_sha": "3422d2e1e23584115d68e7cd1c09ce2320e47d30",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2373634,
+    "input_tokens": 26,
+    "output_tokens": 4692,
+    "cache_read_tokens": 943544,
+    "cache_creation_tokens": 15446,
+    "num_turns": 12,
+    "duration_ms": 61572,
+    "duration_api_ms": 158226,
+    "model": "claude-opus-5-5",
+    "session_id": "25b41c55-b0bd-4f1e-b6f2-efc2ff7b4c59",
+    "stop_reason": "success",
+    "result_text": "I've added the permission matrix, and the main \"permission matrix\" test passes. Of the four tests in the spec, three pass. **\"permission matrix scenario 3\" still fails**, at `e2e/specs/acceptance.spec.ts:818`: the test expects Cam's P1 due-total to be `5.00` and the screen shows `0.00`.\n\nI don't think my change causes that failure. Nothing in that test closes or reopens a period, so the matrix never decides anything there. The screen shows `0.00` because Cam has a hold from 2026-03-01 to 2026-03-20. The claim in question (dated 2026-03-10, moved to Cam) was still OPEN at the end of P1, so under the existing hold rule it counts in no total. That rule is documented in `PersonHolds.java` and applied in `People.svelte`. The test expects the claim to count, which conflicts with that rule. I didn't change the hold logic, since it's outside this request. I also couldn't run the original app to confirm the test fails there too, because there's no git history to restore it from.\n\n**What changed:**\n- **Stored data:** a new migration, `V38__permissions.sql`, adds a `sheet_permission` table (sheet, action, roles), not dated. A blank entry deletes the row, which brings back the standing rule.\n- **Settings, server:** a save can now include one roles list per action. Each list is checked to contain only `clerk` and `steward`, then trimmed, with duplicates dropped. Each save writes `SETTING_CHANGED key=perm-<action> value=<roles>`, with `value=` when blank. `SettingsController.allowed()` checks the user's role against the entry, or against the standing rule when the entry is blank.\n- **Where it's enforced:**\n  - Open, settle and void (one at a time and in bulk) are checked in `ClaimController.change`.\n  - Reassign is checked in `ClaimController.reassign`.\n  - Close and reopen are checked in `PeriodController`.\n\n  A refused action returns 403 and shows the row's usual error.\n- **Unchanged rules:** the opener still can't settle their own claim, the clerk limit and proof threshold still apply, and approve/reject is still steward-only.\n- **Settings, screen:** `Settings.svelte` has new `setting-perm-<action>` inputs and `setting-perm-<action>-current` displays. A blank entry shows the standing rule next to it.\n- **Error wording:** the refusal messages in `Claims.svelte` and `Periods.svelte` now say \"your role may not\u2026\", and closing a period now shows a message when it's refused for the role.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2373634,
+        "num_turns": 12,
+        "duration_ms": 61572,
+        "duration_api_ms": 158226,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp53.agent.jsonl",
+  "agent_diff_file": "cp53.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

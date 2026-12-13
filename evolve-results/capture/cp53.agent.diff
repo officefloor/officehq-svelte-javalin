@@ -1,0 +1,405 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 96b35a00..40137d61 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -192,7 +192,7 @@
+     } catch (err) {
+       rowErrors[claim.id] =
+         err instanceof HttpError && err.status === 403
+-          ? 'Only a steward may move a claim to another person.'
++          ? 'Your role may not move a claim to another person.'
+           : err instanceof HttpError && err.status === 409
+           ? `A ${claim.status} claim cannot be moved to another person.`
+           : err instanceof HttpError && err.status === 423
+@@ -258,7 +258,9 @@
+           : err instanceof HttpError && err.status === 409
+           ? `A ${claim.status} claim cannot be changed that way.`
+           : err instanceof HttpError && err.status === 403
+-            ? 'You may not settle this claim: its opener cannot.'
++            ? action === 'settle'
++              ? 'You may not settle this claim: your role may not, or you opened it.'
++              : `Your role may not ${action} a claim.`
+             : 'The claim could not be changed.';
+     } finally {
+       changing = null;
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index f92cbe04..744e10a2 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -67,7 +67,9 @@
+       onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/close`, {}));
+     } catch (err) {
+       rowErrors[period.id] =
+-        err instanceof HttpError && err.status === 409
++        err instanceof HttpError && err.status === 403
++          ? 'Your role may not close a period.'
++          : err instanceof HttpError && err.status === 409
+           ? 'The period is already closed.'
+           : 'The period could not be closed.';
+     } finally {
+@@ -84,7 +86,7 @@
+     } catch (err) {
+       rowErrors[period.id] =
+         err instanceof HttpError && err.status === 403
+-          ? 'Only a steward can reopen a period.'
++          ? 'Your role may not reopen a period.'
+           : err instanceof HttpError && err.status === 409
+             ? 'The period is not closed.'
+             : 'The period could not be reopened.';
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index adb4210e..5e822402 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -21,7 +21,10 @@
+     proofThreshold: string;
+     /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
+      *  cap), oldest from-date first; a null value is a blank. */
+-    history: Record<string, DatedValue[]> };
++    history: Record<string, DatedValue[]>;
++    /** The permission matrix: each action's roles as a comma separated list ('' when blank: the
++     *  standing rule, open, settle, void and close by clerk and steward; reassign and reopen by steward). */
++    permissions: Record<string, string> };
+ 
+   /** A dated setting's value recorded from a date (null: blank). */
+   export type DatedValue = { from: string; value: string | null };
+@@ -38,6 +41,21 @@
+ 
+   /** The grades that may have terms of their own. */
+   const GRADES = ['A', 'B', 'C'] as const;
++
++  /** The actions of the permission matrix, with the roles each takes when its entry is blank. */
++  const PERMISSIONS = [
++    { action: 'open', standing: 'clerk,steward' },
++    { action: 'settle', standing: 'clerk,steward' },
++    { action: 'void', standing: 'clerk,steward' },
++    { action: 'reassign', standing: 'steward' },
++    { action: 'close', standing: 'clerk,steward' },
++    { action: 'reopen', standing: 'steward' },
++  ] as const;
++
++  /** Whether a typed permission entry is blank or a comma separated list of clerk and steward. */
++  function validRoles(text: string): boolean {
++    return text === '' || text.split(',').every((r) => r.trim() === 'clerk' || r.trim() === 'steward');
++  }
+ </script>
+ 
+ <script lang="ts">
+@@ -62,7 +80,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {} });
++    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -91,6 +109,9 @@
+   /** Each grade's own terms as typed, and which were touched since the last load or save. */
+   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
+   let gradeTermsTyped = $state<Record<string, boolean>>({});
++  /** Each permission entry as typed, and which were touched since the last load or save. */
++  let permissions = $state<Record<string, string>>({});
++  let permissionsTyped = $state<Record<string, boolean>>({});
+   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
+   let fromDates = $state<Record<string, string>>({});
+   let settingsError = $state('');
+@@ -135,6 +156,8 @@
+         termsTyped = false;
+         gradeTerms = { ...loaded.gradeTerms };
+         gradeTermsTyped = {};
++        permissions = { ...loaded.permissions };
++        permissionsTyped = {};
+         fromDates = {};
+         onsettings(loaded);
+       })
+@@ -194,6 +217,16 @@
+       }
+       gradeValues[grade] = value;
+     }
++    const permissionValues: Record<string, string> = {};
++    for (const { action } of PERMISSIONS) {
++      if (!permissionsTyped[action]) continue;
++      const value = (permissions[action] ?? '').trim();
++      if (!validRoles(value)) {
++        settingsError = `The roles for ${action} are a comma separated list of clerk and steward, or blank for the standing rule.`;
++        return;
++      }
++      permissionValues[action] = value;
++    }
+     const lateValue = latePct.trim();
+     if (latePctTyped && lateValue !== '' && !validRate(lateValue)) {
+       settingsError = 'A late percent is 0.00 or more with up to two decimals, or blank for 0.00.';
+@@ -247,6 +280,7 @@
+         gradeTerms: gradeValues,
+         cap: capTyped ? capValue : null,
+         proofThreshold: proofThresholdTyped ? thresholdValue : null,
++        permissions: permissionValues,
+         from,
+       });
+       fromDates = {};
+@@ -256,6 +290,8 @@
+       proofThresholdTyped = false;
+       gradeTerms = { ...settings.gradeTerms };
+       gradeTermsTyped = {};
++      permissions = { ...settings.permissions };
++      permissionsTyped = {};
+       policyDate = settings.policyDate;
+       policyDateTyped = false;
+       periodNumberingFrom = settings.periodNumberingFrom;
+@@ -484,6 +520,21 @@
+         }}
+       />
+     </label>
++    {#each PERMISSIONS as p (p.action)}
++      <label>
++        Roles that may {p.action}
++        <input
++          data-testid="setting-perm-{p.action}"
++          placeholder="blank: {p.standing}"
++          bind:value={permissions[p.action]}
++          onfocus={() => (permissionsTyped[p.action] = true)}
++          oninput={() => {
++            settingsError = '';
++            permissionsTyped[p.action] = true;
++          }}
++        />
++      </label>
++    {/each}
+     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+@@ -499,6 +550,10 @@
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
++  {#each PERMISSIONS as p (p.action)}
++    <p>Roles that may {p.action} <strong data-testid="setting-perm-{p.action}-current">{settings.permissions[p.action] ?? ''}</strong>
++      {settings.permissions[p.action] ? '' : `(the standing rule: ${p.standing})`}</p>
++  {/each}
+ 
+   <h4>Roles</h4>
+   <form data-testid="role-form" onsubmit={saveRole}>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 31776e30..350820af 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -502,6 +502,16 @@ public final class ClaimController {
+                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+             }
+             boolean steward = SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD);
++            // the permission matrix: which roles may open, settle or void
++            String permission = switch (action) {
++                case OPEN -> "open";
++                case SETTLE -> "settle";
++                case VOID -> "void";
++                case APPROVE, REJECT -> null;
++            };
++            if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
++                throw new ForbiddenResponse("Your role may not " + permission + " a claim");
++            }
+             // only a steward approves or rejects a pending claim, and its opener may not approve it
+             if ((action == Action.APPROVE || action == Action.REJECT) && !steward) {
+                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
+@@ -674,8 +684,8 @@ public final class ClaimController {
+         long toId = form.personId();
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+-            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+-                throw new ForbiddenResponse("Only a steward can move a claim to another person");
++            if (!SettingsController.allowed(c, sheet, user, "reassign")) {
++                throw new ForbiddenResponse("Your role may not move a claim to another person");
+             }
+             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+             Claim current;
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 76679672..69cad3f5 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -114,6 +114,9 @@ public final class PeriodController {
+                     if (!rs.next()) {
+                         throw new NotFoundResponse("No such period on this sheet");
+                     }
++                    if (!SettingsController.allowed(c, sheet, user, "close")) {
++                        throw new ForbiddenResponse("Your role may not close a period");
++                    }
+                     if (rs.getBoolean(4)) {
+                         throw new ConflictResponse("The period is already closed");
+                     }
+@@ -166,8 +169,8 @@ public final class PeriodController {
+                     if (!rs.next()) {
+                         throw new NotFoundResponse("No such period on this sheet");
+                     }
+-                    if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+-                        throw new ForbiddenResponse("Only a steward can reopen a period");
++                    if (!SettingsController.allowed(c, sheet, user, "reopen")) {
++                        throw new ForbiddenResponse("Your role may not reopen a period");
+                     }
+                     if (!rs.getBoolean(2)) {
+                         throw new ConflictResponse("The period is not closed");
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 58014f99..6e5f128d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -46,18 +46,71 @@ public final class SettingsController {
+     static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
+     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold");
++    /** The actions of the permission matrix, in order, with the roles each takes when its entry is blank. */
++    static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+ 
+     private SettingsController() {
+     }
+ 
++    private static Map<String, List<String>> permissionDefaults() {
++        Map<String, List<String>> m = new LinkedHashMap<>();
++        m.put("open", List.of(CLERK, STEWARD));
++        m.put("settle", List.of(CLERK, STEWARD));
++        m.put("void", List.of(CLERK, STEWARD));
++        m.put("reassign", List.of(STEWARD));
++        m.put("close", List.of(CLERK, STEWARD));
++        m.put("reopen", List.of(STEWARD));
++        return java.util.Collections.unmodifiableMap(m);
++    }
++
++    /** A typed permission entry as stored: its roles trimmed, without repeats, comma separated ("" for blank). */
++    private static String permissionValue(String action, String text) {
++        List<String> roles = new ArrayList<>();
++        for (String part : text.split(",", -1)) {
++            String role = part.trim();
++            if (role.isEmpty()) {
++                if (text.trim().isEmpty()) {
++                    continue;
++                }
++                throw new BadRequestResponse("The roles for " + action + " are a comma separated list of clerk and steward, or blank");
++            }
++            if (!ROLES.contains(role)) {
++                throw new BadRequestResponse("The roles for " + action + " are a comma separated list of clerk and steward, or blank");
++            }
++            if (!roles.contains(role)) {
++                roles.add(role);
++            }
++        }
++        return String.join(",", roles);
++    }
++
++    /** The roles entry set for an action ("" when blank: the standing rule). */
++    private static String permissionSet(Connection c, String sheet, String action) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, action);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : "";
++            }
++        }
++    }
++
++    /** Whether the user's role on the sheet may take an action of the permission matrix. */
++    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
++        String set = permissionSet(c, sheet, action);
++        List<String> roles = set.isEmpty() ? PERMISSION_DEFAULTS.get(action) : List.of(set.split(","));
++        return roles.contains(roleOf(c, sheet, user));
++    }
++
+     public record RoleForm(String user, String role) {
+     }
+ 
+     /** The settings to save; a key left null is not saved (and not recorded). */
+     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+-            String proofThreshold) {
++            String proofThreshold, Map<String, String> permissions) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -67,7 +120,7 @@ public final class SettingsController {
+     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
+     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
+             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
+-            Map<String, List<DatedValue>> history, String proofThreshold) {
++            Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -189,6 +242,20 @@ public final class SettingsController {
+         // a blank floor takes its default
+         BigDecimal floor = floorText == null ? null
+                 : floorText.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(floorText).setScale(2);
++        // each permission entry to save, in action order; "" is blank
++        Map<String, String> permForm = form == null || form.permissions() == null ? Map.of() : form.permissions();
++        for (String action : permForm.keySet()) {
++            if (!PERMISSION_DEFAULTS.containsKey(action)) {
++                throw new BadRequestResponse("An action is open, settle, void, reassign, close or reopen");
++            }
++        }
++        Map<String, String> permissions = new LinkedHashMap<>();
++        for (String action : PERMISSION_DEFAULTS.keySet()) {
++            String text = permForm.get(action);
++            if (text != null) {
++                permissions.put(action, permissionValue(action, text));
++            }
++        }
+         Map<String, String> fromForm = form == null || form.from() == null ? Map.of() : form.from();
+         Map<String, LocalDate> fromGiven = new LinkedHashMap<>();
+         for (Map.Entry<String, String> e : fromForm.entrySet()) {
+@@ -249,6 +316,25 @@ public final class SettingsController {
+                 record(c, sheet, user, "proof-threshold", threshold == null ? null : threshold.toPlainString(),
+                         fromGiven, today);
+             }
++            for (Map.Entry<String, String> e : permissions.entrySet()) {
++                if (e.getValue().isEmpty()) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, e.getKey());
++                        ps.executeUpdate();
++                    }
++                } else {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, e.getKey());
++                        ps.setString(3, e.getValue());
++                        ps.executeUpdate();
++                    }
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=perm-" + e.getKey(), "value=" + e.getValue());
++            }
+             // the floor moves every live due, and with them the figures
+             Rollup.audit(c, sheet, user, before);
+             ctx.json(settings(c, sheet));
+@@ -424,12 +510,16 @@ public final class SettingsController {
+             Integer own = gradeTerms(c, sheet, grade, today);
+             gradeTerms.put(grade, own != null ? String.valueOf(own) : "");
+         }
++        Map<String, String> permissions = new LinkedHashMap<>();
++        for (String action : PERMISSION_DEFAULTS.keySet()) {
++            permissions.put(action, permissionSet(c, sheet, action));
++        }
+         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
+                 floor(c, sheet, today).toPlainString(), terms(c, sheet, today),
+                 latePct(c, sheet, today).toPlainString(), policy == null ? "" : policy.toString(),
+                 numbering == null ? "" : numbering.toString(), gradeTerms,
+                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
+-                threshold == null ? "" : threshold.toPlainString());
++                threshold == null ? "" : threshold.toPlainString(), permissions);
+     }
+ 
+     /** Every dated setting's recorded values, by key, oldest from-date first. */
+diff --git a/src/main/resources/db/migration/V38__permissions.sql b/src/main/resources/db/migration/V38__permissions.sql
+new file mode 100644
+index 00000000..49bc9fc3
+--- /dev/null
++++ b/src/main/resources/db/migration/V38__permissions.sql
+@@ -0,0 +1,10 @@
++-- The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles
++-- that may take it, as a comma separated list (clerk, steward). Not dated. No row (or a blank
++-- entry) keeps the standing rule: open, settle, void and close by clerk and steward; reassign and
++-- reopen by steward.
++CREATE TABLE sheet_permission (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    action   VARCHAR(20)  NOT NULL,
++    roles    VARCHAR(100) NOT NULL,
++    PRIMARY KEY (sheet_id, action)
++);
