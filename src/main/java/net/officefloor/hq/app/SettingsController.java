@@ -45,7 +45,7 @@ public final class SettingsController {
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
-    private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap");
+    private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -56,7 +56,8 @@ public final class SettingsController {
 
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+            String proofThreshold) {
     }
 
     public record Role(String user, String role) {
@@ -66,7 +67,7 @@ public final class SettingsController {
     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
-            Map<String, List<DatedValue>> history) {
+            Map<String, List<DatedValue>> history, String proofThreshold) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -125,6 +126,12 @@ public final class SettingsController {
             throw new BadRequestResponse("A cap is an amount of 0.00 or more with up to two decimals, or blank");
         }
         BigDecimal cap = capText == null || capText.isEmpty() ? null : new BigDecimal(capText).setScale(2);
+        String thresholdText = form == null || form.proofThreshold() == null ? null : form.proofThreshold().trim();
+        if (thresholdText != null && !thresholdText.isEmpty() && !LIMIT.matcher(thresholdText).matches()) {
+            throw new BadRequestResponse("A proof threshold is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal threshold = thresholdText == null || thresholdText.isEmpty() ? null
+                : new BigDecimal(thresholdText).setScale(2);
         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
@@ -237,6 +244,10 @@ public final class SettingsController {
             }
             if (capText != null) {
                 record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), fromGiven, today);
+            }
+            if (thresholdText != null) {
+                record(c, sheet, user, "proof-threshold", threshold == null ? null : threshold.toPlainString(),
+                        fromGiven, today);
             }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
@@ -381,6 +392,11 @@ public final class SettingsController {
         return cap != null && dueTotal.compareTo(cap) > 0 ? cap : dueTotal;
     }
 
+    /** The proof threshold in force on a date, or null when there is none. */
+    static BigDecimal proofThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "proof-threshold", date, null);
+    }
+
     /** The clerk limit in force on the sheet's today, or null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
@@ -402,6 +418,7 @@ public final class SettingsController {
         LocalDate numbering = periodNumberingFrom(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         BigDecimal cap = cap(c, sheet);
+        BigDecimal threshold = proofThreshold(c, sheet, today);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
             Integer own = gradeTerms(c, sheet, grade, today);
@@ -411,7 +428,8 @@ public final class SettingsController {
                 floor(c, sheet, today).toPlainString(), terms(c, sheet, today),
                 latePct(c, sheet, today).toPlainString(), policy == null ? "" : policy.toString(),
                 numbering == null ? "" : numbering.toString(), gradeTerms,
-                cap == null ? "" : cap.toPlainString(), history(c, sheet));
+                cap == null ? "" : cap.toPlainString(), history(c, sheet),
+                threshold == null ? "" : threshold.toPlainString());
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

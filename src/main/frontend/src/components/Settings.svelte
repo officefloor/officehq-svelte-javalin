@@ -17,6 +17,8 @@
     gradeTerms: Record<string, string>;
     /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
     cap: string;
+    /** The proof threshold in force on the sheet's today ('' when blank: none). */
+    proofThreshold: string;
     /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
      *  cap), oldest from-date first; a null value is a blank. */
     history: Record<string, DatedValue[]> };
@@ -60,7 +62,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', history: {} });
+    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -84,6 +86,8 @@
   let periodNumberingFromTyped = $state(false);
   let cap = $state('');
   let capTyped = $state(false);
+  let proofThreshold = $state('');
+  let proofThresholdTyped = $state(false);
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
@@ -100,6 +104,7 @@
     terms: settingOn(settings, 'terms', session.today, '14'),
     latePct: settingOn(settings, 'late-pct', session.today, '0.00'),
     cap: settingOn(settings, 'cap', session.today, ''),
+    proofThreshold: settingOn(settings, 'proof-threshold', session.today, ''),
     gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
   });
 
@@ -123,6 +128,8 @@
         periodNumberingFromTyped = false;
         cap = loaded.cap;
         capTyped = false;
+        proofThreshold = loaded.proofThreshold;
+        proofThresholdTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -207,9 +214,15 @@
       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
       return;
     }
+    const thresholdValue = proofThreshold.trim();
+    if (proofThresholdTyped && thresholdValue !== '' && !/^\d+(\.\d{1,2})?$/.test(thresholdValue)) {
+      settingsError = 'A proof threshold is an amount of 0.00 or more with up to two decimals, or blank for none.';
+      return;
+    }
     // the from-date of each setting saved; blank: the sheet's today
     const typed: Record<string, boolean> = {
       'clerk-limit': clerkLimitTyped, floor: floorTyped, terms: termsTyped, 'late-pct': latePctTyped, cap: capTyped,
+      'proof-threshold': proofThresholdTyped,
     };
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
     const from: Record<string, string> = {};
@@ -233,11 +246,14 @@
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         gradeTerms: gradeValues,
         cap: capTyped ? capValue : null,
+        proofThreshold: proofThresholdTyped ? thresholdValue : null,
         from,
       });
       fromDates = {};
       cap = settings.cap;
       capTyped = false;
+      proofThreshold = settings.proofThreshold;
+      proofThresholdTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
       policyDate = settings.policyDate;
@@ -443,6 +459,31 @@
         }}
       />
     </label>
+    <label>
+      Proof threshold
+      <input
+        data-testid="setting-proof-threshold"
+        placeholder="blank: none"
+        bind:value={proofThreshold}
+        onfocus={() => (proofThresholdTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          proofThresholdTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      from
+      <input
+        data-testid="setting-proof-threshold-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['proof-threshold']}
+        oninput={() => {
+          settingsError = '';
+          proofThresholdTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -457,6 +498,7 @@
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+  <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

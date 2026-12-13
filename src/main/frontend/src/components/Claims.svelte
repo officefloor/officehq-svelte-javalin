@@ -21,7 +21,9 @@
     /** The claim's status log, oldest first: `<STATUS> by <user> on <date> due=<due>`. */
     log: string[];
     /** The date an OPEN claim was deferred until (YYYY-MM-DD); null when it was never deferred. */
-    deferredUntil: string | null };
+    deferredUntil: string | null;
+    /** How many proofs the claim has; one above the proof threshold needs one to be settled or approved. */
+    proofs: number };
 
   /**
    * A deferred claim: OPEN and deferred until a date the sheet's today has not reached. Until then it
@@ -234,6 +236,8 @@
           ? 'Give a reason to reject the claim.'
           : err instanceof HttpError && err.status === 423
           ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 422
+          ? 'The claim\'s due is above the proof threshold: add a proof first.'
           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
           ? `The claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`
           : err instanceof HttpError && err.status === 409
@@ -272,6 +276,25 @@
           : err instanceof HttpError && err.status === 400
           ? 'A claim is deferred to a date after today.'
           : 'The claim could not be deferred.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** Raise a claim's proofs count by one; not on a SETTLED or VOID claim, nor in a closed period. */
+  async function addProof(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/proof`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 409
+          ? `A ${claim.status} claim takes no more proofs.`
+          : 'The proof could not be added.';
     } finally {
       changing = null;
     }
@@ -416,6 +439,8 @@
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <span>Deferred <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span></span>
+      <span>Proofs <span data-testid="claim-proofs">{claim.proofs ?? 0}</span></span>
+      <button type="button" data-testid="claim-proof" disabled={changing === claim.id} onclick={() => addProof(claim)}>Add proof</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="YYYY-MM-DD"
         value={deferDates[claim.id] ?? ''}
         oninput={(e) => { deferDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />

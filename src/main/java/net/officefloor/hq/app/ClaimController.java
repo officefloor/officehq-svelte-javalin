@@ -51,19 +51,25 @@ public final class ClaimController {
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
-            String corrects, String dueBy, List<String> log, String deferredUntil, boolean deferred) {
+            String corrects, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs) {
 
         public Claim(long id, long personId, String amount, String date, String note, String status,
                 String number, String settledDue, String openedBy, boolean stated, String statedDue,
                 String corrects, String dueBy) {
             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                    corrects, dueBy, List.of(), null, false);
+                    corrects, dueBy, List.of(), null, false, 0);
         }
 
         /** The claim with its status log. */
         Claim withLog(List<String> log) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs);
+        }
+
+        /** The claim with its proofs count. */
+        Claim withProofs(int count) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, count);
         }
 
         /**
@@ -73,7 +79,7 @@ public final class ClaimController {
         Claim withDeferral(LocalDate until, LocalDate today) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, until == null ? null : until.toString(),
-                    until != null && status.equals("OPEN") && today.isBefore(until));
+                    until != null && status.equals("OPEN") && today.isBefore(until), proofs);
         }
 
         /** A claim with a negative amount is a correction of the settled claim it names. */
@@ -321,7 +327,7 @@ public final class ClaimController {
             audit("CLAIM_EDITED", sheet, user, person, claim);
             Rollup.audit(c, sheet, user, before);
             ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)));
         });
     }
 
@@ -470,6 +476,15 @@ public final class ClaimController {
             if (action == Action.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("The user who opened a claim cannot approve it");
             }
+            // a claim whose due is above the proof threshold in force on its date needs a proof to be
+            // settled or approved; this comes before the clerk limit, so it never goes to PENDING
+            if (action == Action.SETTLE || action == Action.APPROVE) {
+                BigDecimal threshold = SettingsController.proofThreshold(c, sheet, LocalDate.parse(current.date()));
+                BigDecimal due = due(c, sheet, grades, current);
+                if (threshold != null && due != null && due.compareTo(threshold) > 0 && proofsOf(c, sheet, id) == 0) {
+                    throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");
+                }
+            }
             // a clerk settling a claim whose due is above the clerk limit (n/a is within any) sends it
             // to PENDING, for a steward to approve
             String to = action.to;
@@ -527,7 +542,7 @@ public final class ClaimController {
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, due(c, sheet, grades, claim));
             return claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id));
         }
     }
 
@@ -602,7 +617,7 @@ public final class ClaimController {
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, settledDue);
             ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)));
         });
     }
 
@@ -688,7 +703,7 @@ public final class ClaimController {
             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)));
         });
     }
 
@@ -763,8 +778,76 @@ public final class ClaimController {
             fields.add("until=" + until);
             Audit.change("CLAIM_DEFERRED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
-            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today));
+            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)));
         });
+    }
+
+    /**
+     * Raise a claim's proofs count by one. Refused (409) for a SETTLED or VOID claim, (423) for a claim
+     * whose date is in a closed period.
+     */
+    public static void addProof(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
+                            + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString());
+                    person = rs.getString(6);
+                }
+            }
+            if (current.status().equals("SETTLED") || current.status().equals("VOID")) {
+                throw new ConflictResponse("A " + current.status() + " claim takes no more proofs");
+            }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                ps.setString(3, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim's status was changed meanwhile");
+                }
+            }
+            int proofs = proofsOf(c, sheet, id);
+            List<String> fields = new ArrayList<>(List.of(
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()));
+            if (current.number() != null) {
+                fields.add("number=" + current.number());
+            }
+            fields.add("proofs=" + proofs);
+            Audit.change("CLAIM_PROOF_ADDED", sheet, user, fields.toArray(String[]::new));
+            ctx.json(current.withLog(logOf(c, sheet, id))
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofs));
+        });
+    }
+
+    /** A claim's proofs count. */
+    private static int proofsOf(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
     }
 
     /** The date a claim is deferred until; null when it was never deferred. */
@@ -907,7 +990,7 @@ public final class ClaimController {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until"
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs"
                         + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -917,7 +1000,7 @@ public final class ClaimController {
                             rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                             rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                             rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of()), null, false)
+                            logs.getOrDefault(rs.getLong(1), List.of()), null, false, rs.getInt(15))
                             .withDeferral(rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate(), today);
                     out.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
