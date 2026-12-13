@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getJson, postJson, putJson } from '../api/http';
+  import { getJson, HttpError, postJson, putJson } from '../api/http';
 
   type Person = { id: number; name: string; grade: string };
 
@@ -49,7 +49,7 @@
     }
     saving = true;
     try {
-      const body = { name: formName, grade: formGrade };
+      const body = { name: formName.trim(), grade: formGrade };
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
@@ -58,8 +58,11 @@
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       resetForm();
-    } catch {
-      formError = 'The person could not be saved.';
+    } catch (err) {
+      formError =
+        err instanceof HttpError && err.status === 409
+          ? 'That name is already in use on this sheet.'
+          : 'The person could not be saved.';
     } finally {
       saving = false;
     }
