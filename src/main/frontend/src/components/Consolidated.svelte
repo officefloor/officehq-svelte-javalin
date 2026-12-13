@@ -12,12 +12,10 @@
     loadDescendants(session.sheet).catch(() => {});
   });
 
-  // The sheet's own figures, as its header shows them, plus its descendants'.
-  // Shown as of a date, the sheet's own part is its live figures as the store reports them.
-  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n, self: null });
-  const own = $derived(session.asOf && below.self
-    ? below.self
-    : { people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
+  // The sheet's own figures, as its header shows them, plus its descendants'. Shown as of a date,
+  // both are as of that date: the header's figures are, and the descendants' are read with it.
+  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n });
+  const own = $derived({ people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
   const peopleCount = $derived(own.people + below.people);
   const dueTotal = $derived(showHundredths(own.dueCents + below.dueCents));
   const overdueTotal = $derived(showHundredths(own.overdueCents + below.overdueCents));

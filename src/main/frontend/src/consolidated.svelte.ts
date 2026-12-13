@@ -1,11 +1,11 @@
 // The figures of the active sheet's descendants (its children, the sheets naming it as their
-// parent, their children, and so on), each as that sheet shows them, added up. Shared reactive state.
+// parent, their children, and so on), each as that sheet shows them, added up; as of the screen's
+// as-of date when it has one (each sheet as it stood at the end of that day). Shared reactive state.
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
 export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
-  // The sheet's own live figures (null until read): a screen showing the sheet as of a date adds these
-  // in place of what it shows, since the consolidated figures are always live.
+  // The sheet's own figures as the store works them out (null until read), as of the same date.
   self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
 
 function cents(amount: string): bigint {

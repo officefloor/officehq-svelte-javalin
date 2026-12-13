@@ -15,6 +15,8 @@ export type Period = {
   /** The most OPEN or PENDING claims each person may have in it, or null for no cap. */
   cap: number | null;
   personTotals?: Record<string, string>;
+  /** Each person's carried figure, fixed when the period was (soft-)closed (by person id). */
+  personCarried?: Record<string, string>;
 };
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -170,8 +172,13 @@ export function classicPeriodDueCents(period: Period): bigint {
 /** A person's carried figure for a period: the dues (as shown now) of their claims that count which
  *  belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
  *  period (by the status log, under the same rules as the period figures), added up; a due that is
- *  n/a adds nothing. */
+ *  n/a adds nothing. A closed or soft-closed period keeps the figure the person had when it was
+ *  closed (0.00 for a person added since). */
 export function personPeriodCarriedCents(period: Period, person: Person): bigint {
+  if (isFixed(period) && period.personCarried) {
+    const fixed = period.personCarried[String(person.id)];
+    return fixed === undefined ? 0n : hundredths(fixed);
+  }
   let cents = 0n;
   for (const c of claimsOf(person.id)) {
     const home = periodOf(c.dueBy);

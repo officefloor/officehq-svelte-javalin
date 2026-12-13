@@ -397,6 +397,23 @@ public final class Rollup {
      */
     public static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
+        return byPerson(c, sheet, from, to, false);
+    }
+
+    /**
+     * Each person's carried figure for a period, as the screen shows it: the figures (as shown now) of
+     * their claims that count which belong to a period ending before {@code from} (their due-by falls in
+     * one) and were still OPEN or PENDING at the end of {@code to} by their status log, under the same
+     * rules as {@link #periodDueByPerson}, added up; for every person on the sheet (0.00 for one with
+     * none), people in the order they were added.
+     */
+    public static Map<Long, BigDecimal> periodCarriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        return byPerson(c, sheet, from, to, true);
+    }
+
+    private static Map<Long, BigDecimal> byPerson(Connection c, String sheet, LocalDate from, LocalDate to,
+            boolean carried) throws SQLException {
         Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER)) {
             ps.setString(1, sheet);
@@ -413,7 +430,10 @@ public final class Rollup {
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
                         + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + "), cl.id FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.due_by BETWEEN ? AND ?")) {
+                        + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + (carried
+                                ? " AND cl.due_by < ? AND cl.due_by <= ? AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id "
+                                        + "AND hp.from_date <= cl.due_by AND hp.to_date >= cl.due_by)"
+                                : " AND cl.due_by BETWEEN ? AND ?"))) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
             ps.setDate(3, Date.valueOf(from));
@@ -422,6 +442,9 @@ public final class Rollup {
                 while (rs.next()) {
                     // Counted by its status at the end of the period's last day, under the live rules.
                     String then = rs.getString(10);
+                    if (carried && !"OPEN".equals(then) && !"PENDING".equals(then)) {
+                        continue;
+                    }
                     // A hold (or a retirement date reached) leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
                     String now = rs.getString(7);
                     boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));

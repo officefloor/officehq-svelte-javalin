@@ -1475,11 +1475,14 @@ public final class PersonController {
         // A closed period's figure for the merged person is the other's from now on.
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE period_person_total t SET due = due + (SELECT f.due FROM period_person_total f "
-                        + "WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? "
+                        + "WHERE f.period_id = t.period_id AND f.person_id = ?), "
+                        + "carried = COALESCE(carried, 0) + COALESCE((SELECT f.carried FROM period_person_total f "
+                        + "WHERE f.period_id = t.period_id AND f.person_id = ?), 0) WHERE t.person_id = ? "
                         + "AND EXISTS (SELECT 1 FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)")) {
             ps.setLong(1, personId);
-            ps.setLong(2, intoId);
-            ps.setLong(3, personId);
+            ps.setLong(2, personId);
+            ps.setLong(3, intoId);
+            ps.setLong(4, personId);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(

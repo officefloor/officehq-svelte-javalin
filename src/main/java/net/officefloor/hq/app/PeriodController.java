@@ -50,20 +50,27 @@ public final class PeriodController {
                 }
             }
             Map<Long, Map<String, String>> fixed = new LinkedHashMap<>();
+            Map<Long, Map<String, String>> fixedCarried = new LinkedHashMap<>();
             try (PreparedStatement fps = c.prepareStatement(
-                    "SELECT t.period_id, t.person_id, t.due FROM period_person_total t "
+                    "SELECT t.period_id, t.person_id, t.due, t.carried FROM period_person_total t "
                             + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
                 fps.setString(1, sheet);
                 try (ResultSet rs = fps.executeQuery()) {
                     while (rs.next()) {
                         fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
                                 .put(Long.toString(rs.getLong(2)), rs.getBigDecimal(3).setScale(2).toPlainString());
+                        BigDecimal carried = rs.getBigDecimal(4);
+                        if (carried != null) {
+                            fixedCarried.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                    .put(Long.toString(rs.getLong(2)), carried.setScale(2).toPlainString());
+                        }
                     }
                 }
             }
             for (Map<String, Object> p : periods) {
                 if (Boolean.TRUE.equals(p.get("closed")) || Boolean.TRUE.equals(p.get("soft"))) {
                     p.put("personTotals", fixed.getOrDefault((Long) p.get("id"), Map.of()));
+                    p.put("personCarried", fixedCarried.getOrDefault((Long) p.get("id"), Map.of()));
                 }
             }
         }
@@ -379,17 +386,22 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+        Map<Long, BigDecimal> carriedByPerson = Rollup.periodCarriedByPerson(c, sheet, from, to);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<String, String> personTotals = new LinkedHashMap<>();
+        Map<String, String> personCarried = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, due) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, due, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                BigDecimal carried = carriedByPerson.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2));
                 ps.setLong(1, id);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue());
+                ps.setBigDecimal(4, carried);
                 ps.addBatch();
                 total = total.add(e.getValue());
                 personTotals.put(Long.toString(e.getKey()), e.getValue().toPlainString());
+                personCarried.put(Long.toString(e.getKey()), carried.toPlainString());
             }
             ps.executeBatch();
         }
@@ -413,6 +425,7 @@ public final class PeriodController {
         }
         Map<String, Object> closed = period(id, name, from, to, !soft, total, soft, capOf(c, id));
         closed.put("personTotals", personTotals);
+        closed.put("personCarried", personCarried);
         return closed;
     }
 
