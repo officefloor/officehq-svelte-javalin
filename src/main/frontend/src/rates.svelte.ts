@@ -22,7 +22,7 @@ export type Rate = { grade: Grade; pct: string; from: string | null; to: string 
 export type RateVersion = { pct: string; to: string | null; after: number | null };
 
 /** `list` is the sheet's own rates; `inherited` its ancestors' rates, nearest first (the parent's,
- *  then the parent's parent's, up to three levels up). */
+ *  then the parent's parent's, up to three levels up; then, for a cloned sheet, the sheet it was cloned from and its own). */
 export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
 
 /** A rate as entered: a percent, 0.00 or more, with up to two decimals. */
@@ -92,7 +92,7 @@ export function ratesOf(grade: Grade): Rate[] {
  *  claim added after it was saved (see seenBy); without one, the rate in force regardless. */
 export function rateOn(grade: Grade | undefined, date: string, claim?: number): string | undefined {
   if (grade === undefined) return undefined;
-  // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up.
+  // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up, then the clone source and its own.
   for (const list of [rates.list, ...rates.inherited]) {
     const pct = inForce(list, grade, date, claim);
     if (pct !== undefined) return pct;

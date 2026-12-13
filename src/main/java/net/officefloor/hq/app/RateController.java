@@ -293,24 +293,47 @@ public final class RateController {
         }
     }
 
-    /** The sheet's ancestors whose rates it falls back on, nearest first: at most {@link #MAX_LEVELS}. */
+    /** The sheet a sheet was cloned from, or null when it was not cloned. */
+    static String clonedFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheets whose rates the sheet falls back on, nearest first: its parents (at most
+     * {@link #MAX_LEVELS}), then, when it was cloned, the sheet it was cloned from followed by that
+     * sheet's own fallbacks, and so on. A sheet is listed once; the sheet itself never.
+     */
     static List<String> ancestors(Connection c, String sheet) throws SQLException {
         List<String> found = new ArrayList<>();
-        String at = sheet;
-        while (found.size() < MAX_LEVELS) {
-            String parent = parentOf(c, at);
-            if (parent == null || parent.equals(sheet) || found.contains(parent)) {
+        String from = sheet;
+        while (from != null) {
+            String at = from;
+            for (int levels = 0; levels < MAX_LEVELS; levels++) {
+                String parent = parentOf(c, at);
+                if (parent == null || parent.equals(sheet) || found.contains(parent)) {
+                    break;
+                }
+                found.add(parent);
+                at = parent;
+            }
+            String source = clonedFrom(c, from);
+            if (source == null || source.equals(sheet) || found.contains(source)) {
                 break;
             }
-            found.add(parent);
-            at = parent;
+            found.add(source);
+            from = source;
         }
         return found;
     }
 
     /**
-     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (up to
-     * three levels up), each a list as {@link #list} gives; as of the screen's as-of date when it has one.
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (its parents up to
+     * three levels up, then its clone source and that sheet's own), each a list as {@link #list} gives; as of the screen's as-of date when it has one.
      */
     public static void inherited(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();

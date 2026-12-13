@@ -252,7 +252,7 @@ public final class Rollup {
     record Version(BigDecimal pct, LocalDate to, Long after) {
     }
 
-    /** The rates given, followed by those of the sheet's ancestors (up to three levels up), each at its level. */
+    /** The rates given, followed by those of the sheet's ancestors (see RateController#ancestors), each at its level. */
     static List<Rate> withAncestors(Connection c, String sheet, List<Rate> own, LocalDate asOf) throws SQLException {
         List<Rate> all = new ArrayList<>(own);
         int level = 0;
@@ -568,7 +568,11 @@ public final class Rollup {
      * {@link Rate#seenBy}), the sheet's own in force, else its parent's, and so on up.
      */
     static BigDecimal pct(List<Rate> rates, String grade, LocalDate date, Long claim) {
-        for (int level = 0; level <= RateController.MAX_LEVELS; level++) {
+        int deepest = 0;
+        for (Rate r : rates) {
+            deepest = Math.max(deepest, r.level);
+        }
+        for (int level = 0; level <= deepest; level++) {
             BigDecimal pct = pctAt(rates, grade, date, level, claim);
             if (pct != null) {
                 return pct;
