@@ -229,7 +229,7 @@ public final class ClaimController {
                         Map.of("reason", "CLAIM_HAS_LINES", "amount", lined.toPlainString()));
             }
             PersonController.refuseIfRetired(c, sheet, personId, f.date);
-            refuseBadCorrection(c, sheet, personId, f);
+            refuseBadCorrection(c, sheet, personId, f, claimId);
             String ref = ref(ctx.bodyAsClass(Map.class));
             refuseUsedRef(c, sheet, ref, claimId);
             String tags = tags(ctx.bodyAsClass(Map.class));
@@ -306,7 +306,7 @@ public final class ClaimController {
                     Map.of("reason", "CLAIM_HAS_LINES", "amount", lined.toPlainString()));
         }
         PersonController.refuseIfRetired(c, sheet, personId, f.date);
-        refuseBadCorrection(c, sheet, personId, f);
+        refuseBadCorrection(c, sheet, personId, f, claimId);
         refuseUsedRef(c, sheet, ref, claimId);
         BigDecimal was;
         try (PreparedStatement ps = c.prepareStatement("SELECT amount FROM claim WHERE id = ?")) {
@@ -1782,7 +1782,7 @@ public final class ClaimController {
             PeriodController.refuseIfClosed(c, sheet, dueBy);
             PersonController.refuseIfRetired(c, sheet, toId, f.date);
             // A correction names a settled claim of its own person; it must do so for the new one too.
-            refuseBadCorrection(c, sheet, toId, f);
+            refuseBadCorrection(c, sheet, toId, f, claimId);
             // A numbered claim takes the next number in the sequence it would be numbered in now; its
             // old number is never used again. A draft has no number and gets none.
             if (number != null) {
@@ -2244,11 +2244,21 @@ public final class ClaimController {
      * SETTLED claim of the same person.
      */
     static void refuseBadCorrection(Connection c, String sheet, long personId, Fields f) throws SQLException {
+        refuseBadCorrection(c, sheet, personId, f, null);
+    }
+
+    /**
+     * As {@link #refuseBadCorrection(Connection, String, long, Fields)}, and refuses a correction larger
+     * than what remains of its target: the target's amount less the corrections already made against it
+     * (VOID and DELETED ones left out, and claim {@code selfId}, the one being edited, if any).
+     */
+    static void refuseBadCorrection(Connection c, String sheet, long personId, Fields f, Long selfId) throws SQLException {
         if (f.corrects == null) {
             return;
         }
+        BigDecimal target;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
+                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.setString(3, f.corrects);
@@ -2256,7 +2266,27 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new BadRequestResponse("A correction must name a SETTLED claim of the same person");
                 }
+                target = rs.getBigDecimal(1);
             }
+        }
+        BigDecimal corrected;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ? AND corrects = ? "
+                        + "AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, f.corrects);
+            ps.setLong(4, selfId == null ? -1L : selfId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                corrected = rs.getBigDecimal(1).negate();
+            }
+        }
+        BigDecimal remaining = target.subtract(corrected);
+        if (f.amount.negate().compareTo(remaining) > 0) {
+            throw new BadRequestResponse("A correction may not exceed what remains of the claim it corrects ("
+                    + remaining.setScale(2).toPlainString() + ")",
+                    Map.of("reason", "CORRECTION_EXCEEDS_REMAINING", "remaining", remaining.setScale(2).toPlainString()));
         }
     }
 
