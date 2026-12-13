@@ -3,6 +3,10 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.HttpStatus;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -12,11 +16,14 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to date,
  * inclusive, with no two periods overlapping. A claim belongs to the period whose dates contain its
- * date, or to none; the screen works that out, and each period's due-total, from these dates.
+ * date, or to none; the screen works that out, and each open period's due-total, from these dates.
+ * A closed period keeps the due-total it had when it was closed, and no claim dated in it can be
+ * added, edited, opened, settled or voided (refused with 423 Locked).
  */
 public final class PeriodController {
 
@@ -26,8 +33,11 @@ public final class PeriodController {
     public record PeriodForm(String name, String from, String to) {
     }
 
-    /** A period as the screen shows it: its name and its from and to dates (YYYY-MM-DD). */
-    public record Period(long id, String name, String from, String to) {
+    /**
+     * A period as the screen shows it: its name and its from and to dates (YYYY-MM-DD), whether it is
+     * closed, and the due-total fixed when it was closed (null while open).
+     */
+    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -80,6 +90,90 @@ public final class PeriodController {
         });
     }
 
+    /** Close a period, fixing its due-total as it stands now; refused (409) when already closed. */
+    public static void close(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("periodId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            String name;
+            LocalDate from;
+            LocalDate to;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such period on this sheet");
+                    }
+                    if (rs.getBoolean(4)) {
+                        throw new ConflictResponse("The period is already closed");
+                    }
+                    name = rs.getString(1);
+                    from = rs.getDate(2).toLocalDate();
+                    to = rs.getDate(3).toLocalDate();
+                }
+            }
+            BigDecimal total = dueTotal(c, sheet, from, to);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, total);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+            ctx.json(periods(c, sheet));
+        });
+    }
+
+    /**
+     * Refuse (423 Locked) a claim change touching a date inside a closed period. The period row is
+     * locked so a change cannot slip past a close happening at the same moment.
+     */
+    static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, closed FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getBoolean(2)) {
+                        throw new HttpResponseException(HttpStatus.LOCKED.getCode(),
+                                "The claim's date is in the closed period " + rs.getString(1));
+                    }
+                }
+            }
+        }
+    }
+
+    /** A period's due-total as the screen shows it: the due figures of the counting claims dated in it. */
+    private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
+                        LocalDate date = LocalDate.parse(claim.date());
+                        if (!claim.counts() || date.isBefore(from) || date.isAfter(to)) {
+                            continue;
+                        }
+                        BigDecimal figure = ClaimController.figure(c, sheet, rs.getString(2), claim);
+                        if (figure != null) {
+                            total = total.add(figure);
+                        }
+                    }
+                }
+            }
+        }
+        return total.setScale(2);
+    }
+
     private static LocalDate date(String text, String which) {
         try {
             return LocalDate.parse(text == null ? "" : text.trim());
@@ -91,12 +185,13 @@ public final class PeriodController {
     private static List<Period> periods(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Period(rs.getLong(1), rs.getString(2),
-                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString()));
+                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
+                            rs.getBigDecimal(6) == null ? null : rs.getBigDecimal(6).setScale(2).toPlainString()));
                 }
             }
         }

@@ -76,7 +76,9 @@
       onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, {}));
     } catch (err) {
       rowErrors[claim.id] =
-        err instanceof HttpError && err.status === 409
+        err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
           : err instanceof HttpError && err.status === 403
             ? 'The user who opened a claim cannot settle it.'
@@ -129,7 +131,9 @@
       resetForm();
     } catch (err) {
       error =
-        err instanceof HttpError && err.status === 400
+        err instanceof HttpError && err.status === 423
+          ? 'A claim dated in a closed period cannot be added or changed.'
+          : err instanceof HttpError && err.status === 400
           ? 'Check the amount and the date (YYYY-MM-DD).'
           : 'The claim could not be saved.';
     } finally {

@@ -77,6 +77,7 @@ public final class ClaimController {
             SheetController.ensure(c, sheet, user);
             String person = personName(c, sheet, personId);
             Valid v = validate(form, SheetController.today(c, sheet));
+            PeriodController.refuseIfClosed(c, sheet, v.date());
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -117,9 +118,10 @@ public final class ClaimController {
             String openedBy;
             boolean stated;
             String statedDue;
+            LocalDate was;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, p.name, cl.status, cl.number, cl.settled_due, cl.opened_by,"
-                            + " cl.stated, cl.stated_due FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " cl.stated, cl.stated_due, cl.claim_date FROM claim cl JOIN person p ON p.id = cl.person_id"
                             + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -135,8 +137,12 @@ public final class ClaimController {
                     openedBy = rs.getString(6);
                     stated = rs.getBoolean(7);
                     statedDue = money(rs.getBigDecimal(8));
+                    was = rs.getDate(9).toLocalDate();
                 }
             }
+            // neither the date it had nor the date it moves to may be in a closed period
+            PeriodController.refuseIfClosed(c, sheet, was);
+            PeriodController.refuseIfClosed(c, sheet, v.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, v.amount());
@@ -189,6 +195,7 @@ public final class ClaimController {
                     grade = rs.getString(9);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
             if (!action.from.contains(current.status())) {
                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
             }

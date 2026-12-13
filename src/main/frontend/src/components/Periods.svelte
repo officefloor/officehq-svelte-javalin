@@ -1,6 +1,16 @@
 <script lang="ts" module>
-  /** A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive. */
-  export type Period = { id: number; name: string; from: string; to: string };
+  /**
+   * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
+   * whether it is closed, and the due-total fixed when it was closed (null while open).
+   */
+  export type Period = {
+    id: number;
+    name: string;
+    from: string;
+    to: string;
+    closed: boolean;
+    closedTotal: string | null;
+  };
 
   /** The period whose dates contain a date, or null (periods never overlap, so at most one does). */
   export function periodOf(periods: Period[], date: string): Period | null {
@@ -10,7 +20,7 @@
 
 <script lang="ts">
   import { HttpError, postJson } from '../api/http';
-  import { formatCents } from '../money';
+  import { cents, formatCents } from '../money';
 
   let {
     sheet,
@@ -30,6 +40,31 @@
   let to = $state('');
   let error = $state('');
   let saving = $state(false);
+
+  /** The error shown on a period's row after a refused action, by period id. */
+  let rowErrors = $state<Record<number, string>>({});
+  let closing = $state<number | null>(null);
+
+  /** A closed period shows the due-total fixed when it was closed; an open one its live figure. */
+  function shownTotal(period: Period): number {
+    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : dueTotal(period);
+  }
+
+  async function close(period: Period): Promise<void> {
+    if (closing === period.id) return;
+    delete rowErrors[period.id];
+    closing = period.id;
+    try {
+      onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/close`, {}));
+    } catch (err) {
+      rowErrors[period.id] =
+        err instanceof HttpError && err.status === 409
+          ? 'The period is already closed.'
+          : 'The period could not be closed.';
+    } finally {
+      closing = null;
+    }
+  }
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -84,7 +119,12 @@
       <li data-testid="period-row-{p.name}">
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
-        Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
+        Due <strong data-testid="period-due-total">{formatCents(shownTotal(p))}</strong>
+        Closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
+        {#if !p.closed}
+          <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>
+        {/if}
+        {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
       </li>
     {/each}
   </ul>
