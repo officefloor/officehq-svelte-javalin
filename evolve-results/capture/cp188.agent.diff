@@ -1,0 +1,134 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 0976427..0be36a9 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -22,7 +22,7 @@ export type Rate = { grade: Grade; pct: string; from: string | null; to: string
+ export type RateVersion = { pct: string; to: string | null; after: number | null };
+ 
+ /** `list` is the sheet's own rates; `inherited` its ancestors' rates, nearest first (the parent's,
+- *  then the parent's parent's, up to three levels up). */
++ *  then the parent's parent's, up to three levels up; then, for a cloned sheet, the sheet it was cloned from and its own). */
+ export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
+ 
+ /** A rate as entered: a percent, 0.00 or more, with up to two decimals. */
+@@ -92,7 +92,7 @@ export function ratesOf(grade: Grade): Rate[] {
+  *  claim added after it was saved (see seenBy); without one, the rate in force regardless. */
+ export function rateOn(grade: Grade | undefined, date: string, claim?: number): string | undefined {
+   if (grade === undefined) return undefined;
+-  // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up.
++  // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up, then the clone source and its own.
+   for (const list of [rates.list, ...rates.inherited]) {
+     const pct = inForce(list, grade, date, claim);
+     if (pct !== undefined) return pct;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 61a82f1..60cae99 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -99,9 +99,9 @@ public final class CloneController {
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         // The sheet itself, with its today and the settings kept on it; its numbering starts afresh.
+         update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, "
+-                + "pot, alert_threshold, proof_kinds, parent_id, last_settle_batch) "
++                + "pot, alert_threshold, proof_kinds, parent_id, last_settle_batch, cloned_from) "
+                 + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, pot, alert_threshold, proof_kinds, parent_id, "
+-                + "last_settle_batch FROM sheet WHERE id = ?", to, user, from);
++                + "last_settle_batch, id FROM sheet WHERE id = ?", to, user, from);
+         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
+                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+         update(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 0df7661..1217150 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -293,24 +293,47 @@ public final class RateController {
+         }
+     }
+ 
+-    /** The sheet's ancestors whose rates it falls back on, nearest first: at most {@link #MAX_LEVELS}. */
++    /** The sheet a sheet was cloned from, or null when it was not cloned. */
++    static String clonedFrom(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /**
++     * The sheets whose rates the sheet falls back on, nearest first: its parents (at most
++     * {@link #MAX_LEVELS}), then, when it was cloned, the sheet it was cloned from followed by that
++     * sheet's own fallbacks, and so on. A sheet is listed once; the sheet itself never.
++     */
+     static List<String> ancestors(Connection c, String sheet) throws SQLException {
+         List<String> found = new ArrayList<>();
+-        String at = sheet;
+-        while (found.size() < MAX_LEVELS) {
+-            String parent = parentOf(c, at);
+-            if (parent == null || parent.equals(sheet) || found.contains(parent)) {
++        String from = sheet;
++        while (from != null) {
++            String at = from;
++            for (int levels = 0; levels < MAX_LEVELS; levels++) {
++                String parent = parentOf(c, at);
++                if (parent == null || parent.equals(sheet) || found.contains(parent)) {
++                    break;
++                }
++                found.add(parent);
++                at = parent;
++            }
++            String source = clonedFrom(c, from);
++            if (source == null || source.equals(sheet) || found.contains(source)) {
+                 break;
+             }
+-            found.add(parent);
+-            at = parent;
++            found.add(source);
++            from = source;
+         }
+         return found;
+     }
+ 
+     /**
+-     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (up to
+-     * three levels up), each a list as {@link #list} gives; as of the screen's as-of date when it has one.
++     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (its parents up to
++     * three levels up, then its clone source and that sheet's own), each a list as {@link #list} gives; as of the screen's as-of date when it has one.
+      */
+     public static void inherited(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 07a4161..5a3e5bb 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -252,7 +252,7 @@ public final class Rollup {
+     record Version(BigDecimal pct, LocalDate to, Long after) {
+     }
+ 
+-    /** The rates given, followed by those of the sheet's ancestors (up to three levels up), each at its level. */
++    /** The rates given, followed by those of the sheet's ancestors (see RateController#ancestors), each at its level. */
+     static List<Rate> withAncestors(Connection c, String sheet, List<Rate> own, LocalDate asOf) throws SQLException {
+         List<Rate> all = new ArrayList<>(own);
+         int level = 0;
+@@ -568,7 +568,11 @@ public final class Rollup {
+      * {@link Rate#seenBy}), the sheet's own in force, else its parent's, and so on up.
+      */
+     static BigDecimal pct(List<Rate> rates, String grade, LocalDate date, Long claim) {
+-        for (int level = 0; level <= RateController.MAX_LEVELS; level++) {
++        int deepest = 0;
++        for (Rate r : rates) {
++            deepest = Math.max(deepest, r.level);
++        }
++        for (int level = 0; level <= deepest; level++) {
+             BigDecimal pct = pctAt(rates, grade, date, level, claim);
+             if (pct != null) {
+                 return pct;
+diff --git a/src/main/resources/db/migration/V106__sheet_cloned_from.sql b/src/main/resources/db/migration/V106__sheet_cloned_from.sql
+new file mode 100644
+index 0000000..8f90cf0
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (null when it was not cloned): its rates stand in, after the
++-- sheet's own and its parents', for a grade with none in force.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
