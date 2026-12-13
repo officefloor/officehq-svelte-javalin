@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a369bbe..74dd79f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -27,13 +27,15 @@
+   import Activity from './Activity.svelte';
+   import Summary from './Summary.svelte';
+   import Duplicates from './Duplicates.svelte';
+-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
++  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey, visiblePeople } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+   import { loadHolidays } from '../holidays.svelte';
+ 
+   // Retired people have no row unless "show retired" is on; once their retirement date is reached
+   // only their settled claims and those bound by a statement count in the totals.
+-  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
++  // A restricted user has rows only for the people of their crews and themselves.
++  const visible = $derived(visiblePeople(session.user));
++  const shown = $derived(people.list.filter((p) => (view.showRetired || p.retiredFrom === null) && (visible === null || visible.has(p.id))));
+ 
+   // The rows as this screen sorts them; only the screen's order changes, never the list order.
+   // Array.prototype.sort is stable, so equal keys keep list order.
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 15bd5a8..097dfad 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -5,11 +5,12 @@ import { loadPools } from './pools.svelte';
+ import { loadInheritedRates } from './rates.svelte';
+ import type { Grade } from './people.svelte';
+ 
+-export type Role = 'clerk' | 'steward' | 'viewer';
++export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
+ /** The roles the permission matrix may name. */
+ export const ROLES: Role[] = ['clerk', 'steward'];
+-/** The roles a user name may be assigned: a viewer sees everything and may change nothing. */
+-export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer'];
++/** The roles a user name may be assigned: a viewer sees everything and may change nothing; a restricted user
++ *  sees on the people list only the people of the crews they lead or belong to, and themselves. */
++export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
+ export type RoleEntry = { user: string; role: Role };
+ /** A delegation of the steward role to `user` by the steward `by`, from `from` to `to` (yyyy-mm-dd, inclusive). */
+ export type Delegation = { id: number; user: string; from: string; to: string; by: string };
+@@ -198,6 +199,14 @@ export function isViewer(user: string): boolean {
+   return settings.roles.some((r) => r.user === user && r.role === 'viewer');
+ }
+ 
++/** Whether the user is restricted on the sheet's today: one with the restricted role and no
++ *  delegation of the steward role in force (a delegated steward is a steward in every rule). */
++export function isRestricted(user: string): boolean {
++  const today = session.today;
++  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return false;
++  return settings.roles.some((r) => r.user === user && r.role === 'restricted');
++}
++
+ /** Whether the user is a steward on the sheet's today (the as-of date when the sheet is shown as of
+  *  one): one with the steward role, or acting as one by a delegation in force today (as the store decides). */
+ export function isSteward(user: string): boolean {
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index cfb52a5..3df1a4e 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -3,6 +3,7 @@
+ import { people, liveClaims, gradeOf, type Grade } from './people.svelte';
+ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+ import { crews, crewDueCents } from './crews.svelte';
++import { isRestricted } from './settings.svelte';
+ import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+@@ -174,6 +175,23 @@ function myPerson(user: string) {
+   return people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
+ }
+ 
++/** The ids of the people a restricted user sees on the people list: the person with the user's
++ *  name (see myFigures) and the leads and members of every crew that person leads or belongs to.
++ *  Null when the user is not restricted (they see everyone). Every figure stays over everyone. */
++export function visiblePeople(user: string): Set<number> | null {
++  if (!isRestricted(user)) return null;
++  const ids = new Set<number>();
++  const p = myPerson(user);
++  if (!p) return ids;
++  ids.add(p.id);
++  for (const c of crews.list) {
++    if (c.leadId !== p.id && !c.members.some((m) => m.personId === p.id)) continue;
++    if (c.leadId !== null) ids.add(c.leadId);
++    for (const m of c.members) ids.add(m.personId);
++  }
++  return ids;
++}
++
+ /** The signed-in user's crew total: the due-totals of the crews led by the person who has the
+  *  user's name (see myFigures), added up; null when there is no such person or they lead no crew. */
+ export function myCrewDueTotal(user: string): string | null {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index a12bca7..69a63b3 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -21,7 +21,7 @@ import java.time.format.DateTimeParseException;
+ import java.time.format.ResolverStyle;
+ 
+ /**
+- * A sheet's settings: the role of each user name (clerk by default, steward, or viewer), the clerk limit,
++ * A sheet's settings: the role of each user name (clerk by default, steward, viewer, or restricted), the clerk limit,
+  * the floor, the cap, the terms, the late percent, the policy date and the period numbering from-date.
+  */
+ public final class SettingsController {
+@@ -29,10 +29,11 @@ public final class SettingsController {
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     static final String VIEWER = "viewer";
++    static final String RESTRICTED = "restricted";
+     /** The roles the permission matrix may name. */
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+     /** The roles a user name may be assigned. */
+-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
++    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+     private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+@@ -169,7 +170,7 @@ public final class SettingsController {
+             throw new BadRequestResponse("A user name is required");
+         }
+         if (!ASSIGNABLE.contains(role)) {
+-            throw new BadRequestResponse("The role must be clerk, steward or viewer");
++            throw new BadRequestResponse("The role must be clerk, steward, viewer or restricted");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+diff --git a/src/main/resources/db/migration/V111__role_restricted.sql b/src/main/resources/db/migration/V111__role_restricted.sql
+new file mode 100644
+index 0000000..5c024d6
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__role_restricted.sql
+@@ -0,0 +1,13 @@
++-- A fourth role, restricted: sees on the people list only the people of the crews they lead or
++-- belong to, and themselves. The role check is widened by rebuilding the table (its CHECK
++-- constraint has a generated name).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL,
++    CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;

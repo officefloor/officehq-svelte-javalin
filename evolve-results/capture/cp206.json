@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7125661e261e1353d721839b47a30aa77d97c488",
+  "reset_sha": "",
+  "preagent_sha": "c2f7e71aeb1c5acf8642f8f665e2dbcf1d67dfd0",
+  "prev_sha": "c2f7e71aeb1c5acf8642f8f665e2dbcf1d67dfd0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4998786,
+    "input_tokens": 34,
+    "output_tokens": 5285,
+    "cache_read_tokens": 551373,
+    "cache_creation_tokens": 35471,
+    "num_turns": 17,
+    "duration_ms": 214501,
+    "duration_api_ms": 66959,
+    "model": "claude-opus-5-5",
+    "session_id": "cb15e2f8-7c01-47f8-96a2-0186e36a1d60",
+    "stop_reason": "success",
+    "result_text": "The restricted role is in place, and all 4 tests in `bin/e2e` pass.\n\n**What changed:**\n- **Stored data:** a new migration, `V111__role_restricted.sql`, lets the role table store `restricted`.\n- **Server:** `SettingsController` now accepts `restricted` when a role is set. Any other value is still refused and shows `role-form-error`.\n- **Front end:**\n  - `settings.svelte.ts` lists `restricted` as a role you can assign, and adds `isRestricted(user)`. Someone with a steward delegation in force today doesn't count as restricted.\n  - `totals.svelte.ts` adds `visiblePeople(user)`. It finds the person with the user's name, using the same name-and-alias match the \"my\" figures already use. It returns that person plus the lead and members of every crew they lead or belong to. For anyone who isn't restricted it returns everyone.\n  - `People.svelte` uses that list only to pick which rows to show. The totals row, header, summary, periods and pools are still worked out over everyone on the sheet.\n\n**Decisions to check:**\n- **Only the list changes.** Apart from the people list, a restricted user can do exactly what a clerk can. The request only covered what they see, so I didn't add any refusals.\n- **Hiding happens in the browser.** The server still sends every person and claim, because the sheet-wide figures are calculated from them on the page. So the hidden rows are kept off the screen, but the data isn't secret: a restricted user could still read it from the server's responses.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4998786,
+        "num_turns": 17,
+        "duration_ms": 214501,
+        "duration_api_ms": 66959,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
