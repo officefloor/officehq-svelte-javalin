@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -121,16 +123,39 @@ public final class Audit {
     /**
      * The audit viewer: the sheet's lines exactly as the file holds them, newest first; with a name
      * in {@code name}, only the lines about that person ({@code name=} or {@code person=} it, compared
-     * as names are compared: trimmed, without regard to case). It reads the file; it records nothing.
+     * as names are compared: trimmed, without regard to case), followed, when that person came to
+     * the sheet by a transfer, by the lines about them from the sheet they came from, newest first,
+     * as that sheet's lines are held. It reads the file; it records nothing.
      */
-    public static void view(Context ctx) {
+    public static void view(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = ctx.pathParam("id").trim();
         if (sheet.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");
         }
         String filter = ctx.queryParam("name");
-        ctx.json(lines(sheet, filter == null ? "" : filter));
+        String name = filter == null ? "" : filter;
+        List<String> shown = new ArrayList<>(lines(sheet, name));
+        if (!name.isBlank()) {
+            String[] origin = originOf(sheet, name);
+            if (origin != null) {
+                shown.addAll(lines(origin[0], origin[1]));
+            }
+        }
+        ctx.json(shown);
+    }
+
+    /** The sheet the named person came from and the name they had there; null when not transferred. */
+    private static String[] originOf(String sheet, String name) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT origin_sheet, origin_name FROM person"
+                        + " WHERE sheet_id = ? AND name_key = LOWER(?) AND origin_sheet IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim().toLowerCase(Locale.ROOT));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new String[] {rs.getString(1), rs.getString(2)} : null;
+            }
+        }
     }
 
     /** The sheet's audit lines, newest first, about the named person when a name is given. */

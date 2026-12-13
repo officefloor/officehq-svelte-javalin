@@ -27,7 +27,8 @@ import java.util.Set;
  * (by the sheet's today each was opened on, then by the order they were added). Figures a statement
  * bound are lost, the statement count starts at 0, and references and settle batches are not carried.
  * Their patron links (both ways), pool memberships, holds, watches and closed-period figures are
- * dropped, and the person leaves this sheet entirely.
+ * dropped, and the person leaves this sheet entirely. The person keeps this sheet's id as the sheet
+ * they came from, and the name they had on it.
  */
 public final class PersonTransfer {
 
@@ -98,9 +99,9 @@ public final class PersonTransfer {
             // carried: the person, their grades and aliases
             // the person goes to the end of the receiving sheet's list
             execute(c, "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL,"
-                    + " statement_date = NULL, version = version + 1,"
+                    + " statement_date = NULL, version = version + 1, origin_sheet = ?, origin_name = name,"
                     + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
-                    + " WHERE sheet_id = ? AND id = ?", to, to, sheet, id);
+                    + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
             for (String table : List.of("person_grade", "grade_history", "person_alias")) {
                 execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
             }

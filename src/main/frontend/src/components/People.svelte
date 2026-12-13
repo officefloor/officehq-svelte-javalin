@@ -39,7 +39,9 @@
     /** The person's aliases, sorted as names are compared. */
     aliases: string[];
     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
-    clashing: boolean };
+    clashing: boolean;
+    /** The sheet the person was transferred from (null: not transferred). */
+    origin: string | null };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -1272,6 +1274,7 @@
         <li data-testid="person-row-{person.id}">
           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
+          <span data-testid="person-origin" title="Transferred from">{person.origin ?? ''}</span>
           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
