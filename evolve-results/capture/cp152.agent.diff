@@ -1,0 +1,218 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 715b3241..13d9ae5a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1201,10 +1201,10 @@
+   let pasteText = $state('');
+   let pasteError = $state('');
+   let pasting = $state(false);
+-  /** How many claims the last paste added; null while one runs or before any. */
++  /** How many lines the last paste put through; null while one runs or before any. */
+   let pasteAdded = $state<number | null>(null);
+ 
+-  /** Paste lines of name,amount,date,note: a DRAFT claim per line, all or none. */
++  /** Paste lines of name,amount,date,note: each adds (or updates a matching DRAFT) and opens a claim, all or none. */
+   async function pasteClaims(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (pasting) return;
+@@ -1222,7 +1222,11 @@
+           ? 'A reference (" #<reference>" at the end of a note) is already used on the sheet or repeated in the paste; nothing was added.'
+           : err instanceof HttpError && err.status === 400
+           ? 'Every line must be name,amount,date,note for a person on the sheet, by the claim form\'s rules; nothing was added.'
+-          : 'The claims could not be added.';
++          : err instanceof HttpError && err.status === 403
++          ? 'Your role may not open these claims; nothing was added.'
++          : err instanceof HttpError && err.status === 422
++          ? 'A claim needs a note to be opened; nothing was added.'
++          : 'The claims could not be added and opened (a capped or closed period, a flag or a lock); nothing was added.';
+     } finally {
+       pasting = false;
+     }
+@@ -1382,8 +1386,8 @@
+       Paste claims (name,amount,date,note per line; end a note with " #ref" for a reference)
+       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
+     </label>
+-    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
+-    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
++    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add and open claims</button>
++    {#if pasteAdded !== null}<p>Lines through <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
+     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+   </form>
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 08d3faed..187d0dcf 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -484,8 +484,33 @@ public final class ClaimController {
+     public record PasteResult(int added) {
+     }
+ 
+-    /** A checked line of a paste: the person it is for and the claim to add. */
+-    private record PastedClaim(long personId, String person, Valid claim) {
++    /**
++     * A checked line of a paste: the person it is for, the claim it gives, and the DRAFT it updates
++     * (null: a claim is added).
++     */
++    private record PastedClaim(long personId, String person, Valid claim, Long draftId) {
++    }
++
++    /** A claim as it stood before a paste, for matching its lines. */
++    private record Standing(long id, long personId, LocalDate date, String note, String status) {
++    }
++
++    /** The sheet's claims before a paste that a line may match (void and deleted ones never do), newest first. */
++    private static List<Standing> standing(Connection c, String sheet) throws SQLException {
++        List<Standing> all = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, person_id, claim_date, note, status FROM claim WHERE sheet_id = ?"
++                        + " AND status NOT IN ('VOID', 'DELETED') ORDER BY list_seq DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    String note = rs.getString(4);
++                    all.add(new Standing(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(),
++                            note == null ? "" : note.trim(), rs.getString(5)));
++                }
++            }
++        }
++        return all;
+     }
+ 
+     /**
+@@ -493,19 +518,25 @@ public final class ClaimController {
+      * date is the entry date while set, else the sheet's today; a note ending in {@code " #<reference>"} gives the
+      * claim that external reference, which is then not part of the note): every line is checked first by the claim form's rules
+      * (a reference used on the sheet, or by an earlier line of the paste, refuses it), for a person
+-     * on the sheet by name (trimmed, case-insensitive); when one fails nothing is added (400),
+-     * otherwise a DRAFT claim is added per line, in order.
++     * on the sheet by name (trimmed, case-insensitive). A line whose person, date and note match
++     * claims of theirs as they stood before the paste (not void or deleted) updates the newest
++     * matching DRAFT to its amount instead of adding one; matches with no DRAFT refuse the paste.
++     * Then, in paste order, each line's claim is added (or edited) and opened by the signed-in user
++     * exactly as the open button would; any refusal refuses the whole paste and writes nothing.
+      */
+     public static void paste(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         PasteForm form = ctx.bodyAsClass(PasteForm.class);
+         String text = form == null || form.text() == null ? "" : form.text();
+-        Database.inTransaction(c -> {
++        // one transaction, its audit records held back until it commits: a refusal writes nothing
++        Audit.deferred(() -> Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+             LocalDate today = SettingsController.claimDefaultDate(c, sheet);
++            List<Standing> before = standing(c, sheet);
+             List<PastedClaim> checked = new ArrayList<>();
+             Set<String> refs = new HashSet<>();
++            Set<Long> drafts = new HashSet<>();
+             int lineNo = 0;
+             for (String line : text.split("\\r?\\n")) {
+                 lineNo++;
+@@ -528,7 +559,26 @@ public final class ClaimController {
+                     note = note.substring(0, hash);
+                 }
+                 Valid v = validate(new ClaimForm(fields[1], fields[2], note, null, ref), today);
+-                if (refusedUsedRef(ctx, c, sheet, v.ref(), null)) {
++                // the newest DRAFT of the person's claims before the paste with the line's date and note
++                Long draftId = null;
++                boolean matched = false;
++                for (Standing s : before) {
++                    if (s.personId() == personId && s.date().equals(v.date()) && s.note().equals(v.note())) {
++                        matched = true;
++                        if (s.status().equals("DRAFT")) {
++                            draftId = s.id();
++                            break;
++                        }
++                    }
++                }
++                if (matched && draftId == null) {
++                    throw new BadRequestResponse("Line " + lineNo + ": it matches claims of which none is a DRAFT");
++                }
++                // a DRAFT already updated by an earlier line is no longer a DRAFT to open
++                if (draftId != null && !drafts.add(draftId)) {
++                    throw new BadRequestResponse("Line " + lineNo + ": its DRAFT is updated by an earlier line");
++                }
++                if (refusedUsedRef(ctx, c, sheet, v.ref(), draftId)) {
+                     return;
+                 }
+                 // a reference given twice in the paste refuses it as one already used would
+@@ -536,19 +586,75 @@ public final class ClaimController {
+                     ctx.status(409).json(REF_USED);
+                     return;
+                 }
+-                PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
++                if (draftId == null) {
++                    PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
++                }
+                 PersonController.refuseIfRetired(c, sheet, personId, v.date());
+                 refuseBadCorrection(c, sheet, personId, v);
+-                checked.add(new PastedClaim(personId, personName(c, sheet, personId), v));
++                checked.add(new PastedClaim(personId, personName(c, sheet, personId), v, draftId));
+             }
+             if (checked.isEmpty()) {
+                 throw new BadRequestResponse("Paste at least one line of name,amount,date,note");
+             }
+             for (PastedClaim p : checked) {
+-                insert(c, sheet, user, p.personId(), p.person(), p.claim());
++                long id = p.draftId() == null
++                        ? insert(c, sheet, user, p.personId(), p.person(), p.claim()).id()
++                        : editPastedDraft(c, sheet, user, p.draftId(), p.person(), p.claim());
++                change(c, sheet, user, id, Action.OPEN, null);
+             }
+             ctx.status(201).json(new PasteResult(checked.size()));
+-        });
++        }));
++    }
++
++    /**
++     * Edit a DRAFT a pasted line matched to the line's amount (and its reference, when it gives one),
++     * by the rules of the claim editor; CLAIM_EDITED is written when it changes. Its id.
++     */
++    private static long editPastedDraft(Connection c, String sheet, String user, long id, String person, Valid v)
++            throws SQLException {
++        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++        BigDecimal amount;
++        String lockedBy;
++        String ref;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT amount, locked_by, ref FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such claim on this sheet");
++                }
++                amount = rs.getBigDecimal(1);
++                lockedBy = rs.getString(2);
++                ref = rs.getString(3);
++            }
++        }
++        // another user's open editor locks the claim
++        if (lockedBy != null && !lockedBy.equals(user)) {
++            throw new HttpResponseException(423, "The claim is being edited by " + lockedBy);
++        }
++        String newRef = v.ref() != null ? v.ref() : ref;
++        if (amount.compareTo(v.amount()) == 0 && java.util.Objects.equals(newRef, ref)) {
++            return id;
++        }
++        // a claim with lines has their total as its amount: an edit may not give another
++        BigDecimal lined = ClaimLines.total(c, sheet, id);
++        if (lined != null && lined.compareTo(v.amount()) != 0) {
++            throw new BadRequestResponse("A claim with lines has their total as its amount");
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET amount = ?, ref = ?, ref_key = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setBigDecimal(1, v.amount());
++            ps.setString(2, newRef);
++            ps.setString(3, refKey(newRef));
++            ps.setString(4, user);
++            ps.setLong(5, id);
++            ps.setString(6, sheet);
++            ps.executeUpdate();
++        }
++        audit("CLAIM_EDITED", sheet, user, person, one(c, sheet, id));
++        Rollup.audit(c, sheet, user, before);
++        return id;
+     }
+ 
+     /**
