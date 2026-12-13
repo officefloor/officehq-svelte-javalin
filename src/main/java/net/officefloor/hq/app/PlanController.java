@@ -62,7 +62,9 @@ public final class PlanController {
                     Plan p = new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
                             (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7),
                             pauses(c, rs.getLong(1)));
-                    plans.add(plan(p, rs.getInt(8), today));
+                    Map<String, Object> m = plan(p, rs.getInt(8), today);
+                    m.put("changes", changes(c, p.id()));
+                    plans.add(m);
                 }
             }
             }
@@ -81,17 +83,7 @@ public final class PlanController {
             throw new NotFoundResponse("No such person");
         }
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
-        String amountText = text(body.get("amount"));
-        if (amountText.isEmpty()) {
-            throw new BadRequestResponse("An amount is required");
-        }
-        if (!AMOUNT.matcher(amountText).matches()) {
-            throw new BadRequestResponse("The amount must be a figure with up to two decimals");
-        }
-        BigDecimal amount = new BigDecimal(amountText).setScale(2);
-        if (amount.compareTo(MAX_AMOUNT) > 0) {
-            throw new BadRequestResponse("The amount is too large");
-        }
+        BigDecimal amount = amount(text(body.get("amount")));
         String everyText = text(body.get("every"));
         String dayText = text(body.get("day"));
         Integer every = null;
@@ -139,7 +131,9 @@ public final class PlanController {
                 Audit.change("PLAN_ADDED", sheet, user, "name=" + name, "amount=" + amount.toPlainString(),
                         "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
                 c.commit();
-                ctx.json(plan(new Plan(id, personId, amount, start, every, end, day, List.of()), 0, SheetController.today(c, sheet)));
+                Map<String, Object> m = plan(new Plan(id, personId, amount, start, every, end, day, List.of()), 0, SheetController.today(c, sheet));
+                m.put("changes", List.of());
+                ctx.json(m);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -353,12 +347,111 @@ public final class PlanController {
                 Audit.change(on ? "PLAN_PAUSED" : "PLAN_RESUMED", sheet, user, "name=" + name, "start=" + p.start());
                 c.commit();
                 Plan now = new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.end(), p.day(), pauses(c, planId));
-                ctx.json(plan(now, generated, today));
+                Map<String, Object> m = plan(now, generated, today);
+                m.put("changes", changes(c, planId));
+                ctx.json(m);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             }
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/amount {amount} — changes the plan's amount from the sheet's
+     * today: claims generated from then on take the new amount; claims already generated keep theirs.
+     */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        long planId;
+        try {
+            planId = Long.parseLong(ctx.pathParam("planId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such plan");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        BigDecimal amount = amount(text(body.get("amount")));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Plan p;
+                int generated;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, person_id, amount, start_date, every_days, end_date, month_day, "
+                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = plan.id) "
+                                + "FROM plan WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, planId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such plan");
+                        }
+                        p = new Plan(rs.getLong(1), rs.getLong(2), amount, rs.getDate(4).toLocalDate(),
+                                (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7),
+                                pauses(c, planId));
+                        generated = rs.getInt(8);
+                    }
+                }
+                String name = personName(c, sheet, p.personId());
+                LocalDate today = SheetController.today(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setLong(2, planId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, planId);
+                    ps.setDate(3, Date.valueOf(today));
+                    ps.setBigDecimal(4, amount);
+                    ps.executeUpdate();
+                }
+                Audit.change("PLAN_CHANGED", sheet, user, "name=" + name, "start=" + p.start(),
+                        "amount=" + amount.toPlainString());
+                c.commit();
+                Map<String, Object> m = plan(p, generated, today);
+                m.put("changes", changes(c, planId));
+                ctx.json(m);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** A plan amount as entered: required, a figure with up to two decimals, not too large. */
+    private static BigDecimal amount(String amountText) {
+        if (amountText.isEmpty()) {
+            throw new BadRequestResponse("An amount is required");
+        }
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("The amount must be a figure with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        if (amount.compareTo(MAX_AMOUNT) > 0) {
+            throw new BadRequestResponse("The amount is too large");
+        }
+        return amount;
+    }
+
+    /** A plan's amount changes, oldest first: each {date, amount}. */
+    private static List<Map<String, Object>> changes(Connection c, long planId) throws SQLException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("date", rs.getDate(1).toLocalDate().toString());
+                    m.put("amount", rs.getBigDecimal(2).setScale(2).toPlainString());
+                    out.add(m);
+                }
+            }
+        }
+        return out;
     }
 
     private static List<Pause> pauses(Connection c, long planId) throws SQLException {

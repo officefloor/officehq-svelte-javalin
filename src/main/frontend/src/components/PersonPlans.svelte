@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { addPlan, plansOf, setPlanPaused } from '../plans.svelte';
+  import { addPlan, changePlanAmount, plansOf, setPlanPaused } from '../plans.svelte';
   import { session } from '../session.svelte';
 
   let { personId }: { personId: number } = $props();
@@ -16,6 +16,8 @@
   let submitting = false;
   /** Each plan row's own error, by plan id. */
   let rowErrors: Record<number, string> = $state({});
+  /** Each plan row's amount entry, by plan id. */
+  let newAmounts: Record<number, string> = $state({});
 
   // Every load of a sheet starts with a clean form.
   $effect(() => {
@@ -23,7 +25,24 @@
     amount = start = every = day = end = '';
     planError = '';
     rowErrors = {};
+    newAmounts = {};
   });
+
+  async function saveAmount(planId: number): Promise<void> {
+    rowErrors[planId] = '';
+    const value = (newAmounts[planId] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(value)) {
+      rowErrors[planId] = 'Give the amount as a figure with up to two decimals.';
+      return;
+    }
+    try {
+      await changePlanAmount(planId, value);
+      newAmounts[planId] = '';
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      rowErrors[planId] = message ? `Could not change the amount: ${message}.` : 'Could not change the amount.';
+    }
+  }
 
   async function pause(planId: number, on: boolean): Promise<void> {
     rowErrors[planId] = '';
@@ -91,6 +110,14 @@
         paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" onclick={() => pause(plan.id, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" onclick={() => pause(plan.id, false)}>Resume</button>
+        <input data-testid="plan-amount" aria-label="New amount" bind:value={newAmounts[plan.id]}
+          oninput={() => (rowErrors[plan.id] = '')} />
+        <button type="button" data-testid="plan-amount-save" onclick={() => saveAmount(plan.id)}>Save amount</button>
+        <ul data-testid="plan-changes">
+          {#each plan.changes ?? [] as ch, i (i)}
+            <li data-testid="plan-change-line">{ch.date} amount={ch.amount}</li>
+          {/each}
+        </ul>
         {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
       </li>
     {/each}

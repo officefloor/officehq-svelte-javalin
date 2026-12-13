@@ -123,6 +123,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", PlanController::changeAmount);
             config.routes.get("/api/sheets/{id}/rates", AsOf.read(RateController::list));
             // The ancestors' rates are read from the store itself: the as-of copy holds only this sheet.
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);

@@ -10,7 +10,9 @@ export type Plan = { id: number; personId: number; amount: string; start: string
   /** Whether the plan is paused (and not yet resumed). */
   paused: boolean;
   /** The first five plan dates after the sheet's today and on or before the end, in order. */
-  nextDates: string[] };
+  nextDates: string[];
+  /** The plan's amount changes, oldest first: the sheet's today when made and the new amount. */
+  changes: { date: string; amount: string }[] };
 
 export const plans = $state({ sheet: '', list: [] as Plan[] });
 
@@ -53,6 +55,15 @@ export async function generatePlans(): Promise<number> {
 export async function setPlanPaused(planId: number, on: boolean): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`${base(sheet)}/plans/${planId}/${on ? 'pause' : 'resume'}`, {}, session.user);
+  if (session.sheet !== sheet) return;
+  const i = plans.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) plans.list[i] = p;
+}
+
+/** Changes a plan's amount from the sheet's today; the store refuses a bad amount. */
+export async function changePlanAmount(planId: number, amount: string): Promise<void> {
+  const sheet = session.sheet;
+  const p = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount }, session.user);
   if (session.sheet !== sheet) return;
   const i = plans.list.findIndex((x) => x.id === p.id);
   if (i >= 0) plans.list[i] = p;
