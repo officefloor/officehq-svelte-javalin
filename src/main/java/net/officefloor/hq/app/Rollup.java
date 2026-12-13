@@ -236,6 +236,19 @@ public final class Rollup {
         return new Totals(s.people.size(), s.dueTotal, s.overdueTotal);
     }
 
+    /** One person's live due-total as their row shows it (null when n/a). */
+    public record PersonDue(long id, String name, BigDecimal due) {
+    }
+
+    /** Each person's live due-total on the sheet, in list order. */
+    public static List<PersonDue> personDues(Connection c, String sheet) throws SQLException {
+        List<PersonDue> all = new ArrayList<>();
+        for (Map.Entry<Long, Figures> e : take(c, sheet).people.entrySet()) {
+            all.add(new PersonDue(e.getKey(), e.getValue().name(), e.getValue().due()));
+        }
+        return all;
+    }
+
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);

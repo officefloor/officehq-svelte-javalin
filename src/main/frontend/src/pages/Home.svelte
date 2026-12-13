@@ -3,6 +3,7 @@
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
   import { releaseLocks } from '../claims.svelte';
   import { settings } from '../settings.svelte';
 
@@ -170,6 +171,7 @@
     </form>
     <p>Parent sheet: <strong data-testid="sheet-parent">{settings.parent}</strong></p>
     <Consolidated />
+    <TreeSearch />
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>

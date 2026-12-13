@@ -1,0 +1,65 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Searching people by name or alias over a sheet's whole tree. */
+public final class SearchController {
+
+    private SearchController() {
+    }
+
+    /**
+     * GET /api/sheets/{id}/tree-search?q=text — every person of the sheet's tree whose name or an
+     * alias contains the text (case ignored), as "sheet name due-total" lines: this sheet's people
+     * first in list order, then the other sheets' by sheet id.
+     */
+    public static void treeSearch(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String q = ctx.queryParam("q");
+        String needle = q == null ? "" : q.toLowerCase(Locale.ROOT);
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> order = new ArrayList<>();
+            order.add(sheet);
+            for (String s : ClaimController.treeOf(c, sheet)) {
+                if (!s.equals(sheet)) {
+                    order.add(s);
+                }
+            }
+            for (String s : order) {
+                Set<Long> byAlias = aliasMatches(c, s, needle);
+                for (Rollup.PersonDue p : Rollup.personDues(c, s)) {
+                    if (p.name().toLowerCase(Locale.ROOT).contains(needle) || byAlias.contains(p.id())) {
+                        lines.add(s + " " + p.name() + " " + (p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
+                    }
+                }
+            }
+        }
+        ctx.json(Map.of("lines", lines));
+    }
+
+    private static Set<Long> aliasMatches(Connection c, String sheet, String needle) throws SQLException {
+        Set<Long> ids = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getString(2).toLowerCase(Locale.ROOT).contains(needle)) {
+                        ids.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return ids;
+    }
+}
