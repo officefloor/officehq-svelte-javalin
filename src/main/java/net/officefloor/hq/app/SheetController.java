@@ -104,6 +104,10 @@ public final class SheetController {
             ensure(c, id, user);
             Rollup.Snapshot before = Rollup.snapshot(c, id);
             LocalDate was = today(c, id);
+            // the day being left: each person's due-total as it stood, before the change takes effect
+            if (!today.equals(was)) {
+                Rollup.auditSnapshot(id, user, before);
+            }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);

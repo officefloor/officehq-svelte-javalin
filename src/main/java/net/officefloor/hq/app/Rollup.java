@@ -124,6 +124,13 @@ public final class Rollup {
         }
     }
 
+    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}. */
+    public static void auditSnapshot(String sheet, String user, Snapshot snapshot) {
+        for (Figures f : snapshot.people().values()) {
+            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + money(f.dueTotal()));
+        }
+    }
+
     private static boolean same(BigDecimal a, BigDecimal b) {
         return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
     }
