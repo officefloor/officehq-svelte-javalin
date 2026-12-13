@@ -3,6 +3,7 @@
   import { cents, formatCents } from '../money';
   import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
+  import Periods, { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
 
   /** `version` goes up with every save; an editor saves against the version it loaded. */
@@ -16,6 +17,7 @@
 
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);
+  let periods = $state<Period[]>([]);
   let loadError = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
@@ -55,6 +57,18 @@
   /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
   const dueTotalAll = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
 
+  /** A period's due-total in cents: the due of everyone's counting claims dated in it. */
+  function periodDueTotal(period: Period): number {
+    let sum = 0;
+    for (const p of people) {
+      for (const c of p.claims) {
+        if (!counts(c) || c.date < period.from || c.date > period.to) continue;
+        sum += claimDueCents(c, rateOn(rates, p.grade, c.date)) ?? 0;
+      }
+    }
+    return sum;
+  }
+
   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
   function claimSaved(claim: Claim): void {
     const person = people.find((p) => p.id === claim.personId);
@@ -93,11 +107,13 @@
   $effect(() => {
     const url = base;
     const ratesUrl = `/api/sheets/${encodeURIComponent(sheet)}/rates`;
+    const periodsUrl = `/api/sheets/${encodeURIComponent(sheet)}/periods`;
     loadError = '';
-    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl)])
-      .then(([list, loaded]) => {
+    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl)])
+      .then(([list, loaded, loadedPeriods]) => {
         if (url !== base) return;
         rates = loaded;
+        periods = loadedPeriods;
         people = list;
       })
       .catch(() => (loadError = 'The people could not be loaded.'));
@@ -185,6 +201,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
+  <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
@@ -206,7 +223,7 @@
           <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
           <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

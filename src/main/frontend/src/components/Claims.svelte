@@ -39,6 +39,7 @@
     personId,
     claims,
     rateFor,
+    periodFor,
     onsaved,
   }: {
     sheet: string;
@@ -46,6 +47,8 @@
     claims: Claim[];
     /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
     rateFor: (date: string) => string | null;
+    /** The name of the period whose dates contain a date, or '' when none does. */
+    periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
   } = $props();
 
@@ -154,6 +157,7 @@
       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
+      <span>Period <span data-testid="claim-period">{periodFor(claim.date)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
