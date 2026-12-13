@@ -12,6 +12,7 @@
   let every = $state('');
   let day = $state('');
   let end = $state('');
+  let sheet = $state('');
   let planError = $state('');
   let submitting = false;
   /** Each plan row's own error, by plan id. */
@@ -22,7 +23,7 @@
   // Every load of a sheet starts with a clean form.
   $effect(() => {
     void session.loadCount;
-    amount = start = every = day = end = '';
+    amount = start = every = day = end = sheet = '';
     planError = '';
     rowErrors = {};
     newAmounts = {};
@@ -82,8 +83,8 @@
     }
     submitting = true;
     try {
-      await addPlan(personId, { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim() });
-      amount = start = every = day = end = '';
+      await addPlan(personId, { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim(), sheet: sheet.trim() });
+      amount = start = every = day = end = sheet = '';
     } catch (e) {
       const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
       planError = message ? `Could not add the plan: ${message}.` : 'Could not add the plan.';
@@ -105,6 +106,7 @@
           every <span data-testid="plan-every">{plan.every}</span> days
         {/if}
         to <span data-testid="plan-end">{plan.end}</span>;
+        {#if plan.sheet}on sheet <span data-testid="plan-sheet">{plan.sheet}</span>;{/if}
         made <span data-testid="plan-generated">{plan.generated}</span>;
         next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>;
         paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
@@ -127,6 +129,7 @@
     <label>Start <input data-testid="plan-form-start" placeholder="yyyy-mm-dd" bind:value={start} /></label>
     <label>Every (days) <input data-testid="plan-form-every" bind:value={every} /></label>
     <label>Or day of month <input data-testid="plan-form-day" bind:value={day} /></label>
+    <label>Sheet (a descendant, optional) <input data-testid="plan-form-sheet" bind:value={sheet} /></label>
     <label>End <input data-testid="plan-form-end" placeholder="yyyy-mm-dd" bind:value={end} /></label>
     <button type="submit" data-testid="plan-form-submit">Add plan</button>
     {#if planError}<p data-testid="plan-error" role="alert">{planError}</p>{/if}

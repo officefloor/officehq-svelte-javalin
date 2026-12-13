@@ -7,6 +7,8 @@ import { loadClaims } from './claims.svelte';
  *  monthly on day `day` of the month, falling on a shorter month's last day) up to
  *  `end` and the sheet's today, made by generating; `generated` is how many it has made so far. */
 export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
+  /** The descendant sheet the plan's claims are made on (for the person of the same name there); null: this sheet. */
+  sheet: string | null;
   /** Whether the plan is paused (and not yet resumed). */
   paused: boolean;
   /** The first five plan dates after the sheet's today and on or before the end, in order. */
@@ -36,8 +38,8 @@ export function plansOf(personId: number): Plan[] {
   return plans.list.filter((p) => p.personId === personId);
 }
 
-/** Adds a plan to a person; the store refuses a bad amount, interval or day of the month, or an end before the start. */
-export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
+/** Adds a plan to a person; the store refuses a bad amount, interval or day of the month, an end before the start, or a sheet that is not a descendant. */
+export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string; sheet: string }): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`${base(sheet)}/people/${personId}/plans`, f, session.user);
   if (session.sheet === sheet && !plans.list.some((x) => x.id === p.id)) plans.list.push(p);

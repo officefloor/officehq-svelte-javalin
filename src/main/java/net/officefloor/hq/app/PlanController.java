@@ -55,13 +55,13 @@ public final class PlanController {
             try (PreparedStatement ps = c.prepareStatement(
                         "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.month_day, "
                                 + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = p.id) "
-                                + "FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                                + ", p.target_sheet FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Plan p = new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
                             (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7),
-                            pauses(c, rs.getLong(1)));
+                            pauses(c, rs.getLong(1)), rs.getString(9));
                     Map<String, Object> m = plan(p, rs.getInt(8), today);
                     m.put("changes", changes(c, p.id()));
                     plans.add(m);
@@ -72,7 +72,10 @@ public final class PlanController {
         ctx.json(plans);
     }
 
-    /** POST /api/sheets/{id}/people/{personId}/plans {amount, start, every | day, end} — adds a plan. */
+    /**
+     * POST /api/sheets/{id}/people/{personId}/plans {amount, start, every | day, end, sheet} — adds a plan; a
+     * sheet given must be one of this sheet's descendants, on which the plan's claims are then made.
+     */
     public static void add(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         String user = text(ctx.header("X-User"));
@@ -111,9 +114,13 @@ public final class PlanController {
                 if (end.isBefore(start)) {
                     throw new BadRequestResponse("The end must not be before the start");
                 }
+                String target = text(body.get("sheet"));
+                if (!target.isEmpty() && !descendantsOf(c, sheet).contains(target)) {
+                    throw new BadRequestResponse("The sheet must be one of this sheet's descendants");
+                }
                 long id;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, month_day) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, month_day, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
@@ -122,16 +129,22 @@ public final class PlanController {
                     ps.setObject(5, every, java.sql.Types.INTEGER);
                     ps.setDate(6, Date.valueOf(end));
                     ps.setObject(7, day, java.sql.Types.INTEGER);
+                    ps.setString(8, target.isEmpty() ? null : target);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
                         id = keys.getLong(1);
                     }
                 }
-                Audit.change("PLAN_ADDED", sheet, user, "name=" + name, "amount=" + amount.toPlainString(),
-                        "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
+                List<String> fields = new ArrayList<>(List.of("name=" + name, "amount=" + amount.toPlainString(),
+                        "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end));
+                if (!target.isEmpty()) {
+                    fields.add("sheet=" + target);
+                }
+                Audit.change("PLAN_ADDED", sheet, user, fields.toArray(String[]::new));
                 c.commit();
-                Map<String, Object> m = plan(new Plan(id, personId, amount, start, every, end, day, List.of()), 0, SheetController.today(c, sheet));
+                Map<String, Object> m = plan(new Plan(id, personId, amount, start, every, end, day, List.of(),
+                        target.isEmpty() ? null : target), 0, SheetController.today(c, sheet));
                 m.put("changes", List.of());
                 ctx.json(m);
             } catch (RuntimeException | SQLException e) {
@@ -149,7 +162,12 @@ public final class PlanController {
     }
 
     private record Plan(long id, long personId, BigDecimal amount, LocalDate start, Integer every, LocalDate end, Integer day,
-                        List<Pause> pauses) {
+                        List<Pause> pauses, String target) {
+
+        Plan(long id, long personId, BigDecimal amount, LocalDate start, Integer every, LocalDate end, Integer day,
+             List<Pause> pauses) {
+            this(id, personId, amount, start, every, end, day, pauses, null);
+        }
 
         boolean paused() {
             return pauses.stream().anyMatch(p -> p.to() == null);
@@ -219,17 +237,19 @@ public final class PlanController {
                 LocalDate today = SheetController.today(c, sheet);
                 List<Plan> plans = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, start_date, every_days, end_date, month_day FROM plan WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, person_id, amount, start_date, every_days, end_date, month_day, target_sheet FROM plan WHERE sheet_id = ? ORDER BY id")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             plans.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
                                     rs.getDate(4).toLocalDate(), (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(),
-                                    (Integer) rs.getObject(7), pauses(c, rs.getLong(1))));
+                                    (Integer) rs.getObject(7), pauses(c, rs.getLong(1)), rs.getString(8)));
                         }
                     }
                 }
-                Rollup.Snapshot before = Rollup.before(c, sheet);
+                // Each sheet claims are made on, its figures before the change, in the order first reached.
+                Map<String, Rollup.Snapshot> befores = new LinkedHashMap<>();
+                befores.put(sheet, Rollup.before(c, sheet));
                 int made = 0;
                 for (Plan p : plans) {
                     String name;
@@ -237,6 +257,20 @@ public final class PlanController {
                         name = personName(c, sheet, p.personId());
                     } catch (NotFoundResponse e) {
                         continue;
+                    }
+                    // A plan naming a descendant claims for the person of the same name there, by its rules.
+                    String on = p.target() == null ? sheet : p.target();
+                    long personId = p.personId();
+                    if (p.target() != null) {
+                        Map.Entry<Long, String> there = personNamed(c, on, name);
+                        if (there == null) {
+                            continue;
+                        }
+                        personId = there.getKey();
+                        name = there.getValue();
+                        if (!befores.containsKey(on)) {
+                            befores.put(on, Rollup.before(c, on));
+                        }
                     }
                     LocalDate last = p.end().isBefore(today) ? p.end() : today;
                     for (LocalDate d : p.dates(last)) {
@@ -249,16 +283,19 @@ public final class PlanController {
                             input.put("amount", p.amount().setScale(2).toPlainString());
                             input.put("date", d.toString());
                             input.put("note", "");
-                            f = ClaimController.fields(input, c, sheet);
-                            PeriodController.refuseIfClosed(c, sheet, ClaimController.dueByFor(c, sheet, p.personId(), f.date()));
-                            PersonController.refuseIfRetired(c, sheet, p.personId(), f.date());
-                            ClaimController.refuseBadCorrection(c, sheet, p.personId(), f);
+                            f = ClaimController.fields(input, c, on);
+                            PeriodController.refuseIfClosed(c, on, ClaimController.dueByFor(c, on, personId, f.date()));
+                            PersonController.refuseIfRetired(c, on, personId, f.date());
+                            ClaimController.refuseBadCorrection(c, on, personId, f);
                             // A viewer may make no claim: like a claim the form refuses, it is skipped.
-                            SettingsController.refuseViewer(c, sheet, user);
+                            SettingsController.refuseViewer(c, on, user);
+                            if (!on.equals(sheet)) {
+                                SheetController.refuseArchived(c, on);
+                            }
                         } catch (HttpResponseException e) {
                             continue;       // refused by the claim form's rules: tried again next time
                         }
-                        Map<String, Object> claim = ClaimController.insert(c, sheet, user, p.personId(), name, f);
+                        Map<String, Object> claim = ClaimController.insert(c, on, user, personId, name, f);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO plan_claim (sheet_id, plan_id, plan_date, claim_id) VALUES (?, ?, ?, ?)")) {
                             ps.setString(1, sheet);
@@ -270,7 +307,9 @@ public final class PlanController {
                         made++;
                     }
                 }
-                Rollup.audit(c, sheet, user, before);
+                for (Map.Entry<String, Rollup.Snapshot> e : befores.entrySet()) {
+                    Rollup.audit(c, e.getKey(), user, e.getValue());
+                }
                 c.commit();
                 ctx.json(Map.of("made", made));
             } catch (RuntimeException | SQLException e) {
@@ -306,7 +345,7 @@ public final class PlanController {
                 int generated = 0;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT id, person_id, amount, start_date, every_days, end_date, month_day, "
-                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = plan.id) "
+                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = plan.id), target_sheet "
                                 + "FROM plan WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, planId);
                     ps.setString(2, sheet);
@@ -316,7 +355,7 @@ public final class PlanController {
                         }
                         p = new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
                                 (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7),
-                                pauses(c, planId));
+                                pauses(c, planId), rs.getString(9));
                         generated = rs.getInt(8);
                     }
                 }
@@ -346,7 +385,7 @@ public final class PlanController {
                 }
                 Audit.change(on ? "PLAN_PAUSED" : "PLAN_RESUMED", sheet, user, "name=" + name, "start=" + p.start());
                 c.commit();
-                Plan now = new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.end(), p.day(), pauses(c, planId));
+                Plan now = new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.end(), p.day(), pauses(c, planId), p.target());
                 Map<String, Object> m = plan(now, generated, today);
                 m.put("changes", changes(c, planId));
                 ctx.json(m);
@@ -379,7 +418,7 @@ public final class PlanController {
                 int generated;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT id, person_id, amount, start_date, every_days, end_date, month_day, "
-                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = plan.id) "
+                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = plan.id), target_sheet "
                                 + "FROM plan WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, planId);
                     ps.setString(2, sheet);
@@ -389,7 +428,7 @@ public final class PlanController {
                         }
                         p = new Plan(rs.getLong(1), rs.getLong(2), amount, rs.getDate(4).toLocalDate(),
                                 (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7),
-                                pauses(c, planId));
+                                pauses(c, planId), rs.getString(9));
                         generated = rs.getInt(8);
                     }
                 }
@@ -488,6 +527,7 @@ public final class PlanController {
         m.put("every", p.every());
         m.put("day", p.day());
         m.put("end", p.end().toString());
+        m.put("sheet", p.target());
         m.put("generated", generated);
         m.put("paused", p.paused());
         m.put("nextDates", p.nextDates(today, NEXT_DATES).stream().map(LocalDate::toString).toList());
@@ -519,6 +559,37 @@ public final class PlanController {
                 return rs.getString(1);
             }
         }
+    }
+
+    /** The id and name of the person of that name (compared as names are) on the sheet, or null when none. */
+    private static Map.Entry<Long, String> personNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Map.entry(rs.getLong(1), rs.getString(2)) : null;
+            }
+        }
+    }
+
+    /** The sheet's descendants: its children, their children, and so on (the sheet itself left out). */
+    private static java.util.Set<String> descendantsOf(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+            while (!todo.isEmpty()) {
+                ps.setString(1, todo.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (!child.equals(sheet) && seen.add(child)) {
+                            todo.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        return seen;
     }
 
     private static String sheet(Context ctx) {
