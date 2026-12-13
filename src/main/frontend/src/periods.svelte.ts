@@ -1,7 +1,7 @@
 // The periods of the active sheet, earliest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { people, heldOn, retiredNow, type Person } from './people.svelte';
+import { people, heldOn, retiredNow, liveClaims, type Person } from './people.svelte';
 import { claimsOf, isDeferred, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, hundredths } from './rates.svelte';
 
@@ -150,13 +150,14 @@ export function periodDueCents(period: Period): bigint {
 }
 
 /** A period's classic due-total: the dues (as shown now) of every claim due by a day in it whose
- *  status now is OPEN, SETTLED or PENDING, added up; a due that is n/a adds nothing. A closed
- *  period shows the figure fixed when it closed (as periodDueCents). */
+ *  status now is OPEN, SETTLED or PENDING and that counts in the live totals now (see liveClaims: not
+ *  held, retired or deferred), added up; a due that is n/a adds nothing. A closed period shows the
+ *  figure fixed when it closed (as periodDueCents). */
 export function classicPeriodDueCents(period: Period): bigint {
   if (isFixed(period)) return periodDueCents(period);
   let cents = 0n;
   for (const person of people.list) {
-    for (const c of claimsOf(person.id)) {
+    for (const c of liveClaims(person, claimsOf(person.id))) {
       if (period.from <= c.dueBy && c.dueBy <= period.to
         && (c.status === 'OPEN' || c.status === 'SETTLED' || c.status === 'PENDING')) {
         cents += claimDueCents(c, person) ?? 0n;

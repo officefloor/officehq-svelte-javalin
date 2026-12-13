@@ -210,17 +210,26 @@ final class History {
 
     // ---- rates and settings ----
 
+    /**
+     * Each rate as grade|from|to|pct, then (for a forward-only newest version, or one with older
+     * versions) |after|its older versions, newest first, each pct~to~after, joined by commas.
+     */
     private static String rates(Connection c, String sheet) throws SQLException {
+        List<Rollup.Rate> own = new ArrayList<>(Rollup.ownRates(c, sheet));
+        own.sort(java.util.Comparator.comparing(Rollup.Rate::grade)
+                .thenComparing(Rollup.Rate::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
         StringBuilder s = new StringBuilder();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, from_date, to_date, pct FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    append(s, rs.getString(1).trim() + "|" + text(local(rs.getDate(2))) + "|" + text(local(rs.getDate(3)))
-                            + "|" + rs.getBigDecimal(4).setScale(2).toPlainString());
+        for (Rollup.Rate r : own) {
+            String entry = r.grade().trim() + "|" + text(r.from()) + "|" + text(r.to()) + "|" + r.pct().setScale(2).toPlainString();
+            if (r.after() != null || !r.older().isEmpty()) {
+                StringBuilder older = new StringBuilder();
+                for (Rollup.Version v : r.older()) {
+                    older.append(older.isEmpty() ? "" : ",").append(v.pct().setScale(2).toPlainString()).append('~')
+                            .append(text(v.to())).append('~').append(v.after() == null ? NONE : v.after().toString());
                 }
+                entry += "|" + (r.after() == null ? NONE : r.after().toString()) + "|" + older;
             }
+            append(s, entry);
         }
         return s.toString();
     }
@@ -277,7 +286,15 @@ final class History {
     static List<Rollup.Rate> ratesAsOf(Connection c, String sheet, LocalDate date) throws SQLException {
         List<Rollup.Rate> rates = new ArrayList<>();
         for (String[] f : entries(lastState(c, sheet, "rates", date))) {
-            rates.add(new Rollup.Rate(f[0], new BigDecimal(f[3]), date(f[1]), date(f[2])));
+            Long after = f.length > 4 && !f[4].equals(NONE) ? Long.valueOf(f[4]) : null;
+            List<Rollup.Version> older = new ArrayList<>();
+            if (f.length > 5 && !f[5].isEmpty()) {
+                for (String v : f[5].split(",")) {
+                    String[] p = v.split("~", -1);
+                    older.add(new Rollup.Version(new BigDecimal(p[0]), date(p[1]), p[2].equals(NONE) ? null : Long.valueOf(p[2])));
+                }
+            }
+            rates.add(new Rollup.Rate(f[0], new BigDecimal(f[3]), date(f[1]), date(f[2]), 0, after, List.copyOf(older)));
         }
         return rates;
     }

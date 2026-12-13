@@ -9,7 +9,17 @@ import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.sv
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
  *  `to` is null. A sheet's own rate carries `version`: how many versions its grade and from-date
  *  have (the newest, in force, is the one shown). */
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number };
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number;
+  /** Null when the newest version applies to every claim; for a forward-only one (saved with a
+   *  from-date on or after the sheet's today), only claims with a greater id (added after it was
+   *  saved) use it. */
+  after?: number | null;
+  /** The replaced versions, newest first: a claim a forward-only version is not for uses the newest
+   *  of these it may use. */
+  older?: RateVersion[] };
+
+/** A replaced version of a rate, with its forward-only mark (see Rate.after). */
+export type RateVersion = { pct: string; to: string | null; after: number | null };
 
 /** `list` is the sheet's own rates; `inherited` its ancestors' rates, nearest first (the parent's,
  *  then the parent's parent's, up to three levels up). */
@@ -77,22 +87,33 @@ export function ratesOf(grade: Grade): Rate[] {
 }
 
 /** The rate of `grade` in force on `date` (yyyy-mm-dd): the one with the latest from-date on or
- *  before it, or undefined when none applies — also when that rate's to-date is before the date. */
-export function rateOn(grade: Grade | undefined, date: string): string | undefined {
+ *  before it, or undefined when none applies — also when that rate's to-date is before the date.
+ *  Given `claim` (a claim's id), the rate that claim uses: a forward-only version only counts for a
+ *  claim added after it was saved (see seenBy); without one, the rate in force regardless. */
+export function rateOn(grade: Grade | undefined, date: string, claim?: number): string | undefined {
   if (grade === undefined) return undefined;
   // None in force on this sheet: the parent's, then the parent's parent's, up to three levels up.
   for (const list of [rates.list, ...rates.inherited]) {
-    const pct = inForce(list, grade, date);
+    const pct = inForce(list, grade, date, claim);
     if (pct !== undefined) return pct;
   }
   return undefined;
 }
 
-/** The rate of `grade` in force on `date` among `list`, or undefined when none applies. */
-function inForce(list: Rate[], grade: Grade, date: string): string | undefined {
-  let found: Rate | undefined;
+/** The version of `r` that `claim` uses: the newest one applying to every claim or saved before the
+ *  claim was added; undefined when there is none. Without a claim, the newest. */
+function seenBy(r: Rate, claim?: number): { pct: string; to: string | null } | undefined {
+  if (claim === undefined || r.after == null || claim > r.after) return r;
+  return (r.older ?? []).find((v) => v.after === null || claim > v.after);
+}
+
+/** The rate of `grade` in force on `date` among `list` (as `claim` may use them), or undefined when none applies. */
+function inForce(list: Rate[], grade: Grade, date: string, claim?: number): string | undefined {
+  let found: { pct: string; to: string | null } | undefined;
   for (const r of list.filter((x) => x.grade === grade).sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''))) {
-    if (r.from === null || r.from <= date) found = r;
+    if (r.from !== null && r.from > date) continue;
+    const seen = seenBy(r, claim);
+    if (seen !== undefined) found = seen;
   }
   if (found?.to != null && found.to < date) return undefined;
   return found?.pct;
@@ -157,7 +178,7 @@ function figureCents(c: Claim, person: Person, override?: RateOverride): bigint 
   // A PENDING claim is not bound by a statement: it shows its live figure.
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
   const grade = gradeOn(person, c.date);
-  const pct = override !== undefined && grade === override.grade ? override.pct : rateOn(grade, c.date);
+  const pct = override !== undefined && grade === override.grade ? override.pct : rateOn(grade, c.date, c.id);
   return dueCents(c.amount, pct, roundsHalfUp(c));
 }
 

@@ -13,6 +13,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,19 +42,24 @@ public final class RateController {
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<Map<String, Object>> rates = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    Map<String, Object> r = rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate(),
-                            to == null ? null : to.toLocalDate());
-                    r.put("version", rs.getInt(5));
-                    rates.add(r);
+        try (Connection c = Database.dataSource().getConnection()) {
+            Map<String, Integer> versions = new HashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT grade, from_date, version FROM rate WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        versions.put(rs.getString(1) + "|" + rs.getDate(2), rs.getInt(3));
+                    }
                 }
+            }
+            List<Rollup.Rate> own = new ArrayList<>(Rollup.ownRates(c, sheet));
+            own.sort(Comparator.comparing(Rollup.Rate::grade)
+                    .thenComparing(Rollup.Rate::from, Comparator.nullsFirst(Comparator.naturalOrder())));
+            for (Rollup.Rate r : own) {
+                Map<String, Object> m = rate(r);
+                m.put("version", versions.getOrDefault(r.grade() + "|" + (r.from() == null ? null : Date.valueOf(r.from())), 1));
+                rates.add(m);
             }
         }
         ctx.json(rates);
@@ -72,18 +79,21 @@ public final class RateController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         Entry e = check(body.get("grade"), body.get("pct"), body.get("from"), body.get("to"));
         int version;
+        Map<String, Object> r;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
                 lockSheet(c, sheet);
                 version = apply(c, sheet, user, e);
+                r = rate(Rollup.ownRates(c, sheet).stream()
+                        .filter(x -> x.grade().equals(e.grade()) && java.util.Objects.equals(x.from(), e.from()))
+                        .findFirst().orElseThrow());
                 c.commit();
             } catch (RuntimeException | SQLException ex) {
                 c.rollback();
                 throw ex;
             }
         }
-        Map<String, Object> r = rate(e.grade(), e.pct(), e.from(), e.to());
         r.put("version", version);
         ctx.json(r);
     }
@@ -197,6 +207,8 @@ public final class RateController {
         Rollup.Snapshot before = Rollup.before(c, sheet);
         Date from = e.from() == null ? null : Date.valueOf(e.from());
         Date to = e.to() == null ? null : Date.valueOf(e.to());
+        // Saved with a from-date on or after the sheet's today: forward-only, for claims added from now on.
+        Long after = e.from() != null && !e.from().isBefore(SheetController.today(c, sheet)) ? lastClaim(c) : null;
         Long id = null;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
@@ -211,25 +223,28 @@ public final class RateController {
         }
         if (id != null) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO rate_version (rate_id, version, pct, to_date) SELECT id, version, pct, to_date FROM rate WHERE id = ?")) {
+                    "INSERT INTO rate_version (rate_id, version, pct, to_date, after_claim, sheet_id) "
+                            + "SELECT id, version, pct, to_date, after_claim, sheet_id FROM rate WHERE id = ?")) {
                 ps.setLong(1, id);
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE rate SET pct = ?, to_date = ?, version = version + 1 WHERE id = ?")) {
+                    "UPDATE rate SET pct = ?, to_date = ?, after_claim = ?, version = version + 1 WHERE id = ?")) {
                 ps.setBigDecimal(1, e.pct());
                 ps.setDate(2, to);
-                ps.setLong(3, id);
+                ps.setObject(3, after);
+                ps.setLong(4, id);
                 ps.executeUpdate();
             }
         } else {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                    "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, after_claim) VALUES (?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, e.grade());
                 ps.setBigDecimal(3, e.pct());
                 ps.setDate(4, from);
                 ps.setDate(5, to);
+                ps.setObject(6, after);
                 ps.executeUpdate();
             }
         }
@@ -250,6 +265,18 @@ public final class RateController {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : 1;
             }
+        }
+    }
+
+    /**
+     * The highest claim id in the store (0 for none): a forward-only rate saved now is used only by
+     * claims with a greater id, which are the claims added after it, by any path, on any sheet.
+     */
+    private static long lastClaim(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM claim");
+                ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getLong(1);
         }
     }
 
@@ -294,12 +321,32 @@ public final class RateController {
                 List<Rollup.Rate> theirs = asOf == null ? Rollup.ownRates(c, ancestor) : History.ratesAsOf(c, ancestor, asOf);
                 List<Map<String, Object>> shown = new ArrayList<>();
                 for (Rollup.Rate r : theirs) {
-                    shown.add(rate(r.grade(), r.pct(), r.from(), r.to()));
+                    shown.add(rate(r));
                 }
                 levels.add(shown);
             }
         }
         ctx.json(levels);
+    }
+
+    /**
+     * A rate as the screen has it, with what tells which claims use which version: {@code after} (null
+     * when its newest version applies to every claim; for a forward-only one, only claims with a
+     * greater id use it) and {@code older}, its replaced versions newest first, each {pct, to, after}.
+     */
+    private static Map<String, Object> rate(Rollup.Rate r) {
+        Map<String, Object> m = rate(r.grade(), r.pct(), r.from(), r.to());
+        m.put("after", r.after());
+        List<Map<String, Object>> older = new ArrayList<>();
+        for (Rollup.Version v : r.older()) {
+            Map<String, Object> o = new LinkedHashMap<>();
+            o.put("pct", v.pct().setScale(2).toPlainString());
+            o.put("to", v.to() == null ? null : v.to().toString());
+            o.put("after", v.after());
+            older.add(o);
+        }
+        m.put("older", older);
+        return m;
     }
 
     private static Map<String, Object> rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {

@@ -688,7 +688,7 @@ public final class PersonController {
                     BigDecimal figure = due != null ? due
                             : stated ? rs.getBigDecimal(7)
                             : ClaimController.liveDue(c, sheet, grade, rs.getBigDecimal(2),
-                                    rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate());
+                                    rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), id);
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, today));
                     // So does one dated on or before today under a rate that has since ended.
@@ -754,7 +754,7 @@ public final class PersonController {
                     String grade = gradeOn(then.grades(), cl.date());
                     BigDecimal figure = due != null ? due
                             : stated ? cl.statedDue()
-                            : ClaimController.liveDue(Rollup.pct(rates, grade, cl.date()), cl.amount(),
+                            : ClaimController.liveDue(Rollup.pct(rates, grade, cl.date(), id), cl.amount(),
                                     late.rounding(cl.roundDate()));
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(then.grades(), date));
                     boolean past = !cl.date().isAfter(date);

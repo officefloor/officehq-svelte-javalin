@@ -108,10 +108,10 @@ public final class CloneController {
                 + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, from);
         update(c, "INSERT INTO sheet_role (sheet_id, user_name, role) "
                 + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?", to, from);
-        update(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
-                + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY id", to, from);
-        update(c, "INSERT INTO rate_version (rate_id, version, pct, to_date) "
-                + "SELECT n.id, v.version, v.pct, v.to_date FROM rate_version v JOIN rate o ON o.id = v.rate_id "
+        update(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_claim) "
+                + "SELECT ?, grade, pct, from_date, to_date, version, after_claim FROM rate WHERE sheet_id = ? ORDER BY id", to, from);
+        update(c, "INSERT INTO rate_version (rate_id, version, pct, to_date, after_claim, sheet_id) "
+                + "SELECT n.id, v.version, v.pct, v.to_date, v.after_claim, n.sheet_id FROM rate_version v JOIN rate o ON o.id = v.rate_id "
                 + "JOIN rate n ON n.sheet_id = ? AND n.grade = o.grade AND n.from_date IS NOT DISTINCT FROM o.from_date "
                 + "WHERE o.sheet_id = ? ORDER BY v.id", to, from);
         update(c, "INSERT INTO holiday (sheet_id, holiday_date) "
@@ -257,6 +257,30 @@ public final class CloneController {
                 if (named != null) {
                     update(c, "UPDATE claim SET " + column + " = ? WHERE id = ?", renumbered.get(named), m.now());
                 }
+            }
+        }
+        // A forward-only rate names the last claim before it was saved: in the clone, the last copy of a
+        // claim at or before it (0 when none was), so the copies of the claims already there keep the rates
+        // they used. Copies are made person by person, so this holds exactly when ids keep their order.
+        for (String table : List.of("rate", "rate_version")) {
+            Map<Long, Long> marks = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, after_claim FROM " + table + " WHERE sheet_id = ? AND after_claim IS NOT NULL")) {
+                ps.setString(1, to);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        marks.put(rs.getLong(1), rs.getLong(2));
+                    }
+                }
+            }
+            for (Map.Entry<Long, Long> mark : marks.entrySet()) {
+                long now = 0;
+                for (Copied m : claims) {
+                    if (m.was() <= mark.getValue()) {
+                        now = Math.max(now, m.now());
+                    }
+                }
+                update(c, "UPDATE " + table + " SET after_claim = ? WHERE id = ?", now, mark.getKey());
             }
         }
         // Logs, comments and lines go with the claims.

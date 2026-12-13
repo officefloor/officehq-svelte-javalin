@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -205,11 +206,41 @@ public final class Rollup {
         return value == null ? "n/a" : value.setScale(2).toPlainString();
     }
 
-    /** A rate of a grade; {@code level} is 0 for the sheet's own, 1 for its parent's, and so on. */
-    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+    /**
+     * A rate of a grade; {@code level} is 0 for the sheet's own, 1 for its parent's, and so on. {@code pct}
+     * and {@code to} are its newest version (the one in force); {@code after} is null when that version
+     * applies to every claim, or for a forward-only one the highest claim id when it was saved (only a
+     * claim with a greater id uses it). {@code older} are its replaced versions, newest first.
+     */
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level, Long after, List<Version> older) {
         Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-            this(grade, pct, from, to, 0);
+            this(grade, pct, from, to, 0, null, List.of());
         }
+
+        Rate atLevel(int level) {
+            return new Rate(grade, pct, from, to, level, after, older);
+        }
+
+        /**
+         * The version a claim uses: the newest one it may use (one applying to every claim, or a
+         * forward-only one saved before the claim was added); null when it may use none. A null claim
+         * (the rate in force, without regard to forward-only rates) uses the newest.
+         */
+        Rate seenBy(Long claim) {
+            if (claim == null || after == null || claim > after) {
+                return this;
+            }
+            for (Version v : older) {
+                if (v.after() == null || claim > v.after()) {
+                    return new Rate(grade, v.pct(), from, v.to(), level, v.after(), List.of());
+                }
+            }
+            return null;
+        }
+    }
+
+    /** A replaced version of a rate: its percent, to-date and forward-only mark (see {@link Rate}). */
+    record Version(BigDecimal pct, LocalDate to, Long after) {
     }
 
     /** The rates given, followed by those of the sheet's ancestors (up to three levels up), each at its level. */
@@ -220,7 +251,7 @@ public final class Rollup {
             level++;
             List<Rate> theirs = asOf == null ? ownRates(c, ancestor) : History.ratesAsOf(c, ancestor, asOf);
             for (Rate r : theirs) {
-                all.add(new Rate(r.grade(), r.pct(), r.from(), r.to(), level));
+                all.add(r.atLevel(level));
             }
         }
         return all;
@@ -270,7 +301,7 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -285,7 +316,7 @@ public final class Rollup {
                     LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
-                            : liveDue(rates, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
+                            : liveDue(rates, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate), rs.getLong(11));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
                     LocalDate lateFrom = late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate());
@@ -380,7 +411,7 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + ") FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + "), cl.id FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.due_by BETWEEN ? AND ?")) {
             ps.setDate(1, Date.valueOf(to));
@@ -404,7 +435,8 @@ public final class Rollup {
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
                             : liveDue(rates, grade,
-                                    rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
+                                    rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()),
+                                    rs.getLong(12));
                     if (fixed == null) {
                         figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), rs.getString(7), rs.getDate(3).toLocalDate(),
                                 late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
@@ -420,21 +452,39 @@ public final class Rollup {
         return byPerson;
     }
 
-    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+    static List<Rate> rates(Connection c, String sheet) throws SQLException {
         return withAncestors(c, sheet, ownRates(c, sheet), null);
     }
 
-    /** The sheet's own rates. */
+    /** The sheet's own rates, each with its replaced versions. */
     static List<Rate> ownRates(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Version>> older = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT v.rate_id, v.pct, v.to_date, v.after_claim FROM rate_version v JOIN rate r ON r.id = v.rate_id "
+                        + "WHERE r.sheet_id = ? ORDER BY v.rate_id, v.version DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date to = rs.getDate(3);
+                    long after = rs.getLong(4);
+                    older.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Version(rs.getBigDecimal(2),
+                            to == null ? null : to.toLocalDate(), rs.wasNull() ? null : after));
+                }
+            }
+        }
         List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date, after_claim, id FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
                     Date to = rs.getDate(4);
+                    long after = rs.getLong(5);
+                    Long afterClaim = rs.wasNull() ? null : after;
                     rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate(),
-                            to == null ? null : to.toLocalDate()));
+                            to == null ? null : to.toLocalDate(), 0, afterClaim,
+                            List.copyOf(older.getOrDefault(rs.getLong(6), List.of()))));
                 }
             }
         }
@@ -446,17 +496,25 @@ public final class Rollup {
         return PersonController.gradeOn(grades.getOrDefault(person, List.of()), date);
     }
 
-    /** As {@link ClaimController#liveDue}, from rates already read. */
+    /** As {@link ClaimController#liveDue}, from rates already read, for the claim given. */
     private static BigDecimal liveDue(List<Rate> rates, String grade, BigDecimal amount,
-            LocalDate date, java.math.RoundingMode mode) {
-        return ClaimController.liveDue(pct(rates, grade, date), amount, mode);
+            LocalDate date, java.math.RoundingMode mode, long claim) {
+        return ClaimController.liveDue(pct(rates, grade, date, claim), amount, mode);
     }
 
-    /** As {@link ClaimController#pct}, from rates already read. */
+    /** As {@link ClaimController#pct}, from rates already read: the rate in force, without regard to forward-only rates. */
     static BigDecimal pct(List<Rate> rates, String grade, LocalDate date) {
-        // The sheet's own rate in force, else its parent's, and so on up.
+        return pct(rates, grade, date, null);
+    }
+
+    /**
+     * The rate the claim uses ({@code claim} its id; null for the rate in force without regard to
+     * forward-only rates), from rates already read: among the versions it may use (see
+     * {@link Rate#seenBy}), the sheet's own in force, else its parent's, and so on up.
+     */
+    static BigDecimal pct(List<Rate> rates, String grade, LocalDate date, Long claim) {
         for (int level = 0; level <= RateController.MAX_LEVELS; level++) {
-            BigDecimal pct = pctAt(rates, grade, date, level);
+            BigDecimal pct = pctAt(rates, grade, date, level, claim);
             if (pct != null) {
                 return pct;
             }
@@ -464,10 +522,14 @@ public final class Rollup {
         return null;
     }
 
-    private static BigDecimal pctAt(List<Rate> rates, String grade, LocalDate date, int level) {
+    private static BigDecimal pctAt(List<Rate> rates, String grade, LocalDate date, int level, Long claim) {
         Rate found = null;
-        for (Rate r : rates) {
-            if (r.level != level || !r.grade.equals(grade) || (r.from != null && r.from.isAfter(date))) {
+        for (Rate each : rates) {
+            if (each.level != level || !each.grade.equals(grade) || (each.from != null && each.from.isAfter(date))) {
+                continue;
+            }
+            Rate r = each.seenBy(claim);
+            if (r == null) {
                 continue;
             }
             if (found == null || (r.from != null && (found.from == null || r.from.isAfter(found.from)))) {

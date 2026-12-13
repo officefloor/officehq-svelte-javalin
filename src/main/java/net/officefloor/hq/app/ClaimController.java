@@ -883,7 +883,7 @@ public final class ClaimController {
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated && !"PENDING".equals(status);
             Late late = Late.of(c, sheet);
-            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, status,
+            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, status,
                     f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
@@ -1189,7 +1189,7 @@ public final class ClaimController {
         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
         String grade = PersonController.gradeOn(c, personId, f.date);
         Late late = Late.of(c, sheet);
-        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date,
+        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, "OPEN", f.date,
                 late.lateFrom(grade, f.date, dueBy), roundDate, late);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
@@ -1514,7 +1514,7 @@ public final class ClaimController {
                 }
                 String grade = PersonController.gradeOn(c, rs.getLong(1), date);
                 BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
-                        : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate);
+                        : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
                 Late late = Late.of(c, sheet);
                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
                 return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : status, date,
@@ -1996,12 +1996,12 @@ public final class ClaimController {
      * charge (see {@link #dueOf}). A statement binds this figure.
      */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
-            LocalDate roundDate) throws SQLException {
-        return liveDue(pct(c, sheet, grade, date), amount,
+            LocalDate roundDate, long claim) throws SQLException {
+        return liveDue(pct(c, sheet, grade, date, claim), amount,
                 rounding(SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet), roundDate));
     }
 
-    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate)}, from the rate and rounding. */
+    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate, long)}, from the rate and rounding. */
     static BigDecimal liveDue(BigDecimal pct, BigDecimal amount, RoundingMode mode) {
         if (pct == null) {
             return null;
@@ -2094,37 +2094,17 @@ public final class ClaimController {
      * that rate's to-date is before the date.
      */
     static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
-        BigDecimal own = ownPct(c, sheet, grade, date);
-        if (own != null) {
-            return own;
-        }
-        // None in force here: the parent's rate, then the parent's parent's, up to three levels up.
-        for (String ancestor : RateController.ancestors(c, sheet)) {
-            BigDecimal theirs = ownPct(c, ancestor, grade, date);
-            if (theirs != null) {
-                return theirs;
-            }
-        }
-        return null;
+        return pct(c, sheet, grade, date, null);
     }
 
-    /** The rate of a grade in force on a date on the sheet itself, ignoring its parents. */
-    private static BigDecimal ownPct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
-                        + "ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
-            ps.setString(1, sheet);
-            ps.setString(2, grade);
-            ps.setDate(3, Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                // The rate that would apply has ended before the date: none applies.
-                Date to = rs.getDate(2);
-                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
-            }
-        }
+    /**
+     * The rate a claim uses ({@code claim} its id): as {@link #pct(Connection, String, String, LocalDate)},
+     * among the rate versions the claim may use — a forward-only one (saved with a from-date on or after
+     * the sheet's today) only by a claim added after it was saved. A null claim: the rate in force,
+     * without regard to forward-only rates.
+     */
+    static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date, Long claim) throws SQLException {
+        return Rollup.pct(Rollup.rates(c, sheet), grade, date, claim);
     }
 
     /**
