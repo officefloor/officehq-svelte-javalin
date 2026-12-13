@@ -15,7 +15,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Loading a sheet by id (an id never used before starts an empty sheet) and changing its today.
@@ -180,6 +184,61 @@ public final class SheetController {
     }
 
     private static Map<String, Object> view(Connection c, String id) throws SQLException {
-        return Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id));
+        String parent = parent(c, id);
+        return Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id),
+                "parent", parent == null ? "" : parent);
+    }
+
+    /** How many levels up a rate is looked for: the parent, its parent, and its parent's parent. */
+    static final int MAX_ANCESTORS = 3;
+
+    /** Whether a sheet exists: it has been loaded. */
+    static boolean exists(Connection c, String id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM PUBLIC.sheet WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /**
+     * The sheet the sheet names as its parent, or null when none. The parent is not dated: it is read
+     * as it stands now, also while the sheet is shown as of a date.
+     */
+    static String parent(Connection c, String id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM PUBLIC.sheet WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's ancestors, nearest first: its parent, the parent's parent, up to {@link #MAX_ANCESTORS} levels. */
+    static List<String> ancestors(Connection c, String id) throws SQLException {
+        List<String> out = new ArrayList<>();
+        String at = id;
+        while (out.size() < MAX_ANCESTORS) {
+            at = parent(c, at);
+            if (at == null || at.equals(id) || out.contains(at)) {
+                break;
+            }
+            out.add(at);
+        }
+        return out;
+    }
+
+    /** Whether naming {@code candidate} as the sheet's parent would make the sheet its own ancestor. */
+    static boolean wouldCycle(Connection c, String id, String candidate) throws SQLException {
+        Set<String> seen = new HashSet<>();
+        String at = candidate;
+        while (at != null && seen.add(at)) {
+            if (at.equals(id)) {
+                return true;
+            }
+            at = parent(c, at);
+        }
+        return false;
     }
 }

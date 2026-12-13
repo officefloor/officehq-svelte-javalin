@@ -2,7 +2,7 @@
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
-  import Rates, { rateOn, type Rate } from './Rates.svelte';
+  import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
   import VoidReasons from './VoidReasons.svelte';
@@ -46,6 +46,8 @@
 
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);
+  /** The rates of the sheet's ancestors (the parent's first, up to three levels up). */
+  let inheritedRates = $state<Rate[][]>([]);
   let periods = $state<Period[]>([]);
   /** The sheet's settings as last loaded or saved: its dated figures are read on a date from them. */
   let sheetSettings = $state<SheetSettings | null>(null);
@@ -81,7 +83,7 @@
   /** The rate for the person's grade in force on a date, at that grade's rate in force on it. */
   function personRateOn(person: Person, date: string | null): string | null {
     const grade = gradeOn(person, date);
-    return grade === null ? null : rateOn(rates, grade, date);
+    return grade === null ? null : rateInherited(rates, inheritedRates, grade, date);
   }
 
   /** A claim's due now in cents, late charge included (null: n/a). */
@@ -811,6 +813,19 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
 
+  // the ancestors' rates, re-read whenever the sheet or its parent changes
+  $effect(() => {
+    const url = `/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`;
+    void session.parent;
+    void session.asOf;
+    void session.user;
+    getJson<Rate[][]>(url)
+      .then((loaded) => {
+        if (url === `/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`) inheritedRates = loaded;
+      })
+      .catch(() => (inheritedRates = []));
+  });
+
   $effect(() => {
     const url = base;
     const ratesUrl = `/api/sheets/${encodeURIComponent(sheet)}/rates`;
@@ -1028,8 +1043,8 @@
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
-  <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
+  <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+  <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>

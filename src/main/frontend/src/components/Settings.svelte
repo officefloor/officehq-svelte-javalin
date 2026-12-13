@@ -21,6 +21,9 @@
     graceDays: string;
     /** The pot ("10.00"; '' when blank: none), not dated: each balanced pool's members share it. */
     pot: string;
+    /** The parent sheet's id ('' when none), not dated: a grade with no rate in force on a date on
+     *  this sheet takes the parent's rate for it (then its parent's, up to three levels up). */
+    parent: string;
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
     gradeTerms: Record<string, string>;
     /** Each grade's grace in days in force on the sheet's today ('' when none): a claim whose person's
@@ -104,7 +107,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -132,6 +135,8 @@
   let graceDaysTyped = $state(false);
   let pot = $state('');
   let potTyped = $state(false);
+  let parent = $state('');
+  let parentTyped = $state(false);
   let cap = $state('');
   let capTyped = $state(false);
   let proofThreshold = $state('');
@@ -193,6 +198,8 @@
         graceDaysTyped = false;
         pot = loaded.pot;
         potTyped = false;
+        parent = loaded.parent;
+        parentTyped = false;
         cap = loaded.cap;
         capTyped = false;
         proofThreshold = loaded.proofThreshold;
@@ -374,6 +381,7 @@
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         graceDays: graceDaysTyped ? graceValue : null,
         pot: potTyped ? potValue : null,
+        parent: parentTyped ? parent.trim() : null,
         gradeTerms: gradeValues,
         gradeGrace: graceValues,
         cap: capTyped ? capValue : null,
@@ -408,6 +416,8 @@
       graceDaysTyped = false;
       pot = settings.pot;
       potTyped = false;
+      parent = settings.parent;
+      parentTyped = false;
       latePct = settings.latePct;
       latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
@@ -649,6 +659,19 @@
       />
     </label>
     <label>
+      Parent sheet
+      <input
+        data-testid="setting-parent"
+        placeholder="blank: none"
+        bind:value={parent}
+        onfocus={() => (parentTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          parentTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Cap
       <input
         data-testid="setting-cap"
@@ -785,6 +808,7 @@
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
+  <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
   {#each GRADES as grade (grade)}

@@ -46,6 +46,9 @@ final class AsOf {
     /** The scratch schema made for the read on this thread. */
     private static final ThreadLocal<String> VIEW = new ThreadLocal<>();
 
+    /** The as-of date of the read on this thread. */
+    private static final ThreadLocal<LocalDate> DATE = new ThreadLocal<>();
+
     private static final AtomicLong NEXT = new AtomicLong();
 
     /** Each of the app's tables, in order, with the condition picking the rows a sheet owns. */
@@ -196,6 +199,11 @@ final class AsOf {
         return VIEW.get();
     }
 
+    /** The as-of date the read on this thread is served as of; null: the live tables. */
+    static LocalDate date() {
+        return VIEW.get() == null ? null : DATE.get();
+    }
+
     /**
      * Before every request on a sheet: a change sent with an as-of date is refused; a read sent with
      * one is served from a scratch schema holding the sheet as it stood at the end of that date.
@@ -219,6 +227,7 @@ final class AsOf {
         String user = SessionController.user(ctx);
         Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
         VIEW.set(viewFor(sheet, asOf));
+        DATE.set(asOf);
     }
 
     /** After every request on a sheet: the read goes back to the live tables. */
@@ -228,6 +237,7 @@ final class AsOf {
 
     private static void drop() {
         VIEW.remove();
+        DATE.remove();
     }
 
     /** How many scratch schemas are kept for reuse; the oldest is let go past it. */

@@ -12,7 +12,7 @@
   let todayInput = $state('');
   let savingToday = $state(false);
 
-  type SheetView = { id: string; today: string; archived: boolean };
+  type SheetView = { id: string; today: string; archived: boolean; parent: string };
   let archived = $state(false);
   let archiving = $state(false);
   let asOfInput = $state('');
@@ -25,6 +25,7 @@
     session.today = res.today;
     todayInput = res.today;
     archived = res.archived;
+    session.parent = res.parent;
   }
 
   async function setAsOf(event: SubmitEvent): Promise<void> {
@@ -79,6 +80,7 @@
       session.today = res.today;
       todayInput = res.today;
       archived = res.archived;
+    session.parent = res.parent;
     } catch {
       sheetError = 'The sheet could not be loaded.';
     } finally {
@@ -117,6 +119,7 @@
     try {
       const res = await postJson<SheetView>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {});
       archived = res.archived;
+    session.parent = res.parent;
     } catch (e) {
       sheetError =
         e instanceof HttpError && e.status === 423
@@ -149,6 +152,7 @@
         Archived <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
         <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archiveSheet}>Archive sheet</button>
       </p>
+      <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
       <form data-testid="asof-form" onsubmit={setAsOf}>
         <label>
           As of

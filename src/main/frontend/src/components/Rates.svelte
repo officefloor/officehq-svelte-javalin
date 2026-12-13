@@ -20,6 +20,20 @@
     if (best === null || (best.to !== null && date !== null && best.to < date)) return null;
     return best.rate;
   }
+
+  /**
+   * The grade's rate in force on a date on a sheet: the sheet's own, else (with none of its own in
+   * force) the first of its ancestors' (`inherited`, the parent's rates first) that has one; or null.
+   */
+  export function rateInherited(rates: Rate[], inherited: Rate[][], grade: string, date: string | null): string | null {
+    const own = rateOn(rates, grade, date);
+    if (own !== null) return own;
+    for (const ancestor of inherited) {
+      const found = rateOn(ancestor, grade, date);
+      if (found !== null) return found;
+    }
+    return null;
+  }
 </script>
 
 <script lang="ts">
@@ -31,8 +45,16 @@
     sheet,
     grades,
     rates,
+    inherited = [],
     onsaved,
-  }: { sheet: string; grades: string[]; rates: Rate[]; onsaved: (rates: Rate[]) => void } = $props();
+  }: {
+    sheet: string;
+    grades: string[];
+    rates: Rate[];
+    /** The rates of the sheet's ancestors, the parent's first: used for a grade with none of its own in force. */
+    inherited?: Rate[][];
+    onsaved: (rates: Rate[]) => void;
+  } = $props();
 
   let grade = $state('A');
   let pct = $state('');
@@ -150,7 +172,7 @@
   <ul data-testid="rates-list">
     {#each grades as g (g)}
       <li>
-        Grade {g}: <strong data-testid="rate-current-{g}">{rateOn(rates, g, session.today) ?? 'n/a'}</strong>
+        Grade {g}: <strong data-testid="rate-current-{g}">{rateInherited(rates, inherited, g, session.today) ?? 'n/a'}</strong>
       </li>
     {/each}
   </ul>

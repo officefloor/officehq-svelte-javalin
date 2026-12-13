@@ -39,6 +39,11 @@ import java.util.regex.Pattern;
  * Every setting that carries a figure is dated: a save records its value from a from-date (the
  * sheet's today when none is given). A claim's floor, late percent and terms are those in force on
  * its date; the clerk limit and the cap those in force on the sheet's today.
+ * <p>
+ * And the parent (a sheet id, or blank: none; not dated): a grade with no rate in force on a date on
+ * this sheet takes the parent's rate for it, then the parent's parent's, up to three levels up (see
+ * {@link RateController#rateOn}). The parent must be a sheet that exists, not the sheet itself, and not a
+ * sheet that has this sheet as an ancestor.
  */
 public final class SettingsController {
 
@@ -129,7 +134,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
     }
 
     public record Role(String user, String role) {
@@ -141,7 +146,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
-            Map<String, String> gradeProofThreshold, String pot) {
+            Map<String, String> gradeProofThreshold, String pot, String parent) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -359,10 +364,30 @@ public final class SettingsController {
                 }
             }
         }
+        String parentText = form == null || form.parent() == null ? null : form.parent().trim();
+        if (parentText != null && parentText.equals(sheet)) {
+            throw new BadRequestResponse("A sheet cannot be its own parent");
+        }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            if (parentText != null && !parentText.isEmpty()) {
+                if (!SheetController.exists(c, parentText)) {
+                    throw new BadRequestResponse("The parent must be a sheet that exists");
+                }
+                if (SheetController.wouldCycle(c, sheet, parentText)) {
+                    throw new BadRequestResponse("The parent cannot be a sheet that has this sheet as an ancestor");
+                }
+            }
             LocalDate today = SheetController.today(c, sheet);
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            if (parentText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                    ps.setString(1, parentText.isEmpty() ? null : parentText);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=parent", "value=" + parentText);
+            }
             if (limitText != null) {
                 record(c, sheet, user, "clerk-limit", limit == null ? null : limit.toPlainString(), fromGiven, today);
             }
@@ -758,6 +783,7 @@ public final class SettingsController {
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         BigDecimal pot = pot(c, sheet);
+        String parent = SheetController.parent(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
             Integer own = gradeTerms(c, sheet, grade, today);
@@ -786,7 +812,7 @@ public final class SettingsController {
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
-                pot == null ? "" : pot.toPlainString());
+                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent);
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

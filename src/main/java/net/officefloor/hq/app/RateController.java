@@ -171,9 +171,13 @@ public final class RateController {
     }
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+        return rates(c, "grade_rate", sheet);
+    }
+
+    private static List<Rate> rates(Connection c, String table, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, rate, from_date, to_date FROM grade_rate WHERE sheet_id = ?"
+                "SELECT grade, rate, from_date, to_date FROM " + table + " WHERE sheet_id = ?"
                         + " ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -190,12 +194,62 @@ public final class RateController {
     }
 
     /**
+     * The rates of the sheet's ancestors as the screen uses them: the parent's own rates first, then its
+     * parent's, up to {@link SheetController#MAX_ANCESTORS} levels up (as they stood at the end of the as-of
+     * date while one is shown). A grade with no rate of the sheet's
+     * own in force on a date takes the first of these that has one.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            List<List<Rate>> out = new ArrayList<>();
+            LocalDate asOf = AsOf.date();
+            for (String ancestor : SheetController.ancestors(c, sheet)) {
+                out.add(asOf != null ? History.ratesStood(c, ancestor, asOf)
+                        : rates(c, "PUBLIC.grade_rate", ancestor));
+            }
+            ctx.json(out);
+        }
+    }
+
+    /**
      * The rate for a grade in force on a date (the latest from-date on or before it), or null; null too
-     * when that rate's to-date is before the date.
+     * when that rate's to-date is before the date. With none of the sheet's own in force, the
+     * parent's rate for the grade and date is used, then the parent's parent, up to three levels up.
      */
     static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        BigDecimal own = ownRateOn(c, "grade_rate", sheet, grade, date);
+        return own != null ? own : inheritedRateOn(c, sheet, grade, date);
+    }
+
+    /**
+     * The rate for a grade in force on a date taken from the sheet's ancestors: the parent's own, else
+     * its parent's, up to three levels up; null when none has one. The parent is not dated, so the
+     * ancestors' rates are read as they stand now; while the sheet is shown as of a date, as they stood at
+     * the end of it.
+     */
+    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        LocalDate asOf = AsOf.date();
+        if (asOf != null) {
+            // shown as of a date: the ancestors' rates as they stood at its end
+            return History.inheritedRateOn(c, sheet, grade, date, asOf);
+        }
+        for (String ancestor : SheetController.ancestors(c, sheet)) {
+            BigDecimal inherited = ownRateOn(c, "PUBLIC.grade_rate", ancestor, grade, date);
+            if (inherited != null) {
+                return inherited;
+            }
+        }
+        return null;
+    }
+
+    /** The rate a sheet itself has in a rate table for a grade in force on a date (none taken from a parent), or null. */
+    private static BigDecimal ownRateOn(Connection c, String table, String sheet, String grade, LocalDate date)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT rate, to_date FROM grade_rate WHERE sheet_id = ? AND grade = ?"
+                "SELECT rate, to_date FROM " + table + " WHERE sheet_id = ? AND grade = ?"
                         + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);

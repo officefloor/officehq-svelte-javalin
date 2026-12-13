@@ -13,6 +13,8 @@ export const session = $state<{
   asOf: string | null;
   /** The sheet whose people (with their claims and comments) are on screen; null while they load. */
   shown: string | null;
+  /** The active sheet's parent sheet id ('' when none). */
+  parent: string;
 }>({
   user: null,
   sheet: null,
@@ -20,4 +22,5 @@ export const session = $state<{
   showRetired: false,
   asOf: null,
   shown: null,
+  parent: '',
 });
