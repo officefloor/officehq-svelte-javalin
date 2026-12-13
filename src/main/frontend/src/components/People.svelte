@@ -10,6 +10,7 @@
   import ClassicSummary from './ClassicSummary.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Pools from './Pools.svelte';
+  import Crews from './Crews.svelte';
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
   import Header from './Header.svelte';
   import PersonPlans, { type Plan } from './PersonPlans.svelte';
@@ -1504,6 +1505,15 @@
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
   <Pools {sheet} {people} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
+  <Crews
+    {sheet}
+    {people}
+    reload={poolsReload}
+    dueOf={(id) => {
+      const p = people.find((x) => x.id === id);
+      return p ? dueTotal(p) : null;
+    }}
+  />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />

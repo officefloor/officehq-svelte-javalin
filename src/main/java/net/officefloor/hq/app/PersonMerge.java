@@ -65,6 +65,7 @@ public final class PersonMerge {
             moveClaims(c, sheet, id, intoId);
             movePatrons(c, sheet, id, intoId);
             movePools(c, sheet, id, intoId);
+            Crews.merge(c, sheet, id, intoId);
             movePeriodTotals(c, sheet, id, intoId);
             combineStatements(c, sheet, id, sheet, intoId);
             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));

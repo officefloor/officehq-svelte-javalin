@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * Cloning a sheet to another id; only a steward may, and only to an id never used. The clone gets
  * the sheet's today, settings, roles, rates, holidays, void reasons, templates, people (with their
- * grades, terms, contacts, aliases, holds, retirements and patrons), pools, periods (all open) and
+ * grades, terms, contacts, aliases, holds, retirements and patrons), pools, crews, periods (all open) and
  * claims (with their status, frozen figures, dates, notes, tags and logs). Each claim that had a
  * number is given the clone's next number, in the order the claims were opened (by the sheet's
  * today each was opened on, then by the order they were added to the clone). Statements, and the
@@ -111,6 +111,12 @@ public final class SheetClone {
         }
         rows(c, "person_patron", "sheet_id = ?", "x.named_seq", sheet, personal);
         rows(c, "pool_member", "sheet_id = ?", "x.seq", sheet, personal);
+        rows(c, "crew", "sheet_id = ?", "x.seq", sheet, (col, v) -> switch (col) {
+            case "SHEET_ID" -> to;
+            case "LEAD_ID" -> people.get(((Number) v).longValue());
+            default -> v;
+        });
+        rows(c, "crew_member", "sheet_id = ?", "x.seq", sheet, personal);
 
         // periods, all open
         rows(c, "period", "sheet_id = ?", "x.from_date, x.id", sheet, (col, v) -> switch (col) {

@@ -27,7 +27,7 @@ import java.util.Set;
  * (by the sheet's today each was opened on, then by the order they were added). Figures a statement
  * bound are kept, as are the person's statements (count, last statement and history); references and
  * settle batches are not carried.
- * Their patron links (both ways), pool memberships, holds, watches and closed-period figures are
+ * Their patron links (both ways), pool memberships, crews (a crew they lead is dropped), holds, watches and closed-period figures are
  * dropped, and the person leaves this sheet entirely. The person keeps this sheet's id as the sheet
  * they came from, and the name they had on it.
  *
@@ -112,6 +112,7 @@ public final class PersonTransfer {
             for (String table : List.of("pool_member", "person_watch", "person_hold", "retire_history", "person_retirement")) {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
+            Crews.leave(c, sheet, id);
             execute(c, "DELETE FROM period_person_total WHERE person_id = ?"
                     + " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)", id, sheet);
 
