@@ -50,6 +50,13 @@
   function latePctOn(date: string): string {
     return sheetSettings === null ? '0.00' : settingOn(sheetSettings, 'late-pct', date, '0.00');
   }
+  /** A claim's grace in days: that of the person's grade in force on its date, in force on that date (0: none). */
+  function graceOf(person: Person, c: Claim): number {
+    const grade = gradeOn(person, c.date);
+    if (sheetSettings === null || grade === null) return 0;
+    const value = settingOn(sheetSettings, `grace-${grade}`, c.date, '');
+    return value === '' ? 0 : Number(value);
+  }
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
   let policyDate = $state('');
   /** The cap in force on the sheet's today ('' when blank: none): a person's due-total is at most it. */
@@ -74,7 +81,7 @@
   function claimDue(person: Person, c: Claim): number | null {
     const rounding = roundingOf(c, policyDate, session.today,
       (number) => person.claims.find((other) => other.number === number)?.date ?? null);
-    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePctOn }, rounding);
+    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePctOn, grace: graceOf(person, c) }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -201,7 +208,7 @@
 
   /** A person's overdue claims that count: OPEN, counting live, and due by before today. */
   function overdueClaims(person: Person): Claim[] {
-    return person.claims.filter((c) => countsLive(person, c) && overdue(c, session.today));
+    return person.claims.filter((c) => countsLive(person, c) && overdue(c, session.today, graceOf(person, c)));
   }
 
   /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
@@ -945,7 +952,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
         </li>
       {/each}
     </ul>

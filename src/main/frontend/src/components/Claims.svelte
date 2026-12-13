@@ -71,9 +71,15 @@
     return claim.dueBy;
   }
 
-  /** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
-  export function overdue(claim: Claim, today: string | null): boolean {
-    return isOpen(claim) && today !== null && !deferred(claim, today) && dueBy(claim) < today;
+  /** The date a claim's lateness counts from: its due-by plus `grace` days (the grace of its person's
+   *  grade in force on its date; 0 when none). */
+  export function overdueFrom(claim: Claim, grace: number): string {
+    return grace > 0 ? addDays(dueBy(claim), grace) : dueBy(claim);
+  }
+
+  /** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by plus its grace is before the sheet's today. */
+  export function overdue(claim: Claim, today: string | null, grace = 0): boolean {
+    return isOpen(claim) && today !== null && !deferred(claim, today) && overdueFrom(claim, grace) < today;
   }
 
   /**
@@ -89,8 +95,9 @@
     return dueCents(cents(claim.amount), rate, rounding);
   }
 
-  /** What an overdue claim's late charge follows: the sheet's today and the late percent in force on a date. */
-  export type Late = { today: string | null; latePctOn: (date: string) => string };
+  /** What an overdue claim's late charge follows: the sheet's today, the late percent in force on a
+   *  date and the claim's grace in days (absent: none). */
+  export type Late = { today: string | null; latePctOn: (date: string) => string; grace?: number };
 
   /**
    * How a claim's live figures round: half up when dated before the policy date (blank: the sheet's
@@ -115,15 +122,16 @@
   }
 
   /**
-   * An overdue claim's late charge in cents: for every full 30 days past its due-by, the late percent
-   * in force on that boundary date (the due-by plus 30, 60, 90 ... days) of its figure, rounded like a
+   * An overdue claim's late charge in cents: for every full 30 days past its due-by plus its grace, the late percent
+   * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure, rounded like a
    * due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
-    if (claim.corrects !== null || !overdue(claim, late.today) || late.today === null) return 0;
-    const periods = Math.floor(daysBetween(dueBy(claim), late.today) / 30);
-    const from = dueBy(claim);
+    const grace = late.grace ?? 0;
+    if (claim.corrects !== null || !overdue(claim, late.today, grace) || late.today === null) return 0;
+    const from = overdueFrom(claim, grace);
+    const periods = Math.floor(daysBetween(from, late.today) / 30);
     let total = 0;
     for (let k = 1; k <= periods; k++) {
       total += dueCents(figure, late.latePctOn(addDays(from, 30 * k)), rounding);
@@ -159,6 +167,7 @@
     rateFor,
     floorOn,
     latePctOn,
+    graceFor,
     today,
     policyDate,
     periodFor,
@@ -177,6 +186,8 @@
     floorOn: (date: string) => string;
     /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
     latePctOn: (date: string) => string;
+    /** A claim's grace in days: that of its person's grade in force on its date, in force on that date (0: none). */
+    graceFor: (claim: Claim) => number;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
@@ -230,7 +241,7 @@
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate);
-    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn }, rounding);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }
 
@@ -606,7 +617,7 @@
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
-      <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today) ? 'yes' : 'no'}</span></span>
+      <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <span>Deferred <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span></span>

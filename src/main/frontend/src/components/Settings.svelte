@@ -21,6 +21,10 @@
     graceDays: string;
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
     gradeTerms: Record<string, string>;
+    /** Each grade's grace in days in force on the sheet's today ('' when none): a claim whose person's
+     *  grade in force on its date has a grace in force on that date is overdue only once its due-by plus
+     *  the grace is before the sheet's today (dated, grace-A..C). */
+    gradeGrace: Record<string, string>;
     /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
     cap: string;
     /** The proof threshold in force on the sheet's today ('' when blank: none). */
@@ -91,7 +95,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -126,6 +130,9 @@
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
+  /** Each grade's grace as typed, and which were touched since the last load or save. */
+  let gradeGrace = $state<Record<string, string>>({ A: '', B: '', C: '' });
+  let gradeGraceTyped = $state<Record<string, boolean>>({});
   /** Each permission entry as typed, and which were touched since the last load or save. */
   let permissions = $state<Record<string, string>>({});
   let permissionsTyped = $state<Record<string, boolean>>({});
@@ -145,6 +152,7 @@
     proofThreshold: settingOn(settings, 'proof-threshold', session.today, ''),
     noteThreshold: settingOn(settings, 'note-threshold', session.today, ''),
     gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
+    gradeGrace: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `grace-${g}`, session.today, '')])) as Record<string, string>,
   });
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/settings`);
@@ -180,6 +188,8 @@
         termsTyped = false;
         gradeTerms = { ...loaded.gradeTerms };
         gradeTermsTyped = {};
+        gradeGrace = { ...(loaded.gradeGrace ?? { A: '', B: '', C: '' }) };
+        gradeGraceTyped = {};
         permissions = { ...loaded.permissions };
         permissionsTyped = {};
         fromDates = {};
@@ -241,6 +251,16 @@
       }
       gradeValues[grade] = value;
     }
+    const graceValues: Record<string, string> = {};
+    for (const grade of GRADES) {
+      if (!gradeGraceTyped[grade]) continue;
+      const value = (gradeGrace[grade] ?? '').trim();
+      if (value !== '' && !/^\d{1,4}$/.test(value)) {
+        settingsError = `Grace for grade ${grade} is a whole number of days, 0 or more, or blank for none.`;
+        return;
+      }
+      graceValues[grade] = value;
+    }
     const permissionValues: Record<string, string> = {};
     for (const { action } of PERMISSIONS) {
       if (!permissionsTyped[action]) continue;
@@ -297,6 +317,7 @@
       'proof-threshold': proofThresholdTyped, 'note-threshold': noteThresholdTyped,
     };
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
+    for (const grade of GRADES) typed[`grace-${grade}`] = !!gradeGraceTyped[grade];
     const from: Record<string, string> = {};
     for (const [key, isTyped] of Object.entries(typed)) {
       if (!isTyped) continue;
@@ -319,6 +340,7 @@
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         graceDays: graceDaysTyped ? graceValue : null,
         gradeTerms: gradeValues,
+        gradeGrace: graceValues,
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
         noteThreshold: noteThresholdTyped ? noteThresholdValue : null,
@@ -334,6 +356,8 @@
       noteThresholdTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
+      gradeGrace = { ...(settings.gradeGrace ?? { A: '', B: '', C: '' }) };
+      gradeGraceTyped = {};
       permissions = { ...settings.permissions };
       permissionsTyped = {};
       policyDate = settings.policyDate;
@@ -463,6 +487,33 @@
           oninput={() => {
             settingsError = '';
             gradeTermsTyped[grade] = true;
+          }}
+        />
+      </label>
+    {/each}
+    {#each GRADES as grade (grade)}
+      <label>
+        Grace for grade {grade} (days)
+        <input
+          data-testid="setting-grace-{grade}"
+          placeholder="blank: none"
+          bind:value={gradeGrace[grade]}
+          onfocus={() => (gradeGraceTyped[grade] = true)}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceTyped[grade] = true;
+          }}
+        />
+      </label>
+      <label>
+        from
+        <input
+          data-testid="setting-grace-{grade}-from"
+          placeholder="blank: the sheet's today"
+          bind:value={fromDates[`grace-${grade}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceTyped[grade] = true;
           }}
         />
       </label>
@@ -643,6 +694,10 @@
   {#each GRADES as grade (grade)}
     <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
       {current.gradeTerms[grade] ? 'business days' : "(the sheet's terms)"}</p>
+  {/each}
+  {#each GRADES as grade (grade)}
+    <p>Grace for grade {grade} now <strong data-testid="setting-grace-{grade}-current">{current.gradeGrace[grade]}</strong>
+      {current.gradeGrace[grade] ? 'days' : '(none)'}</p>
   {/each}
   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>

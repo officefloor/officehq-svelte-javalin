@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
  * force on that boundary date of its figure.
  * And the terms per grade (whole days, or blank): a claim of a person whose grade has its own terms
  * is due by that many business days after its date; a grade without them uses the sheet's terms. A claim's due-by is
- * fixed when it is created.
+ * fixed when it is created. And the grace per grade (whole days, or blank: none; dated, grace-A..C): a claim of a
+ * person whose grade in force on its date has a grace in force on that date is overdue only once its due-by plus
+ * the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
  * <p>
  * Every setting that carries a figure is dated: a save records its value from a from-date (the
  * sheet's today when none is given). A claim's floor, late percent and terms are those in force on
@@ -59,6 +61,8 @@ public final class SettingsController {
             "note-threshold");
     /** The actions of the permission matrix, in order, with the roles each takes when its entry is blank. */
     static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
+    /** The keys of each grade's dated grace. */
+    private static final Set<String> GRACE_KEYS = Set.of("grace-A", "grace-B", "grace-C");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -122,7 +126,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate) {
+            String entryDate, Map<String, String> gradeGrace) {
     }
 
     public record Role(String user, String role) {
@@ -133,7 +137,7 @@ public final class SettingsController {
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
-            String graceDays, String noteThreshold, String entryDate) {
+            String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -266,6 +270,25 @@ public final class SettingsController {
                 throw new BadRequestResponse("A grade is A, B or C");
             }
         }
+        // each grade's grace to save, in grade order; null: blank, no grace
+        Map<String, Integer> gradeGrace = new LinkedHashMap<>();
+        Map<String, String> graceForm = form == null || form.gradeGrace() == null ? Map.of() : form.gradeGrace();
+        for (String grade : graceForm.keySet()) {
+            if (!GRADES.contains(grade)) {
+                throw new BadRequestResponse("A grade is A, B or C");
+            }
+        }
+        for (String grade : GRADES) {
+            String text = graceForm.get(grade);
+            if (text == null) {
+                continue;
+            }
+            text = text.trim();
+            if (!text.isEmpty() && !TERMS.matcher(text).matches()) {
+                throw new BadRequestResponse("Grace for grade " + grade + " is a whole number of days, 0 or more, or blank");
+            }
+            gradeGrace.put(grade, text.isEmpty() ? null : Integer.valueOf(text));
+        }
         // a blank late percent takes its default
         BigDecimal latePct = lateText == null ? null
                 : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
@@ -294,7 +317,7 @@ public final class SettingsController {
         Map<String, LocalDate> fromGiven = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : fromForm.entrySet()) {
             String text = e.getValue() == null ? "" : e.getValue().trim();
-            if (!DATED.contains(e.getKey()) && !e.getKey().startsWith("terms-")) {
+            if (!DATED.contains(e.getKey()) && !e.getKey().startsWith("terms-") && !GRACE_KEYS.contains(e.getKey())) {
                 throw new BadRequestResponse("Only a setting that carries a figure takes a from-date");
             }
             if (!text.isEmpty()) {
@@ -320,6 +343,10 @@ public final class SettingsController {
             }
             for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
                 record(c, sheet, user, "terms-" + e.getKey(), e.getValue() == null ? null : String.valueOf(e.getValue()),
+                        fromGiven, today);
+            }
+            for (Map.Entry<String, Integer> e : gradeGrace.entrySet()) {
+                record(c, sheet, user, "grace-" + e.getKey(), e.getValue() == null ? null : String.valueOf(e.getValue()),
                         fromGiven, today);
             }
             if (latePct != null) {
@@ -543,6 +570,18 @@ public final class SettingsController {
         return own != null ? own : terms(c, sheet, date);
     }
 
+    /** A grade's grace in days in force on a date, or null when it has none. */
+    static Integer gradeGrace(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        java.util.Optional<String> v = valueOn(c, sheet, "grace-" + grade, date);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v.get());
+    }
+
+    /** The grace in days for a claim of this date of a person of this grade: the grade's in force on the date, else 0. */
+    static int graceFor(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        Integer own = grade == null ? null : gradeGrace(c, sheet, grade, date);
+        return own == null ? 0 : own;
+    }
+
     /**
      * Before every change to a sheet: a viewer's request is refused (403) before it writes
      * anything. Reads pass, and so do the bulk actions, which answer a viewer with nothing done
@@ -653,6 +692,11 @@ public final class SettingsController {
             Integer own = gradeTerms(c, sheet, grade, today);
             gradeTerms.put(grade, own != null ? String.valueOf(own) : "");
         }
+        Map<String, String> gradeGrace = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            Integer own = gradeGrace(c, sheet, grade, today);
+            gradeGrace.put(grade, own != null ? String.valueOf(own) : "");
+        }
         Map<String, String> permissions = new LinkedHashMap<>();
         for (String action : PERMISSION_DEFAULTS.keySet()) {
             permissions.put(action, permissionSet(c, sheet, action));
@@ -665,7 +709,7 @@ public final class SettingsController {
                 threshold == null ? "" : threshold.toPlainString(), permissions,
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
-                entry == null ? "" : entry.toString());
+                entry == null ? "" : entry.toString(), gradeGrace);
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

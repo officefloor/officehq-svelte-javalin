@@ -65,8 +65,8 @@ public final class Rollup {
                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
                         if (figure != null) {
                             due = due.add(figure);
-                            // an open claim past its due-by is overdue; its due (not capped) adds to the overdue-total
-                            if (claim.open() && LocalDate.parse(claim.dueBy()).isBefore(today)) {
+                            // an open claim past its due-by (plus its grade's grace) is overdue; its due (not capped) adds to the overdue-total
+                            if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
                                 overdue = overdue.add(figure);
                             }
                         }

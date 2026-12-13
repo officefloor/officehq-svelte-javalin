@@ -1642,7 +1642,7 @@ public final class ClaimController {
         if (!claim.open() || claim.correction() || claim.deferred()) {
             return zero;
         }
-        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        LocalDate dueBy = overdueFrom(c, sheet, claim);
         LocalDate today = SheetController.today(c, sheet);
         if (!dueBy.isBefore(today)) {
             return zero;
@@ -1663,6 +1663,23 @@ public final class ClaimController {
             total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
         }
         return total.setScale(2);
+    }
+
+    /**
+     * The date a claim's lateness counts from: its due-by plus the grace of its person's grade in force
+     * on its date (in force on that date); its due-by when there is none. It is overdue once this is
+     * before the sheet's today, and its late charge's 30-day boundaries count from it.
+     */
+    static LocalDate overdueFrom(Connection c, String sheet, Claim claim) throws SQLException {
+        return overdueFrom(c, sheet, PersonGrades.of(c, sheet, claim.personId()), claim);
+    }
+
+    /** {@link #overdueFrom(Connection, String, Claim)} with the person's grades given. */
+    static LocalDate overdueFrom(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
+            throws SQLException {
+        LocalDate date = LocalDate.parse(claim.date());
+        String grade = PersonGrades.on(grades, date);
+        return LocalDate.parse(claim.dueBy()).plusDays(SettingsController.graceFor(c, sheet, grade, date));
     }
 
     /**

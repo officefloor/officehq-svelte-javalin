@@ -459,7 +459,7 @@ public final class PersonController {
             return new Stated(false, null, null);
         }
         BigDecimal figure = figureAsOf(c, sheet, grades, then, day);
-        return new Stated(true, figure, dueAsOf(c, sheet, then, figure, day));
+        return new Stated(true, figure, dueAsOf(c, sheet, grades, then, figure, day));
     }
 
     /** {@link ClaimController#figure} as it stood at the end of a day. */
@@ -482,24 +482,31 @@ public final class PersonController {
     }
 
     /** {@link ClaimController#due} as it stood at the end of a day. */
-    private static BigDecimal dueAsOf(Connection c, String sheet, ClaimController.Claim claim, BigDecimal figure,
+    private static BigDecimal dueAsOf(Connection c, String sheet, List<PersonGrades.GradeFrom> grades,
+            ClaimController.Claim claim, BigDecimal figure,
             LocalDate day) throws SQLException {
         if (figure == null || claim.settledDue() != null || claim.correction()) {
             return figure;
         }
         BigDecimal floor = History.moneyOn(c, sheet, "floor", LocalDate.parse(claim.date()), day,
                 new BigDecimal("1.00"));
-        return figure.add(lateChargeAsOf(c, sheet, claim, figure, day)).max(floor);
+        return figure.add(lateChargeAsOf(c, sheet, grades, claim, figure, day)).max(floor);
     }
 
     /** {@link ClaimController#lateCharge} with the day standing in for the sheet's today. */
-    private static BigDecimal lateChargeAsOf(Connection c, String sheet, ClaimController.Claim claim,
-            BigDecimal figure, LocalDate day) throws SQLException {
+    private static BigDecimal lateChargeAsOf(Connection c, String sheet, List<PersonGrades.GradeFrom> grades,
+            ClaimController.Claim claim, BigDecimal figure, LocalDate day) throws SQLException {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         if (!claim.open() || claim.correction() || claim.deferred()) {
             return zero;
         }
-        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        // lateness counts from the due-by plus the grace of the grade in force on the claim's date, as it stood then
+        LocalDate date = LocalDate.parse(claim.date());
+        String grade = PersonGrades.on(grades, date);
+        java.util.Optional<String> grace = grade == null ? null
+                : History.settingOn(c, sheet, "grace-" + grade, date, day);
+        LocalDate dueBy = LocalDate.parse(claim.dueBy())
+                .plusDays(grace == null || grace.isEmpty() ? 0 : Integer.parseInt(grace.get()));
         if (!dueBy.isBefore(day)) {
             return zero;
         }
