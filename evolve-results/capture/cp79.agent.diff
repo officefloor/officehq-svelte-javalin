@@ -1,0 +1,277 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index b99b2eae..69b92f1f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -13,6 +13,9 @@
+     /** Period numbering from (YYYY-MM-DD; '' when off). While set and the sheet's today is on or
+      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
+     periodNumberingFrom: string;
++    /** The entry date (YYYY-MM-DD; '' when blank: off). While set, a new claim with no date given
++     *  is dated it instead of the sheet's today. */
++    entryDate: string;
+     /** The grace days (whole days; '' when off). When the sheet's today is changed, every open
+      *  period whose to-date plus these is before the new today is closed. */
+     graceDays: string;
+@@ -87,7 +90,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -107,6 +110,8 @@
+   let latePctTyped = $state(false);
+   let policyDate = $state('');
+   let policyDateTyped = $state(false);
++  let entryDate = $state('');
++  let entryDateTyped = $state(false);
+   let periodNumberingFrom = $state('');
+   let periodNumberingFromTyped = $state(false);
+   let graceDays = $state('');
+@@ -157,6 +162,8 @@
+         latePctTyped = false;
+         policyDate = loaded.policyDate;
+         policyDateTyped = false;
++        entryDate = loaded.entryDate;
++        entryDateTyped = false;
+         periodNumberingFrom = loaded.periodNumberingFrom;
+         periodNumberingFromTyped = false;
+         graceDays = loaded.graceDays;
+@@ -253,6 +260,11 @@
+       settingsError = "A policy date is a date (YYYY-MM-DD), or blank for the sheet's today.";
+       return;
+     }
++    const entryValue = entryDate.trim();
++    if (entryDateTyped && entryValue !== '' && !validDate(entryValue)) {
++      settingsError = 'An entry date is a date (YYYY-MM-DD), or blank for off.';
++      return;
++    }
+     const numberingValue = periodNumberingFrom.trim();
+     if (periodNumberingFromTyped && numberingValue !== '' && !validDate(numberingValue)) {
+       settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
+@@ -302,6 +314,7 @@
+         terms: termsTyped ? termsValue : null,
+         latePct: latePctTyped ? lateValue : null,
+         policyDate: policyDateTyped ? policyValue : null,
++        entryDate: entryDateTyped ? entryValue : null,
+         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+         graceDays: graceDaysTyped ? graceValue : null,
+         gradeTerms: gradeValues,
+@@ -324,6 +337,8 @@
+       permissionsTyped = {};
+       policyDate = settings.policyDate;
+       policyDateTyped = false;
++      entryDate = settings.entryDate;
++      entryDateTyped = false;
+       periodNumberingFrom = settings.periodNumberingFrom;
+       periodNumberingFromTyped = false;
+       graceDays = settings.graceDays;
+@@ -489,6 +504,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Entry date
++      <input
++        data-testid="setting-entry-date"
++        placeholder="blank: off"
++        bind:value={entryDate}
++        onfocus={() => (entryDateTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          entryDateTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Period numbering from
+       <input
+@@ -617,6 +645,7 @@
+   {/each}
+   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
+   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
++  <p>Entry date <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></p>
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 09517b1f..d7150a85 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -243,7 +243,7 @@ public final class ClaimController {
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+             String person = personName(c, sheet, personId);
+-            Valid v = validate(form, SheetController.today(c, sheet));
++            Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
+             PeriodController.refuseIfClosed(c, sheet, v.date());
+             PersonController.refuseIfRetired(c, sheet, personId, v.date());
+             refuseBadCorrection(c, sheet, personId, v);
+@@ -263,7 +263,7 @@ public final class ClaimController {
+ 
+     /**
+      * Paste lines of {@code name,amount,date,note} (the note may hold commas or be absent; a blank
+-     * date is the sheet's today): every line is checked first by the claim form's rules, for a person
++     * date is the entry date while set, else the sheet's today): every line is checked first by the claim form's rules, for a person
+      * on the sheet by name (trimmed, case-insensitive); when one fails nothing is added (400),
+      * otherwise a DRAFT claim is added per line, in order.
+      */
+@@ -274,7 +274,7 @@ public final class ClaimController {
+         String text = form == null || form.text() == null ? "" : form.text();
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+-            LocalDate today = SheetController.today(c, sheet);
++            LocalDate today = SettingsController.claimDefaultDate(c, sheet);
+             List<PastedClaim> checked = new ArrayList<>();
+             int lineNo = 0;
+             for (String line : text.split("\\r?\\n")) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 140cd5e3..618782cc 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -133,7 +133,7 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * Quick-add: a DRAFT claim of the amount, dated the sheet's today with an empty note, for the
++     * Quick-add: a DRAFT claim of the amount, dated the entry date while set (else the sheet's today) with an empty note, for the
+      * named person (matched as names are compared: trimmed, without regard to case), who is added
+      * with grade A when not on the sheet. All of it is checked before anything is written, so a
+      * refusal leaves no new person and no audit record. Answers with the person as stored now.
+@@ -146,7 +146,7 @@ public final class PersonController {
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+             ClaimController.Valid claim = ClaimController.validate(
+-                    new ClaimController.ClaimForm(body.amount(), null, ""), SheetController.today(c, sheet));
++                    new ClaimController.ClaimForm(body.amount(), null, ""), SettingsController.claimDefaultDate(c, sheet));
+             PeriodController.refuseIfClosed(c, sheet, claim.date());
+             // quick-add names no claim to correct, so a negative amount is refused
+             ClaimController.refuseBadCorrection(c, sheet, null, claim);
+@@ -262,9 +262,18 @@ public final class PersonController {
+         List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
+         ValidForm valid = validate(new PersonForm("-", form == null ? null : form.grade(),
+                 form == null ? null : form.from(), null, null));
++        // a viewer's bulk grade goes through with nothing done, as the other bulk actions do
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
++                    || AsOf.asOfOf(ctx) != null) {
++                ctx.json(new BulkGradeResult(0));
++                return;
++            }
++        }
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+-            LocalDate from = valid.gradeFrom() == null ? SheetController.today(c, sheet) : valid.gradeFrom();
++            // a blank from-date stays blank: the save treats it as the person form does
++            LocalDate from = valid.gradeFrom();
+             int changed = 0;
+             for (Person current : people(c, sheet)) {
+                 if (!ids.contains(current.id())) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index d1a1ceaf..d6028808 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -121,7 +121,8 @@ public final class SettingsController {
+     /** The settings to save; a key left null is not saved (and not recorded). */
+     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+-            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
++            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
++            String entryDate) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -132,7 +133,7 @@ public final class SettingsController {
+     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
+             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
+             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
+-            String graceDays, String noteThreshold) {
++            String graceDays, String noteThreshold, String entryDate) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -226,6 +227,16 @@ public final class SettingsController {
+             }
+         }
+         LocalDate policy = policyDate;
++        String entryText = form == null || form.entryDate() == null ? null : form.entryDate().trim();
++        LocalDate entryParsed = null;
++        if (entryText != null && !entryText.isEmpty()) {
++            try {
++                entryParsed = LocalDate.parse(entryText);
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("An entry date is a date (YYYY-MM-DD), or blank for off");
++            }
++        }
++        LocalDate entry = entryParsed;
+         String numberingText = form == null || form.periodNumberingFrom() == null ? null : form.periodNumberingFrom().trim();
+         LocalDate numberingDate = null;
+         if (numberingText != null && !numberingText.isEmpty()) {
+@@ -323,6 +334,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=policy-date",
+                         "value=" + (policy == null ? "" : policy.toString()));
+             }
++            if (entryText != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
++                    ps.setDate(1, entry == null ? null : Date.valueOf(entry));
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=entry-date",
++                        "value=" + (entry == null ? "" : entry.toString()));
++            }
+             if (numberingText != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                     ps.setDate(1, numberingFrom == null ? null : Date.valueOf(numberingFrom));
+@@ -454,6 +474,22 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's entry date, or null when it is off. */
++    static LocalDate entryDateSet(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
++            }
++        }
++    }
++
++    /** The date a new claim given no date takes: the entry date while it is set, else the sheet's today. */
++    static LocalDate claimDefaultDate(Connection c, String sheet) throws SQLException {
++        LocalDate entry = entryDateSet(c, sheet);
++        return entry != null ? entry : SheetController.today(c, sheet);
++    }
++
+     /** The sheet's period numbering from-date, or null when it is off. */
+     static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
+@@ -606,6 +642,7 @@ public final class SettingsController {
+         BigDecimal limit = clerkLimit(c, sheet);
+         LocalDate policy = policyDateSet(c, sheet);
+         LocalDate numbering = periodNumberingFrom(c, sheet);
++        LocalDate entry = entryDateSet(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         BigDecimal cap = cap(c, sheet);
+         BigDecimal threshold = proofThreshold(c, sheet, today);
+@@ -627,7 +664,8 @@ public final class SettingsController {
+                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
+                 threshold == null ? "" : threshold.toPlainString(), permissions,
+                 grace == null ? "" : String.valueOf(grace),
+-                noteThreshold == null ? "" : noteThreshold.toPlainString());
++                noteThreshold == null ? "" : noteThreshold.toPlainString(),
++                entry == null ? "" : entry.toString());
+     }
+ 
+     /** Every dated setting's recorded values, by key, oldest from-date first. */
+diff --git a/src/main/resources/db/migration/V50__entry_date.sql b/src/main/resources/db/migration/V50__entry_date.sql
+new file mode 100644
+index 00000000..11d1c2bc
+--- /dev/null
++++ b/src/main/resources/db/migration/V50__entry_date.sql
+@@ -0,0 +1,3 @@
++-- The sheet's entry date (null: off). While set, a new claim given no date is dated it instead of
++-- the sheet's today.
++ALTER TABLE sheet ADD COLUMN entry_date DATE;
