@@ -16,9 +16,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's list of holidays. A claim's due-by, when it is fixed at creation, is moved past any
- * holiday on the list then: when its date plus the terms falls on a holiday, the due-by is the next
- * day that is not a holiday. A holiday added later leaves existing due-by dates as they are.
+ * The sheet's list of holidays. A claim's due-by, when it is fixed at creation, is the terms-th
+ * business day after its date: counting forward from the day after, skipping every Saturday, Sunday
+ * and holiday on the list then. A holiday added later leaves existing due-by dates as they are.
  */
 public final class Holidays {
 
@@ -79,14 +79,29 @@ public final class Holidays {
         return out;
     }
 
-    /** The day itself, or when it is a holiday of the sheet the next day that is not one. */
-    static LocalDate pastHolidays(Connection c, String sheet, LocalDate day) throws SQLException {
-        Set<LocalDate> holidays = of(c, sheet);
-        LocalDate d = day;
-        while (holidays.contains(d)) {
+    /**
+     * The terms-th business day after a date on the sheet: counting from the day after, skipping
+     * Saturdays, Sundays and the sheet's holidays. Terms of 0 give the date itself.
+     */
+    static LocalDate businessDaysAfter(Connection c, String sheet, LocalDate date, int terms) throws SQLException {
+        return businessDaysAfter(of(c, sheet), date, terms);
+    }
+
+    /** The terms-th business day after a date, skipping Saturdays, Sundays and these holidays. */
+    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int terms) {
+        LocalDate d = date;
+        for (int left = terms; left > 0; ) {
             d = d.plusDays(1);
+            if (isBusinessDay(holidays, d)) {
+                left--;
+            }
         }
         return d;
+    }
+
+    private static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
+        java.time.DayOfWeek w = d.getDayOfWeek();
+        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
     }
 
     private static List<String> list(Connection c, String sheet) throws SQLException {

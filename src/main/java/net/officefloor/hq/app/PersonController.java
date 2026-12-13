@@ -151,7 +151,8 @@ public final class PersonController {
             // a person added here has grade A and no own terms
             PeriodController.refuseIfClosed(c, sheet, found != null
                     ? ClaimController.dueByFor(c, sheet, found, claim.date())
-                    : claim.date().plusDays(SettingsController.termsFor(c, sheet, "A", claim.date())));
+                    : Holidays.businessDaysAfter(c, sheet, claim.date(),
+                            SettingsController.termsFor(c, sheet, "A", claim.date())));
             // quick-add names no claim to correct, so a negative amount is refused
             ClaimController.refuseBadCorrection(c, sheet, null, claim);
             Long id = found;

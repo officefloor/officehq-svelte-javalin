@@ -46,7 +46,8 @@ public final class ClaimController {
      * who opened it (null until it is opened), and whether it is bound to a statement ({@code stated})
      * with the figure it was bound to ({@code statedDue}; null when that figure was n/a), and the number
      * of the settled claim it corrects (null unless it is a correction: a negative amount), and its
-     * due-by (YYYY-MM-DD), fixed when it was created from its person's own terms, else the terms of their grade in force on
+     * due-by (YYYY-MM-DD), fixed when it was created as the terms-th business day after its date (skipping Saturdays,
+     * Sundays and the sheet's holidays then) with its person's own terms, else the terms of their grade in force on
      * its date (else the sheet's terms); it does not follow later changes to the terms or its date.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
@@ -332,13 +333,13 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by a new claim of the person dated on a date would be fixed with: its date plus the
-     * terms it would get, moved past any of the sheet's holidays (to the next day that is not one).
+     * The due-by a new claim of the person dated on a date would be fixed with: the terms-th business
+     * day after its date (skipping Saturdays, Sundays and the sheet's holidays).
      * The claim belongs to the period containing this day.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
-        return Holidays.pastHolidays(c, sheet, date.plusDays(termsFor(c, sheet, personId, grade, date)));
+        return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, grade, date));
     }
 
     /** Add a validated DRAFT claim for the person, with its audit records. */

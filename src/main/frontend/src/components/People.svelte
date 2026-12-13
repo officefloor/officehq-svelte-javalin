@@ -29,7 +29,7 @@
     holds: Hold[];
     /** The ids of the person's patrons: other people on the sheet. */
     patrons: number[];
-    /** The person's own terms in days (null: none); a new claim of theirs is due by its date plus these. */
+    /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
     terms: number | null };
 
   let { sheet }: { sheet: string } = $props();

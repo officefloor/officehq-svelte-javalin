@@ -27,11 +27,11 @@ import java.util.regex.Pattern;
  * and the clerk limit (two decimals; null: no limit). A clerk may settle a claim only when its due
  * is at or below the limit (a due of n/a is within any limit); a steward settles anything. And the
  * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
- * (whole days; 14 to start with): a claim is due by its date plus the terms. And the late percent
+ * (whole business days; 14 to start with): a claim is due by the terms-th business day after its date. And the late percent
  * (two decimals; 0.00 to start with): an overdue claim gains, for every full 30 days, the percent in
  * force on that boundary date of its figure.
  * And the terms per grade (whole days, or blank): a claim of a person whose grade has its own terms
- * is due by its date plus those; a grade without them uses the sheet's terms. A claim's due-by is
+ * is due by that many business days after its date; a grade without them uses the sheet's terms. A claim's due-by is
  * fixed when it is created.
  * <p>
  * Every setting that carries a figure is dated: a save records its value from a from-date (the

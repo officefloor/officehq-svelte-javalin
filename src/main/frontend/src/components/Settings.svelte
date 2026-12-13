@@ -3,7 +3,7 @@
   export type Role = { user: string; role: string };
 
   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
-   *  ("1.00": no live due is below it) and the terms (days: a claim is due by its date plus these). */
+   *  ("1.00": no live due is below it) and the terms (business days: a claim is due by the terms-th business day after its date). */
   export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number;
     /** The late percent ("0.00"): an overdue claim gains it of its figure every full 30 days. */
     latePct: string;
@@ -639,10 +639,10 @@
   </form>
   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{current.clerkLimit}</strong></p>
   <p>Floor now <strong data-testid="setting-floor-current">{current.floor}</strong></p>
-  <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> days</p>
+  <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> business days</p>
   {#each GRADES as grade (grade)}
     <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
-      {current.gradeTerms[grade] ? 'days' : "(the sheet's terms)"}</p>
+      {current.gradeTerms[grade] ? 'business days' : "(the sheet's terms)"}</p>
   {/each}
   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
