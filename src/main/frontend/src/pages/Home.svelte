@@ -4,6 +4,7 @@
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
+  import SheetNotes from '../components/SheetNotes.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -263,6 +264,7 @@
       </form>
       {#key session.asOf}
         <People sheet={session.sheet} />
+        <SheetNotes sheet={session.sheet} />
       {/key}
       {#key session.sheet}
         <AuditViewer sheet={session.sheet} />
