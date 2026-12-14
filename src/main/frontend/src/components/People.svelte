@@ -4,7 +4,7 @@
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueText } from '../rates.svelte';
   import { periods } from '../periods.svelte';
-  import { gradeNow, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
+  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -259,7 +259,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -280,6 +280,7 @@
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+            <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
             <td>
               <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span>
               {#each p.holds as h, i (i)}

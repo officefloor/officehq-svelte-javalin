@@ -3,13 +3,24 @@
 import { claims, claimsOf, cents, counts, countsAt, overdue } from './claims.svelte';
 import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { type Period } from './periods.svelte';
-import { claimDueCents, rateOn } from './rates.svelte';
+import { addDays, claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
 import { capCents } from './settings.svelte';
 
 /** The grade in force on the sheet's today. */
 export function gradeNow(p: Person): Grade {
   return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+}
+
+/** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
+ *  including the sheet's today. */
+export function isActive(p: Person): boolean {
+  const today = session.today;
+  if (today === null) return false;
+  const from = addDays(today, -29);
+  return claimsOf(p.id).some(
+    (c) => (c.status === 'OPEN' || c.status === 'PENDING') && counts(c) && from <= c.date && c.date <= today,
+  );
 }
 
 /** A person's due-total in cents, held to the sheet's cap (n/a is not capped). */
