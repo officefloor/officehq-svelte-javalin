@@ -226,7 +226,7 @@ public final class TransferController {
             ps.setLong(3, personId);
             ps.executeUpdate();
         }
-        for (String table : List.of("claim_log", "claim_comment")) {
+        for (String table : List.of("claim_log", "claim_comment", "claim_line")) {
             try (PreparedStatement ps = c.prepareStatement("UPDATE " + table + " SET sheet_id = ?"
                     + " WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {
                 ps.setString(1, to);

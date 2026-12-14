@@ -13,6 +13,8 @@
     addClaimProof,
     addClaimComment,
     commentText,
+    addClaimLine,
+    lineText,
     remindClaim,
     splitClaim,
     cents,
@@ -200,6 +202,50 @@
     } catch (e) {
       const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That comment was refused.';
+    }
+  }
+
+  /** The line being written on each claim, by claim id. */
+  let lineInputs = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineInput(id: number): { label: string; qty: string; unit: string } {
+    return lineInputs[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function setLineInput(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
+    lineInputs[id] = { ...lineInput(id), [key]: value };
+    delete claimErrors[id];
+  }
+
+  /** Adds a line to a DRAFT claim; the store decides (status, closed period, another user's lock). */
+  async function addLine(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const f = lineInput(c.id);
+    const label = f.label.trim();
+    const qty = f.qty.trim();
+    const unit = f.unit.trim();
+    if (label === '') {
+      claimErrors[c.id] = 'A line needs a label.';
+      return;
+    }
+    if (!/^[0-9]+$/.test(qty) || Number(qty) < 1) {
+      claimErrors[c.id] = 'A line\'s quantity is a whole number, at least 1.';
+      return;
+    }
+    if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(unit)) {
+      claimErrors[c.id] = 'A line\'s unit amount is a number with up to two decimals.';
+      return;
+    }
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = `A ${c.status} claim cannot gain a line.`;
+      return;
+    }
+    try {
+      await addClaimLine(sheet, c.id, { label, qty, unit });
+      delete lineInputs[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That line was refused.';
     }
   }
 
@@ -441,7 +487,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -547,6 +593,35 @@
               <ol data-testid="claim-log">
                 {#each c.log as l, i (i)}<li data-testid="claim-log-line">{logText(l)}</li>{/each}
               </ol>
+            </td>
+            <td>
+              <ol data-testid="claim-lines">
+                {#each c.lines as l, i (i)}<li data-testid="claim-lines-line">{lineText(l)}</li>{/each}
+              </ol>
+              <input
+                data-testid="claim-line-label"
+                placeholder="label"
+                aria-label="Line label"
+                value={lineInput(c.id).label}
+                oninput={(e) => setLineInput(c.id, 'label', e.currentTarget.value)}
+              />
+              <input
+                data-testid="claim-line-qty"
+                placeholder="qty"
+                aria-label="Line quantity"
+                inputmode="numeric"
+                value={lineInput(c.id).qty}
+                oninput={(e) => setLineInput(c.id, 'qty', e.currentTarget.value)}
+              />
+              <input
+                data-testid="claim-line-unit"
+                placeholder="unit"
+                aria-label="Line unit amount"
+                inputmode="decimal"
+                value={lineInput(c.id).unit}
+                oninput={(e) => setLineInput(c.id, 'unit', e.currentTarget.value)}
+              />
+              <button type="button" data-testid="claim-line-add" onclick={() => addLine(c)}>Add line</button>
             </td>
             <td>
               <ol data-testid="claim-comments">

@@ -53,7 +53,16 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Its comments, oldest first: each with who wrote it and the sheet's today then. */
   comments: ClaimComment[];
   /** The number of the bulk settle (batch) that settled it; null when it was not settled by one. */
-  batch: number | null };
+  batch: number | null;
+  /** Its lines, in the order they were added; a DRAFT gains them one at a time. A claim with
+   *  lines has for its amount their quantities times their unit amounts, added up. */
+  lines: ClaimLine[] };
+export type ClaimLine = { label: string; qty: number; unit: string };
+
+/** A line as shown: "<label> <qty> x <unit>". */
+export function lineText(l: ClaimLine): string {
+  return `${l.label} ${l.qty} x ${l.unit}`;
+}
 export type ClaimComment = { by: string; on: string; text: string };
 
 /** A comment as shown: "<user> on <date>: <text>". */
@@ -334,6 +343,14 @@ export async function remindClaim(sheet: string, id: number): Promise<void> {
 /** Adds a comment to a claim; the store answers with it as it is now. */
 export async function addClaimComment(sheet: string, id: number, text: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comments`, { text });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Adds a line to a DRAFT claim; the store answers with it as it is now (its amount their total). */
+export async function addClaimLine(sheet: string, id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/lines`, line);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

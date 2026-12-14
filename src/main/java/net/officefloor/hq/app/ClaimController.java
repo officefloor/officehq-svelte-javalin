@@ -87,8 +87,21 @@ public final class ClaimController {
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch) {
+            List<Comment> comments, Integer batch, List<Line> lines) {
     }
+
+    /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
+    record Line(String label, int qty, String unit) {
+    }
+
+    record LineInput(String label, String qty, String unit) {
+    }
+
+    /** A line's quantity: a whole number, at least 1. */
+    private static final Pattern QTY = Pattern.compile("[0-9]{1,6}");
+
+    /** A line's unit amount: a number, not below zero, with up to two decimals. */
+    private static final Pattern UNIT = Pattern.compile("[0-9]{1,12}(\\.[0-9]{1,2})?");
 
     /** A comment on a claim: who wrote it, the sheet's today then (yyyy-mm-dd), its text. */
     record Comment(String by, String on, String text) {
@@ -206,6 +219,20 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<Line>> lines = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? "
+                        + "AND (? IS NULL OR claim_id = ?) ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, claimId);
+            ps.setObject(3, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Line(rs.getString(2),
+                            rs.getInt(3), money(rs.getBigDecimal(4))));
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
                         + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
@@ -228,7 +255,8 @@ public final class ClaimController {
                             rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                             tagList(rs.getString(22)), rs.getString(23),
                             comments.getOrDefault(rs.getLong(1), List.of()),
-                            (Integer) rs.getObject(24)));
+                            (Integer) rs.getObject(24),
+                            lines.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -369,6 +397,10 @@ public final class ClaimController {
                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
                     refuseUnlessCorrectable(c, sheet, personId, in);
                     refuseIfRefUsed(c, sheet, in.ref(), claimId);
+                    BigDecimal linesTotal = linesTotal(c, sheet, claimId);
+                    if (linesTotal != null && linesTotal.compareTo(in.amount()) != 0) {
+                        throw new ConflictResponse("the claim has lines: its amount is their total, " + money(linesTotal));
+                    }
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim is no longer a draft, or another user is editing it");
@@ -1164,6 +1196,88 @@ public final class ClaimController {
                     ps.executeUpdate();
                 }
                 Audit.record(claimLine("COMMENT_ADDED", sheet, user, person, claim, number) + " text=" + text);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /** The total of a claim's lines (quantity times unit amount, added up); null when it has none. */
+    static BigDecimal linesTotal(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*), SUM(qty * unit) FROM claim_line WHERE sheet_id = ? AND claim_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1) == 0 ? null : rs.getBigDecimal(2).setScale(2, RoundingMode.HALF_UP);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lines {label, qty, unit} -> the claim. Adds a line to a
+     * DRAFT claim; the claim's amount becomes its lines' total. Adding a line counts as editing the
+     * claim (it is kept as the claim's last editor). CLAIM_LINE_ADDED is audited (a claim line with
+     * the new amount) ending label=<label> qty=<qty> unit=<unit>. Refused (400) for an empty label,
+     * a quantity that is not a whole number of at least 1, or a unit amount that is not a number with
+     * up to two decimals; refused (409) for a claim that is not a DRAFT, due by a date inside a closed
+     * period, or locked by another user. A refusal writes nothing.
+     */
+    public static void addLine(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        LineInput in = ctx.bodyAsClass(LineInput.class);
+        String label = in == null || in.label() == null ? "" : in.label().trim();
+        String qtyText = in == null || in.qty() == null ? "" : in.qty().trim();
+        String unitText = in == null || in.unit() == null ? "" : in.unit().trim();
+        if (label.isEmpty()) {
+            throw new BadRequestResponse("a line needs a label");
+        }
+        if (!QTY.matcher(qtyText).matches() || Integer.parseInt(qtyText) < 1) {
+            throw new BadRequestResponse("a line's quantity is a whole number, at least 1");
+        }
+        if (!UNIT.matcher(unitText).matches()) {
+            throw new BadRequestResponse("a line's unit amount is a number with up to two decimals");
+        }
+        int qty = Integer.parseInt(qtyText);
+        BigDecimal unit = new BigDecimal(unitText).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Claim claim = find(c, sheet, claimId);
+                if (!"DRAFT".equals(claim.status())) {
+                    throw new ConflictResponse("only a DRAFT claim can have lines");
+                }
+                PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
+                if (claim.lockedBy() != null && !claim.lockedBy().equals(user)) {
+                    throw new ConflictResponse("the claim is being edited by " + claim.lockedBy());
+                }
+                BigDecimal before = linesTotal(c, sheet, claimId);
+                BigDecimal amount = (before == null ? BigDecimal.ZERO : before)
+                        .add(unit.multiply(BigDecimal.valueOf(qty))).setScale(2);
+                Rollup.Snapshot snapshot = Rollup.snapshot(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, label);
+                    ps.setInt(4, qty);
+                    ps.setBigDecimal(5, unit);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setString(2, user);
+                    ps.setLong(3, claimId);
+                    ps.setString(4, sheet);
+                    ps.executeUpdate();
+                }
+                String person = personName(c, sheet, claim.personId());
+                Valid now = new Valid(amount, LocalDate.parse(claim.date()), claim.note(), claim.corrects());
+                Audit.record(claimLine("CLAIM_LINE_ADDED", sheet, user, person, now, claim.number())
+                        + " label=" + label + " qty=" + qty + " unit=" + money(unit));
+                Rollup.record(c, sheet, user, snapshot);
                 ctx.json(find(c, sheet, claimId));
             }
         }
