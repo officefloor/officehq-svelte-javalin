@@ -14,6 +14,8 @@
 // place of the sheet's today (the claim form, the quick-add bar, a pasted line, a correction). Not dated.
 // grace-days: a whole number, or blank for off. When the sheet's today is changed, the server closes every
 // open period whose to-date plus the grace days is before the new today. Not dated.
+// escalate-after: a whole number of days, or blank for off. Not dated. Reminding a claim whose previous
+// reminder was at least that many days before the sheet's today escalates it (ESCALATE), once per claim ever.
 // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
 // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
 // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
@@ -49,7 +51,7 @@ import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
-  'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -188,9 +190,9 @@ export function validSetting(key: SettingKey, text: string): boolean {
   if (key === 'parent') return true;
   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
+  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
-  if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+  if (key === 'terms' || key === 'grace-days' || key === 'escalate-after' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
