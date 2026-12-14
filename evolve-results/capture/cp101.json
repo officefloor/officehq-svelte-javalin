@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bd681b613f496b17aed69f8dab82224e9a67ee5b",
+  "reset_sha": "",
+  "preagent_sha": "fe782553b6ada458cc3257e8300102056e44929a",
+  "prev_sha": "fe782553b6ada458cc3257e8300102056e44929a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.44401179999999996,
+    "input_tokens": 22,
+    "output_tokens": 5041,
+    "cache_read_tokens": 346839,
+    "cache_creation_tokens": 34217,
+    "num_turns": 11,
+    "duration_ms": 248765,
+    "duration_api_ms": 57019,
+    "model": "claude-opus-5-5",
+    "session_id": "02103078-3b27-469c-a9e4-1df1968e84ef",
+    "stop_reason": "success",
+    "result_text": "I've added the audit viewer, and all 4 tests pass with `bin/e2e`. I ran them again after a final small cleanup and they still pass.\n\n**What you see:** below the summary on the sheet screen there's a filter box, a Show button and a list of lines. The list is emptied when you press Show, so old results are never left on screen while the new ones load. If reading fails, an error message appears.\n\n**How it works:**\n- **Server:** a new `AuditController.java` answers a read-only request (`GET /api/sheets/{id}/audit`, with an optional `?name=`) by reading the audit file directly. No second record is kept, and nothing is written. It returns this sheet's lines exactly as the file holds them, newest first.\n- **Name filter:** a name in the filter keeps only lines carrying `name=<the name>` or `person=<the name>`. Case and surrounding spaces are ignored, so \" ada \" finds Ada's lines. A name that is only the start of another (Ben vs. Benny) doesn't match.\n- **Small additions:** `Audit.java` gained a method that returns the file's lines, and the new route is registered in `Application.java`.\n- **Front end:** the viewer is a new `AuditViewer.svelte`, placed on the page in `pages/Home.svelte`.\n\nNo stored data or schema changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.44401179999999996,
+        "num_turns": 11,
+        "duration_ms": 248765,
+        "duration_api_ms": 57019,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
