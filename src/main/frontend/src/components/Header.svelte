@@ -9,6 +9,7 @@
     mine,
     myCrewDue = '',
     dashboard = { pending: '', review: '', overdue: '' },
+    myReviews = 0,
   }: {
     /** How many people are on the sheet, retired people included. */
     peopleCount: number;
@@ -24,6 +25,8 @@
     myCrewDue?: string;
     /** The steward's dashboard counts as text: PENDING, REVIEW and overdue claims that count ('' for anyone not a steward). */
     dashboard?: { pending: string; review: string; overdue: string };
+    /** How many REVIEW claims are assigned to the signed-in user. */
+    myReviews?: number;
   } = $props();
 </script>
 
@@ -37,6 +40,7 @@
   <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
   <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
   <span>My crew due <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
   <span data-testid="dash">
     Pending <strong data-testid="dash-pending-count">{dashboard.pending}</strong>
     Review <strong data-testid="dash-review-count">{dashboard.review}</strong>

@@ -47,6 +47,8 @@
     waived?: boolean;
     /** Whether the claim is held (it still counts in every total). */
     held?: boolean;
+    /** The user a steward assigned the claim's review to; null (or absent) when none. */
+    reviewAssigned?: string | null;
     /** The sheet's today on which the claim last went to REVIEW (YYYY-MM-DD); null (or absent) when never. */
     reviewDay?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
@@ -677,6 +679,33 @@
     }
   }
 
+  /** The user typed to assign each claim's review to, by claim id. */
+  let reviewUsers = $state<Record<number, string>>({});
+
+  /** Assign a REVIEW claim's review to a user; only a steward may. */
+  async function assignReview(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const user = (reviewUsers[claim.id] ?? '').trim();
+    if (user === '') {
+      rowErrors[claim.id] = 'Give the user to assign the review to.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/review-assign`, { user }));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward can assign a claim\'s review.'
+          : err instanceof HttpError && err.status === 409
+            ? 'Only a REVIEW claim\'s review can be assigned.'
+            : 'The claim\'s review could not be assigned.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -1122,6 +1151,11 @@
       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
+      <span>Reviewer <span data-testid="claim-review-assigned">{claim.reviewAssigned ?? ''}</span></span>
+      <input data-testid="claim-review-user" aria-label="Reviewer" placeholder="user"
+        value={reviewUsers[claim.id] ?? ''}
+        oninput={(e) => { reviewUsers[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-review-assign" disabled={changing === claim.id} onclick={() => assignReview(claim)}>Assign review</button>
       <span>Review late <span data-testid="claim-review-late">{reviewLate(claim, today, reviewSla) ? 'yes' : 'no'}</span></span>
       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>

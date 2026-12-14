@@ -569,6 +569,14 @@
     })),
   );
 
+  /** How many REVIEW claims on the sheet are assigned to the signed-in user. */
+  const myReviewsCount = $derived(
+    people.reduce(
+      (sum, p) => sum + p.claims.filter((c) => c.status === 'REVIEW' && c.reviewAssigned === session.user).length,
+      0,
+    ),
+  );
+
   /** How many of the sheet's claims are review-late. */
   const reviewLateCount = $derived(
     people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0),
@@ -1773,7 +1781,7 @@
 </script>
 
 <section data-testid="people">
-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {dashboard} />
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {dashboard} myReviews={myReviewsCount} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
