@@ -1,0 +1,243 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 0b1631eb..44e79fb6 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -1,6 +1,6 @@
+ // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
+ import { getJson, postJson, putJson } from './api/http';
+-import { people, heldOn, gradeOn } from './people.svelte';
++import { people, gradeOn } from './people.svelte';
+ import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
+ import { session } from './session.svelte';
+ 
+@@ -65,8 +65,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   waived: boolean;
+   /** How many of its proofs are photos; the rest are receipts. */
+   proofPhotos: number;
+-  /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
+-   *  due total (its amount still counts toward claimed), exactly as one dated within one of its person's holds. */
++  /** Whether the claim itself is on hold. A held claim still counts in every total. */
+   held: boolean };
+ export type ClaimLine = { label: string; qty: number; unit: string };
+ 
+@@ -129,20 +128,10 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+ }
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+- *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
+- *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
++ *  claim does not, nor does an OPEN or PENDING claim of a person whose retirement date the sheet's
++ *  today has reached, unless a statement binds it. A hold (on the claim or its person) leaves nothing
++ *  out of any total: it acts only on pool cuts. */
+ export function counts(c: Claim): boolean {
+-  return countsIgnoringHolds(c) && (c.status !== 'OPEN' || c.stated || !onHold(c));
+-}
+-/** Whether an OPEN claim is on hold: held itself, or dated within one of its person's holds. */
+-function onHold(c: Claim): boolean {
+-  if (c.held) return true;
+-  const p = people.list.find((x) => x.id === c.personId);
+-  return p !== undefined && heldOn(p, c.date);
+-}
+-/** As `counts`, except that a hold does not leave a claim out: a held claim's amount still counts
+- *  toward claimed; only its due leaves the totals while held. */
+-function countsIgnoringHolds(c: Claim): boolean {
+   if (c.status === 'SETTLED') return true;
+   const p = people.list.find((x) => x.id === c.personId);
+   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
+@@ -166,21 +155,17 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+ }
+ 
+ /** Whether a claim counts toward a period ending on `day`: by the status it had at the end of that
+- *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN then, is OPEN now and is dated
+- *  within one of its person's holds with no statement binding it, or when it was OPEN or PENDING then, is
++ *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN or PENDING then, is
+  *  OPEN or PENDING now, no statement binds it and the sheet's today has reached its person's retirement
+- *  date, as the live rules say. */
++ *  date, as the live rules say. A hold leaves nothing out. */
+ export function countsAt(c: Claim, day: string): boolean {
+   const status = statusAt(c, day);
+   if (status === 'SETTLED') return !deferred(c);
+   if ((status !== 'OPEN' && status !== 'PENDING') || deferred(c)) return false;
+   if (c.stated || (c.status !== 'OPEN' && c.status !== 'PENDING')) return true;
+   const p = people.list.find((x) => x.id === c.personId);
+-  if (p === undefined) return !(status === 'OPEN' && c.status === 'OPEN' && c.held);
+   // a retirement leaves out a claim that is OPEN or PENDING now (as the live rules say)
+-  if (retiredReached(p)) return false;
+-  // a hold leaves out only a claim that was OPEN then and is OPEN now (as the live rules say)
+-  return !(status === 'OPEN' && c.status === 'OPEN' && (c.held || heldOn(p, c.date)));
++  return p === undefined || !retiredReached(p);
+ }
+ /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
+ export function dueBy(c: Claim): string {
+@@ -270,10 +255,9 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
+-/** Whether a claim adds to claimed: it counts (a hold does not take it out of claimed) and is not a
+- *  correction of another claim. */
++/** Whether a claim adds to claimed: it counts and is not a correction of another claim. */
+ export function countsClaimed(c: Claim): boolean {
+-  return countsIgnoringHolds(c) && (c.corrects ?? '') === '';
++  return counts(c) && (c.corrects ?? '') === '';
+ }
+ 
+ /** A person's claimed: the amounts of their claims that count, leaving out corrections. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d24c8610..746bb03f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1198,9 +1198,8 @@ public final class ClaimController {
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/hold -> the claim. Toggles the hold on an OPEN or PENDING
+      * claim: an unheld one is held (CLAIM_HELD), a held one released (CLAIM_RELEASED), each a claim
+-     * line, then any ROLLUP/TOTALS lines for what moved. While held, the claim leaves the live totals
+-     * exactly as a claim dated within one of its person's holds (see {@link Rollup#HELD}): a figure a
+-     * statement bound stays in. Refused (409, writing nothing) for a claim in any other status.
++     * line, then any ROLLUP/TOTALS lines for what moved. A held claim still counts in every total
++     * (see {@link Rollup#COUNTS}). Refused (409, writing nothing) for a claim in any other status.
+      */
+     public static void hold(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 68bea83a..b52a83ac 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -596,21 +596,19 @@ public final class PeriodController {
+     /**
+      * The columns on claim (unaliased) a claim's counting toward a period is decided by: the status it
+      * had at the end of the period's last day (the one parameter) as its status log records it (null
+-     * when it was added after), whether it is deferred now, whether it is on hold (held itself or
+-     * dated within one of its person's holds), and whether the sheet's today has reached its person's retirement date.
++     * when it was added after), whether it is deferred now, and whether the sheet's today has reached its person's retirement date.
+      */
+     private static final String AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = claim.id"
+             + " AND (l.on_date IS NULL OR l.on_date <= ?) ORDER BY l.id DESC LIMIT 1), " + ClaimController.DEFERRED
+-            + ", " + Rollup.HELD + ", " + Rollup.RETIRED_REACHED;
++            + ", " + Rollup.RETIRED_REACHED;
+ 
+     /**
+      * Whether a claim counts toward a period by the status it had at the end of the period's last
+-     * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN then, OPEN now and dated
+-     * within one of its person's holds that no statement binds, or when OPEN or PENDING then, OPEN or
++     * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN or PENDING then, OPEN or
+      * PENDING now, unbound by a statement, and the sheet's today has reached its person's retirement
+-     * date, as the live rules say.
++     * date, as the live rules say. A hold leaves nothing out.
+      */
+-    private static boolean countsAtEnd(String status, String now, boolean deferred, boolean held, boolean stated,
++    private static boolean countsAtEnd(String status, String now, boolean deferred, boolean stated,
+             boolean retired) {
+         if (status == null || deferred) {
+             return false;
+@@ -620,8 +618,7 @@ public final class PeriodController {
+             return false;
+         }
+         return switch (status) {
+-            case "SETTLED", "PENDING" -> true;
+-            case "OPEN" -> stated || !held || !"OPEN".equals(now);
++            case "SETTLED", "PENDING", "OPEN" -> true;
+             default -> false;
+         };
+     }
+@@ -679,8 +676,8 @@ public final class PeriodController {
+                     if (live && !"OPEN".equals(rs.getString(11)) && !"PENDING".equals(rs.getString(11))) {
+                         continue;
+                     }
+-                    if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9),
+-                            rs.getBoolean(14))) {
++                    if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(9),
++                            rs.getBoolean(13))) {
+                         continue;
+                     }
+                     BigDecimal settled = rs.getBigDecimal(4);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 26a8da90..28719caf 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -982,9 +982,9 @@ public final class PersonController {
+     /**
+      * POST /api/sheets/{id}/people/{personId}/hold {from, to} -> person. Adds a hold to the person
+      * from a date (blank takes the sheet's today) to an optional to-date (blank: no end), both
+-     * inclusive; refused (400) for a bad date or a to-date before the from-date. Only the person's
+-     * OPEN claims dated within a hold, and not bound by a statement, are left out of the live
+-     * totals. A hold ends on its to-date: there is no release.
++     * inclusive; refused (400) for a bad date or a to-date before the from-date. A held person's
++     * claims still count in every total; a hold in force only takes them out of the pool cuts (see
++     * PoolController). A hold ends on its to-date: there is no release.
+      */
+     public static void hold(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ce2f4c9c..eb59c9e7 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -52,30 +52,14 @@ public final class Rollup {
+             + " AND rp.retired_from IS NOT NULL AND rp.retired_from <= "
+             + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
+ 
+-    /**
+-     * The condition on claim (unaliased) for a claim on hold: held itself (see ClaimController.hold), or
+-     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live due
+-     * total, though its amount still counts toward claimed (see {@link #COUNTS_CLAIMED}).
+-     */
+-    static final String HELD = "(claim.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id"
+-            + " AND h.from_date <= claim.claim_date AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))";
+-
+     /**
+      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
+      * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
+-     * the OPEN claims on hold (see {@link #HELD}) that no statement binds, and the OPEN
+-     * and PENDING claims, unbound by a statement, of a person whose retirement date the sheet's today has reached.
++     * and the OPEN and PENDING claims, unbound by a statement, of a person whose retirement date the
++     * sheet's today has reached. A hold (on the claim or its person) leaves nothing out of any total:
++     * it acts only on pool cuts (see PoolController).
+      */
+     static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+-            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+-            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT " + HELD + "))))";
+-
+-    /**
+-     * The condition on claim (unaliased) for the claims whose amounts count toward claimed: as
+-     * {@link #COUNTS}, except that a hold does not leave a claim out (only its due leaves the totals
+-     * while held).
+-     */
+-    static final String COUNTS_CLAIMED = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+             + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
+ 
+@@ -130,8 +114,8 @@ public final class Rollup {
+         Map<Long, Boolean> fixed = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+-                        + ", due_by, stated, stated_na, corrects, added_seq, waived, " + COUNTS + " FROM claim "
+-                        + "WHERE sheet_id = ? AND " + COUNTS_CLAIMED)) {
++                        + ", due_by, stated, stated_na, corrects, added_seq, waived FROM claim "
++                        + "WHERE sheet_id = ? AND " + COUNTS)) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -143,10 +127,6 @@ public final class Rollup {
+                     if (rs.getString(11) == null) {
+                         claimed.merge(personId, amount, BigDecimal::add);
+                     }
+-                    // a held claim counts toward claimed only; its due leaves every total while held
+-                    if (!rs.getBoolean(14)) {
+-                        continue;
+-                    }
+                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+                     boolean frozen = settled != null;
+                     BigDecimal figure = frozen ? settled
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c251eb6d..c0d3b081 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -20,8 +20,7 @@ import java.util.Map;
+ 
+ /**
+  * A person's statement: records their due-total at that moment and binds each of their claims that
+- * counts (see {@link Rollup#COUNTS}: an OPEN claim dated within one of the person's holds counts only
+- * while a statement already binds it) to the figure it shows then, late charge (and floor) included, so
++ * counts (see {@link Rollup#COUNTS}; a hold leaves nothing out) to the figure it shows then, late charge (and floor) included, so
+  * while bound its late charge no longer follows the sheet's today; a claim already bound keeps its
+  * bound figure. Their other claims are unbound (live again).
+  */
