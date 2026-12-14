@@ -27,7 +27,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   dueBy: string;
   /** Its status log, oldest first: one line per status it has had, with who made the change, the
    *  sheet's today then and its due as computed then (null: n/a). */
-  log: ClaimLogLine[] };
+  log: ClaimLogLine[];
+  /** The date an OPEN claim was deferred until (yyyy-mm-dd); null when it never was, or its status
+   *  has changed since. It is deferred while that date is after the sheet's today (see deferred). */
+  deferredUntil: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -52,15 +55,21 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
+/** Deferred: OPEN with a deferred-until date after the sheet's today. Until today reaches that date
+ *  it counts in no total, is not overdue, cannot be settled and no statement binds it. */
+export function deferred(c: Claim): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
+}
+
 export function actionAllowed(c: Claim, action: ClaimAction): boolean {
   return ALLOWED_FROM[action].includes(c.status);
 }
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; an OPEN
- *  claim dated within one of its person's holds does not, unless a statement binds it. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+ *  claim does not, nor does an OPEN claim dated within one of its person's holds, unless a statement binds it. */
 export function counts(c: Claim): boolean {
   if (c.status === 'SETTLED' || c.status === 'PENDING') return true;
-  if (c.status !== 'OPEN') return false;
+  if (c.status !== 'OPEN' || deferred(c)) return false;
   if (c.stated) return true;
   const p = people.list.find((x) => x.id === c.personId);
   return p === undefined || !heldOn(p, c.date);
@@ -70,9 +79,9 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Overdue: OPEN or PENDING with its due-by before the sheet's today. */
+/** Overdue: OPEN (not deferred) or PENDING with its due-by before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return isOpen(c) && session.today !== null && dueBy(c) < session.today;
+  return isOpen(c) && !deferred(c) && session.today !== null && dueBy(c) < session.today;
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
@@ -149,6 +158,14 @@ export function replacePersonClaims(sheet: string, personId: number, list: Claim
 /** Changes a claim's status; reason is what a reject gives. */
 export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Defers an OPEN claim until a date after the sheet's today; the store answers with it as it is now. */
+export async function deferClaim(sheet: string, id: number, until: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

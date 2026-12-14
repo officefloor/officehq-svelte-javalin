@@ -5,6 +5,8 @@
     changeClaimStatus,
     reassignClaim,
     resettleClaim,
+    deferClaim,
+    deferred,
     reassignable,
     actionAllowed,
     claimsOf,
@@ -83,6 +85,33 @@
     }
   }
 
+  /** The date typed to defer each claim until, by claim id. */
+  let deferDates = $state<Record<number, string>>({});
+
+  async function defer(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const until = (deferDates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      claimErrors[c.id] = 'Give the date to defer the claim until, yyyy-mm-dd.';
+      return;
+    }
+    if (c.status !== 'OPEN') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be deferred.`;
+      return;
+    }
+    if (session.today !== null && until <= session.today) {
+      claimErrors[c.id] = 'A claim can be deferred only to a date after the sheet\'s today.';
+      return;
+    }
+    try {
+      await deferClaim(sheet, c.id, until);
+      delete deferDates[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That deferral was refused.';
+    }
+  }
+
   /** The reason typed for rejecting a pending claim, per claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
@@ -94,6 +123,10 @@
     delete claimErrors[c.id];
     if (!actionAllowed(c, action)) {
       claimErrors[c.id] = `A ${c.status} claim cannot be ${DONE[action]}.`;
+      return;
+    }
+    if (action === 'settle' && deferred(c)) {
+      claimErrors[c.id] = `A deferred claim cannot be settled before ${c.deferredUntil}.`;
       return;
     }
     if ((action === 'settle' || action === 'approve') && c.openedBy !== null && c.openedBy === session.user) {
@@ -181,7 +214,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Corrects</th><th>Opened by</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Opened by</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -204,6 +237,8 @@
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+            <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
+            <td data-testid="claim-deferred-until">{deferred(c) ? c.deferredUntil : ''}</td>
             <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
@@ -211,6 +246,14 @@
               {#each ACTIONS as a (a.action)}
                 <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
               {/each}
+              <input
+                data-testid="claim-defer-date"
+                placeholder="defer until yyyy-mm-dd"
+                aria-label="Defer until"
+                value={deferDates[c.id] ?? ''}
+                oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
               <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
               <input
                 data-testid="claim-reject-reason"

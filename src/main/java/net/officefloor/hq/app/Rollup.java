@@ -41,10 +41,11 @@ public final class Rollup {
 
     /**
      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
-     * PENDING and SETTLED ones, except the OPEN claims dated within one of the person's holds that
-     * no statement binds.
+     * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
+     * and the OPEN claims dated within one of the person's holds that no statement binds.
      */
-    static final String COUNTS = "(status IN ('SETTLED', 'PENDING') OR (status = 'OPEN' AND (stated OR NOT EXISTS "
+    static final String COUNTS = "(status IN ('SETTLED', 'PENDING') OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+            + " AND (stated OR NOT EXISTS "
             + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
             + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))))";
 
