@@ -1,0 +1,258 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 31403db4..ade1a277 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
+   import { dueText } from '../rates.svelte';
+   import { periods } from '../periods.svelte';
+@@ -32,6 +32,15 @@
+     }
+   }
+ 
++  async function watch(p: Person): Promise<void> {
++    delete personErrors[p.id];
++    try {
++      await setWatched(sheet, p.id, !isWatched(p));
++    } catch {
++      personErrors[p.id] = 'Could not change watching that person.';
++    }
++  }
++
+   /** The hold from- and to-dates typed on each row (blank: the sheet's today; no end). */
+   let holdFroms = $state<Record<number, string>>({});
+   let holdTos = $state<Record<number, string>>({});
+@@ -239,7 +248,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -265,6 +274,10 @@
+                 <div data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</div>
+               {/each}
+             </td>
++            <td>
++              <span data-testid="person-watched">{isWatched(p) ? 'yes' : 'no'}</span>
++              <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{isWatched(p) ? 'Unwatch' : 'Watch'}</button>
++            </td>
+             <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
+             <td data-testid="person-backing">{money(backing(p))}</td>
+             <td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 3c769101..7407ae7b 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -55,11 +55,29 @@ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
+ }
+ 
++/** The ids of the people the signed-in user watches on the active sheet. */
++export const watches = $state<{ ids: number[] }>({ ids: [] });
++
++export const isWatched = (p: Person): boolean => watches.ids.includes(p.id);
++
+ export async function loadPeople(sheet: string): Promise<void> {
+   people.sheet = sheet;
+   people.list = [];
+-  const list = await getJson<Person[]>(base(sheet));
+-  if (people.sheet === sheet) people.list = list;
++  watches.ids = [];
++  const [list, watched] = await Promise.all([getJson<Person[]>(base(sheet)),
++    getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`)]);
++  if (people.sheet === sheet) {
++    people.list = list;
++    watches.ids = watched;
++  }
++}
++
++/** Start (true) or stop (false) the signed-in user watching the person. */
++export async function setWatched(sheet: string, id: number, watched: boolean): Promise<void> {
++  const r = await postJson<{ personId: number; watched: boolean }>(`${base(sheet)}/${id}/watch`, { watched });
++  if (people.sheet !== sheet) return;
++  const rest = watches.ids.filter((x) => x !== r.personId);
++  watches.ids = r.watched ? [...rest, r.personId] : rest;
+ }
+ 
+ export async function addPerson(sheet: string, name: string, grade: Grade): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e4da472c..4cc47384 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -45,6 +45,8 @@ public class Application {
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::set);
++            config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 96aab114..9c89dfac 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -510,6 +510,9 @@ public final class ClaimController {
+                 line += " reason=" + reason;
+             }
+             Audit.record(line);
++            if ("SETTLED".equals(t.to())) {
++                WatchController.notifyWatchers(c, sheet, user, personId, person, auditNumber);
++            }
+             Rollup.record(c, sheet, user, before);
+             return find(c, sheet, claimId);
+         }
+@@ -719,6 +722,7 @@ public final class ClaimController {
+                 Audit.record(claimLine("CLAIM_RESETTLED", sheet, user, person, claim, number)
+                         + " old=" + (oldDue == null ? "n/a" : money(oldDue))
+                         + " new=" + (newDue == null ? "n/a" : money(newDue)));
++                WatchController.notifyWatchers(c, sheet, user, personId, person, number);
+                 Rollup.record(c, sheet, user, before);
+                 ctx.json(find(c, sheet, claimId));
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/WatchController.java b/src/main/java/net/officefloor/hq/app/WatchController.java
+new file mode 100644
+index 00000000..381a842d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/WatchController.java
+@@ -0,0 +1,119 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Watching people: each signed-in user may watch any person on a sheet. When a watched person's
++ * claim is settled, approved or re-settled, one NOTIFY line per watching user is audited, in the
++ * order they started watching, right after the claim's own line.
++ */
++public final class WatchController {
++
++    private WatchController() {
++    }
++
++    record WatchInput(Boolean watched) {
++    }
++
++    /** GET /api/sheets/{id}/watches -> [personId] the signed-in user watches on the sheet. */
++    public static void list(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        List<Long> ids = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT w.person_id FROM person_watch w JOIN person p ON p.id = w.person_id "
++                                + "WHERE p.sheet_id = ? AND w.user_name = ? ORDER BY w.person_id")) {
++            ps.setString(1, sheet);
++            ps.setString(2, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    ids.add(rs.getLong(1));
++                }
++            }
++        }
++        ctx.json(ids);
++    }
++
++    record Watch(long personId, boolean watched) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/watch {watched} -> {personId, watched}. Starts or
++     * stops the signed-in user watching the person (PERSON_WATCHED / PERSON_UNWATCHED); asking for
++     * the state already held changes and writes nothing.
++     */
++    public static void set(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        WatchInput in = ctx.bodyAsClass(WatchInput.class);
++        if (in == null || in.watched() == null) {
++            throw new BadRequestResponse("watched is required");
++        }
++        boolean on = in.watched();
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                String name;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such person");
++                        }
++                        name = rs.getString(1);
++                    }
++                }
++                boolean was = watching(c, personId, user);
++                if (was != on) {
++                    try (PreparedStatement ps = c.prepareStatement(on
++                            ? "INSERT INTO person_watch (person_id, user_name) VALUES (?, ?)"
++                            : "DELETE FROM person_watch WHERE person_id = ? AND user_name = ?")) {
++                        ps.setLong(1, personId);
++                        ps.setString(2, user);
++                        ps.executeUpdate();
++                    }
++                    Audit.record((on ? "PERSON_WATCHED" : "PERSON_UNWATCHED") + " sheet=" + sheet
++                            + " by=" + user + " name=" + name);
++                }
++            }
++        }
++        ctx.json(new Watch(personId, on));
++    }
++
++    private static boolean watching(Connection c, long personId, String user) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person_watch WHERE person_id = ? AND user_name = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
++    /** Audits one NOTIFY line per user watching the person, in the order they started watching. */
++    static void notifyWatchers(Connection c, String sheet, String user, long personId, String person,
++            String number) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT user_name FROM person_watch WHERE person_id = ? ORDER BY id")) {
++            ps.setLong(1, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Audit.record("NOTIFY sheet=" + sheet + " by=" + user + " user=" + rs.getString(1)
++                            + " person=" + person + " number=" + number);
++                }
++            }
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V35__person_watch.sql b/src/main/resources/db/migration/V35__person_watch.sql
+new file mode 100644
+index 00000000..25dca55c
+--- /dev/null
++++ b/src/main/resources/db/migration/V35__person_watch.sql
+@@ -0,0 +1,8 @@
++-- The users watching a person, each at most once; id orders them by when they started watching
++-- (stopping deletes the row, so watching again puts the user last).
++CREATE TABLE person_watch (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    user_name VARCHAR(200) NOT NULL,
++    UNIQUE (person_id, user_name)
++);
