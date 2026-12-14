@@ -72,6 +72,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/delegations", Delegations::delegate);
             config.routes.get("/api/sheets/{id}/holidays", Holidays::list);
             config.routes.get("/api/sheets/{id}/audit", Audit::view);
+            config.routes.get("/api/sheets/{id}/activity", Audit::activity);
             config.routes.post("/api/sheets/{id}/holidays", Holidays::add);
             config.routes.get("/api/sheets/{id}/notes", SheetNotes::list);
             config.routes.post("/api/sheets/{id}/notes", SheetNotes::add);

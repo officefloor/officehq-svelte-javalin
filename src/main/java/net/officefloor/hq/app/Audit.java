@@ -198,6 +198,43 @@ public final class Audit {
         ctx.json(shown);
     }
 
+    /**
+     * The sheet's activity: for every user and every event in the sheet's audit lines, one line
+     * {@code <user> <EVENT> <count>}, sorted by user then event. It reads the file; it records nothing.
+     */
+    public static void activity(Context ctx) {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : lines(sheet, "")) {
+            int space = line.indexOf(' ');
+            String event = space < 0 ? line : line.substring(0, space);
+            String user = value(line, "by=");
+            if (user == null) {
+                continue;
+            }
+            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(event, 1, Integer::sum);
+        }
+        List<String> shown = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> shown.add(user + " " + event + " " + n)));
+        ctx.json(shown);
+    }
+
+    /** The value of the line's first field {@code key} (running to the next field); null when it has none. */
+    private static String value(String line, String key) {
+        int at = line.indexOf(" " + key);
+        if (at < 0) {
+            return null;
+        }
+        int start = at + 1 + key.length();
+        java.util.regex.Matcher next = NEXT_FIELD.matcher(line);
+        int end = next.find(start) ? next.start() : line.length();
+        return line.substring(start, end);
+    }
+
     /** Whether the line carries the field {@code key} whose value (running to the next field) is exactly the value. */
     private static boolean field(String line, String key, String value) {
         String k = " " + key;
