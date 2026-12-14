@@ -12,6 +12,7 @@ import { loadDelegations } from './delegations.svelte';
 import { loadHolidays } from './holidays.svelte';
 import { loadSettings } from './settings.svelte';
 import { loadVoidReasons } from './voidReasons.svelte';
+import { fetchNotes, showNotes } from './notes.svelte';
 import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
 import { loadPlans } from './plans.svelte';
@@ -72,7 +73,9 @@ function setAsOf(date: string | null): void {
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
+  // the notes arrive with the sheet: its list is whole once the sheet shows as loaded
+  const [res, noteList] = await Promise.all([getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`), fetchNotes(id)]);
+  showNotes(res.id, noteList);
   session.sheet = res.id;
   session.today = res.today;
   session.archived = res.archived;

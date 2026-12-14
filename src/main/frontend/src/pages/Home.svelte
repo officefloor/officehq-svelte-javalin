@@ -8,6 +8,7 @@
   import Roles from '../components/Roles.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Notes from '../components/Notes.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Pools from '../components/Pools.svelte';
   import Crews from '../components/Crews.svelte';
@@ -227,6 +228,7 @@
         <Delegations sheet={session.sheet} />
         <Holidays sheet={session.sheet} />
         <VoidReasons sheet={session.sheet} />
+        <Notes sheet={session.sheet} />
         <Templates sheet={session.sheet} />
         <Pools sheet={session.sheet} />
         <Crews sheet={session.sheet} />
