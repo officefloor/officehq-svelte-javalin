@@ -25,7 +25,7 @@ export function personDueCents(p: Person): number | null {
   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
   // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
   const keeps = (c: (typeof counted)[number]): boolean =>
-    (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
+    (c.status === 'SETTLED' && c.settledDue !== null) || (c.statedDue !== null && c.status !== 'PENDING')
     || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
   if (noRateToday && !counted.some(keeps)) return null;
   return sum;

@@ -223,14 +223,14 @@ public final class SettingController {
     record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
 
         /**
-         * The late charge on an OPEN claim's figure: the late percent of the figure for every full
+         * The late charge on an OPEN (or PENDING) claim's figure: the late percent of the figure for every full
          * 30 days its due-by (date plus terms) is before today, rounded to cents by the claim's date
          * against the policy date (a correction has no late charge, so its own date serves). Zero
-         * when the claim is not OPEN, not overdue, or has no figure, and for a correction (whose
+         * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
          */
         BigDecimal charge(String status, LocalDate claimDate, BigDecimal figure) {
-            if (figure == null || today == null || !"OPEN".equals(status) || figure.signum() < 0) {
+            if (figure == null || today == null || !("OPEN".equals(status) || "PENDING".equals(status)) || figure.signum() < 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(claimDate.plusDays(terms), today);

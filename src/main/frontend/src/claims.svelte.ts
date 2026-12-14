@@ -4,7 +4,7 @@ import { people } from './people.svelte';
 import { session } from './session.svelte';
 import { termsDays } from './settings.svelte';
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when the claim is opened and kept once voided; null for a draft. A sheet-wide number ("3"),
    *  or, under period numbering, a number within its period ("P1-2", or "X-1" for no period). */
@@ -15,28 +15,38 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   openedBy: string | null;
   /** Whether the claim is bound to the figure it had at its person's last statement. */
   stated: boolean;
-  /** That bound figure; null when not stated, or stated with no figure (stays live). */
+  /** That bound figure; null when not stated, or stated with no figure (stays live). A PENDING claim
+   *  is not bound by it: it carries its live figure until approved or rejected. */
   statedDue: string | null;
   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
   corrects: string | null };
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
+/** The statuses each action may start from: DRAFT -> OPEN -> SETTLED (a clerk's settle above the
+ *  clerk limit goes PENDING, which a steward approves to SETTLED or rejects back to OPEN), and
+ *  DRAFT, OPEN or PENDING -> VOID. */
 const ALLOWED_FROM: Record<ClaimAction, ClaimStatus[]> = {
   open: ['DRAFT'],
   settle: ['OPEN'],
-  void: ['DRAFT', 'OPEN'],
+  approve: ['PENDING'],
+  reject: ['PENDING'],
+  void: ['DRAFT', 'OPEN', 'PENDING'],
 };
+
+/** Whether a claim is open for the totals: OPEN, or PENDING a steward's approval. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
 
 export function actionAllowed(c: Claim, action: ClaimAction): boolean {
   return ALLOWED_FROM[action].includes(c.status);
 }
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total; a held person's
- *  OPEN claims do not. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a held
+ *  person's OPEN and PENDING claims do not. */
 export function counts(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
-  return c.status === 'OPEN' && !people.list.some((p) => p.id === c.personId && p.held);
+  return isOpen(c) && !people.list.some((p) => p.id === c.personId && p.held);
 }
 /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
 export function dueBy(c: Claim): string {
@@ -45,9 +55,9 @@ export function dueBy(c: Claim): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Overdue: OPEN with its due-by before the sheet's today. */
+/** Overdue: OPEN or PENDING with its due-by before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return c.status === 'OPEN' && session.today !== null && dueBy(c) < session.today;
+  return isOpen(c) && session.today !== null && dueBy(c) < session.today;
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
@@ -121,8 +131,9 @@ export function replacePersonClaims(sheet: string, personId: number, list: Claim
   claims.list = claims.list.map((c) => byId.get(c.id) ?? c);
 }
 
-export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction): Promise<void> {
-  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, {});
+/** Changes a claim's status; reason is what a reject gives. */
+export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

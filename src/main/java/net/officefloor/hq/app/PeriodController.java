@@ -225,7 +225,7 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     BigDecimal settled = rs.getBigDecimal(4);
-                    BigDecimal stated = rs.getBigDecimal(5);
+                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),

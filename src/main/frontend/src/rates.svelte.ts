@@ -85,7 +85,7 @@ export function lateCents(c: Claim, figureCents: number): number {
 
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
- * figure its person's last statement bound it to, otherwise live at the rate in force on the
+ * figure its person's last statement bound it to (not while PENDING), otherwise live at the rate in force on the
  * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
  * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a. A
  * correction (a negative amount) has no floor and no late charge.
@@ -93,7 +93,7 @@ export function lateCents(c: Claim, figureCents: number): number {
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
-  if (c.statedDue !== null) figure = cents(c.statedDue);
+  if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
   else {
     const grade = gradeOn(grades, c.date);
     const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));

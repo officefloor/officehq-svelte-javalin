@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * A person's statement: records their due-total at that moment and binds each of their claims that
- * counts (OPEN or SETTLED, but not OPEN while the person is on hold) to the figure it has then; their other claims are unbound (live again).
+ * counts (OPEN, PENDING or SETTLED, but not OPEN or PENDING while the person is on hold) to the figure it has then; their other claims are unbound (live again).
  */
 public final class StatementController {
 
@@ -60,12 +60,13 @@ public final class StatementController {
                             while (rs.next()) {
                                 String status = rs.getString(4);
                                 boolean counts = "SETTLED".equals(status)
-                                        || ("OPEN".equals(status) && !person.held());
+                                        || (("OPEN".equals(status) || "PENDING".equals(status)) && !person.held());
                                 BigDecimal figure = null;
                                 if (counts) {
                                     counted++;
                                     BigDecimal settled = rs.getBigDecimal(5);
-                                    BigDecimal stated = rs.getBigDecimal(6);
+                                    // a PENDING claim is not bound: its live figure
+                                    BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
                                     figure = settled != null ? settled
                                             : stated != null ? stated
                                             : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),

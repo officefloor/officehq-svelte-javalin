@@ -37,21 +37,35 @@
   const ACTIONS: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
+    { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
   ];
+
+  /** The reason typed for rejecting a pending claim, per claim id. */
+  let rejectReasons = $state<Record<number, string>>({});
+
+  const DONE: Record<ClaimAction, string> = {
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+  };
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     delete claimErrors[c.id];
     if (!actionAllowed(c, action)) {
-      claimErrors[c.id] = `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`;
+      claimErrors[c.id] = `A ${c.status} claim cannot be ${DONE[action]}.`;
       return;
     }
-    if (action === 'settle' && c.openedBy !== null && c.openedBy === session.user) {
-      claimErrors[c.id] = 'The user who opened a claim cannot settle it.';
+    if ((action === 'settle' || action === 'approve') && c.openedBy !== null && c.openedBy === session.user) {
+      claimErrors[c.id] = `The user who opened a claim cannot ${action} it.`;
+      return;
+    }
+    const reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim() : undefined;
+    if (reason === '') {
+      claimErrors[c.id] = 'Give a reason to reject the claim.';
       return;
     }
     try {
-      await changeClaimStatus(sheet, c.id, action);
+      await changeClaimStatus(sheet, c.id, action, reason);
+      if (action === 'reject') delete rejectReasons[c.id];
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That status change was refused.';
@@ -155,6 +169,14 @@
               {#each ACTIONS as a (a.action)}
                 <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
               {/each}
+              <input
+                data-testid="claim-reject-reason"
+                placeholder="reason"
+                aria-label="Reject reason"
+                value={rejectReasons[c.id] ?? ''}
+                oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
               {#if claimErrors[c.id]}<p data-testid="claim-error" role="alert">{claimErrors[c.id]}</p>{/if}
             </td>
             <td>

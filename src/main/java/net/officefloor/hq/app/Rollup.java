@@ -36,10 +36,10 @@ public final class Rollup {
     }
 
     /**
-     * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN and
-     * SETTLED ones, except the OPEN claims of a person on hold.
+     * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
+     * PENDING and SETTLED ones, except the OPEN and PENDING claims of a person on hold.
      */
-    static final String COUNTS = "(status = 'SETTLED' OR (status = 'OPEN' AND NOT EXISTS "
+    static final String COUNTS = "(status = 'SETTLED' OR (status IN ('OPEN', 'PENDING') AND NOT EXISTS "
             + "(SELECT 1 FROM person h WHERE h.id = claim.person_id AND h.held)))";
 
     private record RateRow(String grade, BigDecimal rate, LocalDate from) {
@@ -114,7 +114,8 @@ public final class Rollup {
                     long personId = rs.getLong(1);
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal settled = rs.getBigDecimal(4);
-                    BigDecimal stated = rs.getBigDecimal(5);
+                    // a PENDING claim is not bound by a statement: it carries its live figure
+                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
                     claimed.merge(personId, amount, BigDecimal::add);
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
