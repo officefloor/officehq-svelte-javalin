@@ -1168,6 +1168,33 @@
       .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
   });
 
+  /** The role the signed-in user acts in on the sheet (as it stood on the as-of date while one is shown); '' until read. */
+  let myRole = $state('');
+
+  // the signed-in user's role, re-read whenever the sheet, the user or the as-of date changes
+  $effect(() => {
+    const url = `/api/sheets/${encodeURIComponent(sheet)}/my-role`;
+    void session.user;
+    void session.asOf;
+    myRole = '';
+    getJson<{ role: string }>(url)
+      .then((loaded) => {
+        if (url === `/api/sheets/${encodeURIComponent(sheet)}/my-role`) myRole = loaded.role;
+      })
+      .catch(() => (myRole = ''));
+  });
+
+  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet; blanks for anyone not a steward. */
+  const dashboard = $derived(
+    myRole === 'steward'
+      ? {
+          pending: String(statusSummary.find((s) => s.status === 'PENDING')?.count ?? 0),
+          review: String(statusSummary.find((s) => s.status === 'REVIEW')?.count ?? 0),
+          overdue: String(overdueCountAll),
+        }
+      : { pending: '', review: '', overdue: '' },
+  );
+
   /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
   const consolidated = $derived(session.asOf
     ? { peopleCount: own.peopleCount + descendants.peopleCount, dueTotal: own.dueTotal + descendants.dueTotal, overdueTotal: own.overdueTotal + descendants.overdueTotal }
@@ -1434,7 +1461,7 @@
 </script>
 
 <section data-testid="people">
-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} />
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {dashboard} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,

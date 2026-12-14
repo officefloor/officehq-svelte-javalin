@@ -181,6 +181,16 @@ public final class SettingsController {
         }
     }
 
+    /** The role the signed-in user acts in on the sheet (on the as-of date while one is shown). */
+    public static void myRole(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            ctx.json(Map.of("role", roleOf(c, sheet, user)));
+        }
+    }
+
     public static void setRole(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
