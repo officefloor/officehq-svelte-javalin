@@ -87,8 +87,9 @@ function heldToday(m: PoolMember): boolean {
  *  cuts, as is a person with a hold in force on the sheet's today: each shows 0.00, their share spread
  *  over the others in proportion to theirs; every other member (one with a cut) gets the pot
  *  times their share divided by the shares of the members with a cut added up, rounded half to even
- *  to two decimals, the remainder going to the member with a cut with the largest share (the earliest
- *  added on a tie) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00 — but a pool whose every
+ *  to two decimals, the remainder going to the member with the smallest non-zero cut (the latest
+ *  added on a tie; a member whose cut rounds to 0.00 gets none of it, and with no non-zero cut at
+ *  all it goes to the last added member with a share) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00 — but a pool whose every
  *  member is retired shows no cuts at all.
  *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
  *  in that pool as its pot. A member whose dates do not include the sheet's today is left out
@@ -106,7 +107,8 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
   for (const m of present) raw.set(memberKey(m), 0n);
   const shares = cutting.reduce((sum, m) => sum + cents(m.share), 0n);
   let sum = 0n;
-  let top: PoolMember | null = null;
+  let smallest: PoolMember | null = null;
+  let lastShared: PoolMember | null = null;
   for (const m of cutting) {
     const share = cents(m.share);
     const n = potCents * share;
@@ -115,8 +117,10 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
     if (r * 2n > shares || (r * 2n === shares && q % 2n === 1n)) q += 1n;
     raw.set(memberKey(m), q);
     sum += q;
-    if (top === null || share > cents(top.share)) top = m;
+    if (share > 0n) lastShared = m;
+    if (q !== 0n && (smallest === null || q <= raw.get(memberKey(smallest))!)) smallest = m;
   }
+  const top = smallest ?? lastShared ?? cutting[cutting.length - 1] ?? null;
   if (top !== null) raw.set(memberKey(top), raw.get(memberKey(top))! + (potCents - sum));
   for (const [id, c] of raw) out.set(id, money(c));
   return out;
