@@ -40,14 +40,24 @@ public final class Rollup {
     }
 
     /**
+     * The condition on claim (unaliased) for a claim whose person's retirement date the sheet's today
+     * has reached (on or after it).
+     */
+    static final String RETIRED_REACHED = "EXISTS (SELECT 1 FROM person rp WHERE rp.id = claim.person_id"
+            + " AND rp.retired_from IS NOT NULL AND rp.retired_from <= "
+            + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
+
+    /**
      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
      * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
-     * and the OPEN claims dated within one of the person's holds that no statement binds.
+     * the OPEN claims dated within one of the person's holds that no statement binds, and the OPEN
+     * and PENDING claims, unbound by a statement, of a person whose retirement date the sheet's today has reached.
      */
-    static final String COUNTS = "(status IN ('SETTLED', 'PENDING') OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
-            + " AND (stated OR NOT EXISTS "
+    static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT EXISTS "
             + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))))";
+            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))))))";
 
     private record RateRow(String grade, BigDecimal rate, LocalDate from, LocalDate to) {
     }

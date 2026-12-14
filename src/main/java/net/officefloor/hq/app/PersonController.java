@@ -280,7 +280,9 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/retire {date} -> person. Retires the person from the
-     * date (blank takes the sheet's today); they count as retired at once, whatever the date.
+     * date (blank takes the sheet's today); they count as retired at once, whatever the date. From
+     * the day the sheet's today reaches that date, their OPEN and PENDING claims no statement binds
+     * leave the live totals (see {@link Rollup#COUNTS}), so it records the rollup.
      */
     public static void retire(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -305,11 +307,17 @@ public final class PersonController {
             ps.setString(3, sheet);
             synchronized (Audit.class) {
                 Person p = find(c, sheet, personId);
-                if (p == null || ps.executeUpdate() == 0) {
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("no such person");
                 }
                 Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user
                         + " name=" + p.name() + " from=" + date);
+                // reaching the retirement date leaves the person's OPEN and PENDING claims out of the totals
+                Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, personId));
         }

@@ -77,13 +77,19 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
- *  claim does not, nor does an OPEN claim dated within one of its person's holds, unless a statement binds it. */
+ *  claim does not, nor does an OPEN claim dated within one of its person's holds, nor an OPEN or PENDING
+ *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
 export function counts(c: Claim): boolean {
-  if (c.status === 'SETTLED' || c.status === 'PENDING') return true;
+  if (c.status === 'SETTLED') return true;
+  const p = people.list.find((x) => x.id === c.personId);
+  if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
   if (c.status !== 'OPEN' || deferred(c)) return false;
   if (c.stated) return true;
-  const p = people.list.find((x) => x.id === c.personId);
-  return p === undefined || !heldOn(p, c.date);
+  return p === undefined || (!heldOn(p, c.date) && !retiredReached(p));
+}
+/** Whether the sheet's today has reached the person's retirement date (on or after it). */
+function retiredReached(p: { retiredFrom: string | null }): boolean {
+  return p.retiredFrom !== null && session.today !== null && session.today >= p.retiredFrom;
 }
 /** The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it: its last
  *  line made on or before that day (a line with no date counts as before it); null when the claim
