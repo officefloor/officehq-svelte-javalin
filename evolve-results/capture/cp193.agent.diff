@@ -1,0 +1,28 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 52632cf1..bdb4eb8f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -344,6 +344,13 @@
+       .reduce((sum, c) => sum + (claimDue(person, c) ?? 0), 0);
+   }
+ 
++  /** The sheet's age buckets: everyone's age buckets added up (not trimmed). */
++  const agedAll = $derived({
++    a0: people.reduce((sum, p) => sum + agedTotal(p, 0, 30), 0),
++    a31: people.reduce((sum, p) => sum + agedTotal(p, 31, 60), 0),
++    a61: people.reduce((sum, p) => sum + agedTotal(p, 61, null), 0),
++  });
++
+   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
+   /** The sheet's overdue-total: everyone's overdue-total, trimmed. */
+   const overdueTotalAll = $derived(trimmedTotal(people.map(overdueTotal)));
+@@ -1637,6 +1644,9 @@
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{figure(formatCents(overdueTotalAll))}</strong></p>
+   <p>Cut total <strong data-testid="rollup-cut-total">{figure(formatCents(cutTotalAll))}</strong></p>
++  <p>Aged 0–30 <strong data-testid="rollup-aged-0-30">{figure(formatCents(agedAll.a0))}</strong>
++    31–60 <strong data-testid="rollup-aged-31-60">{figure(formatCents(agedAll.a31))}</strong>
++    61+ <strong data-testid="rollup-aged-61">{figure(formatCents(agedAll.a61))}</strong></p>
+   {#if sheetTags.length > 0}
+     <ul data-testid="tag-totals">
+       {#each sheetTags as tag (tag)}
