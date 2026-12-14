@@ -59,9 +59,6 @@ public final class Rollup {
             + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
             + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))))))";
 
-    private record RateRow(String grade, BigDecimal rate, LocalDate from, LocalDate to) {
-    }
-
     private record PersonRow(long id, String name) {
     }
 
@@ -80,19 +77,7 @@ public final class Rollup {
                 }
             }
         }
-        List<RateRow> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
-                }
-            }
-        }
+        RateController.Chain rates = RateController.chain(c, sheet);
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal cap = late.dated().cap(today);
         LocalDate policy = late.policy();
@@ -171,7 +156,7 @@ public final class Rollup {
         List<BigDecimal> overdues = new ArrayList<>();
         for (PersonRow p : people) {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
-            boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
+            boolean rateToday = today != null && rates.on(gradeOn(gradesOf.get(p.id()), today), today) != null;
             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
                     : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
             claimedTotal = claimedTotal.add(personClaimed);
@@ -236,23 +221,9 @@ public final class Rollup {
         return found == null ? null : found.grade();
     }
 
-    private static BigDecimal rateOn(List<RateRow> rates, String grade, LocalDate date) {
-        RateRow found = null;
-        for (RateRow r : rates) {
-            if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
-                continue;
-            }
-            if (found == null || (r.from() != null && (found.from() == null || r.from().isAfter(found.from())))) {
-                found = r;
-            }
-        }
-        // the rate that would apply has ended: no rate is in force on the date
-        return found == null || (found.to() != null && date.isAfter(found.to())) ? null : found.rate();
-    }
-
-    private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date,
+    private static BigDecimal due(RateController.Chain rates, String grade, BigDecimal amount, LocalDate date,
             RoundingMode mode) {
-        BigDecimal rate = grade == null ? null : rateOn(rates, grade, date);
+        BigDecimal rate = rates.on(grade, date);
         return rate == null ? null
                 : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, mode);
     }

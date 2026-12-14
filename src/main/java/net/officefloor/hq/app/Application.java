@@ -86,6 +86,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+            config.routes.get("/api/sheets/{id}/rates/inherited", AsOfView.wrap(RateController::inherited));
             config.routes.get("/api/sheets/{id}/roles", AsOfView.wrap(RoleController::list));
             config.routes.put("/api/sheets/{id}/roles", RoleController::set);
             config.routes.get("/api/sheets/{id}/delegations", AsOfView.wrap(DelegationController::list));

@@ -79,6 +79,10 @@ import java.util.regex.Pattern;
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
  * reassign and reopen by steward. The opener still cannot settle their own claim, the clerk limit and
  * proof threshold still apply, and approving or rejecting stays with stewards.
+ * parent (not dated, and read live even while the sheet is shown as of a date): the id of a parent sheet, or blank for none. It must be a sheet that exists
+ * (has been loaded), not the sheet itself, and not a sheet that has this sheet as an ancestor. A
+ * grade with no rate in force on a date takes its parent's, up to three levels up (see
+ * RateController.Chain). Changing it moves the figures, so it records the rollup.
  */
 public final class SettingController {
 
@@ -116,6 +120,8 @@ public final class SettingController {
             "reassign", List.of(RoleController.STEWARD),
             "reopen", List.of(RoleController.STEWARD));
     static final String PERM_PREFIX = "perm-";
+    /** The parent sheet's id (not dated); blank means none. */
+    static final String PARENT = "parent";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
             LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C",
@@ -155,6 +161,7 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
+            values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
             }
@@ -242,6 +249,8 @@ public final class SettingController {
                 }
                 value = String.join(",", roles);
             }
+        } else if (PARENT.equals(key)) {
+            value = text.isEmpty() ? null : text;
         } else {
             throw new BadRequestResponse("no such setting");
         }
@@ -261,6 +270,9 @@ public final class SettingController {
         LocalDate from = given != null ? given : today;
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                if (PARENT.equals(key) && value != null) {
+                    validParent(c, sheet, value);
+                }
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 if (isDated) {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -289,6 +301,27 @@ public final class SettingController {
             }
         }
         ctx.json(new Setting(key, value, isDated ? from.toString() : null));
+    }
+
+    /**
+     * Refuses a parent that is the sheet itself, a sheet that has never been loaded, or a sheet that
+     * has this sheet as an ancestor (which would make a loop).
+     */
+    private static void validParent(Connection c, String sheet, String parent) throws SQLException {
+        if (parent.equals(sheet)) {
+            throw new BadRequestResponse("a sheet cannot be its own parent");
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, parent);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("the parent must be a sheet that exists");
+                }
+            }
+        }
+        if (RateController.ancestors(c, parent, Integer.MAX_VALUE).contains(sheet)) {
+            throw new BadRequestResponse("the parent cannot be a sheet that has this sheet as an ancestor");
+        }
     }
 
     /** Every dated key's recorded values on a sheet, by from-date. */

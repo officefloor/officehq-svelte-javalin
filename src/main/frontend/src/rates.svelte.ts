@@ -4,6 +4,9 @@
 // from-date on or before it, through its to-date when it has one), divided by 100, rounded to two decimals by the sheet's policy date (half
 // up for a claim dated before it, half to even on or after; a correction rounds by the date of the
 // claim it corrects); with no rate in force on that date its due is n/a (null here).
+// A sheet may name a parent (the parent setting): a grade with no rate in force on a date on this sheet
+// takes the parent's rate for that grade and date, then the parent's parent, up to three levels up
+// (`inherited`, nearest first, re-read with the sheet and whenever the parent setting is saved).
 import { getJson, putJson } from './api/http';
 import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
@@ -14,7 +17,7 @@ import { session } from './session.svelte';
  *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. */
 export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null };
 
-export const rates = $state<{ sheet: string | null; list: Rate[] }>({ sheet: null, list: [] });
+export const rates = $state<{ sheet: string | null; list: Rate[]; inherited: Rate[][] }>({ sheet: null, list: [], inherited: [] });
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/rates`;
@@ -35,9 +38,19 @@ export function ratesOf(grade: Grade): Rate[] {
 /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, unless its
  *  to-date is before the date; null with none. */
 export function rateOn(grade: Grade, date: string): string | null {
+  for (const level of [rates.list, ...rates.inherited]) {
+    const rate = levelRateOn(level, grade, date);
+    if (rate !== null) return rate;
+  }
+  return null;
+}
+
+/** The grade's rate in force on a date in one sheet's rates; null with none (or one that ended). */
+function levelRateOn(list: Rate[], grade: Grade, date: string): string | null {
   let found: Rate | null = null;
-  for (const r of ratesOf(grade)) {
-    if (r.from === null || r.from <= date) found = r;
+  for (const r of list) {
+    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (found === null || (r.from !== null && (found.from === null || r.from > found.from))) found = r;
   }
   if (found?.to != null && found.to < date) return null; // it ended before the date
   return found?.rate ?? null;
@@ -155,8 +168,18 @@ export function dueText(c: number | null): string {
 export async function loadRates(sheet: string): Promise<void> {
   rates.sheet = sheet;
   rates.list = [];
-  const list = await getJson<Rate[]>(base(sheet));
-  if (rates.sheet === sheet) rates.list = list;
+  rates.inherited = [];
+  const [list, inherited] = await Promise.all([getJson<Rate[]>(base(sheet)), getJson<Rate[][]>(`${base(sheet)}/inherited`)]);
+  if (rates.sheet === sheet) {
+    rates.list = list;
+    rates.inherited = inherited;
+  }
+}
+
+/** Re-reads the ancestors' rates (after the parent setting changes). */
+export async function loadInherited(sheet: string): Promise<void> {
+  const inherited = await getJson<Rate[][]>(`${base(sheet)}/inherited`);
+  if (rates.sheet === sheet) rates.inherited = inherited;
 }
 
 /** Sets a grade's rate from a date (blank: from the beginning of time) through a date (blank: no

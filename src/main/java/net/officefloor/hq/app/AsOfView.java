@@ -22,6 +22,8 @@ public final class AsOfView {
 
     /** The schema the current request reads from, or null for the live sheet. */
     private static final ThreadLocal<String> SCHEMA = new ThreadLocal<>();
+    /** The as-of date of the request being handled, or null for the live sheet. */
+    private static final ThreadLocal<LocalDate> DATE = new ThreadLocal<>();
 
     private AsOfView() {
     }
@@ -29,6 +31,11 @@ public final class AsOfView {
     /** The view schema of the request being handled on this thread, or null. */
     static String schema() {
         return SCHEMA.get();
+    }
+
+    /** The as-of date of the request being handled on this thread, or null. */
+    static LocalDate asOf() {
+        return DATE.get();
     }
 
     /** Before every sheet endpoint: a change asked for while the screen is shown as of a date is refused. */
@@ -66,10 +73,12 @@ public final class AsOfView {
             return;
         }
         SCHEMA.set(schema);
+        DATE.set(date);
         try {
             handler.handle(ctx);
         } finally {
             SCHEMA.remove();
+            DATE.remove();
             try (Connection c = Database.live().getConnection()) {
                 synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
                     SheetHistory.drop(c, schema);

@@ -27,6 +27,9 @@
 // date cannot be opened while its note is empty (the server refuses it).
 // pot: two decimals; blank means none. Not dated. Each member of a balanced pool is shown a cut of it
 // (see pools.svelte.ts).
+// parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
+// takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
+// sheet never loaded, and a sheet that has this sheet as an ancestor.
 // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
 // (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
 // from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
@@ -35,9 +38,10 @@
 // not dated.
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
+import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
-  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -166,6 +170,7 @@ function validDate(t: string): boolean {
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+  if (key === 'parent') return true;
   if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
@@ -198,6 +203,7 @@ export async function saveSetting(sheet: string, key: SettingKey, value: string,
   } else {
     settings.values[s.key] = s.value;
   }
+  if (s.key === 'parent') await loadInherited(sheet);
 }
 
 /** A from-date as entered: blank (the sheet's today) or yyyy-mm-dd and a real day. */

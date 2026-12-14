@@ -1789,28 +1789,27 @@ public final class ClaimController {
     /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
     private static BigDecimal rateOf(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date, LocalDate roundDate, boolean ended) throws SQLException {
+        String grade;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.rate, r.to_date FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
-                        + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " "
-                        + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
-                        + "ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
+                "SELECT " + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
             ps.setDate(1, Date.valueOf(date));
             ps.setLong(2, personId);
             ps.setString(3, sheet);
-            ps.setDate(4, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
+                if (!rs.next() || rs.getString(1) == null) {
                     return null;
                 }
-                Date to = rs.getDate(2);
-                boolean over = to != null && date.isAfter(to.toLocalDate());
-                if (ended || over) {
-                    return ended && over ? BigDecimal.ONE : null; // the rate that would apply ended before the date
-                }
-                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
-                        SettingController.rounding(SettingController.policyDate(c, sheet), roundDate));
+                grade = rs.getString(1);
             }
         }
+        RateController.Chain chain = RateController.chain(c, sheet);
+        if (ended) {
+            return chain.ended(grade, date) ? BigDecimal.ONE : null; // the rate that would apply ended before the date
+        }
+        BigDecimal rate = chain.on(grade, date);
+        return rate == null ? null
+                : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2,
+                        SettingController.rounding(SettingController.policyDate(c, sheet), roundDate));
     }
 
     /**

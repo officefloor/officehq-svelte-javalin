@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday, archiveSheet, showAsOf } from '../session.svelte';
   import { loadPeriods } from '../periods.svelte';
+  import { settings } from '../settings.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -171,6 +172,9 @@
         </button>
         {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
       </form>
+      <p>
+        Parent sheet <strong data-testid="sheet-parent">{settings.values.parent ?? ''}</strong>
+      </p>
       <p>
         Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
         <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>
