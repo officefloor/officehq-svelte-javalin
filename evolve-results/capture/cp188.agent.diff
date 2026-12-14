@@ -1,0 +1,101 @@
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index 186cf9a9..ddd2bf30 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -167,7 +167,7 @@ final class History {
+      */
+     static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf,
+             Long claimSeq) throws SQLException {
+-        for (String ancestor : SheetController.ancestors(c, sheet)) {
++        for (String ancestor : SheetController.rateSources(c, sheet)) {
+             BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf, claimSeq);
+             if (inherited != null) {
+                 return inherited;
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 2f1b62e1..8560d5c3 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -350,7 +350,7 @@ public final class RateController {
+             SheetController.ensure(c, sheet, user);
+             List<List<Rate>> out = new ArrayList<>();
+             LocalDate asOf = AsOf.date();
+-            for (String ancestor : SheetController.ancestors(c, sheet)) {
++            for (String ancestor : SheetController.rateSources(c, sheet)) {
+                 out.add(asOf != null ? History.ratesStood(c, ancestor, asOf)
+                         : rates(c, "PUBLIC.grade_rate", ancestor));
+             }
+@@ -391,7 +391,7 @@ public final class RateController {
+             // shown as of a date: the ancestors' rates as they stood at its end
+             return History.inheritedRateOn(c, sheet, grade, date, asOf, claimSeq);
+         }
+-        for (String ancestor : SheetController.ancestors(c, sheet)) {
++        for (String ancestor : SheetController.rateSources(c, sheet)) {
+             BigDecimal inherited = ownRateOn(c, "PUBLIC.grade_rate", ancestor, grade, date, claimSeq);
+             if (inherited != null) {
+                 return inherited;
+diff --git a/src/main/java/net/officefloor/hq/app/SheetClone.java b/src/main/java/net/officefloor/hq/app/SheetClone.java
+index fb9a169f..dc7b12d3 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetClone.java
++++ b/src/main/java/net/officefloor/hq/app/SheetClone.java
+@@ -79,6 +79,7 @@ public final class SheetClone {
+             case "CREATED_AT" -> now;
+             case "LAST_CLAIM_NUMBER" -> 0;
+             case "ARCHIVED" -> false;
++            case "CLONED_FROM" -> sheet;
+             default -> v;
+         });
+         AsOf.started(c, to);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 593520ff..f57b2e68 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -331,6 +331,40 @@ public final class SheetController {
+         return out;
+     }
+ 
++    /** The sheet the sheet was cloned from, or null when it is not a clone. */
++    static String clonedFrom(Connection c, String id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?")) {
++            ps.setString(1, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /**
++     * The sheets a grade's rate is looked for on when the sheet has none of its own in force, nearest
++     * first: its ancestors (see {@link #ancestors}); then, for a clone, the sheet it was cloned from,
++     * that sheet's ancestors, its own source, and so on. A sheet is listed once.
++     */
++    static List<String> rateSources(Connection c, String id) throws SQLException {
++        List<String> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>(Set.of(id));
++        for (String at = id; at != null; at = clonedFrom(c, at)) {
++            if (!at.equals(id)) {
++                if (!seen.add(at)) {
++                    break;
++                }
++                out.add(at);
++            }
++            for (String ancestor : ancestors(c, at)) {
++                if (seen.add(ancestor)) {
++                    out.add(ancestor);
++                }
++            }
++        }
++        return out;
++    }
++
+     /** Whether naming {@code candidate} as the sheet's parent would make the sheet its own ancestor. */
+     static boolean wouldCycle(Connection c, String id, String candidate) throws SQLException {
+         Set<String> seen = new HashSet<>();
+diff --git a/src/main/resources/db/migration/V103__sheet_cloned_from.sql b/src/main/resources/db/migration/V103__sheet_cloned_from.sql
+new file mode 100644
+index 00000000..befa7748
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (null: not a clone): a grade with no rate in force on a date on
++-- the sheet nor on its parents takes the source's rate (then up its parents and its source). Not dated.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
