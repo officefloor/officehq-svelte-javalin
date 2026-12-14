@@ -139,6 +139,19 @@ export async function changeClaimStatus(sheet: string, id: number, action: Claim
   if (i >= 0) claims.list[i] = c;
 }
 
+/** Moves a claim to another person: the store answers with it as it is now, listed as its new
+ *  person's newest claim. */
+export async function reassignClaim(sheet: string, id: number, personId: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/reassign`, { personId });
+  if (claims.sheet !== sheet) return;
+  claims.list = [c, ...claims.list.filter((x) => x.id !== c.id)];
+}
+
+/** Whether a claim may be moved to another person: DRAFT, OPEN or PENDING. */
+export function reassignable(c: Claim): boolean {
+  return c.status === 'DRAFT' || c.status === 'OPEN' || c.status === 'PENDING';
+}
+
 /** The claims ticked for a bulk action, by id. */
 export const claimSelection = $state<{ ids: number[] }>({ ids: [] });
 

@@ -101,7 +101,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
                         + "stated, stated_due, corrects FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
-                        + "ORDER BY id DESC")) {
+                        + "ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
             ps.setObject(3, personId);
@@ -273,7 +273,7 @@ public final class ClaimController {
             synchronized (Audit.class) {
                 List<Long> ordered = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_order DESC")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -405,6 +405,93 @@ public final class ClaimController {
             return new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
                     claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
                     moneyOrNull(statedDue), claim.corrects());
+        }
+    }
+
+    record ReassignInput(Long personId) {
+    }
+
+    /** The statuses a claim may be moved to another person from. */
+    private static final List<String> REASSIGNABLE = List.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} -> claim. A steward moves a DRAFT,
+     * OPEN or PENDING claim to another person on the sheet. It keeps its number and date, loses any
+     * figure a statement bound it to (live again until its new person's next statement) and is listed
+     * as its new person's newest claim. Refused (409, writing nothing) for anyone but a steward, a
+     * SETTLED or VOID claim, the same person, a person retired before the claim's date, or a claim
+     * dated in a closed period. Writes CLAIM_REASSIGNED (the claim line with the new person, then
+     * from=<old name> to=<new name>) and the ROLLUP/TOTALS lines that follow.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ReassignInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReassignInput.class);
+        if (in == null || in.personId() == null) {
+            throw new BadRequestResponse("name the person to move the claim to");
+        }
+        long toId = in.personId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long fromId;
+                Valid claim;
+                String status;
+                String number;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        fromId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                    }
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can move a claim to another person");
+                }
+                if (!REASSIGNABLE.contains(status)) {
+                    throw new ConflictResponse("a " + status + " claim cannot be moved");
+                }
+                if (fromId == toId) {
+                    throw new ConflictResponse("the claim is already that person's");
+                }
+                String from = personName(c, sheet, fromId);
+                String to = personName(c, sheet, toId);
+                PeriodController.refuseIfClosed(c, sheet, claim.date());
+                PersonController.refuseIfRetired(c, sheet, toId, claim.date());
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                                + "list_order = NEXT VALUE FOR claim_list_order "
+                                + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
+                    ps.setLong(1, toId);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    ps.setLong(5, fromId);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                Audit.record(claimLine("CLAIM_REASSIGNED", sheet, user, to, claim, number)
+                        + " from=" + from + " to=" + to);
+                Rollup.record(c, sheet, user, before);
+                for (Claim moved : claimsOf(c, sheet, toId)) {
+                    if (moved.id() == claimId) {
+                        ctx.json(moved);
+                        return;
+                    }
+                }
+                throw new NotFoundResponse("no such claim");
+            }
         }
     }
 

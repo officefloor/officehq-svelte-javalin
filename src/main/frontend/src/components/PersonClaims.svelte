@@ -3,6 +3,8 @@
     addClaim,
     updateClaim,
     changeClaimStatus,
+    reassignClaim,
+    reassignable,
     actionAllowed,
     claimsOf,
     dueBy,
@@ -16,7 +18,7 @@
   } from '../claims.svelte';
   import { claimDueCents, dueText } from '../rates.svelte';
   import { periodOf } from '../periods.svelte';
-  import type { GradeFrom } from '../people.svelte';
+  import { people, type GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
 
@@ -40,6 +42,30 @@
     { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
   ];
+
+  /** The person picked to move each claim to, by claim id. */
+  let reassignTo = $state<Record<number, string>>({});
+  const others = $derived(people.list.filter((p) => p.id !== personId));
+
+  async function reassign(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const to = Number(reassignTo[c.id] ?? '');
+    if (!to) {
+      claimErrors[c.id] = 'Pick the person to move the claim to.';
+      return;
+    }
+    if (!reassignable(c)) {
+      claimErrors[c.id] = `A ${c.status} claim cannot be moved to another person.`;
+      return;
+    }
+    try {
+      await reassignClaim(sheet, c.id, to);
+      delete reassignTo[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That move was refused.';
+    }
+  }
 
   /** The reason typed for rejecting a pending claim, per claim id. */
   let rejectReasons = $state<Record<number, string>>({});
@@ -177,6 +203,16 @@
                 oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
+              <select
+                data-testid="claim-reassign-to"
+                aria-label="Move to"
+                value={reassignTo[c.id] ?? ''}
+                onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              >
+                <option value="">move to…</option>
+                {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+              </select>
+              <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
               {#if claimErrors[c.id]}<p data-testid="claim-error" role="alert">{claimErrors[c.id]}</p>{/if}
             </td>
             <td>
