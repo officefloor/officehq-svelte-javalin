@@ -69,7 +69,7 @@ public final class ClaimController {
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs,
             String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref, List<String> tags,
-            String voidReason, Long seq, String reviewDay, boolean waived) {
+            String voidReason, Long seq, String reviewDay, boolean waived, int proofsPhoto) {
 
         /** A claim not yet ordered against the rates (seq null: as if added now). */
         public Claim(long id, long personId, String amount, String date, String note, String status,
@@ -79,7 +79,7 @@ public final class ClaimController {
                 String voidReason) {
             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                     corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn,
-                    ref, tags, voidReason, null, null, false);
+                    ref, tags, voidReason, null, null, false, 0);
         }
 
         /**
@@ -89,7 +89,7 @@ public final class ClaimController {
         Claim withSeq(Long to) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, ref, tags, voidReason, to, reviewDay, waived);
+                    remindedOn, ref, tags, voidReason, to, reviewDay, waived, proofsPhoto);
         }
 
         /** A claim voided with no reason (or not voided). */
@@ -106,7 +106,7 @@ public final class ClaimController {
         Claim withVoidReason(String to) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, ref, tags, to, seq, reviewDay, waived);
+                    remindedOn, ref, tags, to, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** A claim with no external reference. */
@@ -122,7 +122,7 @@ public final class ClaimController {
         Claim withRef(String to) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, to, tags, voidReason, seq, reviewDay, waived);
+                    remindedOn, to, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** A claim with its lock and late-entry mark, never reminded. */
@@ -138,7 +138,7 @@ public final class ClaimController {
         Claim withReminded(LocalDate on) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    on == null ? null : on.toString(), ref, tags, voidReason, seq, reviewDay, waived);
+                    on == null ? null : on.toString(), ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** A claim with its lock, not a late entry. */
@@ -153,7 +153,7 @@ public final class ClaimController {
         /** The claim marked a late entry (added while the period of its due-by was soft-closed) or not. */
         Claim withLateEntry(boolean late) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, late, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, late, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** A claim as it is changed: its lock (who has its editor open) is not reported. */
@@ -168,7 +168,7 @@ public final class ClaimController {
         /** The claim with the user whose open editor locks it (null: not locked). */
         Claim withLockedBy(String user) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, user, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, user, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         public Claim(long id, long personId, String amount, String date, String note, String status,
@@ -181,19 +181,19 @@ public final class ClaimController {
         /** The claim with its status log. */
         Claim withLog(List<String> log) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** The claim with its proofs count. */
         Claim withProofs(int count) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, count, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, count, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** The claim with the number of the claim it was split from (null: not split off another). */
         Claim withSplitFrom(String from) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, from, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, from, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /**
@@ -203,14 +203,14 @@ public final class ClaimController {
         Claim withDeferral(LocalDate until, LocalDate today) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, until == null ? null : until.toString(),
-                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived);
+                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /** The claim with its tags, sorted (none: empty). */
         Claim withTags(List<String> to) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, ref, to == null ? List.of() : to, voidReason, seq, reviewDay, waived);
+                    remindedOn, ref, to == null ? List.of() : to, voidReason, seq, reviewDay, waived, proofsPhoto);
         }
 
         /**
@@ -220,14 +220,21 @@ public final class ClaimController {
         Claim withReviewDay(LocalDate on) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, ref, tags, voidReason, seq, on == null ? null : on.toString(), waived);
+                    remindedOn, ref, tags, voidReason, seq, on == null ? null : on.toString(), waived, proofsPhoto);
         }
 
         /** The claim with whether a steward waived its late charge: it then bears none, overdue or not. */
         Claim withWaived(boolean to) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
-                    remindedOn, ref, tags, voidReason, seq, reviewDay, to);
+                    remindedOn, ref, tags, voidReason, seq, reviewDay, to, proofsPhoto);
+        }
+
+        /** The claim with how many of its proofs are photos (the rest are receipts). */
+        Claim withProofsPhoto(int count) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+                    remindedOn, ref, tags, voidReason, seq, reviewDay, waived, count);
         }
 
         /** A claim with a negative amount is a correction of the settled claim it names. */
@@ -881,7 +888,7 @@ public final class ClaimController {
             audit("CLAIM_EDITED", sheet, user, person, claim);
             Rollup.audit(c, sheet, user, before);
             ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
         });
     }
 
@@ -1310,6 +1317,17 @@ public final class ClaimController {
                 if (threshold != null && due != null && due.compareTo(threshold) > 0 && proofsOf(c, sheet, id) == 0) {
                     throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");
                 }
+                // while the sheet has proof kinds, such a claim needs a proof of each listed kind
+                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                    int photos = photosOf(c, sheet, id);
+                    int receipts = proofsOf(c, sheet, id) - photos;
+                    for (String kind : SettingsController.proofKinds(c, sheet)) {
+                        if ((kind.equals("photo") ? photos : receipts) == 0) {
+                            throw new HttpResponseException(422,
+                                    "A claim with a due above the proof threshold needs a " + kind + " proof first");
+                        }
+                    }
+                }
             }
             // a claim whose due is above the note threshold in force on its date cannot be opened with
             // an empty note
@@ -1419,7 +1437,7 @@ public final class ClaimController {
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, due(c, sheet, grades, claim));
             return claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id));
         }
     }
 
@@ -1495,7 +1513,7 @@ public final class ClaimController {
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, settledDue);
             ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
         });
     }
 
@@ -1607,7 +1625,7 @@ public final class ClaimController {
             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             return claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id));
         }
     }
 
@@ -1706,7 +1724,7 @@ public final class ClaimController {
             fields.add("until=" + until);
             Audit.change("CLAIM_DEFERRED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
-            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
         });
     }
 
@@ -1778,7 +1796,7 @@ public final class ClaimController {
                 audit("ESCALATE", sheet, user, person, current);
             }
             ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(deferredUntil(c, sheet, id), today)
-                    .withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id))
+                    .withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id))
                     .withLateEntry(lateEntryOf(c, sheet, id)).withReminded(today).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
         });
     }
@@ -1935,7 +1953,7 @@ public final class ClaimController {
             audit("CLAIM_REDATED", sheet, user, person, claim, null, "old=" + old, "new=" + date);
             Rollup.audit(c, sheet, user, before);
             return claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), today).withProofs(proofsOf(c, sheet, id))
+                    .withDeferral(deferredUntil(c, sheet, id), today).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id))
                     .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id));
         }
     }
@@ -2084,7 +2102,7 @@ public final class ClaimController {
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, created, due(c, sheet, PersonGrades.of(c, sheet, current.personId()), created));
             ctx.json(new SplitResult(
-                    original.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id))
+                    original.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id))
                             .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)),
                     created.withLog(logOf(c, sheet, newId)).withDeferral(null, today).withSplitFrom(current.number()).withLateEntry(late).withTags(originalTags)));
         });
@@ -2098,6 +2116,13 @@ public final class ClaimController {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        ProofForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(ProofForm.class);
+        String kindText = form == null || form.kind() == null ? "" : form.kind().trim();
+        if (!kindText.isEmpty() && !PROOF_KINDS.contains(kindText)) {
+            throw new BadRequestResponse("A proof's kind is receipt or photo");
+        }
+        // receipt when none is chosen
+        String kind = kindText.isEmpty() ? "receipt" : kindText;
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             Claim current;
@@ -2127,10 +2152,12 @@ public final class ClaimController {
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?")) {
-                ps.setLong(1, id);
-                ps.setString(2, sheet);
-                ps.setString(3, current.status());
+                    "UPDATE claim SET proofs = proofs + 1, proofs_photo = proofs_photo + ? WHERE id = ? AND sheet_id = ?"
+                            + " AND status = ?")) {
+                ps.setInt(1, kind.equals("photo") ? 1 : 0);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, current.status());
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim's status was changed meanwhile");
                 }
@@ -2142,9 +2169,12 @@ public final class ClaimController {
                 fields.add("number=" + current.number());
             }
             fields.add("proofs=" + proofs);
+            if (!kindText.isEmpty()) {
+                fields.add("kind=" + kind);
+            }
             Audit.change("CLAIM_PROOF_ADDED", sheet, user, fields.toArray(String[]::new));
             ctx.json(current.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofs).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofs).withProofsPhoto(photosOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withSeq(storedSeq(c, id)));
         });
     }
 
@@ -2195,6 +2225,24 @@ public final class ClaimController {
                 return rs.next() ? rs.getString(1) : null;
             }
         }
+    }
+
+    /** How many of a claim's proofs are photos; the rest are receipts. */
+    private static int photosOf(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proofs_photo FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(2, sheet);
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /** The kinds a proof may have. */
+    static final List<String> PROOF_KINDS = List.of("receipt", "photo");
+
+    /** The kind of proof being added (blank or null: none chosen, a receipt). */
+    public record ProofForm(String kind) {
     }
 
     /** A claim's proofs count. */
@@ -2395,7 +2443,7 @@ public final class ClaimController {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, added_seq, waived_on"
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, added_seq, waived_on, proofs_photo"
                         + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -2412,7 +2460,8 @@ public final class ClaimController {
                             .withRef(rs.getString(20)).withTags(readTags(rs.getString(21))).withVoidReason(rs.getString(22))
                             .withSeq(rs.getObject(23) == null ? null : rs.getLong(23))
                             .withReviewDay(reviewDays.get(rs.getLong(1)))
-                            .withWaived(rs.getDate(24) != null);
+                            .withWaived(rs.getDate(24) != null)
+                            .withProofsPhoto(rs.getInt(25));
                     out.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
             }

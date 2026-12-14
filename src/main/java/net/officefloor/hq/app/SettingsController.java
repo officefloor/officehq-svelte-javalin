@@ -49,6 +49,8 @@ import java.util.regex.Pattern;
  * from the first of that month in calendar year yyyy for twelve months.
  * <p>
  * And the alert threshold (two decimals, or blank: off; not dated): see {@link Rollup#audit}.
+ * And the proof kinds (a comma separated list of receipt and photo, or blank: none; not dated): while set, a
+ * claim above the proof threshold needs a proof of each listed kind to be settled or approved.
  * And the escalation gap (whole days, or blank: off; not dated): see {@link ClaimController#remind}.
  * <p>
  * And the review threshold (two decimals, or blank: none; dated, review-threshold): a claim whose due is
@@ -150,7 +152,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     public record Role(String user, String role) {
@@ -163,7 +165,7 @@ public final class SettingsController {
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -415,6 +417,9 @@ public final class SettingsController {
                 }
             }
         }
+        // the proof kinds: a comma separated list of receipt and photo, each once; blank: none
+        String kindsText = form == null || form.proofKinds() == null ? null : form.proofKinds().trim();
+        String kinds = kindsText == null ? null : proofKindsValue(kindsText);
         String parentText = form == null || form.parent() == null ? null : form.parent().trim();
         if (parentText != null && parentText.equals(sheet)) {
             throw new BadRequestResponse("A sheet cannot be its own parent");
@@ -542,6 +547,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=alert-threshold",
                         "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
+            }
+            if (kinds != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                    ps.setString(1, kinds.isEmpty() ? null : kinds);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=proof-kinds", "value=" + kinds);
             }
             if (fiscalStartMonth != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -745,6 +758,35 @@ public final class SettingsController {
                     return rs.wasNull() ? null : v;
                 }
                 return null;
+            }
+        }
+    }
+
+    /** A typed proof kinds list as stored: its kinds trimmed, without repeats, comma separated ("" for blank). */
+    private static String proofKindsValue(String text) {
+        if (text.isEmpty()) {
+            return "";
+        }
+        List<String> kinds = new ArrayList<>();
+        for (String part : text.split(",", -1)) {
+            String kind = part.trim();
+            if (!ClaimController.PROOF_KINDS.contains(kind)) {
+                throw new BadRequestResponse("The proof kinds are a comma separated list of receipt and photo, or blank");
+            }
+            if (!kinds.contains(kind)) {
+                kinds.add(kind);
+            }
+        }
+        return String.join(",", kinds);
+    }
+
+    /** The sheet's proof kinds, in the order set (none: empty). */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
             }
         }
     }
@@ -998,7 +1040,8 @@ public final class SettingsController {
                 roundingName(roundingMode(c, sheet, today)),
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
                 escalate == null ? "" : String.valueOf(escalate),
-                reviewSla == null ? "" : String.valueOf(reviewSla));
+                reviewSla == null ? "" : String.valueOf(reviewSla),
+                String.join(",", proofKinds(c, sheet)));
     }
 
     private static String roundingName(RoundingMode mode) {

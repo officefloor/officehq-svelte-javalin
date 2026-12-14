@@ -24,6 +24,9 @@
     /** The alert threshold ("2.50"; '' when blank: off), not dated: a person whose due-total
      *  crosses above it in a change is recorded with an ALERT line. */
     alertThreshold: string;
+    /** The proof kinds ("receipt,photo"; '' when blank: none), not dated: while set, a claim above the
+     *  proof threshold needs a proof of each listed kind to be settled or approved. */
+    proofKinds: string;
     /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
      *  previous reminder was at least this many days before the sheet's today escalates it. */
     escalateAfter: string;
@@ -125,7 +128,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -155,6 +158,8 @@
   let potTyped = $state(false);
   let alertThreshold = $state('');
   let alertThresholdTyped = $state(false);
+  let proofKinds = $state('');
+  let proofKindsTyped = $state(false);
   let escalateAfter = $state('');
   let escalateAfterTyped = $state(false);
   let reviewSla = $state('');
@@ -232,6 +237,8 @@
         potTyped = false;
         alertThreshold = loaded.alertThreshold;
         alertThresholdTyped = false;
+        proofKinds = loaded.proofKinds ?? '';
+        proofKindsTyped = false;
         escalateAfter = loaded.escalateAfter;
         escalateAfterTyped = false;
         reviewSla = loaded.reviewSla ?? '';
@@ -385,6 +392,12 @@
       settingsError = 'An alert threshold is an amount of 0.00 or more with up to two decimals, or blank for off.';
       return;
     }
+    const kindsValue = proofKinds.trim();
+    if (proofKindsTyped && kindsValue !== ''
+      && !kindsValue.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
+      settingsError = 'The proof kinds are a comma separated list of receipt and photo, or blank for none.';
+      return;
+    }
     const escalateValue = escalateAfter.trim();
     if (escalateAfterTyped && escalateValue !== '' && !/^\d{1,4}$/.test(escalateValue)) {
       settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
@@ -458,6 +471,7 @@
         graceDays: graceDaysTyped ? graceValue : null,
         pot: potTyped ? potValue : null,
         alertThreshold: alertThresholdTyped ? alertValue : null,
+        proofKinds: proofKindsTyped ? kindsValue : null,
         escalateAfter: escalateAfterTyped ? escalateValue : null,
         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
@@ -504,6 +518,8 @@
       potTyped = false;
       alertThreshold = settings.alertThreshold;
       alertThresholdTyped = false;
+      proofKinds = settings.proofKinds ?? '';
+      proofKindsTyped = false;
       escalateAfter = settings.escalateAfter;
       escalateAfterTyped = false;
       reviewSla = settings.reviewSla ?? '';
@@ -766,6 +782,19 @@
       />
     </label>
     <label>
+      Proof kinds
+      <input
+        data-testid="setting-proof-kinds"
+        placeholder="receipt,photo; blank: none"
+        bind:value={proofKinds}
+        onfocus={() => (proofKindsTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          proofKindsTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Escalate after (days)
       <input
         data-testid="setting-escalate-after"
@@ -1005,6 +1034,7 @@
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
   <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
+  <p>Proof kinds <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong></p>
   <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>

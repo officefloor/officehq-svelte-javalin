@@ -26,6 +26,8 @@
     deferredUntil: string | null;
     /** How many proofs the claim has; one above the proof threshold needs one to be settled or approved. */
     proofs: number;
+    /** How many of its proofs are photos; the rest are receipts (a proof added with no kind chosen). */
+    proofsPhoto?: number;
     /** The number of the claim this one was split off; null unless it was split off another. */
     splitFrom: string | null;
     /** Whether the claim was added while its period was soft-closed. */
@@ -464,7 +466,7 @@
           : err instanceof HttpError && err.status === 423
           ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
-          ? 'The claim\'s due is above the proof threshold: add a proof first.'
+          ? 'The claim\'s due is above the proof threshold: add a proof (one of each kind the sheet lists) first.'
           : err instanceof HttpError && err.status === 409 && action === 'restore' && claim.status === 'DELETED'
           ? 'A deleted claim can be restored only on the day it was deleted.'
           : err instanceof HttpError && err.status === 409 && action === 'open' && claim.status === 'DRAFT'
@@ -488,6 +490,8 @@
   /** Re-settle a SETTLED claim at today's figure; only a steward may, and not in a closed period. */
   /** The date typed to defer each claim until, by claim id. */
   let deferDates = $state<Record<number, string>>({});
+  /** The kind chosen for each claim's next proof ('' or absent: none chosen, a receipt). */
+  let proofKinds = $state<Record<number, string>>({});
 
   /** Defer an OPEN claim until a date after the sheet's today; not in a closed period. */
   async function defer(claim: Claim): Promise<void> {
@@ -649,7 +653,9 @@
     delete rowErrors[claim.id];
     changing = claim.id;
     try {
-      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/proof`, {}));
+      const kind = proofKinds[claim.id] ?? '';
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/proof`, kind === '' ? {} : { kind }));
+      delete proofKinds[claim.id];
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 423
@@ -978,7 +984,16 @@
       <span>until <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span></span>
       <span>Split from #<span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span></span>
       <span>Late entry <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span></span>
-      <span>Proofs <span data-testid="claim-proofs">{claim.proofs ?? 0}</span></span>
+      <span>Proofs <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+        (receipts <span data-testid="claim-proofs-receipt">{(claim.proofs ?? 0) - (claim.proofsPhoto ?? 0)}</span>,
+        photos <span data-testid="claim-proofs-photo">{claim.proofsPhoto ?? 0}</span>)</span>
+      <select data-testid="claim-proof-kind" aria-label="Proof kind"
+        value={proofKinds[claim.id] ?? ''}
+        onchange={(e) => { proofKinds[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }}>
+        <option value="">kind: receipt</option>
+        <option value="receipt">receipt</option>
+        <option value="photo">photo</option>
+      </select>
       <button type="button" data-testid="claim-proof" disabled={changing === claim.id} onclick={() => addProof(claim)}>Add proof</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="YYYY-MM-DD"
         value={deferDates[claim.id] ?? ''}
