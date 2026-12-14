@@ -105,7 +105,7 @@ public final class SheetClone {
             case "PERSON_ID", "PATRON_ID" -> v == null ? null : people.get(((Number) v).longValue());
             default -> v;
         };
-        for (String table : List.of("person_grade", "grade_history", "person_hold", "person_alias",
+        for (String table : List.of("person_grade", "person_terms", "grade_history", "person_hold", "person_alias",
                 "retire_history", "person_retirement")) {
             rows(c, table, "sheet_id = ?", "", sheet, personal);
         }

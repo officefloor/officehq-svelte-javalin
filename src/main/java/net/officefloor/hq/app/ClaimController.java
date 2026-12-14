@@ -711,12 +711,12 @@ public final class ClaimController {
     }
 
     /**
-     * The terms a new claim of the person dated on a date is due by: the person's own terms, else
+     * The terms a new claim of the person dated on a date is due by: the person's own terms in force on the date, else
      * the terms of their grade in force on the date, else the sheet's terms in force on it.
      */
     private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate date)
             throws SQLException {
-        Integer own = PersonController.termsOf(c, sheet, personId);
+        Integer own = PersonController.termsOf(c, sheet, personId, date);
         return own != null ? own : SettingsController.termsFor(c, sheet, grade, date);
     }
 

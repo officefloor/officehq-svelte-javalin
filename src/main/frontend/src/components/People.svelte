@@ -39,7 +39,7 @@
     holds: Hold[];
     /** The ids of the person's patrons: other people on the sheet. */
     patrons: number[];
-    /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
+    /** The person's own terms in days in force on the sheet's today (null: none); a new claim of theirs is due by the terms in force on its date. */
     terms: number | null;
     /** The person's contact, trimmed and lower-cased (null: none). */
     contact: string | null;
@@ -126,6 +126,8 @@
   let formGrade = $state('A');
   /** The date the form's grade is recorded from (blank: the sheet's today). */
   let formGradeFrom = $state('');
+  /** The date the form's terms are recorded from (blank: from the beginning of time). */
+  let formTermsFrom = $state('');
   /** The person's own terms in days (blank: none). */
   let formTerms = $state('');
   /** The person's contact (blank: none). */
@@ -1205,6 +1207,7 @@
     formGrade = 'A';
     formGradeFrom = '';
     formTerms = '';
+    formTermsFrom = '';
     formContact = '';
     formTags = '';
   }
@@ -1215,6 +1218,7 @@
     formGrade = gradeOn(person, session.today) ?? 'A';
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
+    formTermsFrom = '';
     formContact = person.contact ?? '';
     formTags = (person.tags ?? []).join(', ');
     editingVersion = person.version;
@@ -1361,7 +1365,7 @@
     }
     saving = true;
     try {
-      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim(), tags: formTags };
+      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), termsFrom: formTermsFrom.trim(), contact: formContact.trim(), tags: formTags };
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
@@ -1382,6 +1386,7 @@
           formGrade = gradeOn(current, session.today) ?? 'A';
           formGradeFrom = '';
           formTerms = current.terms === null ? '' : String(current.terms);
+          formTermsFrom = '';
           formContact = current.contact ?? '';
           formTags = (current.tags ?? []).join(', ');
           editingVersion = current.version;
@@ -1393,7 +1398,7 @@
         err instanceof HttpError && err.status === 409
           ? 'That name or contact is already in use on this sheet.'
           : err instanceof HttpError && err.status === 400
-            ? 'Type the grade’s from-date as YYYY-MM-DD, and terms as a whole number of days (or blank).'
+            ? 'Type the grade’s from-date as YYYY-MM-DD, and terms as a whole number of days (or blank) with their from-date as YYYY-MM-DD (or blank).'
             : 'The person could not be saved.';
       // a refused save closes the editor, so the form is back to adding (the error stays showing)
       resetForm();
@@ -1431,6 +1436,10 @@
     <label>
       Terms
       <input data-testid="person-form-terms" placeholder="days (blank: none)" bind:value={formTerms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms from
+      <input data-testid="person-form-terms-from" placeholder="YYYY-MM-DD (blank: always)" bind:value={formTermsFrom} oninput={() => (formError = '')} />
     </label>
     <label>
       Contact

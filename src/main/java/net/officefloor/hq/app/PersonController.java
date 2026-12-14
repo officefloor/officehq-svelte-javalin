@@ -38,7 +38,12 @@ public final class PersonController {
      * grade a person is given applies from the beginning of time, whatever it says.
      */
     public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact,
-            String tags) {
+            String tags, String termsFrom) {
+
+        PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact,
+                String tags) {
+            this(name, grade, gradeFrom, version, terms, contact, tags, null);
+        }
 
         PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
             this(name, grade, gradeFrom, version, terms, contact, null);
@@ -50,7 +55,12 @@ public final class PersonController {
      * sorted (null: not given, so a save keeps the tags stored).
      */
     record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact,
-            List<String> tags) {
+            List<String> tags, LocalDate termsFrom) {
+
+        ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact,
+                List<String> tags) {
+            this(name, grade, gradeFrom, version, terms, contact, tags, null);
+        }
 
         ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
             this(name, grade, gradeFrom, version, terms, contact, null);
@@ -134,7 +144,8 @@ public final class PersonController {
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, form.name());
-            ps.setObject(3, form.terms());
+            // terms with a from-date are recorded from it, with none before
+            ps.setObject(3, form.termsFrom() == null ? form.terms() : null);
             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
             List<String> tags = form.tags() == null ? List.of() : form.tags();
             ps.setString(5, form.contact());
@@ -148,6 +159,9 @@ public final class PersonController {
             }
             // the first grade a person is given applies from the beginning of time
             PersonGrades.record(c, sheet, id, form.grade(), null);
+            if (form.termsFrom() != null) {
+                PersonTerms.record(c, sheet, id, form.terms(), form.termsFrom());
+            }
             ClaimController.useTags(c, sheet, tags);
             List<String> fields = new ArrayList<>(List.of("name=" + form.name(), "grade=" + form.grade()));
             if (form.terms() != null) {
@@ -158,9 +172,7 @@ public final class PersonController {
             }
             Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
-            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
-                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
-                    List.of(), tags, List.of(), List.of());
+            return person(c, sheet, id);
         }
     }
 
@@ -351,11 +363,15 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         // tags not given keep those stored
         List<String> tags = form.tags() == null ? current.tags() : form.tags();
+        // terms with a from-date are recorded from it; terms changed from those the row showed, with no
+        // from-date, are the terms from the beginning of time; otherwise the stored terms are kept
+        boolean termsChanged = !java.util.Objects.equals(form.terms(), current.terms());
+        Integer baseTerms = form.termsFrom() == null && termsChanged ? form.terms() : baseTerms(c, sheet, id);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                         + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, form.name());
-            ps.setObject(2, form.terms());
+            ps.setObject(2, baseTerms);
             ps.setString(3, form.contact());
             ps.setString(4, ClaimController.storedTags(tags));
             ps.setLong(5, id);
@@ -364,6 +380,9 @@ public final class PersonController {
             if (executeUnique(ps) == 0) {
                 return null;
             }
+        }
+        if (form.termsFrom() != null) {
+            PersonTerms.record(c, sheet, id, form.terms(), form.termsFrom());
         }
         // a save leaving the grade as the row showed it, with the from-date blank, records nothing;
         // any other records the form's grade from its from-date (blank: the sheet's today)
@@ -374,9 +393,9 @@ public final class PersonController {
         ClaimController.useTags(c, sheet, tags);
         Person saved = person(c, sheet, id);
         List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
-        // terms changed from what the row showed: their new value, empty when cleared
-        if (!java.util.Objects.equals(form.terms(), current.terms())) {
-            fields.add("terms=" + (form.terms() == null ? "" : form.terms()));
+        // terms changed from what the row showed: the terms now in force on the sheet's today, empty when none
+        if (termsChanged) {
+            fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
         }
         // contact changed from the one stored: its new value, empty when cleared
         if (!java.util.Objects.equals(form.contact(), current.contact())) {
@@ -1072,8 +1091,22 @@ public final class PersonController {
         return out;
     }
 
-    /** The person's own terms in days, or null when they have none. */
-    static Integer termsOf(Connection c, String sheet, long personId) throws SQLException {
+    /** The person's own terms in days in force on a date, or null when they have none then. */
+    static Integer termsOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        Integer base;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                base = rs.next() ? rs.getObject(1, Integer.class) : null;
+            }
+        }
+        return PersonTerms.on(base, PersonTerms.of(c, sheet, personId), date);
+    }
+
+    /** The person's own terms from the beginning of time, as stored (null: none). */
+    private static Integer baseTerms(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
@@ -1152,7 +1185,8 @@ public final class PersonController {
                         rs.getLong(2), ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
                         rs.getInt(3), money(rs.getBigDecimal(4)), date(rs.getDate(5)), date(rs.getDate(6)), PersonHolds.of(c, sheet, id),
                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
-                        rs.getObject(7, Integer.class), rs.getString(8), aliases,
+                        PersonTerms.on(rs.getObject(7, Integer.class), PersonTerms.of(c, sheet, id),
+                                SheetController.today(c, sheet)), rs.getString(8), aliases,
                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
                         rs.getString(9), PersonRetirements.of(c, sheet, id),
                         ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id),
@@ -1187,10 +1221,19 @@ public final class PersonController {
             }
             terms = Integer.valueOf(termsText);
         }
+        String termsFromText = form.termsFrom() == null ? "" : form.termsFrom().trim();
+        LocalDate termsFrom = null;
+        if (!termsFromText.isEmpty()) {
+            try {
+                termsFrom = LocalDate.parse(termsFromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A terms from-date is YYYY-MM-DD");
+            }
+        }
         String contactText = form.contact() == null ? "" : form.contact().trim().toLowerCase(java.util.Locale.ROOT);
         String contact = contactText.isEmpty() ? null : contactText;
         List<String> tags = form.tags() == null ? null : ClaimController.parseTags(form.tags());
-        return new ValidForm(name, grade, from, form.version(), terms, contact, tags);
+        return new ValidForm(name, grade, from, form.version(), terms, contact, tags, termsFrom);
     }
 
     /**
@@ -1254,6 +1297,7 @@ public final class PersonController {
         var retirements = PersonRetirements.bySheet(c, sheet);
         var snapshots = PersonSnapshots.bySheet(c, sheet);
         var statements = PersonStatements.bySheet(c, sheet);
+        var datedTerms = PersonTerms.bySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
@@ -1266,7 +1310,8 @@ public final class PersonController {
                     out.add(new Person(id, rs.getString(2), PersonGrades.on(mine, today), rs.getLong(3),
                             claims.getOrDefault(id, List.of()), rs.getInt(4), money(rs.getBigDecimal(5)),
                             date(rs.getDate(6)), date(rs.getDate(7)), holds.getOrDefault(id, List.of()),
-                            patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
+                            patrons.getOrDefault(id, List.of()), mine,
+                            PersonTerms.on(rs.getObject(8, Integer.class), datedTerms.getOrDefault(id, List.of()), today),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
                             rs.getString(10), retirements.getOrDefault(id, List.of()),
