@@ -183,7 +183,7 @@ final class SheetHistory {
             if (source == null) {
                 // nothing had been done on the sheet yet: the sheet itself, before any change to it
                 st.execute("INSERT INTO " + schema + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + literal);
-                st.execute("UPDATE " + schema + ".sheet SET archived = FALSE, last_claim_number = 0");
+                st.execute("UPDATE " + schema + ".sheet SET archived = FALSE, last_claim_number = 0, last_settle_batch = NULL");
             }
         }
         try (PreparedStatement ps = c.prepareStatement("UPDATE " + schema + ".sheet SET today = ?")) {

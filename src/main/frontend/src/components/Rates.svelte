@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../people.svelte';
-  import { previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
+  import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
   import { money } from '../claims.svelte';
   import { session } from '../session.svelte';
 
@@ -34,6 +34,31 @@
       const r = previewRate(grade, rate);
       preview = { count: r.count, diff: money(r.diffCents) };
     }, 50);
+  }
+
+  let importText = $state('');
+  let importError = $state('');
+  let importSet = $state('');
+  let importing = $state(false);
+
+  /** Sets every pasted line of grade,rate,from,to, or none when any breaks the rate form's rules. */
+  async function runImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importError = '';
+    importSet = '';
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of grade,rate,from,to.';
+      return;
+    }
+    importing = true;
+    try {
+      importSet = String(await importRates(sheet, importText));
+    } catch {
+      importError = 'Could not set those rates: every line needs a grade, a valid rate and valid dates.';
+    } finally {
+      importing = false;
+    }
   }
 
   function previewChanged(): void {
@@ -133,6 +158,16 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="import-rates-form" onsubmit={runImport}>
+    <label>
+      Lines of grade,rate,from,to
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Set rates</button>
+    <span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
   </form>
 
   <form data-testid="rate-preview-form" onsubmit={runPreview}>

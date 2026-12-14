@@ -7,7 +7,7 @@
 // A sheet may name a parent (the parent setting): a grade with no rate in force on a date on this sheet
 // takes the parent's rate for that grade and date, then the parent's parent, up to three levels up
 // (`inherited`, nearest first, re-read with the sheet and whenever the parent setting is saved).
-import { getJson, putJson } from './api/http';
+import { getJson, postJson, putJson } from './api/http';
 import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
@@ -190,4 +190,17 @@ export async function setRate(sheet: string, grade: Grade, rate: string, from: s
   const i = rates.list.findIndex((x) => x.grade === r.grade && x.from === r.from);
   if (i >= 0) rates.list[i] = r;
   else rates.list.push(r);
+}
+
+/** Sets every pasted line of grade,rate,from,to in order (all or none); how many were set. */
+export async function importRates(sheet: string, text: string): Promise<number> {
+  const r = await postJson<{ set: number; rates: Rate[] }>(`${base(sheet)}/import`, { text });
+  if (rates.sheet === sheet) {
+    for (const x of r.rates) {
+      const i = rates.list.findIndex((y) => y.grade === x.grade && y.from === x.from);
+      if (i >= 0) rates.list[i] = x;
+      else rates.list.push(x);
+    }
+  }
+  return r.set;
 }
