@@ -14,8 +14,10 @@ import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { session } from './session.svelte';
 
 /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time; `to` is
- *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. */
-export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null };
+ *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. A rate is kept as versions:
+ *  setting it again for the same grade and from-date keeps the old value as an older version; this is
+ *  the newest (the one in force), and `version` counts its versions. */
+export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null; version: number };
 
 export const rates = $state<{ sheet: string | null; list: Rate[]; inherited: Rate[][] }>({ sheet: null, list: [], inherited: [] });
 
@@ -183,7 +185,7 @@ export async function loadInherited(sheet: string): Promise<void> {
 }
 
 /** Sets a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
- *  end), replacing one with that from-date. */
+ *  end), as the newest version of the one with that from-date. */
 export async function setRate(sheet: string, grade: Grade, rate: string, from: string, to: string): Promise<void> {
   const r = await putJson<Rate>(base(sheet), { grade, rate, from, to });
   if (rates.sheet !== sheet) return;

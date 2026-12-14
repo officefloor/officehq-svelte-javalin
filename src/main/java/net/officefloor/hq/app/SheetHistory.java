@@ -38,6 +38,7 @@ final class SheetHistory {
             {"claim_line", "sheet_id = ?"},
             {"claim_sequence", "sheet_id = ?"},
             {"rate", "sheet_id = ?"},
+            {"rate_version", "sheet_id = ?"},
             {"statement", "sheet_id = ?"},
             {"period", "sheet_id = ?"},
             {"period_person_total", "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)"},
