@@ -222,106 +222,161 @@ public final class ClaimController {
             throw new NotFoundResponse("no such action");
         }
         try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(transition(c, sheet, user, claimId, t));
+        }
+    }
+
+    record BulkInput(List<Long> ids) {
+    }
+
+    record BulkResult(int opened, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/open {ids} -> {opened, refused, claims}. Opens each selected claim
+     * that can be opened, in list order (people in their list order, each person's claims newest
+     * first), numbering them in that order; each that cannot be opened (or is not on the sheet) is
+     * refused and left as it is. claims are the claims opened, as they are now.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkInput in = ctx.bodyAsClass(BulkInput.class);
+        java.util.Set<Long> selected = new java.util.LinkedHashSet<>(
+                in == null || in.ids() == null ? List.of() : in.ids());
+        selected.remove(null);
+        Transition t = TRANSITIONS.get("open");
+        int opened = 0;
+        List<Claim> changed = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
-                long personId;
-                Valid claim;
-                String status;
-                Integer number;
-                String openedBy;
-                boolean stated;
-                BigDecimal statedDue;
-                LocalDate roundDate;
+                List<Long> ordered = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
-                                + "corrects, " + SettingController.ROUND_DATE + " "
-                                + "FROM claim "
-                                + "WHERE id = ? AND sheet_id = ?")) {
-                    ps.setLong(1, claimId);
-                    ps.setString(2, sheet);
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                    ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new NotFoundResponse("no such claim");
-                        }
-                        personId = rs.getLong(1);
-                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
-                                rs.getObject(10, Integer.class));
-                        status = rs.getString(5);
-                        number = rs.getObject(6, Integer.class);
-                        openedBy = rs.getString(7);
-                        stated = rs.getBoolean(8);
-                        statedDue = rs.getBigDecimal(9);
-                        roundDate = rs.getDate(11).toLocalDate();
-                    }
-                }
-                PeriodController.refuseIfClosed(c, sheet, claim.date());
-                if (!t.from().contains(status)) {
-                    throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
-                }
-                if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
-                    throw new ConflictResponse("the user who opened a claim cannot settle it");
-                }
-                if ("OPEN".equals(t.to())) {
-                    openedBy = user;
-                }
-                String person = personName(c, sheet, personId);
-                // The number the audit line carries: a new one on opening, the one it had otherwise.
-                Integer auditNumber = number;
-                Integer newNumber = number; // a voided claim keeps its number (never reused)
-                // Settling fixes the due the claim has now: its statement's bound figure, otherwise
-                // the person's grade's rate in force on the claim's date.
-                // The late charge the claim has gained by now is frozen in with it.
-                BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
-                        : SettingController.late(c, sheet).withCharge(status, claim.date(),
-                                statedDue != null ? statedDue
-                                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
-                // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
-                // n/a is within any limit); a steward settles anything.
-                if ("SETTLED".equals(t.to()) && settledDue != null
-                        && !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
-                    BigDecimal limit = SettingController.clerkLimit(c, sheet);
-                    if (limit != null && settledDue.compareTo(limit) > 0) {
-                        throw new ConflictResponse("a clerk cannot settle a claim whose due " + money(settledDue)
-                                + " is above the clerk limit " + money(limit));
-                    }
-                }
-                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                c.setAutoCommit(false);
-                try {
-                    if ("OPEN".equals(t.to())) {
-                        newNumber = nextNumber(c, sheet);
-                        auditNumber = newNumber;
-                    }
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? "
-                                    + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
-                        ps.setString(1, t.to());
-                        ps.setObject(2, newNumber);
-                        ps.setBigDecimal(3, settledDue);
-                        ps.setString(4, openedBy);
-                        ps.setLong(5, claimId);
-                        ps.setString(6, sheet);
-                        ps.setString(7, status);
-                        if (ps.executeUpdate() == 0) {
-                            throw new ConflictResponse("the claim's status has changed");
+                        while (rs.next()) {
+                            if (selected.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
                         }
                     }
-                    c.commit();
-                } catch (RuntimeException | SQLException e) {
-                    c.rollback();
-                    throw e;
-                } finally {
-                    c.setAutoCommit(true);
                 }
-                String line = claimLine(t.event(), sheet, user, person, claim, auditNumber);
-                if ("SETTLED".equals(t.to())) {
-                    line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
+                for (long id : ordered) {
+                    try {
+                        changed.add(transition(c, sheet, user, id, t));
+                        opened++;
+                    } catch (io.javalin.http.HttpResponseException refused) {
+                        // left as it is
+                    }
                 }
-                Audit.record(line);
-                Rollup.record(c, sheet, user, before);
-                ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
-                        claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
-                        moneyOrNull(statedDue), claim.corrects()));
             }
+        }
+        ctx.json(new BulkResult(opened, selected.size() - opened, changed));
+    }
+
+    /** Changes a claim's status, auditing it; a change that is not allowed is refused and writes nothing. */
+    private static Claim transition(Connection c, String sheet, String user, long claimId, Transition t)
+            throws SQLException {
+        synchronized (Audit.class) {
+            long personId;
+            Valid claim;
+            String status;
+            Integer number;
+            String openedBy;
+            boolean stated;
+            BigDecimal statedDue;
+            LocalDate roundDate;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
+                            + "corrects, " + SettingController.ROUND_DATE + " "
+                            + "FROM claim "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim");
+                    }
+                    personId = rs.getLong(1);
+                    claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                            rs.getObject(10, Integer.class));
+                    status = rs.getString(5);
+                    number = rs.getObject(6, Integer.class);
+                    openedBy = rs.getString(7);
+                    stated = rs.getBoolean(8);
+                    statedDue = rs.getBigDecimal(9);
+                    roundDate = rs.getDate(11).toLocalDate();
+                }
+            }
+            PeriodController.refuseIfClosed(c, sheet, claim.date());
+            if (!t.from().contains(status)) {
+                throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
+            }
+            if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
+                throw new ConflictResponse("the user who opened a claim cannot settle it");
+            }
+            if ("OPEN".equals(t.to())) {
+                openedBy = user;
+            }
+            String person = personName(c, sheet, personId);
+            // The number the audit line carries: a new one on opening, the one it had otherwise.
+            Integer auditNumber = number;
+            Integer newNumber = number; // a voided claim keeps its number (never reused)
+            // Settling fixes the due the claim has now: its statement's bound figure, otherwise
+            // the person's grade's rate in force on the claim's date.
+            // The late charge the claim has gained by now is frozen in with it.
+            BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
+                    : SettingController.late(c, sheet).withCharge(status, claim.date(),
+                            statedDue != null ? statedDue
+                                    : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+            // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
+            // n/a is within any limit); a steward settles anything.
+            if ("SETTLED".equals(t.to()) && settledDue != null
+                    && !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                BigDecimal limit = SettingController.clerkLimit(c, sheet);
+                if (limit != null && settledDue.compareTo(limit) > 0) {
+                    throw new ConflictResponse("a clerk cannot settle a claim whose due " + money(settledDue)
+                            + " is above the clerk limit " + money(limit));
+                }
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            c.setAutoCommit(false);
+            try {
+                if ("OPEN".equals(t.to())) {
+                    newNumber = nextNumber(c, sheet);
+                    auditNumber = newNumber;
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? "
+                                + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                    ps.setString(1, t.to());
+                    ps.setObject(2, newNumber);
+                    ps.setBigDecimal(3, settledDue);
+                    ps.setString(4, openedBy);
+                    ps.setLong(5, claimId);
+                    ps.setString(6, sheet);
+                    ps.setString(7, status);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim's status has changed");
+                    }
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            String line = claimLine(t.event(), sheet, user, person, claim, auditNumber);
+            if ("SETTLED".equals(t.to())) {
+                line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
+            }
+            Audit.record(line);
+            Rollup.record(c, sheet, user, before);
+            return new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
+                    claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
+                    moneyOrNull(statedDue), claim.corrects());
         }
     }
 

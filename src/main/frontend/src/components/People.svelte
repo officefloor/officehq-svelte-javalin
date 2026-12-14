@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
+  import { claims, claimSelection, bulkOpenClaims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
   import { claimDueCents, dueText } from '../rates.svelte';
   import { gradeNow, personDueCents } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -96,6 +96,30 @@
 
   /** The people listed: everyone, or only those not retired unless retired people are shown.
    *  Totals always count everyone. */
+  /** The last bulk open's result; gone while a bulk open runs. */
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+  let bulkRunning = $state(false);
+
+  async function bulkOpen(): Promise<void> {
+    if (bulkRunning) return;
+    bulkResult = null;
+    bulkError = '';
+    if (claimSelection.ids.length === 0) {
+      bulkError = 'Select the claims to open.';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      bulkResult = await bulkOpenClaims(sheet, claimSelection.ids);
+      claimSelection.ids = [];
+    } catch {
+      bulkError = 'Could not open those claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
@@ -245,6 +269,14 @@
       </tbody>
     </table>
   {/if}
+  <div data-testid="bulk-claims">
+    <button type="button" data-testid="bulk-open" disabled={bulkRunning} onclick={bulkOpen}>Open selected claims</button>
+    {#if bulkResult}
+      <span>Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong>,
+        refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
+    {/if}
+    {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+  </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,

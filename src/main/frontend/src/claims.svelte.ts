@@ -92,6 +92,7 @@ export function claimedCents(personId: number): number {
 export async function loadClaims(sheet: string): Promise<void> {
   claims.sheet = sheet;
   claims.list = [];
+  claimSelection.ids = [];
   const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
   if (claims.sheet === sheet) claims.list = list;
 }
@@ -124,4 +125,24 @@ export async function changeClaimStatus(sheet: string, id: number, action: Claim
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
+}
+
+/** The claims ticked for a bulk action, by id. */
+export const claimSelection = $state<{ ids: number[] }>({ ids: [] });
+
+export function toggleSelected(id: number, on: boolean): void {
+  const rest = claimSelection.ids.filter((x) => x !== id);
+  claimSelection.ids = on ? [...rest, id] : rest;
+}
+
+/** Open the given claims together: the store opens each it can, in list order, and refuses the rest. */
+export async function bulkOpenClaims(sheet: string, ids: number[]): Promise<{ opened: number; refused: number }> {
+  const r = await postJson<{ opened: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/open`, { ids });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = c;
+    }
+  }
+  return { opened: r.opened, refused: r.refused };
 }

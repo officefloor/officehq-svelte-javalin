@@ -9,6 +9,8 @@
     overdue,
     validAmount,
     isCorrection,
+    claimSelection,
+    toggleSelected,
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
@@ -123,11 +125,20 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Corrects</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Corrects</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
           <tr data-testid="claim-row-{c.id}">
+            <td>
+              <input
+                type="checkbox"
+                data-testid="claim-select"
+                aria-label="Select claim"
+                checked={claimSelection.ids.includes(c.id)}
+                onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)}
+              />
+            </td>
             <td data-testid="claim-number">{c.number ?? ''}</td>
             <td data-testid="claim-amount">{c.amount}</td>
             <td data-testid="claim-date">{c.date}</td>
