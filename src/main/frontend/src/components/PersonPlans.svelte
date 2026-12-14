@@ -2,11 +2,12 @@
   /**
    * A plan: an amount from its start every `every` days, or instead monthly on day `day` of the month,
    * up to its end; `generated` claims made so far; `nextDates` the first five plan dates after the
-   * sheet's today and on or before the end, comma and space separated. Exactly one of `every` and `day` is set.
+   * sheet's today and on or before the end, comma and space separated (none while paused). Exactly one of
+   * `every` and `day` is set. `paused`: paused and not yet resumed; dates while paused are skipped.
    */
   export type Plan = {
     id: number; personId: number; amount: string; start: string;
-    every: number | null; day: number | null; end: string; generated: number; nextDates: string;
+    every: number | null; day: number | null; end: string; generated: number; nextDates: string; paused: boolean;
   };
 </script>
 
@@ -14,13 +15,37 @@
   import { figure } from '../money';
   import { HttpError, postJson } from '../api/http';
 
-  let { sheet, personId, plans, onadd }: {
+  let { sheet, personId, plans, onadd, onchange }: {
     sheet: string;
     personId: number;
     /** The person's plans, in the order they were added. */
     plans: Plan[];
     onadd: (plan: Plan) => void;
+    /** A plan as stored after a pause or resume. */
+    onchange: (plan: Plan) => void;
   } = $props();
+
+  /** Each plan's own error, by plan id. */
+  let rowErrors = $state<Record<number, string>>({});
+  let busy = $state<Record<number, boolean>>({});
+
+  /** Pause (true) or resume (false) the plan on the sheet's today. */
+  async function setPaused(plan: Plan, pause: boolean): Promise<void> {
+    if (busy[plan.id]) return;
+    rowErrors[plan.id] = '';
+    busy[plan.id] = true;
+    try {
+      const saved = await postJson<Plan>(
+        `/api/sheets/${encodeURIComponent(sheet)}/plans/${plan.id}/${pause ? 'pause' : 'resume'}`, {});
+      onchange(saved);
+    } catch (e) {
+      rowErrors[plan.id] = e instanceof HttpError && e.status === 400
+        ? (pause ? 'The plan is already paused.' : 'The plan is not paused.')
+        : 'The plan could not be changed.';
+    } finally {
+      busy[plan.id] = false;
+    }
+  }
 
   let amount = $state('');
   /** Blank: the sheet's today. */
@@ -64,7 +89,11 @@
         <span data-testid="plan-amount-shown">{figure(plan.amount)}</span> from {plan.start}
         {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
         made <strong data-testid="plan-generated">{plan.generated}</strong>;
-        next <span data-testid="plan-next-dates">{plan.nextDates}</span>
+        next <span data-testid="plan-next-dates">{plan.nextDates}</span>;
+        paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="plan-pause" disabled={busy[plan.id]} onclick={() => setPaused(plan, true)}>Pause</button>
+        <button type="button" data-testid="plan-resume" disabled={busy[plan.id]} onclick={() => setPaused(plan, false)}>Resume</button>
+        {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
       </li>
     {/each}
   </ul>

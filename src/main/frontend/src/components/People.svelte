@@ -1968,7 +1968,8 @@
           </label>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
           <PersonPlans {sheet} personId={person.id} plans={plans.filter((p) => p.personId === person.id)}
-            onadd={(plan) => (plans = [...plans, plan])} />
+            onadd={(plan) => (plans = [...plans, plan])}
+            onchange={(plan) => (plans = plans.map((p) => (p.id === plan.id ? plan : p)))} />
           <span>Flag <strong data-testid="person-flag-shown">{flagShown(person.id)}</strong></span>
           <label>
             Flag reason

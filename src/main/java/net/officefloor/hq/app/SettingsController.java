@@ -960,8 +960,7 @@ public final class SettingsController {
         if (last.startsWith("bulk-")) {
             return;
         }
-        // generating plans' claims when none is due changes nothing: Plans.generate refuses a
-        // viewer only once it would make a claim
+        // generating plans' claims changes nothing for a viewer: Plans.generate makes them no claim
         if (parts.length == 6 && parts[4].equals("plans") && last.equals("generate")) {
             return;
         }
