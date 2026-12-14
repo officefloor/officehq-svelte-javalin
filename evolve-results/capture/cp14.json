@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "124f53768b197c9f732336dc1c2aa266dd34d068",
+  "reset_sha": "",
+  "preagent_sha": "a0f80e5ec5459c0d4f65c8efaeb6d393c9f10086",
+  "prev_sha": "a0f80e5ec5459c0d4f65c8efaeb6d393c9f10086",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5778924000000001,
+    "input_tokens": 22,
+    "output_tokens": 7187,
+    "cache_read_tokens": 394562,
+    "cache_creation_tokens": 44394,
+    "num_turns": 13,
+    "duration_ms": 111552,
+    "duration_api_ms": 71239,
+    "model": "claude-opus-5-5",
+    "session_id": "e6b7173e-dec0-4fe3-a362-4a296169948d",
+    "stop_reason": "success",
+    "result_text": "I made the change, and all 4 tests in `bin/e2e` pass.\n\n**Edit conflicts**\n- **Stored data:** a new migration, `V12__person_version.sql`, adds a `version` column to each person. It starts at 0 and goes up by one on every save.\n- **Server:** `PersonController` now returns `version` with each person. An edit has to send the version it loaded, and the update only goes through if the stored version still matches. If someone else saved the person in the meantime, the server refuses with a 409 and sends back the current values. Nothing is stored and no audit line is written. A name that's already in use still gets its own 409 and its own message.\n- **Front end:** the editor keeps the version it loaded. When a save is refused, the row and the form switch to the current values and `person-form-error` shows. Opening the editor again and saving then works.\n\nOne choice for you: after a refusal, the form also takes on the current version. So pressing Save again straight away, without reopening, also goes through and overwrites the other person's change. The test doesn't depend on this either way. If you'd rather force people to reopen the editor first, it's a one-line change in `People.svelte`.\n\n**Double submits**\nThe person, claim, rate and sheet-today forms now ignore a second submit while the first is still waiting for an answer, so a double click stores one record. This protection is only in the browser. The server would still store two records if two identical requests reached it some other way. If you want that covered too, the next step would be a request key the server checks.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5778924000000001,
+        "num_turns": 13,
+        "duration_ms": 111552,
+        "duration_api_ms": 71239,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
