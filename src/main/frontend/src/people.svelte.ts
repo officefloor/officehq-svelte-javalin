@@ -161,6 +161,17 @@ export async function mergePerson(sheet: string, id: number, intoId: number): Pr
   watches.ids = watches.ids.filter((x) => list.some((p) => p.id === x));
 }
 
+/** Transfer the person to another sheet by its id (a steward only): they leave this sheet with
+ *  their claims. Re-reads the people and claims the server changed (the caller re-reads the pools). */
+export async function transferPerson(sheet: string, id: number, to: string): Promise<void> {
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { to });
+  const [list] = await Promise.all([getJson<Person[]>(base(sheet)), refreshClaims(sheet)]);
+  if (people.sheet !== sheet) return;
+  people.list = list;
+  personSelection.ids = personSelection.ids.filter((x) => list.some((p) => p.id === x));
+  watches.ids = watches.ids.filter((x) => list.some((p) => p.id === x));
+}
+
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
  *  showing the current person) when someone else has saved it since. */
 /** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the

@@ -28,9 +28,15 @@ public final class ConsolidatedController {
     record Figures(int people, String dueTotal, String overdueTotal) {
     }
 
+    /** The descendants' figures added up, and the sheet's own figures as it stands. */
+    record Consolidated(int people, String dueTotal, String overdueTotal, Figures own) {
+    }
+
     /**
      * GET /api/sheets/{id}/descendants/figures -> {people, dueTotal, overdueTotal}: the descendants'
-     * figures added up (0 with none), each sheet as it stands, even while the screen is shown as of a date.
+     * figures added up (0 with none), each sheet as it stands, even while the screen is shown as of a date;
+     * and {own}: the sheet's own figures as it stands, which the consolidated figures use while the
+     * screen is shown as of a date (they are always the sheets as they stand).
      */
     public static void figures(Context ctx) throws SQLException {
         SessionController.user(ctx);
@@ -41,7 +47,17 @@ public final class ConsolidatedController {
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
+        Figures own = new Figures(0, "0.00", "0.00");
         try (Connection c = Database.live().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        Rollup.Snapshot s = Rollup.snapshot(c, sheet);
+                        own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
+                    }
+                }
+            }
             for (String d : descendants(c, sheet)) {
                 Rollup.Snapshot s = Rollup.snapshot(c, d);
                 people += s.people().size();
@@ -49,7 +65,7 @@ public final class ConsolidatedController {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
         }
-        ctx.json(new Figures(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString()));
+        ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own));
     }
 
     /** The sheet's descendants, breadth first, the sheet itself and repeats left out. */

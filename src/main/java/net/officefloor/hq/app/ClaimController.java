@@ -1871,7 +1871,7 @@ public final class ClaimController {
      * its period's sequence, "<period name>-<n>", or "X-<n>" in the no-period sequence; otherwise the
      * sheet's next sheet-wide number. Each sequence has no gaps and never reuses a number.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         if (SettingController.periodNumbering(c, sheet)) {
             Long periodId = null;
             String periodName = null;

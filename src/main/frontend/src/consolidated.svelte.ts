@@ -5,12 +5,19 @@ import { getJson } from './api/http';
 import { cents } from './claims.svelte';
 
 type Figures = { people: number; dueTotal: string; overdueTotal: string };
+type Consolidated = Figures & { own: Figures };
 
-export const descendants = $state<{ sheet: string | null; people: number; due: number; overdue: number }>({
+/** `own` is the sheet's own figures as it stands: the consolidated figures use them while the
+ *  screen is shown as of a date, since they are always the sheets as they stand. */
+export const descendants = $state<{
+  sheet: string | null; people: number; due: number; overdue: number;
+  own: { people: number; due: number; overdue: number };
+}>({
   sheet: null,
   people: 0,
   due: 0,
   overdue: 0,
+  own: { people: 0, due: 0, overdue: 0 },
 });
 
 export async function loadDescendants(sheet: string): Promise<void> {
@@ -18,9 +25,11 @@ export async function loadDescendants(sheet: string): Promise<void> {
   descendants.people = 0;
   descendants.due = 0;
   descendants.overdue = 0;
-  const f = await getJson<Figures>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
+  descendants.own = { people: 0, due: 0, overdue: 0 };
+  const f = await getJson<Consolidated>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
   if (descendants.sheet !== sheet) return;
   descendants.people = f.people;
   descendants.due = cents(f.dueTotal);
   descendants.overdue = cents(f.overdueTotal);
+  descendants.own = { people: f.own.people, due: cents(f.own.dueTotal), overdue: cents(f.own.overdueTotal) };
 }

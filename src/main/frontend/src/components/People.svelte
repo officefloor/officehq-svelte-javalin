@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, mergePerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -160,6 +160,25 @@
       delete mergePicks[p.id];
     } catch {
       personErrors[p.id] = 'Could not merge that person.';
+    }
+  }
+
+  /** The sheet id typed on each row to transfer the person to. */
+  let transferTargets = $state<Record<number, string>>({});
+
+  async function transfer(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    const to = (transferTargets[p.id] ?? '').trim();
+    if (!to || to === sheet) {
+      personErrors[p.id] = 'Enter another sheet id to transfer to.';
+      return;
+    }
+    try {
+      await transferPerson(sheet, p.id, to);
+      await refreshPools(sheet);
+      delete transferTargets[p.id];
+    } catch {
+      personErrors[p.id] = 'Could not transfer that person.';
     }
   }
 
@@ -515,6 +534,13 @@
                 {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select>
               <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
+              <input
+                data-testid="person-transfer-to"
+                placeholder="sheet id"
+                bind:value={transferTargets[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
               {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
