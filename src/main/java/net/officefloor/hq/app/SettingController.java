@@ -53,7 +53,7 @@ import java.util.regex.Pattern;
  * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
  * sheet's today. policy-date and period-numbering-from are not dated.
  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
- * every open period whose to-date plus the grace days is before the new today is closed (see
+ * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
  * PeriodController.autoClose).
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or

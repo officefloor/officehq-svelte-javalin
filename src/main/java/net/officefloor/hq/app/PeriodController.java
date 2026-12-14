@@ -352,7 +352,7 @@ public final class PeriodController {
         }
         List<Due> due = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed "
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed AND NOT soft_closed "
                         + "AND DATEADD('DAY', ?, to_date) < ? ORDER BY to_date")) {
             ps.setString(1, sheet);
             ps.setInt(2, grace);

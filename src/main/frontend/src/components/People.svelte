@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -32,6 +32,15 @@
       await takeStatement(sheet, p.id);
     } catch {
       personErrors[p.id] = 'Could not take that statement.';
+    }
+  }
+
+  async function unstate(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await cancelStatement(sheet, p.id);
+    } catch {
+      personErrors[p.id] = 'Could not cancel that statement.';
     }
   }
 
@@ -305,6 +314,7 @@
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+              <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
               <input
                 data-testid="person-retire-date"
                 placeholder="yyyy-mm-dd"

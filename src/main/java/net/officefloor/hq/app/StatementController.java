@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -124,6 +126,74 @@ public final class StatementController {
                 }
                 Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + person.name()
                         + " due-total=" + dueTotal + " claims=" + counted);
+                Rollup.record(c, sheet, user, before);
+                ctx.json(new Result(PersonController.find(c, sheet, personId),
+                        ClaimController.claimsOf(c, sheet, personId)));
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement/cancel -> {person, claims}: a steward cancels
+     * the person's last statement. The claims bound now are those the last statement bound (each
+     * statement rebinds); they become live again, and a figure an earlier statement bound is not
+     * restored. Refused (403) for anyone but a steward, (409) when the person has no statement.
+     */
+    public static void cancel(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can cancel a statement");
+                }
+                PersonController.Person person = PersonController.find(c, sheet, personId);
+                if (person == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                long statementId;
+                String dueTotal;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
+                                + "ORDER BY id DESC LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new ConflictResponse("the person has no statement");
+                        }
+                        statementId = rs.getLong(1);
+                        dueTotal = rs.getString(2);
+                    }
+                }
+                c.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                        ps.setLong(1, statementId);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE claim SET stated = FALSE, stated_due = NULL, stated_na = FALSE "
+                                    + "WHERE sheet_id = ? AND person_id = ?")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, personId);
+                        ps.executeUpdate();
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + person.name()
+                        + " due-total=" + dueTotal);
                 Rollup.record(c, sheet, user, before);
                 ctx.json(new Result(PersonController.find(c, sheet, personId),
                         ClaimController.claimsOf(c, sheet, personId)));

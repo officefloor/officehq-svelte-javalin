@@ -102,6 +102,13 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
   replace(sheet, r.person);
 }
 
+/** Cancel the person's last statement (a steward only): the claims it bound become live again. */
+export async function cancelStatement(sheet: string, id: number): Promise<void> {
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement/cancel`, {});
+  replacePersonClaims(sheet, id, r.claims);
+  replace(sheet, r.person);
+}
+
 /** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */
 export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
