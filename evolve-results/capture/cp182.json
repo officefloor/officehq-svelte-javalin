@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec3498ea359cb9791396147755cb6012b45f9946",
+  "reset_sha": "",
+  "preagent_sha": "9d5ce9fadaabd63ec194ed9f201fb38f4891e43c",
+  "prev_sha": "9d5ce9fadaabd63ec194ed9f201fb38f4891e43c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9235732,
+    "input_tokens": 42,
+    "output_tokens": 10576,
+    "cache_read_tokens": 1037026,
+    "cache_creation_tokens": 63060,
+    "num_turns": 22,
+    "duration_ms": 240475,
+    "duration_api_ms": 115577,
+    "model": "claude-opus-5-5",
+    "session_id": "1321eee1-1ed3-42ee-8f8d-62ee81d7e387",
+    "stop_reason": "success",
+    "result_text": "OPEN and PENDING claims can now be held and released with a toggle on the claim, and `bin/e2e` passes all 4 acceptance tests.\n\n**How it behaves**\n- **The toggle:** pressing it on an OPEN or PENDING claim writes `CLAIM_HELD`, or `CLAIM_RELEASED` if the claim is already held. Both records name the claim the same way the other claim events do.\n- **Other statuses:** the toggle is refused with an error on the claim, and nothing is stored or written to the audit file.\n- **Totals:** a held claim drops out of the live totals the same way a held person's claims do. It only drops out if it is OPEN or PENDING and not bound by a statement, so a stated figure stays in. A `ROLLUP`/`TOTALS` record is written only when the totals actually change.\n- **Display:** each claim shows Held yes/no, and the button reads \"Hold\" or \"Release\".\n\n**Changes**\n- **Stored data:** a new migration, `V101__claim_held.sql`, adds a `held` column to `claim` (default false).\n- **Server (`ClaimController`):**\n  - The claim record has a new `held` field. The one shared rule for whether a claim counts in a live total now checks it, so person, rollup, period and statement figures all follow from that one change.\n  - The new `hold` handler is registered at `POST /api/sheets/{id}/claims/{claimId}/hold` in `Application.java`.\n  - `PersonController` keeps the held flag when it works out a statement as of an earlier date.\n- **Front end:**\n  - `Claims.svelte` has the toggle (`claim-hold`), the display (`claim-held`) and the error.\n  - `People.svelte` applies the same counting rule in its own on-screen totals, which mirror the server's.\n\n**Two behaviours to check**\n- **No permission check:** any signed-in user can hold or release a claim. That's unlike waiving a late charge, which is limited to stewards. The request didn't say who may do this, so tell me if it should be restricted.\n- **As-of figures:** the hold is stored only as current state, with no history. Figures for an earlier date therefore use the claim's hold as it is now. Held persons already work this way in the period figures.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9235732,
+        "num_turns": 22,
+        "duration_ms": 240475,
+        "duration_api_ms": 115577,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
