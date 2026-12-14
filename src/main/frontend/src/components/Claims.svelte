@@ -120,6 +120,28 @@
       && addDays(claim.reviewDay, sla) < today;
   }
 
+  /** The sheet's today on which a claim last went to PENDING, by its status log; null if never. */
+  export function pendingDay(claim: Claim): string | null {
+    let day: string | null = null;
+    for (const line of claim.log ?? []) {
+      if (!line.startsWith('PENDING ')) continue;
+      const at = line.lastIndexOf(' on ');
+      const date = at < 0 ? '' : line.slice(at + 4, at + 14);
+      if (date !== '' && (day === null || date > day)) day = date;
+    }
+    return day;
+  }
+
+  /**
+   * A PENDING claim is pending-late when its pending day plus the sheet's pending SLA (whole days;
+   * null: none, never late) is before the sheet's today.
+   */
+  export function pendingLate(claim: Claim, today: string | null, sla: number | null): boolean {
+    if (claim.status !== 'PENDING' || sla === null || today === null) return false;
+    const day = pendingDay(claim);
+    return day !== null && addDays(day, sla) < today;
+  }
+
   /**
    * A claim's figure in cents: the figure fixed at settling, else the figure its statement bound it
    * to (a pending claim too), else its amount at the rate in
@@ -217,6 +239,7 @@
     latePctOn,
     graceFor,
     reviewSla,
+    pendingSla = null,
     today,
     policyDate,
     roundingOn,
@@ -249,6 +272,8 @@
     graceFor: (claim: Claim) => number;
     /** The sheet's review SLA in days (null: none): a REVIEW claim past it shows review-late. */
     reviewSla: number | null;
+    /** The sheet's pending SLA in days (null: none): a PENDING claim past it shows pending-late. */
+    pendingSla?: number | null;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
@@ -1157,6 +1182,7 @@
         oninput={(e) => { reviewUsers[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-review-assign" disabled={changing === claim.id} onclick={() => assignReview(claim)}>Assign review</button>
       <span>Review late <span data-testid="claim-review-late">{reviewLate(claim, today, reviewSla) ? 'yes' : 'no'}</span></span>
+      <span>Pending late <span data-testid="claim-pending-late">{pendingLate(claim, today, pendingSla) ? 'yes' : 'no'}</span></span>
       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>

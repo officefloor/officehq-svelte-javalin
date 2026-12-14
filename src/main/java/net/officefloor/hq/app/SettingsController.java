@@ -61,6 +61,8 @@ import java.util.regex.Pattern;
  * day (the sheet's today on which it went to REVIEW) plus the SLA is before the sheet's today is late.
  * And the maximum of open claims per person (a whole number, or blank: none; not dated, max-open):
  * opening a claim is refused while its person already has that many OPEN or PENDING claims.
+ * And the pending SLA (whole days, or blank: none; not dated, pending-sla): a PENDING claim whose pending
+ * day (the sheet's today on which it last went to PENDING) plus the SLA is before the sheet's today is late.
  */
 public final class SettingsController {
 
@@ -167,7 +169,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
-            String maxOpen) {
+            String maxOpen, String pendingSla) {
     }
 
     public record Role(String user, String role) {
@@ -182,7 +184,7 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
-            String maxOpen) {
+            String maxOpen, String pendingSla) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -330,6 +332,11 @@ public final class SettingsController {
             throw new BadRequestResponse("A maximum of open claims is a whole number, 0 or more, or blank for none");
         }
         Integer maxOpen = maxOpenText == null || maxOpenText.isEmpty() ? null : Integer.valueOf(maxOpenText);
+        String pendingSlaText = form == null || form.pendingSla() == null ? null : form.pendingSla().trim();
+        if (pendingSlaText != null && !pendingSlaText.isEmpty() && !TERMS.matcher(pendingSlaText).matches()) {
+            throw new BadRequestResponse("A pending SLA is a whole number of days, 0 or more, or blank for none");
+        }
+        Integer pendingSla = pendingSlaText == null || pendingSlaText.isEmpty() ? null : Integer.valueOf(pendingSlaText);
         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
@@ -640,6 +647,11 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=max-open",
                         "value=" + (maxOpen == null ? "" : String.valueOf(maxOpen)));
+            }
+            if (pendingSlaText != null) {
+                saveWhole(c, sheet, "pending_sla", pendingSla);
+                Audit.change("SETTING_CHANGED", sheet, user, "key=pending-sla",
+                        "value=" + (pendingSla == null ? "" : String.valueOf(pendingSla)));
             }
             if (potText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
@@ -1215,6 +1227,7 @@ public final class SettingsController {
         Integer scoreHigh = whole(c, sheet, "score_high");
         Integer reviewSla = reviewSla(c, sheet);
         Integer maxOpen = maxOpen(c, sheet);
+        Integer pendingSla = whole(c, sheet, "pending_sla");
         BigDecimal pot = pot(c, sheet);
         BigDecimal alertThreshold = alertThreshold(c, sheet);
         String parent = SheetController.parent(c, sheet);
@@ -1260,7 +1273,8 @@ public final class SettingsController {
                 String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
                 scoreMid == null ? "" : String.valueOf(scoreMid),
                 scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "",
-                maxOpen == null ? "" : String.valueOf(maxOpen));
+                maxOpen == null ? "" : String.valueOf(maxOpen),
+                pendingSla == null ? "" : String.valueOf(pendingSla));
     }
 
     private static String roundingName(RoundingMode mode) {

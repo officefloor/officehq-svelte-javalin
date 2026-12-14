@@ -4,7 +4,7 @@
   import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import { until } from '../ready.svelte';
-  import Claims, { type ClaimShare, addDays, claimDueNowCents, counts, deferred, isOpen, overdue, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+  import Claims, { type ClaimShare, addDays, claimDueNowCents, counts, deferred, isOpen, overdue, pendingLate, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -103,6 +103,7 @@
   const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', figureDay(), ''));
   /** The sheet's review SLA in days (null when blank: none; not dated). */
   const reviewSla = $derived(sheetSettings === null || (sheetSettings.reviewSla ?? '') === '' ? null : Number(sheetSettings.reviewSla));
+  const pendingSla = $derived(sheetSettings === null || (sheetSettings.pendingSla ?? '') === '' ? null : Number(sheetSettings.pendingSla));
 
   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
   function gradeOn(person: Person, date: string | null): string | null {
@@ -589,6 +590,10 @@
     ),
   );
 
+  /** How many of the sheet's claims are pending-late. */
+  const pendingLateCount = $derived(
+    people.reduce((sum, p) => sum + p.claims.filter((c) => pendingLate(c, figureDay(), pendingSla)).length, 0),
+  );
   /** How many of the sheet's claims are review-late. */
   const reviewLateCount = $derived(
     people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, figureDay(), reviewSla)).length, 0),
@@ -1956,7 +1961,7 @@
   />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <SheetCompare {sheet} grades={gradeSummary} />
-  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} />
+  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} pendingLate={pendingLateCount} />
   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
 
   <label>
@@ -2199,7 +2204,7 @@
           <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {pendingSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
         </li>
       {/each}
     </ul>

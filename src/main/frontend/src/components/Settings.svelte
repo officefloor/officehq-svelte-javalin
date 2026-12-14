@@ -46,6 +46,9 @@
     /** The maximum of open claims per person (a whole number; '' when blank: none), not dated: opening
      *  a claim is refused while its person already has that many OPEN or PENDING claims. */
     maxOpen: string;
+    /** The pending SLA (whole days; '' when blank: none), not dated: a PENDING claim whose pending day
+     *  (the sheet's today on which it last went to PENDING) plus these is before the sheet's today is late. */
+    pendingSla: string;
     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
      *  from the first of that month in calendar year yyyy for twelve months. */
     fiscalStartMonth: number;
@@ -144,7 +147,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', maxOpen: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', maxOpen: '', pendingSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -190,6 +193,8 @@
   let reviewSlaTyped = $state(false);
   let maxOpen = $state('');
   let maxOpenTyped = $state(false);
+  let pendingSla = $state('');
+  let pendingSlaTyped = $state(false);
   let fiscalStartMonth = $state('');
   let fiscalStartMonthTyped = $state(false);
   let parent = $state('');
@@ -283,6 +288,8 @@
         reviewSlaTyped = false;
         maxOpen = loaded.maxOpen ?? '';
         maxOpenTyped = false;
+        pendingSla = loaded.pendingSla ?? '';
+        pendingSlaTyped = false;
         fiscalStartMonth = String(loaded.fiscalStartMonth);
         fiscalStartMonthTyped = false;
         parent = loaded.parent;
@@ -485,6 +492,11 @@
       settingsError = 'A maximum of open claims is a whole number, 0 or more, or blank for none.';
       return;
     }
+    const pendingSlaValue = pendingSla.trim();
+    if (pendingSlaTyped && pendingSlaValue !== '' && !/^\d{1,4}$/.test(pendingSlaValue)) {
+      settingsError = 'A pending SLA is a whole number of days, 0 or more, or blank for none.';
+      return;
+    }
     const fiscalValue = fiscalStartMonth.trim();
     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
@@ -557,6 +569,7 @@
         scoreLog: scoreLogTyped ? scoreLogValue : null,
         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
         maxOpen: maxOpenTyped ? maxOpenValue : null,
+        pendingSla: pendingSlaTyped ? pendingSlaValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
         parent: parentTyped ? parent.trim() : null,
         gradeTerms: gradeValues,
@@ -620,6 +633,8 @@
       reviewSlaTyped = false;
       maxOpen = settings.maxOpen ?? '';
       maxOpenTyped = false;
+      pendingSla = settings.pendingSla ?? '';
+      pendingSlaTyped = false;
       fiscalStartMonth = String(settings.fiscalStartMonth);
       fiscalStartMonthTyped = false;
       parent = settings.parent;
@@ -1009,6 +1024,19 @@
       />
     </label>
     <label>
+      Pending SLA (days)
+      <input
+        data-testid="setting-pending-sla"
+        placeholder="blank: none"
+        bind:value={pendingSla}
+        onfocus={() => (pendingSlaTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          pendingSlaTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Fiscal year start month
       <input
         data-testid="setting-fiscal-start-month"
@@ -1234,6 +1262,7 @@
   <p>Score log <strong data-testid="setting-score-log-current">{settings.scoreLog}</strong></p>
   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
   <p>Max open claims per person <strong data-testid="setting-max-open-current">{settings.maxOpen}</strong></p>
+  <p>Pending SLA <strong data-testid="setting-pending-sla-current">{settings.pendingSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>

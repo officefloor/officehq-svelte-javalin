@@ -7,6 +7,7 @@
     statuses,
     voids,
     reviewLate,
+    pendingLate,
   }: {
     /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
     grades: { grade: string; count: number; active: number; dueTotal: number }[];
@@ -18,6 +19,8 @@
     voids: { reason: string; count: number }[];
     /** How many REVIEW claims are past the sheet's review SLA. */
     reviewLate: number;
+    /** How many PENDING claims are past the sheet's pending SLA. */
+    pendingLate: number;
   } = $props();
 </script>
 
@@ -60,6 +63,7 @@
     </tbody>
   </table>
   <p>Review late <span data-testid="summary-review-late-count">{reviewLate}</span></p>
+  <p>Pending late <span data-testid="summary-pending-late-count">{pendingLate}</span></p>
   {#if voids.length > 0}
     <table>
       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
