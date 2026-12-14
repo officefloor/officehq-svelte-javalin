@@ -383,8 +383,8 @@ public final class RateController {
 
     /**
      * An ancestor's rates: as they stand, or, while the request is shown as of a date before the
-     * ancestor's today, as the ancestor's latest copy on or before that date holds them (as they
-     * stand without one: the ancestor has kept no earlier state).
+     * ancestor's today, as the ancestor's latest copy on or before that date holds them (none without
+     * one: nothing had been done on the ancestor yet then, as {@link SheetHistory#view} has it).
      */
     private static List<Row> ancestorRows(Connection c, String ancestor) throws SQLException {
         LocalDate asOf = AsOfView.asOf();
@@ -409,7 +409,8 @@ public final class RateController {
             ps.setString(1, ancestor);
             ps.setDate(2, Date.valueOf(asOf));
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? allRows(c, rs.getString(1), ancestor) : allRows(c, "PUBLIC", ancestor);
+                // without one nothing had been done on the ancestor yet then (see SheetHistory#view)
+                return rs.next() ? allRows(c, rs.getString(1), ancestor) : List.of();
             }
         }
     }

@@ -21,7 +21,9 @@ import java.util.Map;
 /**
  * A person's statement: records their due-total at that moment and binds each of their claims that
  * counts (see {@link Rollup#COUNTS}: an OPEN claim dated within one of the person's holds counts only
- * while a statement already binds it) to the figure it has then; their other claims are unbound (live again).
+ * while a statement already binds it) to the figure it shows then, late charge (and floor) included, so
+ * while bound its late charge no longer follows the sheet's today; a claim already bound keeps its
+ * bound figure. Their other claims are unbound (live again).
  */
 public final class StatementController {
 
@@ -190,19 +192,22 @@ public final class StatementController {
                         BigDecimal settled = rs.getBigDecimal(5);
                         BigDecimal stated = rs.getBigDecimal(6);
                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
+                        // the figure as shown: a frozen or bound figure as it is, otherwise the
+                        // live figure with its late charge (and the floor) on top
                         figure = settled != null ? settled
                                 : stated != null ? stated
                                 : boundNa ? null
-                                : ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
-                                        rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
+                                : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2),
+                                        rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(),
+                                        ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
+                                                rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate()));
                         // with no figure because the rate that would apply has
                         // ended, the statement binds n/a
                         na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
                                 personId, rs.getLong(1), rs.getDate(3).toLocalDate()));
                         if (figure != null) {
-                            // the statement binds the figure; the late charge stays live
-                            sum = sum.add(settled != null ? figure
-                                    : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
+                            // the statement binds the figure as shown, late charge included
+                            sum = sum.add(figure);
                             // a figure fixed, or worked out under a grade other than
                             // the one in force today, or under a rate in force on a
                             // date up to today, keeps the due-total a figure

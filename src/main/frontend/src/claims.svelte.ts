@@ -15,7 +15,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   openedBy: string | null;
   /** Whether the claim is bound to the figure it had at its person's last statement. */
   stated: boolean;
-  /** That bound figure; null when not stated, or stated with no figure (stays live). */
+  /** That bound figure as it was shown, late charge and floor included; null when not stated, or stated with no figure (stays live). */
   statedDue: string | null;
   /** Whether that statement bound it to n/a (the rate that would apply had ended): its due stays
    *  n/a while stated, even once a later rate is set. */

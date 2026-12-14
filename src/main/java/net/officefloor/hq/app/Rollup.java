@@ -134,7 +134,8 @@ public final class Rollup {
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
                                     SettingController.rounding(late.dated(), policy, rs.getDate(7).toLocalDate()), rs.getLong(12));
-                    if (!frozen) {
+                    // a figure a statement bound has its late charge in it already
+                    if (!frozen && stated == null) {
                         figure = late.withCharge(rs.getString(6), rs.getBoolean(13), personId, amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {

@@ -572,7 +572,8 @@ public final class PeriodController {
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getLong("claim_id"), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
-                    if (!frozen) {
+                    // a figure a statement bound has its late charge in it already
+                    if (!frozen && stated == null) {
                         figure = late.withCharge(rs.getString(6), rs.getBoolean("waived"), rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {

@@ -806,9 +806,8 @@ public final class ClaimController {
                 if (claim.note() == null || claim.note().isBlank()) {
                     BigDecimal threshold = SettingController.dated(c, sheet).noteThreshold(claim.date());
                     if (threshold != null) {
-                        BigDecimal due = SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(),
-                                claim.date(), dueBy, statedDue != null ? statedDue
-                                        : boundNa(status, stated, statedNa) ? null
+                        BigDecimal due = statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(),
+                                claim.date(), dueBy, boundNa(status, stated, statedNa) ? null
                                         : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
                         if (due != null && due.compareTo(threshold) > 0) {
                             throw new ConflictResponse("a claim whose due is above the note threshold needs a note to be opened");
@@ -821,9 +820,8 @@ public final class ClaimController {
                 // REVIEW instead (a due of n/a is above no threshold).
                 BigDecimal review = SettingController.dated(c, sheet).reviewThreshold(claim.date());
                 if (review != null) {
-                    BigDecimal due = SettingController.late(c, sheet).withCharge("OPEN", waived, personId, claim.amount(),
-                            claim.date(), dueBy, statedDue != null ? statedDue
-                                    : boundNa(status, stated, statedNa) ? null
+                    BigDecimal due = statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge("OPEN", waived, personId, claim.amount(),
+                            claim.date(), dueBy, boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
                     if (due != null && due.compareTo(review) > 0) {
                         t = TO_REVIEW;
@@ -834,14 +832,13 @@ public final class ClaimController {
             // The number the audit line carries: a new one on opening, the one it had otherwise.
             String auditNumber = number;
             String newNumber = number; // a voided claim keeps its number (never reused)
-            // Settling fixes the due the claim has now: its statement's bound figure, otherwise the person's grade's rate in force on
+            // Settling fixes the due the claim has now: its statement's bound figure (late charge included), otherwise the person's grade's rate in force on
             // the claim's date. The late charge the claim has gained by now is frozen in with it.
             // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
             BigDecimal settledDue = voidSettled ? frozen
                     : !"SETTLED".equals(t.to()) ? null
-                    : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(), claim.date(), dueBy,
-                            statedDue != null ? statedDue
-                                    : boundNa(status, stated, statedNa) ? null
+                    : statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(), claim.date(), dueBy,
+                            boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
             // A claim whose due is above the proof threshold in force on its date needs a proof to be
             // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
@@ -2254,8 +2251,9 @@ public final class ClaimController {
         }
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal due = settledDue != null ? settledDue
-                : late.withCharge(status, waived, personId, amount, date, dueBy, statedDue != null ? statedDue
-                        : statedNa ? null
+                : statedDue != null ? statedDue // bound as shown, late charge included
+                : late.withCharge(status, waived, personId, amount, date, dueBy,
+                        statedNa ? null
                         : currentDue(c, sheet, personId, claimId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
