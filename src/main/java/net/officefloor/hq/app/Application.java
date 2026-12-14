@@ -90,6 +90,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+            config.routes.get("/api/sheets/{id}/plans", AsOfView.wrap(PlanController::list));
+            config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
+            config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);

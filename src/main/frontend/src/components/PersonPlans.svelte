@@ -1,0 +1,68 @@
+<script lang="ts">
+  import { addPlan, plansOf } from '../plans.svelte';
+
+  let { sheet, personId }: { sheet: string; personId: number } = $props();
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  const list = $derived(plansOf(personId));
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return;
+    error = '';
+    const a = amount.trim();
+    const e = every.trim();
+    const s = start.trim();
+    const t = end.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(a)) {
+      error = 'Type the amount as a number 0.00 or more with up to two decimals.';
+      return;
+    }
+    if (!/^\d+$/.test(e) || Number(e) < 1) {
+      error = 'Type every as a whole number of days, at least 1.';
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(t)) {
+      error = 'Type the start and end as dates, yyyy-mm-dd.';
+      return;
+    }
+    if (t < s) {
+      error = 'The end cannot be before the start.';
+      return;
+    }
+    saving = true;
+    try {
+      await addPlan(sheet, personId, { amount: a, start: s, every: e, end: t });
+    } catch {
+      error = 'Could not add the plan.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<div data-testid="person-plans">
+  {#each list as p (p.id)}
+    <div data-testid="plan-row-{p.id}">
+      <span data-testid="plan-amount-shown">{p.amount}</span>
+      from <span data-testid="plan-start">{p.start}</span>
+      every <span data-testid="plan-every">{p.every}</span> days
+      to <span data-testid="plan-end">{p.end}</span>,
+      made <span data-testid="plan-generated">{p.generated}</span>
+    </div>
+  {/each}
+  <form data-testid="plan-form" onsubmit={submit}>
+    <input data-testid="plan-form-amount" placeholder="amount" bind:value={amount} oninput={() => (error = '')} />
+    <input data-testid="plan-form-start" placeholder="start yyyy-mm-dd" bind:value={start} oninput={() => (error = '')} />
+    <input data-testid="plan-form-every" inputmode="numeric" placeholder="every N days" bind:value={every} oninput={() => (error = '')} />
+    <input data-testid="plan-form-end" placeholder="end yyyy-mm-dd" bind:value={end} oninput={() => (error = '')} />
+    <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
+    {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
+  </form>
+</div>

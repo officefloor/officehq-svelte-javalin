@@ -250,46 +250,55 @@ public final class ClaimController {
      */
     static void insert(Context ctx, String user, String sheet, long personId, Valid in) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, in.amount());
-                ps.setDate(4, Date.valueOf(in.date()));
-                ps.setString(5, in.note());
-                ps.setString(6, in.corrects());
-                ps.setString(8, in.ref());
-                ps.setString(9, refKey(in.ref()));
-                ps.setString(10, tagsText(in.tags()));
-                long id;
-                LocalDate dueBy;
-                synchronized (Audit.class) {
-                    String person = personName(c, sheet, personId);
-                    dueBy = SettingController.dueBy(c, sheet, personId, in.date());
-                    PeriodController.refuseIfClosed(c, sheet, dueBy);
-                    PersonController.refuseIfRetired(c, sheet, personId, in.date());
-                    refuseUnlessCorrectable(c, sheet, personId, in);
-                    refuseIfRefUsed(c, sheet, in.ref(), null);
-                    ps.setDate(7, Date.valueOf(dueBy));
-                    ps.setInt(11, SettingController.termsOf(c, sheet, personId, in.date()));
-                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                    ps.executeUpdate();
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        keys.next();
-                        id = keys.getLong(1);
-                    }
-                    log(c, sheet, user, id);
-                    keepTags(c, sheet, in.tags());
-                    boolean late = PeriodController.markLateEntry(c, sheet, id);
-                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null) + refField(in) + tagsField(in));
-                    if (late) {
-                        Audit.record(claimLine("LATE_ENTRY", sheet, user, person, in, null));
-                    }
-                    Rollup.record(c, sheet, user, before);
+            long id = insert(c, user, sheet, personId, in);
+            ctx.status(201).json(find(c, sheet, id));
+        }
+    }
+
+    /**
+     * Adds a valid claim for a person on the connection, by every rule of the claim form, writes
+     * CLAIM_ADDED and answers the new claim's id; a refusal throws before anything is written.
+     */
+    static long insert(Connection c, String user, String sheet, long personId, Valid in) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, in.amount());
+            ps.setDate(4, Date.valueOf(in.date()));
+            ps.setString(5, in.note());
+            ps.setString(6, in.corrects());
+            ps.setString(8, in.ref());
+            ps.setString(9, refKey(in.ref()));
+            ps.setString(10, tagsText(in.tags()));
+            long id;
+            LocalDate dueBy;
+            synchronized (Audit.class) {
+                String person = personName(c, sheet, personId);
+                dueBy = SettingController.dueBy(c, sheet, personId, in.date());
+                PeriodController.refuseIfClosed(c, sheet, dueBy);
+                PersonController.refuseIfRetired(c, sheet, personId, in.date());
+                refuseUnlessCorrectable(c, sheet, personId, in);
+                refuseIfRefUsed(c, sheet, in.ref(), null);
+                ps.setDate(7, Date.valueOf(dueBy));
+                ps.setInt(11, SettingController.termsOf(c, sheet, personId, in.date()));
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    id = keys.getLong(1);
                 }
-                ctx.status(201).json(find(c, sheet, id));
+                log(c, sheet, user, id);
+                keepTags(c, sheet, in.tags());
+                boolean late = PeriodController.markLateEntry(c, sheet, id);
+                Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null) + refField(in) + tagsField(in));
+                if (late) {
+                    Audit.record(claimLine("LATE_ENTRY", sheet, user, person, in, null));
+                }
+                Rollup.record(c, sheet, user, before);
             }
+            return id;
         }
     }
 
