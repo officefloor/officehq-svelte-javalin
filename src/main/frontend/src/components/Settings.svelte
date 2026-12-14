@@ -56,6 +56,9 @@
      *  grade in force on its date has one in force on that date uses it instead of the sheet's
      *  (dated, proof-threshold-A..C). */
     gradeProofThreshold: Record<string, string>;
+    /** Each grade's clerk limit in force on the sheet's today ('' when none): a claim whose person's
+     *  grade (on the sheet's today) has one uses it instead of the sheet's (dated, clerk-limit-A..C). */
+    gradeClerkLimit: Record<string, string>;
     /** The note threshold in force on the sheet's today ('' when blank: none): a claim whose due is
      *  above the one in force on its date cannot be opened with an empty note. */
     noteThreshold: string;
@@ -131,7 +134,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -191,6 +194,9 @@
   let gradeGraceTyped = $state<Record<string, boolean>>({});
   let gradeThreshold = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeThresholdTyped = $state<Record<string, boolean>>({});
+  /** Each grade's clerk limit as typed, and which were touched since the last load or save. */
+  let gradeLimit = $state<Record<string, string>>({ A: '', B: '', C: '' });
+  let gradeLimitTyped = $state<Record<string, boolean>>({});
   /** Each permission entry as typed, and which were touched since the last load or save. */
   let permissions = $state<Record<string, string>>({});
   let permissionsTyped = $state<Record<string, boolean>>({});
@@ -203,6 +209,7 @@
    *  with no starting value and nothing recorded on or before today). */
   const current = $derived({
     clerkLimit: settingOn(settings, 'clerk-limit', session.today, ''),
+    gradeLimit: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `clerk-limit-${g}`, session.today, '')])) as Record<string, string>,
     floor: settingOn(settings, 'floor', session.today, '1.00'),
     terms: settingOn(settings, 'terms', session.today, '14'),
     latePct: settingOn(settings, 'late-pct', session.today, '0.00'),
@@ -273,6 +280,8 @@
         gradeGraceTyped = {};
         gradeThreshold = { ...(loaded.gradeProofThreshold ?? { A: '', B: '', C: '' }) };
         gradeThresholdTyped = {};
+        gradeLimit = { ...(loaded.gradeClerkLimit ?? { A: '', B: '', C: '' }) };
+        gradeLimitTyped = {};
         permissions = { ...loaded.permissions };
         permissionsTyped = {};
         fromDates = {};
@@ -353,6 +362,16 @@
         return;
       }
       thresholdValues[grade] = value;
+    }
+    const limitValues: Record<string, string> = {};
+    for (const grade of GRADES) {
+      if (!gradeLimitTyped[grade]) continue;
+      const value = (gradeLimit[grade] ?? '').trim();
+      if (value !== '' && !/^\d+(\.\d{1,2})?$/.test(value)) {
+        settingsError = `A clerk limit for grade ${grade} is an amount of 0.00 or more with up to two decimals, or blank for the sheet's.`;
+        return;
+      }
+      limitValues[grade] = value;
     }
     const permissionValues: Record<string, string> = {};
     for (const { action } of PERMISSIONS) {
@@ -460,6 +479,7 @@
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
     for (const grade of GRADES) typed[`grace-${grade}`] = !!gradeGraceTyped[grade];
     for (const grade of GRADES) typed[`proof-threshold-${grade}`] = !!gradeThresholdTyped[grade];
+    for (const grade of GRADES) typed[`clerk-limit-${grade}`] = !!gradeLimitTyped[grade];
     const from: Record<string, string> = {};
     for (const [key, isTyped] of Object.entries(typed)) {
       if (!isTyped) continue;
@@ -494,6 +514,7 @@
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
         gradeProofThreshold: thresholdValues,
+        gradeClerkLimit: limitValues,
         noteThreshold: noteThresholdTyped ? noteThresholdValue : null,
         reviewThreshold: reviewThresholdTyped ? reviewThresholdValue : null,
         rounding: roundingTyped ? roundingValue : null,
@@ -517,6 +538,8 @@
       gradeGraceTyped = {};
       gradeThreshold = { ...(settings.gradeProofThreshold ?? { A: '', B: '', C: '' }) };
       gradeThresholdTyped = {};
+      gradeLimit = { ...(settings.gradeClerkLimit ?? { A: '', B: '', C: '' }) };
+      gradeLimitTyped = {};
       permissions = { ...settings.permissions };
       permissionsTyped = {};
       policyDate = settings.policyDate;
@@ -589,6 +612,33 @@
         }}
       />
     </label>
+    {#each GRADES as grade (grade)}
+      <label>
+        Clerk limit for grade {grade}
+        <input
+          data-testid="setting-clerk-limit-{grade}"
+          placeholder="blank: the sheet's"
+          bind:value={gradeLimit[grade]}
+          onfocus={() => (gradeLimitTyped[grade] = true)}
+          oninput={() => {
+            settingsError = '';
+            gradeLimitTyped[grade] = true;
+          }}
+        />
+      </label>
+      <label>
+        from
+        <input
+          data-testid="setting-clerk-limit-{grade}-from"
+          placeholder="blank: the sheet's today"
+          bind:value={fromDates[`clerk-limit-${grade}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeLimitTyped[grade] = true;
+          }}
+        />
+      </label>
+    {/each}
     <label>
       Floor
       <input
@@ -1045,6 +1095,10 @@
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{figure(current.clerkLimit)}</strong></p>
+  {#each GRADES as grade (grade)}
+    <p>Clerk limit for grade {grade} now <strong data-testid="setting-clerk-limit-{grade}-current">{figure(current.gradeLimit[grade])}</strong>
+      {current.gradeLimit[grade] ? '' : "(the sheet's)"}</p>
+  {/each}
   <p>Floor now <strong data-testid="setting-floor-current">{figure(current.floor)}</strong></p>
   <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> business days</p>
   {#each GRADES as grade (grade)}

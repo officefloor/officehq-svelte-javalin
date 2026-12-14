@@ -1411,12 +1411,14 @@ public final class ClaimController {
                     throw new HttpResponseException(422, "A claim with a due above the note threshold needs a note to be opened");
                 }
             }
-            // a clerk settling a claim whose due is above the clerk limit (n/a is within any) sends it
-            // to PENDING, for a steward to approve
+            // a clerk settling a claim whose due is above the clerk limit (its person's grade's on the
+            // sheet's today when set, else the sheet's; n/a is within any) sends it to PENDING, for a
+            // steward to approve
             String to = action.to;
             String event = action.event;
             if (action == Action.SETTLE && !steward) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingsController.clerkLimitFor(c, sheet,
+                        PersonGrades.on(grades, SheetController.today(c, sheet)));
                 BigDecimal due = due(c, sheet, grades, current);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     to = "PENDING";
@@ -1654,10 +1656,7 @@ public final class ClaimController {
             if (toId == current.personId() && !samePerson) {
                 throw new BadRequestResponse("The claim is already this person's");
             }
-            // a correction names a settled claim of its own person: it cannot move away from it
-            if (current.correction()) {
-                throw new BadRequestResponse("A correction cannot be moved to another person");
-            }
+            // a correction moves like any other draft or open claim, keeping the number it corrects
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
             PersonController.refuseIfRetired(c, sheet, toId, LocalDate.parse(current.date()));
             try (PreparedStatement ps = c.prepareStatement(
