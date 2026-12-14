@@ -1,9 +1,14 @@
-// Who is signed in and which sheet is active. Shared reactive state for the whole screen.
+// Who is signed in, which sheet is active and that sheet's today. Shared reactive state for the
+// whole screen. Every date the screen uses (defaults, date-dependent decisions) is the sheet's
+// today, never the real clock.
 import { getJson, postJson, setUser } from './api/http';
 
-export const session = $state<{ user: string | null; sheet: string | null }>({
+type Sheet = { id: string; today: string };
+
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
   user: null,
   sheet: null,
+  today: null,
 });
 
 export async function signIn(name: string): Promise<void> {
@@ -11,9 +16,17 @@ export async function signIn(name: string): Promise<void> {
   setUser(res.name);
   session.user = res.name;
   session.sheet = null;
+  session.today = null;
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await getJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`);
+  const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
   session.sheet = res.id;
+  session.today = res.today;
+}
+
+export async function setToday(today: string): Promise<void> {
+  if (session.sheet === null) throw new Error('no sheet loaded');
+  const res = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { today });
+  if (res.id === session.sheet) session.today = res.today;
 }

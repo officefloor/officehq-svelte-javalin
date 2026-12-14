@@ -3,35 +3,104 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Map;
 
 /** Loading a sheet by id: an id never used before starts an empty sheet. */
 public final class SheetController {
 
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
     private SheetController() {
     }
 
-    /** GET /api/sheets/{id} -> {id} (the sheet is created on first load). */
+    record TodayChange(String today) {
+    }
+
+    /** GET /api/sheets/{id} -> {id, today} (the sheet is created on first load). */
     public static void load(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
-        String id = ctx.pathParam("id").trim();
-        if (id.isEmpty()) {
-            throw new BadRequestResponse("sheet id is required");
-        }
+        String id = sheetId(ctx);
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO sheet (id, created_by) "
-                                + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+                        "INSERT INTO sheet (id, created_by, today) "
+                                + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
             ps.setString(1, id);
             ps.setString(2, user);
-            ps.setString(3, id);
+            // The only read of the real clock: a new sheet's today starts as the real date.
+            ps.setDate(3, Date.valueOf(LocalDate.now()));
+            ps.setString(4, id);
             ps.executeUpdate();
         } catch (SQLIntegrityConstraintViolationException raced) {
             // Another user created the same sheet at the same moment: it exists, which is all we need.
         }
-        ctx.json(Map.of("id", id));
+        ctx.json(Map.of("id", id, "today", today(id).toString()));
+    }
+
+    /** POST /api/sheets/{id}/today {today: yyyy-mm-dd} -> {id, today}. */
+    public static void setToday(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String id = sheetId(ctx);
+        TodayChange body = ctx.bodyAsClass(TodayChange.class);
+        LocalDate date = parseDate(body == null ? null : body.today());
+        if (date == null) {
+            throw new BadRequestResponse("today must be a date yyyy-mm-dd");
+        }
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setString(2, id);
+            if (ps.executeUpdate() == 0) {
+                throw new BadRequestResponse("no such sheet");
+            }
+        }
+        ctx.json(Map.of("id", id, "today", date.toString()));
+    }
+
+    /**
+     * The sheet's today. Every date-dependent decision and default date in the app uses this, never
+     * the real clock.
+     */
+    public static LocalDate today(String sheetId) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("no such sheet");
+                }
+                Date d = rs.getDate(1);
+                return d == null ? LocalDate.now() : d.toLocalDate();
+            }
+        }
+    }
+
+    /** A strict yyyy-mm-dd date, or null when the text is not one. */
+    static LocalDate parseDate(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim(), ISO_DATE);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        return id;
     }
 }
