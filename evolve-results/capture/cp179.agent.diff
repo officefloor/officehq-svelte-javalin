@@ -1,0 +1,262 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0ffb7bf2..12b82f49 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -660,6 +660,37 @@
+     }
+   }
+ 
++  /** The sheet's flags by person id: a flag is in force while the sheet's today is on or before its until date. */
++  let flags = $state<Record<number, { reason: string; until: string }>>({});
++  let flagging = $state<number | null>(null);
++  /** The flag form's reason and until date, per person id. */
++  let flagReasons = $state<Record<number, string>>({});
++  let flagUntils = $state<Record<number, string>>({});
++
++  /** The reason of the person's flag while it is in force on the sheet's today, else ''. */
++  function flagShown(personId: number): string {
++    const f = flags[personId];
++    return f && session.today != null && session.today <= f.until ? f.reason : '';
++  }
++
++  /** Flag the person with a reason until a date (a steward only). */
++  async function flagPerson(person: Person): Promise<void> {
++    if (flagging === person.id) return;
++    delete rowErrors[person.id];
++    delete patronErrors[person.id];
++    flagging = person.id;
++    try {
++      flags = await postJson<typeof flags>(`${base}/${person.id}/flag`, {
++        reason: flagReasons[person.id] ?? '',
++        until: flagUntils[person.id] ?? '',
++      });
++    } catch (e) {
++      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be flagged.';
++    } finally {
++      flagging = null;
++    }
++  }
++
+   let holding = $state<number | null>(null);
+ 
+   /** The hold form's dates, per person id (blank from: the sheet's today; blank to: open ended). */
+@@ -1222,6 +1253,7 @@
+     loadError = '';
+     peopleLoaded = false;
+     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
++    const flagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/flags`;
+     void session.user;
+     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
+     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
+@@ -1233,9 +1265,10 @@
+     }).catch(() => (plans = []));
+     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
+       getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl),
+-      getJson<Record<number, string[]>>(linesUrl)])
+-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines]) => {
++      getJson<Record<number, string[]>>(linesUrl), getJson<typeof flags>(flagsUrl)])
++      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines, loadedFlags]) => {
+         if (url !== base) return;
++        flags = loadedFlags;
+         comments = loadedComments;
+         claimLines = loadedLines;
+         settleBatches = batches;
+@@ -1767,6 +1800,16 @@
+           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
+           <PersonPlans {sheet} personId={person.id} plans={plans.filter((p) => p.personId === person.id)}
+             onadd={(plan) => (plans = [...plans, plan])} />
++          <span>Flag <strong data-testid="person-flag-shown">{flagShown(person.id)}</strong></span>
++          <label>
++            Flag reason
++            <input data-testid="person-flag-reason" bind:value={flagReasons[person.id]} oninput={() => delete rowErrors[person.id]} />
++          </label>
++          <label>
++            until
++            <input data-testid="person-flag-until" placeholder="YYYY-MM-DD" bind:value={flagUntils[person.id]} oninput={() => delete rowErrors[person.id]} />
++          </label>
++          <button type="button" data-testid="person-flag" disabled={flagging === person.id} onclick={() => flagPerson(person)}>Flag</button>
+           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
+           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
+           {#if shows('patrons')}<span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>{/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8ba63170..22372a45 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -111,6 +111,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
+             config.routes.get("/api/sheets/{id}/watches", PersonWatches::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
++            config.routes.get("/api/sheets/{id}/flags", PersonFlags::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/flag", PersonFlags::flag);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 18d756bc..be2f4868 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1242,6 +1242,10 @@ public final class ClaimController {
+                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
+             }
+             // a period may cap how many OPEN or PENDING claims each person has in it
++            // while a person's flag is in force only a steward may open a claim of theirs
++            if (action == Action.OPEN) {
++                PersonFlags.refuseIfFlagged(c, sheet, user, current.personId());
++            }
+             if (action == Action.OPEN || action == Action.REVIEW) {
+                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonFlags.java b/src/main/java/net/officefloor/hq/app/PersonFlags.java
+new file mode 100644
+index 00000000..0b686681
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PersonFlags.java
+@@ -0,0 +1,139 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * A steward's flag on a person: a reason and an until date. While the sheet's today is on or
++ * before the until date the flag is in force: only a steward may open a claim of the person.
++ * After the date the flag has no effect.
++ */
++public final class PersonFlags {
++
++    private PersonFlags() {
++    }
++
++    /** The flag form: the reason and the until date (YYYY-MM-DD). */
++    public record FlagForm(String reason, String until) {
++    }
++
++    /** A person's flag. */
++    public record Flag(String reason, String until) {
++    }
++
++    /** The flags of the sheet's people, by person id (the screen shows those in force on its today). */
++    public static void list(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.ensure(c, sheet, user);
++            ctx.json(flagsOf(c, sheet));
++        }
++    }
++
++    /**
++     * Flag the person: refused (403) for anyone but a steward, (400) for a blank reason or an until
++     * date not YYYY-MM-DD. A new flag replaces the person's earlier one. Answers with the sheet's flags.
++     */
++    public static void flag(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        FlagForm form = ctx.bodyAsClass(FlagForm.class);
++        String reason = form == null || form.reason() == null ? "" : form.reason().trim();
++        String untilText = form == null || form.until() == null ? "" : form.until().trim();
++        Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            String name = nameOf(c, sheet, id);
++            if (name == null) {
++                throw new NotFoundResponse("No such person on this sheet");
++            }
++            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                throw new ForbiddenResponse("Only a steward can flag a person");
++            }
++            if (reason.isEmpty()) {
++                throw new BadRequestResponse("A flag needs a reason");
++            }
++            LocalDate until;
++            try {
++                until = LocalDate.parse(untilText);
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("A flag's until date is YYYY-MM-DD");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setString(1, reason);
++                ps.setDate(2, Date.valueOf(until));
++                ps.setLong(3, id);
++                ps.setString(4, sheet);
++                ps.executeUpdate();
++            }
++            Audit.change("PERSON_FLAGGED", sheet, user, "name=" + name, "reason=" + reason, "until=" + until);
++            ctx.json(flagsOf(c, sheet));
++        });
++    }
++
++    /** Refuse (403) opening a claim of a person whose flag is in force, unless the user is a steward. */
++    static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT flag_until FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next() || rs.getDate(1) == null) {
++                    return;
++                }
++                LocalDate until = rs.getDate(1).toLocalDate();
++                if (SheetController.today(c, sheet).isAfter(until)) {
++                    return;
++                }
++            }
++        }
++        if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++            throw new ForbiddenResponse("Only a steward can open a claim of a flagged person");
++        }
++    }
++
++    private static Map<Long, Flag> flagsOf(Connection c, String sheet) throws SQLException {
++        Map<Long, Flag> out = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, flag_reason, flag_until FROM person WHERE sheet_id = ? AND flag_until IS NOT NULL ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getLong(1), new Flag(rs.getString(2), rs.getDate(3).toLocalDate().toString()));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static String nameOf(Connection c, String sheet, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V99__person_flag.sql b/src/main/resources/db/migration/V99__person_flag.sql
+new file mode 100644
+index 00000000..535e9321
+--- /dev/null
++++ b/src/main/resources/db/migration/V99__person_flag.sql
+@@ -0,0 +1,3 @@
++-- A steward's flag on a person: its reason and the last day it is in force (null: not flagged).
++ALTER TABLE person ADD COLUMN flag_reason VARCHAR(500);
++ALTER TABLE person ADD COLUMN flag_until DATE;
