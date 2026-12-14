@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index a054817e..aced1297 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -15,7 +15,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   openedBy: string | null;
+   /** Whether the claim is bound to the figure it had at its person's last statement. */
+   stated: boolean;
+-  /** That bound figure; null when not stated, or stated with no figure (stays live). */
++  /** That bound figure as it was shown, late charge and floor included; null when not stated, or stated with no figure (stays live). */
+   statedDue: string | null;
+   /** Whether that statement bound it to n/a (the rate that would apply had ended): its due stays
+    *  n/a while stated, even once a later rate is set. */
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index ccde12af..cae109ab 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -152,7 +152,8 @@ export function lateCents(c: Claim, figureCents: number): number {
+ 
+ /**
+  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
+- * figure its person's last statement bound it to (n/a when it bound n/a), otherwise live at the rate in force on the
++ * figure as shown that its person's last statement bound it to (its late charge in it, no longer
++ * following the sheet's today; n/a when it bound n/a), otherwise live at the rate in force on the
+  * claim's date of the person's grade in force on that date (a claim settled with no rate stays n/a);
+  * an overdue claim's late charge on that figure goes on top, and the result is raised to the floor in
+  * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
+@@ -161,9 +162,10 @@ export function lateCents(c: Claim, figureCents: number): number {
+ export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverride | null = null): number | null {
+   // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+   if (c.settledDue !== null) return cents(c.settledDue);
++  // a claim a statement bound shows the figure bound, its late charge (and the floor) included
++  if (c.statedDue !== null) return cents(c.statedDue);
+   let figure: number | null;
+-  if (c.statedDue !== null) figure = cents(c.statedDue);
+-  else if (c.stated && c.statedNa) figure = null; // bound to n/a
++  if (c.stated && c.statedNa) figure = null; // bound to n/a
+   else {
+     const grade = gradeOn(grades, c.date);
+     figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override, c.added);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 931d3e62..593a0a16 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -806,9 +806,8 @@ public final class ClaimController {
+                 if (claim.note() == null || claim.note().isBlank()) {
+                     BigDecimal threshold = SettingController.dated(c, sheet).noteThreshold(claim.date());
+                     if (threshold != null) {
+-                        BigDecimal due = SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(),
+-                                claim.date(), dueBy, statedDue != null ? statedDue
+-                                        : boundNa(status, stated, statedNa) ? null
++                        BigDecimal due = statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(),
++                                claim.date(), dueBy, boundNa(status, stated, statedNa) ? null
+                                         : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
+                         if (due != null && due.compareTo(threshold) > 0) {
+                             throw new ConflictResponse("a claim whose due is above the note threshold needs a note to be opened");
+@@ -821,9 +820,8 @@ public final class ClaimController {
+                 // REVIEW instead (a due of n/a is above no threshold).
+                 BigDecimal review = SettingController.dated(c, sheet).reviewThreshold(claim.date());
+                 if (review != null) {
+-                    BigDecimal due = SettingController.late(c, sheet).withCharge("OPEN", waived, personId, claim.amount(),
+-                            claim.date(), dueBy, statedDue != null ? statedDue
+-                                    : boundNa(status, stated, statedNa) ? null
++                    BigDecimal due = statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge("OPEN", waived, personId, claim.amount(),
++                            claim.date(), dueBy, boundNa(status, stated, statedNa) ? null
+                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
+                     if (due != null && due.compareTo(review) > 0) {
+                         t = TO_REVIEW;
+@@ -834,14 +832,13 @@ public final class ClaimController {
+             // The number the audit line carries: a new one on opening, the one it had otherwise.
+             String auditNumber = number;
+             String newNumber = number; // a voided claim keeps its number (never reused)
+-            // Settling fixes the due the claim has now: its statement's bound figure, otherwise the person's grade's rate in force on
++            // Settling fixes the due the claim has now: its statement's bound figure (late charge included), otherwise the person's grade's rate in force on
+             // the claim's date. The late charge the claim has gained by now is frozen in with it.
+             // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
+             BigDecimal settledDue = voidSettled ? frozen
+                     : !"SETTLED".equals(t.to()) ? null
+-                    : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(), claim.date(), dueBy,
+-                            statedDue != null ? statedDue
+-                                    : boundNa(status, stated, statedNa) ? null
++                    : statedDue != null ? statedDue : SettingController.late(c, sheet).withCharge(status, waived, personId, claim.amount(), claim.date(), dueBy,
++                            boundNa(status, stated, statedNa) ? null
+                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
+             // A claim whose due is above the proof threshold in force on its date needs a proof to be
+             // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
+@@ -2254,8 +2251,9 @@ public final class ClaimController {
+         }
+         SettingController.Late late = SettingController.late(c, sheet);
+         BigDecimal due = settledDue != null ? settledDue
+-                : late.withCharge(status, waived, personId, amount, date, dueBy, statedDue != null ? statedDue
+-                        : statedNa ? null
++                : statedDue != null ? statedDue // bound as shown, late charge included
++                : late.withCharge(status, waived, personId, amount, date, dueBy,
++                        statedNa ? null
+                         : currentDue(c, sheet, personId, claimId, amount, date, roundDate));
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 217edd68..8c389705 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -572,7 +572,8 @@ public final class PeriodController {
+                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
+                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getLong("claim_id"), rs.getBigDecimal(2),
+                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
+-                    if (!frozen) {
++                    // a figure a statement bound has its late charge in it already
++                    if (!frozen && stated == null) {
+                         figure = late.withCharge(rs.getString(6), rs.getBoolean("waived"), rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                     }
+                     if (figure != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 7d6e4527..2cdc60c3 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -383,8 +383,8 @@ public final class RateController {
+ 
+     /**
+      * An ancestor's rates: as they stand, or, while the request is shown as of a date before the
+-     * ancestor's today, as the ancestor's latest copy on or before that date holds them (as they
+-     * stand without one: the ancestor has kept no earlier state).
++     * ancestor's today, as the ancestor's latest copy on or before that date holds them (none without
++     * one: nothing had been done on the ancestor yet then, as {@link SheetHistory#view} has it).
+      */
+     private static List<Row> ancestorRows(Connection c, String ancestor) throws SQLException {
+         LocalDate asOf = AsOfView.asOf();
+@@ -409,7 +409,8 @@ public final class RateController {
+             ps.setString(1, ancestor);
+             ps.setDate(2, Date.valueOf(asOf));
+             try (ResultSet rs = ps.executeQuery()) {
+-                return rs.next() ? allRows(c, rs.getString(1), ancestor) : allRows(c, "PUBLIC", ancestor);
++                // without one nothing had been done on the ancestor yet then (see SheetHistory#view)
++                return rs.next() ? allRows(c, rs.getString(1), ancestor) : List.of();
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8be48e75..ba05192c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -134,7 +134,8 @@ public final class Rollup {
+                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
+                             : due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
+                                     SettingController.rounding(late.dated(), policy, rs.getDate(7).toLocalDate()), rs.getLong(12));
+-                    if (!frozen) {
++                    // a figure a statement bound has its late charge in it already
++                    if (!frozen && stated == null) {
+                         figure = late.withCharge(rs.getString(6), rs.getBoolean(13), personId, amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                     }
+                     if (figure != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 078a6b16..c251eb6d 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -21,7 +21,9 @@ import java.util.Map;
+ /**
+  * A person's statement: records their due-total at that moment and binds each of their claims that
+  * counts (see {@link Rollup#COUNTS}: an OPEN claim dated within one of the person's holds counts only
+- * while a statement already binds it) to the figure it has then; their other claims are unbound (live again).
++ * while a statement already binds it) to the figure it shows then, late charge (and floor) included, so
++ * while bound its late charge no longer follows the sheet's today; a claim already bound keeps its
++ * bound figure. Their other claims are unbound (live again).
+  */
+ public final class StatementController {
+ 
+@@ -190,19 +192,22 @@ public final class StatementController {
+                         BigDecimal settled = rs.getBigDecimal(5);
+                         BigDecimal stated = rs.getBigDecimal(6);
+                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
++                        // the figure as shown: a frozen or bound figure as it is, otherwise the
++                        // live figure with its late charge (and the floor) on top
+                         figure = settled != null ? settled
+                                 : stated != null ? stated
+                                 : boundNa ? null
+-                                : ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
+-                                        rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
++                                : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2),
++                                        rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(),
++                                        ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
++                                                rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate()));
+                         // with no figure because the rate that would apply has
+                         // ended, the statement binds n/a
+                         na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
+                                 personId, rs.getLong(1), rs.getDate(3).toLocalDate()));
+                         if (figure != null) {
+-                            // the statement binds the figure; the late charge stays live
+-                            sum = sum.add(settled != null ? figure
+-                                    : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
++                            // the statement binds the figure as shown, late charge included
++                            sum = sum.add(figure);
+                             // a figure fixed, or worked out under a grade other than
+                             // the one in force today, or under a rate in force on a
+                             // date up to today, keeps the due-total a figure
+diff --git a/src/main/resources/db/migration/V86__claim_stated_due_as_shown.sql b/src/main/resources/db/migration/V86__claim_stated_due_as_shown.sql
+new file mode 100644
+index 00000000..628ccb2e
+--- /dev/null
++++ b/src/main/resources/db/migration/V86__claim_stated_due_as_shown.sql
+@@ -0,0 +1,4 @@
++-- A statement now binds a claim's due as shown: stated_due holds the figure with its late charge
++-- (and the floor) included, so while bound the claim's late charge no longer follows the sheet's
++-- today. The next statement keeps a bound figure as it is; cancelling the statement unbinds it.
++COMMENT ON COLUMN claim.stated_due IS 'the due as shown when the last statement bound it, late charge and floor included';
