@@ -2,7 +2,7 @@
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
-  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, periodOf } from '../periods.svelte';
@@ -452,7 +452,7 @@
   /** The people as listed on this screen: in list order, or sorted by the screen's sort key. */
   const shownPeople = $derived(peopleView.sortBy === 'added' ? listedPeople : [...listedPeople].sort(comparePeople));
 
-  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (countsClaimed(c) ? cents(c.amount) : 0), 0));
   const personDue = personDueCents;
   const overdueTotals = $derived(sheetOverdue());
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */

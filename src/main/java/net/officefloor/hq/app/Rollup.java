@@ -29,7 +29,7 @@ public final class Rollup {
     }
 
     /**
-     * A person's figures: claimed with two decimals, due-total with two decimals or n/a, and
+     * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
      * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals.
      */
     record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
@@ -114,7 +114,7 @@ public final class Rollup {
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na FROM claim "
+                        + ", due_by, stated, stated_na, corrects FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -124,7 +124,10 @@ public final class Rollup {
                     BigDecimal settled = rs.getBigDecimal(4);
                     // a PENDING claim is not bound by a statement: it carries its live figure
                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
-                    claimed.merge(personId, amount, BigDecimal::add);
+                    // claimed leaves out corrections (claims that correct another); due still takes them
+                    if (rs.getString(11) == null) {
+                        claimed.merge(personId, amount, BigDecimal::add);
+                    }
                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
                     boolean frozen = settled != null;
                     BigDecimal figure = frozen ? settled

@@ -231,8 +231,14 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
+/** Whether a claim adds to claimed: it counts and is not a correction of another claim. */
+export function countsClaimed(c: Claim): boolean {
+  return counts(c) && (c.corrects ?? '') === '';
+}
+
+/** A person's claimed: the amounts of their claims that count, leaving out corrections. */
 export function claimedCents(personId: number): number {
-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+  return claimsOf(personId).reduce((sum, c) => sum + (countsClaimed(c) ? cents(c.amount) : 0), 0);
 }
 
 export async function loadClaims(sheet: string): Promise<void> {
