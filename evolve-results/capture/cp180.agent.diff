@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 3430b2a1..470d95f1 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -17,8 +17,9 @@
+     statedDue: string | null;
+     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
+     corrects: string | null;
+-    /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms of its person's grade
+-     *  in force on its date (else the sheet's terms); later changes to the terms or its date leave it. */
++    /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms in force on the day it
++     *  was created (the sheet's today then): the person's own, else their grade's that day, else the
++     *  sheet's; later changes to the terms or its date leave it. */
+     dueBy: string;
+     /** The claim's status log, oldest first: `<STATUS> by <user> on <date> due=<due>`. */
+     log: string[];
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index be2f4868..4886a7eb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -735,13 +735,13 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The terms a new claim of the person dated on a date is due by: the person's own terms in force on the date, else
+-     * the terms of their grade in force on the date, else the sheet's terms in force on it.
++     * The terms a claim of the person created on a day (the sheet's today then) is due by: the person's own terms in
++     * force on that day, else the terms of their grade in force on it, else the sheet's terms in force on it.
+      */
+-    private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate date)
++    private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate createdOn)
+             throws SQLException {
+-        Integer own = PersonController.termsOf(c, sheet, personId, date);
+-        return own != null ? own : SettingsController.termsFor(c, sheet, grade, date);
++        Integer own = PersonController.termsOf(c, sheet, personId, createdOn);
++        return own != null ? own : SettingsController.termsFor(c, sheet, grade, createdOn);
+     }
+ 
+     /**
+@@ -753,10 +753,14 @@ public final class ClaimController {
+         return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, date));
+     }
+ 
+-    /** The terms a new claim of the person dated on a date is fixed with; kept on the claim. */
++    /**
++     * The terms a new claim of the person is fixed with, kept on the claim: those in force on the day it is
++     * created (the sheet's today), whatever the claim's date; the grade is the one the person has that day.
++     */
+     static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+-        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
+-        return termsFor(c, sheet, personId, grade, date);
++        LocalDate today = SheetController.today(c, sheet);
++        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), today);
++        return termsFor(c, sheet, personId, grade, today);
+     }
+ 
+     /** Add a validated DRAFT claim for the person, with its audit records. */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 57259a63..75bc3b16 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -284,7 +284,7 @@ public final class PersonController {
+             PeriodController.refuseIfClosed(c, sheet, found != null
+                     ? ClaimController.dueByFor(c, sheet, found, claim.date())
+                     : Holidays.businessDaysAfter(c, sheet, claim.date(),
+-                            SettingsController.termsFor(c, sheet, "A", claim.date())));
++                            SettingsController.termsFor(c, sheet, "A", SheetController.today(c, sheet))));
+             // quick-add names no claim to correct, so a negative amount is refused
+             ClaimController.refuseBadCorrection(c, sheet, null, claim);
+             Long id = found;
