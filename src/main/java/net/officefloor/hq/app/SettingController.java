@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
  * terms: the number of business days after a claim's date it is due by, a whole number 0 or more; it starts
  * at 14 and cannot be blank. terms-A, terms-B, terms-C: the terms of a grade, a whole number 0 or more,
  * or blank for the sheet's terms. A claim's due-by is fixed when it is created: the terms-th business
- * day (not a Saturday, Sunday or holiday on the sheet) after its date, by the terms of its person's
- * grade in force on its date; later changes to the terms or the claim's date do
+ * day (not a Saturday, Sunday or holiday on the sheet) after its date, by the terms in force on the
+ * day it was created (the sheet's today then): the person's own, else their grade's, else the sheet's; later changes to the terms or the claim's date do
  * not move it. An OPEN claim whose due-by (plus its grade's grace, see grace-A/B/C) is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
@@ -56,8 +56,8 @@ import java.util.regex.Pattern;
  * a save records its value from a from-date (blank: the sheet's today), keeping the values already
  * recorded (one with the same from-date is replaced). The value in force on a date is the one with the
  * latest from-date on or before it; before every from-date the key has its starting value (floor 1.00,
- * late-pct 0.00, terms 14; the others none). A claim's floor and the terms that fix its
- * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
+ * late-pct 0.00, terms 14; the others none). A claim's floor is the one in force on the claim's date; the
+ * terms that fix its due-by those in force on the day it was created (the sheet's today then); the clerk limit and the cap those in force on the
  * sheet's today. policy-date and period-numbering-from are not dated.
  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
  * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
@@ -559,25 +559,31 @@ public final class SettingController {
     /**
      * The due-by a claim created now takes: the terms-th business day after its date, counting from
      * the day after its date and skipping every Saturday, Sunday and holiday on the sheet now
-     * (HolidayController.businessDaysAfter). Its terms are the first of the person's own terms, the
-     * terms of its person's grade in force on that date (terms-<grade>), or the sheet's terms in force
-     * on that date. Terms 0 leave the claim's date itself.
+     * (HolidayController.businessDaysAfter). Its terms are those in force on the day it is created (the
+     * sheet's today), not on its date: the first of the person's own terms on that day, the terms of
+     * the grade the person has on that day (terms-<grade>) in force on it, or the sheet's terms in
+     * force on it. Terms 0 leave the claim's date itself.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         return HolidayController.businessDaysAfter(date, termsOf(c, sheet, personId, date),
                 HolidayController.holidays(c, sheet));
     }
 
-    /** The terms a claim of the person dated on the date is fixed with. */
+    /**
+     * The terms a claim of the person created now (dated on the date) is fixed with: those in force on
+     * the sheet's today, whatever the claim's date.
+     */
     static int termsOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer personTerms = PersonController.termsOn(c, personId, date);
+        LocalDate today = today(c, sheet);
+        LocalDate on = today == null ? LocalDate.now() : today;
+        Integer personTerms = PersonController.termsOn(c, personId, on);
         if (personTerms != null) {
             return personTerms;
         }
-        String grade = PersonController.gradeOn(c, personId, date);
+        String grade = PersonController.gradeOn(c, personId, on);
         Dated d = dated(c, sheet);
-        String own = grade == null ? null : d.on(TERMS + "-" + grade, date);
-        return own != null ? Integer.parseInt(own) : d.terms(date);
+        String own = grade == null ? null : d.on(TERMS + "-" + grade, on);
+        return own != null ? Integer.parseInt(own) : d.terms(on);
     }
 
     /** The sheet's grace days; null when off. */

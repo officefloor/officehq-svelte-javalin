@@ -23,7 +23,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
   corrects: string | null;
   /** The date it is due by (yyyy-mm-dd): fixed when the claim was created, from its date and the terms
-   *  of its person's grade in force on that date; later changes to the terms or its date leave it. */
+   *  in force on the day it was created (the sheet's today then); later changes to the terms or its date leave it. */
   dueBy: string;
   /** Its status log, oldest first: one line per status it has had, with who made the change, the
    *  sheet's today then and its due as computed then (null: n/a). */

@@ -23,7 +23,7 @@ import java.util.Set;
  * A person may have their own terms (a whole number of days, 0 or more, or none): a claim's due-by
  * is fixed from them, ahead of their grade's and the sheet's terms (see SettingController.dueBy).
  * Their terms are dated (person_terms, person.terms being those from the beginning of time): a
- * claim takes the terms in force on its date, and the row shows those in force on the sheet's today.
+ * claim takes the terms in force on the day it is created (the sheet's today), and the row shows those in force on the sheet's today.
  * A person may have aliases (stored trimmed): an alias shares the names' uniqueness, so no alias
  * equals, as names are compared, any name or alias on the sheet. Nor may a name or alias be given
  * that another sheet of the sheet's tree (its ancestors and its descendants, see {@link #tree})
