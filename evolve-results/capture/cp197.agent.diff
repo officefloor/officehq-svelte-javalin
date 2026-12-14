@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 00000000..de97f8ad
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,34 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let loading = $state(false);
++
++  async function show(): Promise<void> {
++    if (loading) return;
++    error = '';
++    lines = [];
++    loading = true;
++    try {
++      lines = await getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
++    } catch {
++      error = 'Could not read the activity.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<section data-testid="activity">
++  <h3>Activity</h3>
++  <button type="button" data-testid="activity-show" disabled={loading} onclick={show}>Show</button>
++  {#if error}<p data-testid="activity-error" role="alert">{error}</p>{/if}
++  <ol data-testid="activity-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index d7face0b..19bea9ab 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -19,6 +19,7 @@
+   import Counters from '../components/Counters.svelte';
+   import StewardDashboard from '../components/StewardDashboard.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import UserLocale from '../components/UserLocale.svelte';
+ 
+@@ -238,6 +239,7 @@
+         <ClassicSummary />
+         <TreeSearch sheet={session.sheet} />
+         <AuditViewer sheet={session.sheet} />
++        <Activity sheet={session.sheet} />
+       {/key}
+     </section>
+   {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aa8ae200..d15bddea 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -132,6 +132,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
+             config.routes.post("/api/sheets/{id}/notes", NoteController::add);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
+             config.routes.get("/api/sheets/{id}/periods", AsOfView.wrap(PeriodController::list));
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 98143efb..8ddc3226 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -103,6 +103,48 @@ public final class AuditController {
+         ctx.json(out);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/activity -> ["user EVENT count"]: for every user and every event in the
++     * sheet's lines of the audit file, how many lines that user wrote of that event, sorted by user
++     * then event.
++     */
++    public static void activity(Context ctx) {
++        SessionController.user(ctx);
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        String sheetField = " sheet=" + id + " ";
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : Audit.lines()) {
++            if (!line.contains(sheetField)) {
++                continue;
++            }
++            int space = line.indexOf(' ');
++            String by = valueOf(line, "by");
++            if (space <= 0 || by == null) {
++                continue;
++            }
++            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>())
++                    .merge(line.substring(0, space), 1, Integer::sum);
++        }
++        List<String> out = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        ctx.json(out);
++    }
++
++    /** The value of a line's first {@code name=value} field, or null when it has none. */
++    private static String valueOf(String line, String name) {
++        String key = " " + name + "=";
++        int at = line.indexOf(key);
++        if (at < 0) {
++            return null;
++        }
++        int start = at + key.length();
++        int end = line.indexOf(' ', start);
++        return line.substring(start, end < 0 ? line.length() : end);
++    }
++
+     /** A sheet's lines about the person, newest first. */
+     private static List<String> sheetLines(String sheet, String wanted) {
+         String sheetField = " sheet=" + sheet + " ";

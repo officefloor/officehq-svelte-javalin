@@ -1,0 +1,64 @@
+{
+  "checkpoint": 197,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp197_activity-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cd7896eda48eeb2a1d0da878c324d318b8870d71",
+  "reset_sha": "",
+  "preagent_sha": "14385f757cfcbacded9a1c2c3ac5ad9364540821",
+  "prev_sha": "14385f757cfcbacded9a1c2c3ac5ad9364540821",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2796702,
+    "input_tokens": 16,
+    "output_tokens": 3197,
+    "cache_read_tokens": 184931,
+    "cache_creation_tokens": 22335,
+    "num_turns": 8,
+    "duration_ms": 144143,
+    "duration_api_ms": 35979,
+    "model": "claude-opus-5-5",
+    "session_id": "da6afa06-991a-4f31-9428-aeac3c16dbb8",
+    "stop_reason": "success",
+    "result_text": "The home screen now has an Activity panel. Pressing its Show button lists one line per user and event in the sheet's audit file, as `<user> <EVENT> <count>`, sorted by user and then event. `bin/e2e` passes all 4 tests.\n\n- **Server:** a new endpoint, `GET /api/sheets/{id}/activity`, is registered in `Application.java` next to the existing audit routes. It's handled by `AuditController.activity`, which reads the sheet's lines from the audit file and counts them by the `by=` user and the event name. Like the existing audit viewer, it keeps no record of its own: the counts always reflect what the file holds now.\n- **Front end:** a new `components/Activity.svelte` sits below the audit viewer in `pages/Home.svelte`. It carries the test anchors `activity-show` and `activity-line`, and shows an `activity-error` message if the request fails.\n\nThe sort is a plain case-sensitive text sort, so a capitalised user name would sort before all lower-case ones.\n\nThere are no database or migration changes, and no new audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2796702,
+        "num_turns": 8,
+        "duration_ms": 144143,
+        "duration_api_ms": 35979,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp197.agent.jsonl",
+  "agent_diff_file": "cp197.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
