@@ -1,0 +1,56 @@
+diff --git a/src/main/frontend/src/components/Grades.svelte b/src/main/frontend/src/components/Grades.svelte
+index c42e0c8f..4118e3c3 100644
+--- a/src/main/frontend/src/components/Grades.svelte
++++ b/src/main/frontend/src/components/Grades.svelte
+@@ -73,7 +73,7 @@
+     }
+   }
+ 
+-  /** Merge one grade into another: everyone on the merged grade today is given the other from today. */
++  /** Merge one grade into another, retroactively: everyone on the merged grade today has every record of it become the other. */
+   async function merge(): Promise<void> {
+     if (merging) return;
+     merged = null;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3e230ad4..caaddc49 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -517,7 +517,10 @@ public final class PersonController {
+      * Merge a grade into another: every person whose grade in force on the sheet's today is the
+      * merged grade is given the other from the sheet's today, each in list order saved exactly as the
+      * person form would save them, with the same PERSON_EDITED and rollup records, after one
+-     * GRADE_MERGED record. Refused (400) for a grade not of the sheet or the same grade twice, (403) for
++     * GRADE_MERGED record. The merge is retroactive: every grade record of a moved person on the merged
++     * grade then becomes the other grade, so all their claims, whatever their date, use the other
++     * grade's rates, terms and thresholds; frozen and statement-bound figures are unchanged. The
++     * figures the merge as a whole moved are recorded last. Refused (400) for a grade not of the sheet or the same grade twice, (403) for
+      * anyone but a steward; a refusal changes nothing.
+      */
+     public static void mergeGrade(Context ctx) throws SQLException {
+@@ -552,6 +555,8 @@ public final class PersonController {
+                         latest.version(), latest.terms(), latest.contact())) == null) {
+                     throw new ConflictResponse("A person changed while the grade was merged");
+                 }
++                // retroactive: every grade record of theirs on the merged grade becomes the other
++                PersonGrades.regrade(c, sheet, current.id(), from, into);
+                 merged++;
+             }
+             // then the figures the merge as a whole moved
+diff --git a/src/main/java/net/officefloor/hq/app/PersonGrades.java b/src/main/java/net/officefloor/hq/app/PersonGrades.java
+index c7e2127b..df10d669 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonGrades.java
++++ b/src/main/java/net/officefloor/hq/app/PersonGrades.java
+@@ -90,4 +90,13 @@ public final class PersonGrades {
+         }
+         History.grade(c, sheet, personId, grade, from);
+     }
++
++    /** Re-record every grade of the person on one grade as another, keeping each from-date. */
++    static void regrade(Connection c, String sheet, long personId, String from, String into) throws SQLException {
++        for (GradeFrom g : of(c, sheet, personId)) {
++            if (from.equals(g.grade())) {
++                record(c, sheet, personId, into, g.from() == null ? null : LocalDate.parse(g.from()));
++            }
++        }
++    }
+ }
