@@ -121,8 +121,8 @@ public final class Rollup {
                     // a PENDING claim is not bound by a statement: it carries its live figure
                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
                     claimed.merge(personId, amount, BigDecimal::add);
-                    // a SETTLED claim keeps the figure frozen when it was settled (n/a included)
-                    boolean frozen = settled != null || "SETTLED".equals(rs.getString(6));
+                    // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+                    boolean frozen = settled != null;
                     BigDecimal figure = frozen ? settled
                             : stated != null ? stated
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null

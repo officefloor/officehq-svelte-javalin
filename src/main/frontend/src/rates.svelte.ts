@@ -123,8 +123,8 @@ export function lateCents(c: Claim, figureCents: number): number {
  * correction (a negative amount) has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverride | null = null): number | null {
-  // a SETTLED claim keeps the figure frozen when it was settled (n/a included)
-  if (c.settledDue !== null || c.status === 'SETTLED') return c.settledDue === null ? null : cents(c.settledDue);
+  // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+  if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
   if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
   else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a

@@ -191,7 +191,7 @@ public final class StatementController {
                         // a PENDING claim is not bound: its live figure
                         BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
-                        figure = settled != null || "SETTLED".equals(status) ? settled
+                        figure = settled != null ? settled
                                 : stated != null ? stated
                                 : boundNa ? null
                                 : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
@@ -202,7 +202,7 @@ public final class StatementController {
                                 personId, rs.getDate(3).toLocalDate()));
                         if (figure != null) {
                             // the statement binds the figure; the late charge stays live
-                            sum = sum.add(settled != null || "SETTLED".equals(status) ? figure
+                            sum = sum.add(settled != null ? figure
                                     : late.withCharge(status, personId, rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
                             // a figure fixed, or worked out under a grade other than
                             // the one in force today, or under a rate in force on a

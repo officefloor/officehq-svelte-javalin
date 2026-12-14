@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * (blank takes the sheet's entry date while it is set, else the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
- * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the next number of its tree's shared sheet-wide sequence (no
+ * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the next number (FY<yyyy>-<n>, restarting each fiscal year) of its tree's shared sheet-wide sequence (no
  * gaps, never reused), or while period numbering is on the next number in its period; a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
  * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
  * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
@@ -2001,7 +2001,7 @@ public final class ClaimController {
             }
         }
         SettingController.Late late = SettingController.late(c, sheet);
-        BigDecimal due = settledDue != null || "SETTLED".equals(status) ? settledDue
+        BigDecimal due = settledDue != null ? settledDue
                 : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
                         : statedNa ? null
                         : currentDue(c, sheet, personId, amount, date, roundDate));
@@ -2021,8 +2021,10 @@ public final class ClaimController {
      * Hands out the next claim number for a claim due by date (its period is its due-by's), within the caller's transaction:
      * while period numbering is on (see {@link SettingController#periodNumbering}) the next number in
      * its period's sequence, "<period name>-<n>", or "X-<n>" in the no-period sequence; otherwise the
-     * next sheet-wide number, shared by every sheet of the sheet's tree (its topmost ancestor and all
-     * that one's descendants): one more than the last given anywhere in the tree. Each sequence never
+     * next sheet-wide number "FY<yyyy>-<n>", counting from 1 within the fiscal year (by the sheet's
+     * fiscal-start-month) of the due-by date, shared by every sheet of the sheet's tree (its topmost
+     * ancestor and all that one's descendants): one more than the last given in that fiscal year
+     * anywhere in the tree. Numbers given before (plain "1", "2", ...) stay. Each sequence never
      * reuses a number.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
@@ -2070,28 +2072,46 @@ public final class ClaimController {
         if (!tree.contains(sheet)) {
             tree.add(sheet);
         }
-        int last = -1;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, last_claim_number FROM sheet WHERE id = ANY(?) FOR UPDATE")) {
+        // The sequence restarts each fiscal year: the fiscal year (of this sheet's fiscal-start-month)
+        // the date falls in, named FY<yyyy> by the calendar year of its first day. Each sheet keeps the
+        // last number it gave in each fiscal year (claim_sequence, seq_key "fy:FY<yyyy>"); the tree's
+        // sheet rows are locked so two openings anywhere in the tree never take the same number.
+        int startMonth = SettingController.fiscalStartMonth(c, sheet);
+        int fyYear = date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
+        String fy = "FY" + fyYear;
+        String key = "fy:" + fy;
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ANY(?) FOR UPDATE")) {
             ps.setArray(1, c.createArrayOf("VARCHAR", tree.toArray()));
             try (ResultSet rs = ps.executeQuery()) {
                 boolean found = false;
                 while (rs.next()) {
                     found |= sheet.equals(rs.getString(1));
-                    last = Math.max(last, rs.getInt(2));
                 }
                 if (!found) {
                     throw new NotFoundResponse("no such sheet");
                 }
             }
         }
+        int last = 0;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT MAX(last_number) FROM claim_sequence WHERE sheet_id = ANY(?) AND seq_key = ?")) {
+            ps.setArray(1, c.createArrayOf("VARCHAR", tree.toArray()));
+            ps.setString(2, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    last = rs.getInt(1);
+                }
+            }
+        }
         int n = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setInt(1, n);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setInt(3, n);
             ps.executeUpdate();
         }
-        return String.valueOf(n);
+        return fy + "-" + n;
     }
 
     /**
