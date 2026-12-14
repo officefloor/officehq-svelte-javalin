@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 89cbdd9e..cd1ca792 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -746,6 +746,23 @@
+     }
+   }
+ 
++  /** Undo the transfer that brought the person here; the sheet's people are read again. */
++  async function undoTransfer(person: Person): Promise<void> {
++    if (transferring === person.id) return;
++    delete rowErrors[person.id];
++    delete patronErrors[person.id];
++    transferring = person.id;
++    try {
++      await postJson(`${base}/${person.id}/transfer-undo`, {});
++      people = await getJson<Person[]>(base);
++      poolsReload++;
++    } catch (e) {
++      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The transfer could not be undone.';
++    } finally {
++      transferring = null;
++    }
++  }
++
+   /** The alias typed on each row, by person id. */
+   let aliasInputs = $state<Record<number, string>>({});
+   let addingAlias = $state<number | null>(null);
+@@ -1752,6 +1769,7 @@
+             <input type="text" data-testid="person-transfer-to" bind:value={transferTo[person.id]} oninput={() => delete rowErrors[person.id]} />
+           </label>
+           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
++          <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
+           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
+           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
+           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 28ecf5c8..e03e4a18 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -114,6 +114,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
+             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonTransfer::transfer);
++            config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", PersonTransfer::undo);
+             config.routes.get("/api/sheets/{id}/plans", Plans::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/plans", Plans::add);
+             config.routes.post("/api/sheets/{id}/plans/generate", Plans::generate);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonTransfer.java b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+index 6a5f34f3..f48449d2 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+@@ -72,6 +72,60 @@ public final class PersonTransfer {
+             if (person == null) {
+                 throw new NotFoundResponse("No such person on this sheet");
+             }
++            move(c, sheet, user, person, to);
++            ctx.json(Map.of("transferred", id, "to", to));
++        });
++    }
++
++    /**
++     * Undo the transfer that brought the person to this sheet: they are transferred back to the sheet
++     * they came from, by the transfer's rules, and this sheet records the undo. Refused (403) for anyone
++     * but a steward, (422) for a person who did not arrive by transfer or arrived before the sheet's
++     * today, (404) for someone not on the sheet.
++     */
++    public static void undo(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = PersonController.sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                throw new ForbiddenResponse("Only a steward can undo a transfer");
++            }
++            PersonController.Person person = PersonController.person(c, sheet, id);
++            if (person == null) {
++                throw new NotFoundResponse("No such person on this sheet");
++            }
++            String from;
++            Date arrived;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT origin_sheet, arrived_on FROM person WHERE sheet_id = ? AND id = ?")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    rs.next();
++                    from = rs.getString(1);
++                    arrived = rs.getDate(2);
++                }
++            }
++            if (from == null || arrived == null) {
++                throw new HttpResponseException(422, "This person did not arrive by transfer");
++            }
++            if (!arrived.toLocalDate().equals(SheetController.today(c, sheet))) {
++                throw new HttpResponseException(422, "A transfer can only be undone on the day it arrived");
++            }
++            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++            move(c, sheet, user, person, from);
++            Audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + person.name(), "to=" + from);
++            Rollup.audit(c, sheet, user, before);
++            ctx.json(Map.of("transferred", id, "to", from));
++        });
++    }
++
++    /** Transfer the person to the other sheet by the transfer's rules (all but the steward check). */
++    private static void move(Connection c, String sheet, String user, PersonController.Person person, String to)
++            throws SQLException {
++            long id = person.id();
+             if (to.equals(sheet)) {
+                 throw new HttpResponseException(422, "A person cannot be transferred to their own sheet");
+             }
+@@ -122,8 +176,9 @@ public final class PersonTransfer {
+                 ClaimController.useTags(c, to, person.tags());
+                 // the person goes to the end of the receiving sheet's list
+                 execute(c, "UPDATE person SET sheet_id = ?, version = version + 1, origin_sheet = ?, origin_name = name,"
++                        + " arrived_on = ?,"
+                         + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
+-                        + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
++                        + " WHERE sheet_id = ? AND id = ?", to, sheet, Date.valueOf(SheetController.today(c, to)), to, sheet, id);
+                 for (String table : List.of("person_grade", "person_terms", "grade_history", "person_alias", "statement", "person_snapshot")) {
+                     execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
+                 }
+@@ -172,8 +227,6 @@ public final class PersonTransfer {
+             Rollup.audit(c, to, user, beforeThere);
+             // the other sheet is kept as it stands now, as this one is after the request
+             AsOf.keep(c, to);
+-            ctx.json(Map.of("transferred", id, "to", to));
+-        });
+     }
+ 
+     /** A claim of the person: its id, the number it had and the sheet's today it was opened on. */
+diff --git a/src/main/resources/db/migration/V96__person_arrived_on.sql b/src/main/resources/db/migration/V96__person_arrived_on.sql
+new file mode 100644
+index 00000000..8e694295
+--- /dev/null
++++ b/src/main/resources/db/migration/V96__person_arrived_on.sql
+@@ -0,0 +1,2 @@
++-- The sheet's today a transferred person arrived on this sheet (null: not transferred).
++ALTER TABLE person ADD COLUMN arrived_on DATE;

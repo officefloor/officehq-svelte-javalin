@@ -1,0 +1,64 @@
+{
+  "checkpoint": 175,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp175_transfer-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "On the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOn the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ff4a17eeb421106866493b00c4bea99af616df20",
+  "reset_sha": "",
+  "preagent_sha": "d22f11e6a4faf3c9c857e62f1ac64ed470f3a0fd",
+  "prev_sha": "d22f11e6a4faf3c9c857e62f1ac64ed470f3a0fd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6313219999999999,
+    "input_tokens": 26,
+    "output_tokens": 7525,
+    "cache_read_tokens": 461910,
+    "cache_creation_tokens": 48542,
+    "num_turns": 14,
+    "duration_ms": 231633,
+    "duration_api_ms": 82327,
+    "model": "claude-opus-5-5",
+    "session_id": "82ea8291-bbb0-4dfc-8329-5784424fcbf4",
+    "stop_reason": "success",
+    "result_text": "A steward can now undo a transfer from the person's row. `bin/e2e` passes all 4 tests: the main transfer-undo test and the three other scenarios.\n\n**How it works:** a new **Undo transfer** button (`person-transfer-undo`) sits on each person row. On the sheet the person was transferred to, it sends them back to the sheet they came from. It uses the same transfer code, so the rules and audit lines are exactly the same. This sheet then writes `PERSON_TRANSFER_UNDONE name=<name> to=<sheet id>`, followed by a `TOTALS` line if the totals changed, which is what the test expects. The person who goes back has the sheet they just left as their origin, and their claims get the next numbers on that sheet.\n\n**When it's refused:** the error shows on the row and nothing is written to the store or the audit file when:\n- the user isn't a steward on this sheet;\n- the person didn't arrive by transfer;\n- the sheet's today isn't the day they arrived.\n\n**One reading to check:** I took \"anyone else is refused\" to mean anyone who isn't a steward. Under that reading, a different steward can also undo on the arrival day; the test doesn't cover that case. If you meant only the steward who made the transfer, the app would also need to store who did each transfer. It's a small change, but I haven't made it.\n\n**What changed:**\n- **Database:** a new migration, `V96__person_arrived_on.sql`, adds a column for the day a person arrived. A transfer sets it to the receiving sheet's today.\n- **Server:** in `PersonTransfer.java`, the transfer steps (everything after the steward and person checks) are now a shared `move` method. A new `undo` handler uses it and is registered as `POST /api/sheets/{id}/people/{personId}/transfer-undo` in `Application.java`.\n- **Front end:** the button and its handler are in `People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6313219999999999,
+        "num_turns": 14,
+        "duration_ms": 231633,
+        "duration_api_ms": 82327,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp175.agent.jsonl",
+  "agent_diff_file": "cp175.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
