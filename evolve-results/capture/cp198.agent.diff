@@ -1,0 +1,126 @@
+diff --git a/src/main/frontend/src/components/DuplicateClaims.svelte b/src/main/frontend/src/components/DuplicateClaims.svelte
+new file mode 100644
+index 00000000..64abcf43
+--- /dev/null
++++ b/src/main/frontend/src/components/DuplicateClaims.svelte
+@@ -0,0 +1,34 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  /** One line per person, date and amount with two or more claims: `<name> <date> <amount> x<count>`. */
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  async function show(): Promise<void> {
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      lines = await getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/duplicate-claims`);
++    } catch {
++      error = 'The duplicate claims could not be read.';
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section data-testid="dups">
++  <h4>Duplicate claims</h4>
++  <button type="button" data-testid="dups-show" disabled={showing} onclick={show}>Show duplicate claims</button>
++  {#if error}<p data-testid="dups-error" role="alert">{error}</p>{/if}
++  <ul data-testid="dups-list">
++    {#each lines as line, i (i)}
++      <li data-testid="dup-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 7d0a0b31..bb415431 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -4,6 +4,7 @@
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import Activity from '../components/Activity.svelte';
++  import DuplicateClaims from '../components/DuplicateClaims.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import SheetNotes from '../components/SheetNotes.svelte';
+ 
+@@ -266,6 +267,7 @@
+       {#key session.asOf}
+         <People sheet={session.sheet} />
+         <SheetNotes sheet={session.sheet} />
++        <DuplicateClaims sheet={session.sheet} />
+       {/key}
+       {#key session.sheet}
+         <AuditViewer sheet={session.sheet} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 20a67196..f4f37b5e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -101,6 +101,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
+             config.routes.get("/api/sheets/{id}/comments", ClaimComments::list);
++            config.routes.get("/api/sheets/{id}/duplicate-claims", DuplicateClaims::list);
+             config.routes.get("/api/sheets/{id}/claim-lines", ClaimLines::list);
+             config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/DuplicateClaims.java b/src/main/java/net/officefloor/hq/app/DuplicateClaims.java
+new file mode 100644
+index 00000000..991bcd76
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/DuplicateClaims.java
+@@ -0,0 +1,48 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The sheet's duplicate claims: for each person, date and amount with two or more claims (VOID and
++ * DELETED claims left out), one line {@code <name> <date> <amount> x<count>}, people in list order,
++ * then by date, then by amount. It reads the sheet; it records nothing.
++ */
++public final class DuplicateClaims {
++
++    private DuplicateClaims() {
++    }
++
++    public static void list(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.ensure(c, sheet, user);
++            List<String> lines = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT p.name, cl.claim_date, cl.amount, COUNT(*) FROM claim cl JOIN person p ON p.id = cl.person_id"
++                            + " WHERE cl.sheet_id = ? AND p.sheet_id = ? AND cl.status NOT IN ('VOID', 'DELETED')"
++                            + " GROUP BY p.list_pos, p.id, p.name, cl.claim_date, cl.amount HAVING COUNT(*) >= 2"
++                            + " ORDER BY p.list_pos, p.id, cl.claim_date, cl.amount")) {
++                ps.setString(1, sheet);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        lines.add(rs.getString(1) + " " + rs.getDate(2).toLocalDate() + " "
++                                + rs.getBigDecimal(3).setScale(2).toPlainString() + " x" + rs.getLong(4));
++                    }
++                }
++            }
++            ctx.json(lines);
++        }
++    }
++}
