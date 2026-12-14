@@ -87,13 +87,14 @@ public final class ClaimController {
      * it): it is deferred while it is OPEN and that
      * date is after the sheet's today. proofs is its proofs count (see addProof). added is the
      * sequence number it took when it was added: a forward-only rate applies to it only when saved
-     * before it (see RateController.Row).
+     * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
+     * to REVIEW (yyyy-mm-dd; null when it never did).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn) {
     }
 
     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
@@ -248,7 +249,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -269,7 +270,8 @@ public final class ClaimController {
                             tagList(rs.getString(22)), rs.getString(23),
                             comments.getOrDefault(rs.getLong(1), List.of()),
                             (Integer) rs.getObject(24),
-                            lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25)));
+                            lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
+                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString()));
                 }
             }
         }
@@ -877,7 +879,9 @@ public final class ClaimController {
                                 // a voided claim keeps the date it was deferred until (VOID is final)
                                 + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END, "
                                 + "void_reason = ?, "
-                                + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END "
+                                + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END, "
+                                // the sheet's today when it goes to REVIEW is its review day
+                                + "review_on = CASE WHEN ? = 'REVIEW' THEN (SELECT today FROM sheet WHERE id = ?) ELSE review_on END "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                     ps.setString(1, t.to());
                     ps.setString(2, newNumber);
@@ -886,9 +890,11 @@ public final class ClaimController {
                     ps.setString(5, t.to());
                     ps.setString(6, "VOID".equals(t.to()) ? reason : null);
                     ps.setBoolean(7, settling);
-                    ps.setLong(8, claimId);
+                    ps.setString(8, t.to());
                     ps.setString(9, sheet);
-                    ps.setString(10, status);
+                    ps.setLong(10, claimId);
+                    ps.setString(11, sheet);
+                    ps.setString(12, status);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim's status has changed");
                     }

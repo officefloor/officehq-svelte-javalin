@@ -1,7 +1,7 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
 import { people, heldOn, gradeOn } from './people.svelte';
-import { graceDays } from './settings.svelte';
+import { graceDays, reviewSla } from './settings.svelte';
 import { session } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -59,7 +59,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lines: ClaimLine[];
   /** The sequence number it took when it was added: a forward-only rate applies to it only when that
    *  rate was saved before it (see rates.svelte.ts). */
-  added: number };
+  added: number;
+  /** Its review day: the sheet's today when it last went to REVIEW (yyyy-mm-dd); null when it never did. */
+  reviewOn: string | null };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */
@@ -175,6 +177,20 @@ export function lateFrom(c: Claim): string {
   const days = p === undefined ? 0 : graceDays(gradeOn(p.grades, c.date), c.date);
   if (days === 0) return dueBy(c);
   return new Date(Date.parse(`${dueBy(c)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Review-late: REVIEW with its review day plus the sheet's review SLA days before the sheet's today
+ *  (never with no SLA). */
+export function reviewLate(c: Claim): boolean {
+  const sla = reviewSla();
+  if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || session.today === null) return false;
+  const until = new Date(Date.parse(`${c.reviewOn}T00:00:00Z`) + sla * 86_400_000).toISOString().slice(0, 10);
+  return until < session.today;
+}
+
+/** How many of the sheet's claims are review-late. */
+export function reviewLateCount(): number {
+  return claims.list.filter(reviewLate).length;
 }
 
 /** Overdue: OPEN (not deferred) or PENDING with its due-by (plus its grade's grace) before the sheet's today. */

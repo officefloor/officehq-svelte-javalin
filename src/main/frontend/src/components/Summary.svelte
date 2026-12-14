@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { claims, money } from '../claims.svelte';
+  import { claims, money, reviewLateCount } from '../claims.svelte';
   import { gradeNow, isActive, periodDueCents, personDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
   import { periods } from '../periods.svelte';
@@ -25,6 +25,9 @@
 
   /** Per status: how many of the sheet's claims have it. */
   const statuses = $derived(statusCounts());
+
+  /** How many REVIEW claims are past the sheet's review SLA. */
+  const reviewLate = $derived(reviewLateCount());
 
   /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
   const tags = $derived(tagDueTotals());
@@ -72,6 +75,10 @@
           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
         </tr>
       {/each}
+      <tr>
+        <td>Review late</td>
+        <td data-testid="summary-review-late-count">{reviewLate}</td>
+      </tr>
     </tbody>
   </table>
   <table data-testid="summary-tags">

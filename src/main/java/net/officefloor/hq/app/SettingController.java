@@ -65,6 +65,8 @@ import java.util.regex.Pattern;
  * escalate-after (not dated): a whole number of days 0 or more; blank means off. Reminding a claim whose
  * previous reminder was at least that many days before the sheet's today escalates it: ESCALATE is written
  * after the REMIND line, once per claim ever (see ClaimController.remind).
+ * review-sla (not dated): a whole number of days 0 or more; blank means none. A REVIEW claim whose review
+ * day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is review-late.
  * grace-A, grace-B, grace-C (dated): a grade's grace days, a whole number 0 or more; blank means none.
  * A claim whose person's grade in force on the claim's date has a grace in force on that date is
  * overdue only when its due-by plus the grace days is before the sheet's today, and its late charge's
@@ -125,6 +127,8 @@ public final class SettingController {
     static final String GRACE_DAYS = "grace-days";
     /** The reminder gap, in days, at or beyond which a reminder escalates the claim (not dated); blank means off. */
     static final String ESCALATE_AFTER = "escalate-after";
+    /** The review SLA, in days, after a claim's review day (not dated); blank means none. */
+    static final String REVIEW_SLA = "review-sla";
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     static final int DEFAULT_FISCAL_START_MONTH = 1;
     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
@@ -187,6 +191,7 @@ public final class SettingController {
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
+            values.put(REVIEW_SLA, value(c, sheet, REVIEW_SLA));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
@@ -234,7 +239,7 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
             }
-        } else if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key)) {
+        } else if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (DAYS.matcher(text).matches()) {
@@ -556,6 +561,12 @@ public final class SettingController {
     /** The sheet's escalation gap in days; null when off. */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, ESCALATE_AFTER);
+        return v == null ? null : Integer.valueOf(v);
+    }
+
+    /** The sheet's review SLA in days; null when none. */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, REVIEW_SLA);
         return v == null ? null : Integer.valueOf(v);
     }
 
