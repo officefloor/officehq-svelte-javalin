@@ -15,6 +15,7 @@
   import Summary from '../components/Summary.svelte';
   import Counters from '../components/Counters.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -225,6 +226,7 @@
         <Settings sheet={session.sheet} />
         <People sheet={session.sheet} />
         <Summary />
+        <TreeSearch sheet={session.sheet} />
         <AuditViewer sheet={session.sheet} />
       {/key}
     </section>
