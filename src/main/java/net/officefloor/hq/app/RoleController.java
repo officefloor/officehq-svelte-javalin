@@ -87,7 +87,8 @@ public final class RoleController {
 
     /**
      * Before every sheet endpoint: a change (any non-GET request) by a viewer is refused (403) before it
-     * reads or writes anything. The bulk endpoints are let through; they report every item refused.
+     * reads or writes anything, and so is any change to an archived sheet. The bulk endpoints are let
+     * through; they report every item refused.
      */
     public static void refuseViewer(Context ctx) throws SQLException {
         if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
@@ -105,6 +106,9 @@ public final class RoleController {
         }
         if (isViewer(sheet, user.trim())) {
             throw new ForbiddenResponse("a viewer cannot change anything");
+        }
+        if (SheetController.isArchived(sheet)) {
+            throw new ForbiddenResponse("the sheet is archived");
         }
     }
 

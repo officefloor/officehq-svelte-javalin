@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
   import { loadPeriods } from '../periods.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -17,6 +17,20 @@
   let loading = $state(false);
   let todayInput = $state('');
   let savingToday = $state(false);
+  let archiving = $state(false);
+
+  async function archive(): Promise<void> {
+    if (archiving) return;
+    sheetError = '';
+    archiving = true;
+    try {
+      await archiveSheet();
+    } catch {
+      sheetError = 'Could not archive the sheet: only a steward can, and only once.';
+    } finally {
+      archiving = false;
+    }
+  }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -109,6 +123,12 @@
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
       </form>
+      <p>
+        Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+        <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>
+          Archive sheet
+        </button>
+      </p>
       {#key session.sheet}
         <Counters />
         <Rates sheet={session.sheet} />

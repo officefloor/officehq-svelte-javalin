@@ -33,13 +33,15 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
-            // A viewer changes nothing: refused before any sheet endpoint that writes.
+            // A viewer, or anyone on an archived sheet, changes nothing: refused before any sheet endpoint
+            // that writes.
             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);

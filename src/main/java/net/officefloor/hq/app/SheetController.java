@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -43,7 +44,41 @@ public final class SheetController {
         } catch (SQLIntegrityConstraintViolationException raced) {
             // Another user created the same sheet at the same moment: it exists, which is all we need.
         }
-        ctx.json(Map.of("id", id, "today", today(id).toString()));
+        ctx.json(Map.of("id", id, "today", today(id).toString(), "archived", isArchived(id)));
+    }
+
+    /** POST /api/sheets/{id}/archive -> {id, today, archived}: a steward archives the sheet. */
+    public static void archive(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String id = sheetId(ctx);
+        LocalDate today = today(id); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, id, user))) {
+                    throw new ForbiddenResponse("only a steward can archive the sheet");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                    ps.setString(1, id);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ForbiddenResponse("the sheet is archived");
+                    }
+                }
+                Audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + user);
+            }
+        }
+        ctx.json(Map.of("id", id, "today", today.toString(), "archived", true));
+    }
+
+    /** Whether the sheet is archived: then every change to it is refused. */
+    static boolean isArchived(String sheetId) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** POST /api/sheets/{id}/today {today: yyyy-mm-dd} -> {id, today}. */
