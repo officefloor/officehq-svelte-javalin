@@ -35,8 +35,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   holds: Hold[];
   /** The ids of the other people on the sheet the person has named as their patrons. */
   patronIds: number[];
-  /** The person's own terms in days (null for none): when set, a claim's due-by is fixed from them
-   *  rather than from their grade's or the sheet's terms. */
+  /** The person's own terms in days in force on the sheet's today (null for none): their terms are
+   *  dated, and a claim's due-by is fixed from those in force on its date, when any, rather than
+   *  from their grade's or the sheet's terms. */
   terms: number | null;
   /** The person's contact, trimmed and lower-cased (null for none); unique on the sheet. */
   contact: string | null;
@@ -128,8 +129,8 @@ export async function setWatched(sheet: string, id: number, watched: boolean): P
 /** `terms` is the person's own terms in days, blank for none; `contact` blank for none; `tags`
  *  comma separated text. */
 export async function addPerson(sheet: string, name: string, grade: Grade, terms: string, contact: string,
-  tags: string): Promise<void> {
-  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact, tags });
+  tags: string, termsFrom = ''): Promise<void> {
+  const p = await postJson<Person>(base(sheet), { name, grade, terms, termsFrom, contact, tags });
   if (people.sheet === sheet) keepSheetTags(p.tags);
   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
 }
@@ -219,11 +220,13 @@ export async function transferPerson(sheet: string, id: number, to: string): Pro
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
  *  showing the current person) when someone else has saved it since. */
 /** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the
- *  grade as the row showed it, with a blank from-date, records no grade. */
+ *  grade as the row showed it, with a blank from-date, records no grade. `termsFrom` is the date
+ *  the terms apply from (blank: the beginning of time); a save leaving the terms as the row showed
+ *  them, with a blank from-date, records no terms. */
 export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, gradeFrom: string,
-  terms: string, contact: string, tags: string, version: number): Promise<void> {
+  terms: string, contact: string, tags: string, version: number, termsFrom = ''): Promise<void> {
   try {
-    const p = await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version });
+    const p = await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, termsFrom, contact, tags, version });
     if (people.sheet === sheet) keepSheetTags(p.tags);
     replace(sheet, p);
   } catch (e) {

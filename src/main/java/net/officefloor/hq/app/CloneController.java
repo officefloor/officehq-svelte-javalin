@@ -143,6 +143,7 @@ public final class CloneController {
         };
         for (long old : oldPeople) {
             rows(c, "person_grade", "SELECT * FROM person_grade WHERE person_id = ?", old, toPerson, false);
+            rows(c, "person_terms", "SELECT * FROM person_terms WHERE person_id = ?", old, toPerson, false);
             rows(c, "person_hold", "SELECT * FROM person_hold WHERE person_id = ? ORDER BY id", old, toPerson, false);
             rows(c, "person_retirement", "SELECT * FROM person_retirement WHERE person_id = ? ORDER BY id", old,
                     toPerson, false);

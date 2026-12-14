@@ -26,6 +26,7 @@ final class SheetHistory {
             {"sheet", "id = ?"},
             {"person", "sheet_id = ?"},
             {"person_grade", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
+            {"person_terms", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"person_hold", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"person_retirement", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"person_snapshot", "sheet_id = ?"},

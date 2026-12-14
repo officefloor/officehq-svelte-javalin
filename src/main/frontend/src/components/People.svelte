@@ -29,6 +29,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank for none. */
   let terms = $state('');
+  /** The date the form's terms apply from; blank for the beginning of time. */
+  let termsFrom = $state('');
   /** The person's contact; blank for none. */
   let contact = $state('');
   /** The person's tags, comma separated; blank for none. */
@@ -489,6 +491,7 @@
     grade = gradeNow(p);
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    termsFrom = '';
     contact = p.contact ?? '';
     tags = p.tags.join(', ');
     error = '';
@@ -500,6 +503,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     error = '';
@@ -517,6 +521,10 @@
       error = 'A grade\'s from-date is yyyy-mm-dd, or blank for the sheet\'s today.';
       return;
     }
+    if (termsFrom.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(termsFrom.trim())) {
+      error = 'A terms from-date is yyyy-mm-dd, or blank for the beginning of time.';
+      return;
+    }
     if (terms.trim() !== '' && !/^\d+$/.test(terms.trim())) {
       // refused terms save nothing and close the editor: the form is back to adding a person
       reset();
@@ -525,8 +533,8 @@
     }
     saving = true;
     try {
-      if (editingId === null) await addPerson(sheet, name, grade, terms.trim(), contact.trim(), tags);
-      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), terms.trim(), contact.trim(), tags, editingVersion);
+      if (editingId === null) await addPerson(sheet, name, grade, terms.trim(), contact.trim(), tags, termsFrom.trim());
+      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), terms.trim(), contact.trim(), tags, editingVersion, termsFrom.trim());
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -807,6 +815,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" placeholder="none" bind:value={terms} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Terms from
+      <input data-testid="person-form-terms-from" placeholder="yyyy-mm-dd" bind:value={termsFrom} oninput={() => (error = '')} />
     </label>
     <label>
       Contact
