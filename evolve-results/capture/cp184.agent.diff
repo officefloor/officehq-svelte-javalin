@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8c96b94a..a7146cf3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -172,10 +172,19 @@
+     return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
+   }
+ 
+-  /** A person's claimed in cents: the amounts of the claims that count, leaving out corrections. */
++  /**
++   * Whether the person's claim counts in claimed: as in a live total, except that a hold (the
++   * person's or the claim's own) does not take it out; only its due leaves the totals while held.
++   */
++  function countsClaimed(person: Person, claim: Claim): boolean {
++    const out = !claim.stated && isOpen(claim) && retiredOn(person, session.today);
++    return counts(claim) && !deferred(claim, session.today) && !out;
++  }
++
++  /** A person's claimed in cents: the amounts of the claims that count in claimed, leaving out corrections. */
+   function claimed(person: Person): number {
+     return person.claims.reduce(
+-      (sum, c) => sum + (countsLive(person, c) && c.corrects === null ? cents(c.amount) : 0),
++      (sum, c) => sum + (countsClaimed(person, c) && c.corrects === null ? cents(c.amount) : 0),
+       0,
+     );
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7256367b..dd140a0e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -275,6 +275,15 @@ public final class ClaimController {
+             return counts() && !deferred && !(open() && !bound() && (held || retired || PersonHolds.covers(holds, date)));
+         }
+ 
++        /**
++         * Whether the claim counts in claimed (a person's claimed and the claimed-total): as in a live
++         * total, except that a hold (the person's or the claim's own) does not take it out; only its
++         * due leaves the totals while held.
++         */
++        boolean countsClaimed(boolean retired) {
++            return counts() && !deferred && !(open() && !bound() && retired);
++        }
++
+         /**
+          * The status the claim had at the end of a day, as its status log records it (each line dated
+          * with the sheet's today when written): the last line dated on or before it; null when the
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 3f08f9f2..075bfd0f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -59,13 +59,14 @@ public final class Rollup {
+                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     boolean figured = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+-                        if (!claim.countsLive(holds, retired)) {
+-                            continue;
+-                        }
++                        // a held claim still counts in claimed; only its due leaves the totals
+                         // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
+-                        if (claim.corrects() == null) {
++                        if (claim.countsClaimed(retired) && claim.corrects() == null) {
+                             claimed = claimed.add(new BigDecimal(claim.amount()));
+                         }
++                        if (!claim.countsLive(holds, retired)) {
++                            continue;
++                        }
+                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
+                         if (figure != null) {
+                             due = due.add(figure);
