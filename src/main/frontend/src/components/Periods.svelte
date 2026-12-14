@@ -1,8 +1,8 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { claims, counts, money } from '../claims.svelte';
+  import { cents, claims, counts, money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, closePeriod, periods, type Period } from '../periods.svelte';
   import { claimDueCents } from '../rates.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -13,10 +13,29 @@
   let error = $state('');
   let saving = $state(false);
 
+  let rowErrors = $state<Record<number, string>>({});
+  let closing = $state<Record<number, boolean>>({});
+
+  async function close(p: Period): Promise<void> {
+    if (closing[p.id]) return;
+    rowErrors[p.id] = '';
+    closing[p.id] = true;
+    try {
+      await closePeriod(sheet, p.id);
+    } catch (e) {
+      rowErrors[p.id] = e instanceof HttpError && e.status === 409
+        ? 'That period is already closed.'
+        : 'Could not close that period.';
+    } finally {
+      closing[p.id] = false;
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-  /** A period's due-total: the figures of the claims that count whose date falls in it (n/a skipped). */
+  /** A period's due-total: fixed when it was closed; while open, the figures of the claims that count whose date falls in it (n/a skipped). */
   function dueTotal(p: Period): number {
+    if (p.closed && p.closedTotal !== null) return cents(p.closedTotal);
     const grades = new Map(people.list.map((x) => [x.id, x.grade]));
     let sum = 0;
     for (const c of claims.list) {
@@ -66,7 +85,7 @@
   <h3>Periods</h3>
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods.list as p (p.id)}
@@ -75,6 +94,15 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{money(dueTotal(p))}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td>
+            {#if !p.closed}
+              <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
+                Close
+              </button>
+            {/if}
+            {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>

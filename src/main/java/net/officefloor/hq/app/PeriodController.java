@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -16,8 +18,10 @@ import java.util.List;
 /**
  * The sheet's periods: each a name (required, stored trimmed, unique on the sheet without regard to
  * case) and a from and to date, inclusive, from on or before to; no two periods of a sheet overlap.
- * Which period a claim belongs to, and each period's due-total, the screen works out from the
- * periods and claims it loads.
+ * Which period a claim belongs to, and each open period's due-total, the screen works out from the
+ * periods and claims it loads. A period can be closed: closing fixes its due-total at that moment
+ * (later rate changes do not alter it), and no claim dated inside a closed period can be added,
+ * edited, opened, settled or voided.
  */
 public final class PeriodController {
 
@@ -27,23 +31,28 @@ public final class PeriodController {
     record PeriodInput(String name, String from, String to) {
     }
 
-    /** A period as the client sees it: dates are yyyy-mm-dd. */
-    record Period(long id, String name, String from, String to) {
+    /**
+     * A period as the client sees it: dates are yyyy-mm-dd; closedTotal is the due-total fixed when
+     * it was closed (null while open).
+     */
+    record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
     }
 
-    /** GET /api/sheets/{id}/periods -> [{id, name, from, to}] by from-date. */
+    /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal}] by from-date. */
     public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = sheetId(ctx);
         List<Period> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+                                + "ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2),
-                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString()));
+                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
+                            rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6))));
                 }
             }
         }
@@ -105,7 +114,95 @@ public final class PeriodController {
                         + " from=" + from + " to=" + to);
             }
         }
-        ctx.status(201).json(new Period(id, name, from.toString(), to.toString()));
+        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null));
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/close -> period. Fixes the period's due-total as it
+     * stands now: the figures of its OPEN and SETTLED claims (settled due, otherwise stated due,
+     * otherwise live at the grade's rate; n/a skipped). Refused (409) when already closed.
+     */
+    public static void close(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                String name;
+                LocalDate from;
+                LocalDate to;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such period");
+                        }
+                        if (rs.getBoolean(4)) {
+                            throw new ConflictResponse("the period is already closed");
+                        }
+                        name = rs.getString(1);
+                        from = rs.getDate(2).toLocalDate();
+                        to = rs.getDate(3).toLocalDate();
+                    }
+                }
+                BigDecimal total = dueTotal(c, sheet, from, to);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, total);
+                    ps.setLong(2, periodId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
+                        + " total=" + ClaimController.money(total));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), true,
+                        ClaimController.money(total)));
+            }
+        }
+    }
+
+    /** The due-total of the claims that count dated from..to, as the screen works it out. */
+    private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
+                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED') AND claim_date BETWEEN ? AND ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal settled = rs.getBigDecimal(4);
+                    BigDecimal stated = rs.getBigDecimal(5);
+                    BigDecimal figure = settled != null ? settled
+                            : stated != null ? stated
+                            : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
+                                    rs.getDate(3).toLocalDate());
+                    if (figure != null) {
+                        total = total.add(figure);
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    /** Refused (409) when the date falls inside a closed period of the sheet. */
+    static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("the period " + rs.getString(1) + " is closed");
+                }
+            }
+        }
     }
 
     private static String sheetId(Context ctx) {

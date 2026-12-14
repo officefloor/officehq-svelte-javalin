@@ -1,10 +1,11 @@
 // The active sheet's periods, by from-date. Re-read from the store whenever a sheet is loaded. Each
 // has a name unique on the sheet and a from and to date, inclusive; no two overlap. A claim belongs
-// to the period whose dates contain its date, or to none.
+// to the period whose dates contain its date, or to none. A closed period's due-total was fixed when
+// it was closed; no claim dated inside it can be added, edited, opened, settled or voided.
 import { getJson, postJson } from './api/http';
 
-/** `from` and `to` are yyyy-mm-dd, both inclusive. */
-export type Period = { id: number; name: string; from: string; to: string };
+/** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open). */
+export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 
@@ -28,4 +29,12 @@ export async function addPeriod(sheet: string, name: string, from: string, to: s
   const p = await postJson<Period>(base(sheet), { name, from, to });
   if (periods.sheet !== sheet || periods.list.some((x) => x.id === p.id)) return;
   periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** Closes a period, fixing its due-total as it stands now. */
+export async function closePeriod(sheet: string, id: number): Promise<void> {
+  const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) periods.list[i] = p;
 }

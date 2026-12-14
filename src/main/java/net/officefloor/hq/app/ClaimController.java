@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
  * gaps, never reused); a draft has no number and voiding clears it. Opening records who opened it,
- * and that user cannot settle it (four eyes).
+ * and that user cannot settle it (four eyes). A claim dated inside a closed period cannot be added,
+ * edited (from or to such a date), opened, settled or voided (409).
  */
 public final class ClaimController {
 
@@ -107,6 +108,7 @@ public final class ClaimController {
                 long id;
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
+                    PeriodController.refuseIfClosed(c, sheet, in.date());
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -136,8 +138,10 @@ public final class ClaimController {
             String openedBy;
             boolean stated;
             BigDecimal statedDue;
+            LocalDate oldDate;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim "
+                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date "
+                            + "FROM claim "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -152,6 +156,7 @@ public final class ClaimController {
                     openedBy = rs.getString(5);
                     stated = rs.getBoolean(6);
                     statedDue = rs.getBigDecimal(7);
+                    oldDate = rs.getDate(8).toLocalDate();
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -163,6 +168,8 @@ public final class ClaimController {
                 ps.setString(5, sheet);
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
+                    PeriodController.refuseIfClosed(c, sheet, oldDate);
+                    PeriodController.refuseIfClosed(c, sheet, in.date());
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("no such claim");
@@ -216,6 +223,7 @@ public final class ClaimController {
                         statedDue = rs.getBigDecimal(9);
                     }
                 }
+                PeriodController.refuseIfClosed(c, sheet, claim.date());
                 if (!t.from().contains(status)) {
                     throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
                 }
