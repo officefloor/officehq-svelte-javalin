@@ -112,6 +112,7 @@
     { action: 'reassign', standing: 'steward' },
     { action: 'close', standing: 'clerk,steward' },
     { action: 'reopen', standing: 'steward' },
+    { action: 'today', standing: 'clerk,steward' },
   ] as const;
 
   /** Whether a typed permission entry is blank or a comma separated list of clerk and steward. */

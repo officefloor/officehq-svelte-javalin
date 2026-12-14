@@ -115,6 +115,7 @@ public final class SettingsController {
         m.put("reassign", List.of(STEWARD));
         m.put("close", List.of(CLERK, STEWARD));
         m.put("reopen", List.of(STEWARD));
+        m.put("today", List.of(CLERK, STEWARD));
         return java.util.Collections.unmodifiableMap(m);
     }
 

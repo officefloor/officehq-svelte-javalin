@@ -378,6 +378,10 @@ public final class SheetController {
         LocalDate today = parseDate(body == null ? null : body.today());
         Database.inTransaction(c -> {
             ensure(c, id, user);
+            // the permission matrix: which roles may change the sheet's today
+            if (!SettingsController.allowed(c, id, user, "today")) {
+                throw new io.javalin.http.ForbiddenResponse("Your role may not change the sheet's today");
+            }
             Rollup.Snapshot before = Rollup.snapshot(c, id);
             LocalDate was = today(c, id);
             // the day being left: each person's due-total as it stood, before the change takes effect
