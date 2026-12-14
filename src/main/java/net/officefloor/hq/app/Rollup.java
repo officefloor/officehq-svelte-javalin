@@ -26,8 +26,8 @@ public final class Rollup {
     private Rollup() {
     }
 
-    /** A person's figures: claimed, due-total (null: n/a) and overdue-total. */
-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
+    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, and their score. */
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score) {
     }
 
     /** The sheet's figures, per person id in the order they were added, and its three totals. */
@@ -57,6 +57,8 @@ public final class Rollup {
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                    BigDecimal settled = BigDecimal.ZERO.setScale(2);
+                    int overdueCount = 0;
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // a held claim still counts in claimed; only its due leaves the totals
@@ -68,6 +70,13 @@ public final class Rollup {
                             continue;
                         }
                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
+                        // an overdue claim takes 5 off the score, with a figure or not
+                        if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
+                            overdueCount++;
+                        }
+                        if (figure != null && "SETTLED".equals(claim.status())) {
+                            settled = settled.add(figure);
+                        }
                         if (figure != null) {
                             due = due.add(figure);
                             // an open claim past its due-by (plus its grade's grace) is overdue; its due (not capped) adds to the overdue-total
@@ -81,7 +90,7 @@ public final class Rollup {
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
-                            overdue.setScale(2)));
+                            overdue.setScale(2), score(settled, overdueCount)));
                     claimedTotal = claimedTotal.add(claimed);
                 }
             }
@@ -95,6 +104,15 @@ public final class Rollup {
             overdues.add(f.overdueTotal());
         }
         return new Snapshot(people, claimedTotal.setScale(2), trimmed(dues), trimmed(overdues));
+    }
+
+    /**
+     * A person's score: their settled figures divided by 100, rounded half to even to a whole number,
+     * minus 5 for each overdue claim that counts.
+     */
+    static long score(BigDecimal settled, int overdueCount) {
+        return settled.movePointLeft(2).setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact()
+                - 5L * overdueCount;
     }
 
     /**
@@ -148,6 +166,13 @@ public final class Rollup {
     public static void auditAll(Connection c, String sheet, String user) throws SQLException {
         Snapshot empty = new Snapshot(Map.of(), null, null, null);
         audit(c, sheet, user, empty);
+    }
+
+    /** One SCORE line per person, in list order, with their score in {@code snapshot}. */
+    public static void auditScores(String sheet, String user, Snapshot snapshot) {
+        for (Figures f : snapshot.people().values()) {
+            Audit.change("SCORE", sheet, user, "name=" + f.name(), "score=" + f.score());
+        }
     }
 
     /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}, each also

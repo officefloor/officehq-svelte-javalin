@@ -164,7 +164,7 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     public record Role(String user, String role) {
@@ -178,7 +178,7 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -312,6 +312,10 @@ public final class SettingsController {
             throw new BadRequestResponse("A high score threshold is a whole number, or blank for none");
         }
         Integer scoreHigh = scoreHighText == null || scoreHighText.isEmpty() ? null : Integer.valueOf(scoreHighText);
+        String scoreLogText = form == null || form.scoreLog() == null ? null : form.scoreLog().trim();
+        if (scoreLogText != null && !scoreLogText.isEmpty() && !scoreLogText.equals("on")) {
+            throw new BadRequestResponse("The score log is on, or blank for off");
+        }
         String reviewSlaText = form == null || form.reviewSla() == null ? null : form.reviewSla().trim();
         if (reviewSlaText != null && !reviewSlaText.isEmpty() && !TERMS.matcher(reviewSlaText).matches()) {
             throw new BadRequestResponse("A review SLA is a whole number of days, 0 or more, or blank for none");
@@ -590,6 +594,14 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=score-high",
                         "value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
             }
+            if (scoreLogText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                    ps.setBoolean(1, !scoreLogText.isEmpty());
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=score-log", "value=" + scoreLogText);
+            }
             if (reviewSlaText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
                     if (reviewSla == null) {
@@ -825,6 +837,16 @@ public final class SettingsController {
             }
             ps.setString(2, sheet);
             ps.executeUpdate();
+        }
+    }
+
+    /** Whether the sheet's score log is on (not dated; a sheet never used is off). */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
         }
     }
 
@@ -1189,7 +1211,7 @@ public final class SettingsController {
                 reviewSla == null ? "" : String.valueOf(reviewSla),
                 String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
                 scoreMid == null ? "" : String.valueOf(scoreMid),
-                scoreHigh == null ? "" : String.valueOf(scoreHigh));
+                scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "");
     }
 
     private static String roundingName(RoundingMode mode) {

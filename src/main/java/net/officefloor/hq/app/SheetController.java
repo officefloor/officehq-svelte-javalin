@@ -315,6 +315,9 @@ public final class SheetController {
             LocalDate was = today(c, id);
             // the day being left: each person's due-total as it stood, before the change takes effect
             if (!today.equals(was)) {
+                if (SettingsController.scoreLog(c, id)) {
+                    Rollup.auditScores(id, user, before);
+                }
                 Rollup.auditSnapshot(c, id, user, was, before);
             }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
