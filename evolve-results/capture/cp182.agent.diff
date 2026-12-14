@@ -1,0 +1,295 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 40f39b6b..c3d82c2b 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -64,7 +64,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** Whether a steward waived its late charge: it bears none from then on, whatever its overdue state. */
+   waived: boolean;
+   /** How many of its proofs are photos; the rest are receipts. */
+-  proofPhotos: number };
++  proofPhotos: number;
++  /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
++   *  total, exactly as one dated within one of its person's holds. */
++  held: boolean };
+ export type ClaimLine = { label: string; qty: number; unit: string };
+ 
+ /** A line as shown: "<label> <qty> x <unit>". */
+@@ -126,7 +129,7 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+ }
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+- *  claim does not, nor does an OPEN claim dated within one of its person's holds, nor an OPEN or PENDING
++ *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
+  *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
+ export function counts(c: Claim): boolean {
+   if (c.status === 'SETTLED') return true;
+@@ -134,6 +137,7 @@ export function counts(c: Claim): boolean {
+   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
+   if (c.status !== 'OPEN' || deferred(c)) return false;
+   if (c.stated) return true;
++  if (c.held) return false;
+   return p === undefined || (!heldOn(p, c.date) && !retiredReached(p));
+ }
+ /** Whether the sheet's today has reached the person's retirement date (on or after it). */
+@@ -162,11 +166,11 @@ export function countsAt(c: Claim, day: string): boolean {
+   if ((status !== 'OPEN' && status !== 'PENDING') || deferred(c)) return false;
+   if (c.stated || (c.status !== 'OPEN' && c.status !== 'PENDING')) return true;
+   const p = people.list.find((x) => x.id === c.personId);
+-  if (p === undefined) return true;
++  if (p === undefined) return !(status === 'OPEN' && c.status === 'OPEN' && c.held);
+   // a retirement leaves out a claim that is OPEN or PENDING now (as the live rules say)
+   if (retiredReached(p)) return false;
+   // a hold leaves out only a claim that was OPEN then and is OPEN now (as the live rules say)
+-  return !(status === 'OPEN' && c.status === 'OPEN' && heldOn(p, c.date));
++  return !(status === 'OPEN' && c.status === 'OPEN' && (c.held || heldOn(p, c.date)));
+ }
+ /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
+ export function dueBy(c: Claim): string {
+@@ -379,6 +383,14 @@ export async function waiveClaim(sheet: string, id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = c;
+ }
+ 
++/** Hold an OPEN or PENDING claim, or release a held one. */
++export async function holdClaim(sheet: string, id: number): Promise<void> {
++  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/hold`, {});
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((x) => x.id === c.id);
++  if (i >= 0) claims.list[i] = c;
++}
++
+ /** A claim's timeline: the sheet's audit lines about it, newest first, as the file holds them. */
+ export function claimTimeline(sheet: string, id: number): Promise<string[]> {
+   return getJson<string[]>(`${sheetBase(sheet)}/claims/${id}/timeline`);
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 461c1b46..86810303 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -19,6 +19,7 @@
+     lineText,
+     remindClaim,
+     waiveClaim,
++    holdClaim,
+     claimTimeline,
+     splitClaim,
+     cents,
+@@ -305,6 +306,20 @@
+     }
+   }
+ 
++  async function toggleHold(c: Claim): Promise<void> {
++    delete claimErrors[c.id];
++    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
++      claimErrors[c.id] = `A ${c.status} claim cannot be held or released.`;
++      return;
++    }
++    try {
++      await holdClaim(sheet, c.id);
++    } catch (e) {
++      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
++      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That hold was refused.';
++    }
++  }
++
+   /** The timeline shown for a claim, per claim id (absent until its button is pressed). */
+   let timelines = $state<Record<number, string[]>>({});
+ 
+@@ -528,7 +543,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
++        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -577,6 +592,10 @@
+               <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span>
+               <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
+             </td>
++            <td>
++              <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span>
++              <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
++            </td>
+             <td data-testid="claim-ref">{c.ref ?? ''}</td>
+             <td data-testid="claim-tags">{tagsText(c)}</td>
+             <td>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 49205e9b..5dcff909 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -103,6 +103,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/plans", AsOfView.wrap(PlanController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ba349480..e92e8dec 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -90,13 +90,13 @@ public final class ClaimController {
+      * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
+      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
+      * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
+-     * are receipts.
++     * are receipts. held is whether the claim itself is on hold (see hold).
+      */
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
+             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
+-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos) {
++            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held) {
+     }
+ 
+     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
+@@ -251,7 +251,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -273,7 +273,7 @@ public final class ClaimController {
+                             comments.getOrDefault(rs.getLong(1), List.of()),
+                             (Integer) rs.getObject(24),
+                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
+-                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28)));
++                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29)));
+                 }
+             }
+         }
+@@ -1132,6 +1132,67 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The statuses a claim may be held or released in. */
++    private static final List<String> HOLDABLE = List.of("OPEN", "PENDING");
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/hold -> the claim. Toggles the hold on an OPEN or PENDING
++     * claim: an unheld one is held (CLAIM_HELD), a held one released (CLAIM_RELEASED), each a claim
++     * line, then any ROLLUP/TOTALS lines for what moved. While held, the claim leaves the live totals
++     * exactly as a claim dated within one of its person's holds (see {@link Rollup#HELD}): a figure a
++     * statement bound stays in. Refused (409, writing nothing) for a claim in any other status.
++     */
++    public static void hold(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                long personId;
++                Valid claim;
++                String status;
++                String number;
++                boolean held;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, held "
++                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such claim");
++                        }
++                        personId = rs.getLong(1);
++                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
++                                rs.getString(7));
++                        status = rs.getString(5);
++                        number = rs.getString(6);
++                        held = rs.getBoolean(8);
++                    }
++                }
++                if (!HOLDABLE.contains(status)) {
++                    throw new ConflictResponse("only an OPEN or PENDING claim can be held or released");
++                }
++                String person = personName(c, sheet, personId);
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?")) {
++                    ps.setBoolean(1, !held);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    ps.setString(4, status);
++                    ps.setBoolean(5, held);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("the claim has changed");
++                    }
++                }
++                Audit.record(claimLine(held ? "CLAIM_RELEASED" : "CLAIM_HELD", sheet, user, person, claim, number));
++                Rollup.record(c, sheet, user, before);
++                ctx.json(find(c, sheet, claimId));
++            }
++        }
++    }
++
+     /** The statuses a claim may be reminded in. */
+     private static final List<String> REMINDABLE = List.of("OPEN", "PENDING");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 8c389705..1524fe7f 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -475,13 +475,12 @@ public final class PeriodController {
+     /**
+      * The columns on claim (unaliased) a claim's counting toward a period is decided by: the status it
+      * had at the end of the period's last day (the one parameter) as its status log records it (null
+-     * when it was added after), whether it is deferred now, whether it is dated within one of its
+-     * person's holds, and whether the sheet's today has reached its person's retirement date.
++     * when it was added after), whether it is deferred now, whether it is on hold (held itself or
++     * dated within one of its person's holds), and whether the sheet's today has reached its person's retirement date.
+      */
+     private static final String AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = claim.id"
+             + " AND (l.on_date IS NULL OR l.on_date <= ?) ORDER BY l.id DESC LIMIT 1), " + ClaimController.DEFERRED
+-            + ", EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
+-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)), " + Rollup.RETIRED_REACHED;
++            + ", " + Rollup.HELD + ", " + Rollup.RETIRED_REACHED;
+ 
+     /**
+      * Whether a claim counts toward a period by the status it had at the end of the period's last
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ba05192c..299bfd90 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -51,17 +51,22 @@ public final class Rollup {
+             + " AND rp.retired_from IS NOT NULL AND rp.retired_from <= "
+             + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
+ 
++    /**
++     * The condition on claim (unaliased) for a claim on hold: held itself (see ClaimController.hold), or
++     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live total.
++     */
++    static final String HELD = "(claim.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id"
++            + " AND h.from_date <= claim.claim_date AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))";
++
+     /**
+      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
+      * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
+-     * the OPEN claims dated within one of the person's holds that no statement binds, and the OPEN
++     * the OPEN claims on hold (see {@link #HELD}) that no statement binds, and the OPEN
+      * and PENDING claims, unbound by a statement, of a person whose retirement date the sheet's today has reached.
+      */
+     static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+-            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT EXISTS "
+-            + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
+-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))))))";
++            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT " + HELD + "))))";
+ 
+     private record PersonRow(long id, String name) {
+     }
+diff --git a/src/main/resources/db/migration/V90__claim_held.sql b/src/main/resources/db/migration/V90__claim_held.sql
+new file mode 100644
+index 00000000..d2bea043
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__claim_held.sql
+@@ -0,0 +1,4 @@
++-- A hold on a claim itself: while held, an OPEN claim that no statement binds counts in no live
++-- total, exactly as a claim dated within one of its person's holds. Only an OPEN or PENDING claim
++-- is held or released; a held claim stays held through later status changes.
++ALTER TABLE claim ADD COLUMN held BOOLEAN DEFAULT FALSE NOT NULL;
