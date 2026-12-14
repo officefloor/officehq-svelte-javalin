@@ -1,0 +1,83 @@
+{
+  "checkpoint": 124,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp124_retired-share-reallocates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    105,
+    106,
+    113,
+    116,
+    119,
+    120,
+    121,
+    122
+  ],
+  "replaced_tests": [
+    "cp105_pools.spec.ts::pools",
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp113_import-people.spec.ts::import people scenario 2",
+    "cp116_import-upserts.spec.ts::import upserts scenario 1",
+    "cp119_cut-totals.spec.ts::cut totals scenario 2",
+    "cp120_hold-pauses-cuts.spec.ts::hold pauses cuts scenario 3",
+    "cp121_history-follows.spec.ts::history follows scenario 2",
+    "cp122_pool-membership-dated.spec.ts::pool membership dated scenario 1"
+  ],
+  "request": {
+    "spec": "A retired member of a pool is now left out of the cuts and their share is spread over the other\nmembers in proportion to those members' shares (as a held member's is), instead of counting as 0.00:\nthe pool's total share and balance count the retired member's share as given. A pool whose every\nmember is retired shows no cuts; a pool whose members are all held, or held and retired, shows a cut\nof 0.00 for each.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA retired member of a pool is now left out of the cuts and their share is spread over the other\nmembers in proportion to those members' shares (as a held member's is), instead of counting as 0.00:\nthe pool's total share and balance count the retired member's share as given. A pool whose every\nmember is retired shows no cuts; a pool whose members are all held, or held and retired, shows a cut\nof 0.00 for each.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "35066dc0a9ed3f4cc979adabff89d58f59b6b2de",
+  "reset_sha": "",
+  "preagent_sha": "ec7f3398a50c85db36c8057bc35b87df820cf9ba",
+  "prev_sha": "ec7f3398a50c85db36c8057bc35b87df820cf9ba",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3224974,
+    "input_tokens": 16,
+    "output_tokens": 2918,
+    "cache_read_tokens": 215847,
+    "cache_creation_tokens": 27613,
+    "num_turns": 8,
+    "duration_ms": 143373,
+    "duration_api_ms": 36153,
+    "model": "claude-opus-5-5",
+    "session_id": "225ee3dd-9de2-415e-a7d9-b2ff82303751",
+    "stop_reason": "success",
+    "result_text": "A retired member's share now counts toward the pool's total share and balance at its actual value instead of 0.00. `bin/e2e` builds the app and all 4 acceptance tests pass.\n\n**How cuts work now:**\n- A retired member still shows a cut of 0.00, but the others split the whole pot by their shares. In the test, Ada (50) and Ben (30) get 6.25 and 3.75 out of a pot of 10.00 while retired Cam (20) gets 0.00. Held members already worked this way.\n- A pool whose every member is retired shows no cuts at all.\n- A pool whose members are all held, or a mix of held and retired, shows 0.00 for each member.\n\nThe cut sharing itself already left retired and held members out before this change. Most of the fix was the total share and the \"all retired\" case.\n\n**What changed:**\n- **Server**, `PoolController.java`: the total share now includes retired members. Members whose from/to dates don't cover the sheet's today are still left out.\n- **Front end**, `pools.svelte.ts`: `poolTotal` makes the same change. `poolCuts` now returns no cuts when every member in force today is retired.\n\nThe stored data didn't need to change, and no audit records were added or changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3224974,
+        "num_turns": 8,
+        "duration_ms": 143373,
+        "duration_api_ms": 36153,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp124.agent.jsonl",
+  "agent_diff_file": "cp124.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
