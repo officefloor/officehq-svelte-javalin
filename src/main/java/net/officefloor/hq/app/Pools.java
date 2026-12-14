@@ -167,6 +167,151 @@ public final class Pools {
         }
     }
 
+    /**
+     * Each person's cut total as the screen shows it now, by person id: their cuts added up over
+     * every pool showing cuts (the pot, or a pool's cut in the pool above, spread over its members).
+     */
+    static Map<Long, BigDecimal> personCuts(Connection c, String sheet) throws SQLException {
+        PeriodPools basis = basis(c, sheet, null, SheetController.today(c, sheet).toString());
+        Map<String, Pool> parent = new HashMap<>();
+        for (Pool p : basis.pools()) {
+            for (Member m : p.members()) {
+                if (m.pool() != null) {
+                    parent.put(m.pool(), p);
+                }
+            }
+        }
+        Map<String, Map<String, Long>> resolved = new HashMap<>();
+        for (Pool p : basis.pools()) {
+            resolve(basis, p, parent, resolved, new java.util.HashSet<>());
+        }
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (Pool p : basis.pools()) {
+            Map<String, Long> cuts = resolved.get(p.name());
+            if (cuts == null) {
+                continue;
+            }
+            for (Member m : p.members()) {
+                if (m.personId() == null) {
+                    continue;
+                }
+                out.merge(m.personId(), BigDecimal.valueOf(cuts.getOrDefault(key(m), 0L), 2), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Long> resolve(PeriodPools basis, Pool pool, Map<String, Pool> parent,
+            Map<String, Map<String, Long>> out, java.util.Set<String> seen) {
+        if (out.containsKey(pool.name())) {
+            return out.get(pool.name());
+        }
+        if (!seen.add(pool.name())) {
+            return null;
+        }
+        Pool above = parent.get(pool.name());
+        Long pot;
+        if (above != null) {
+            Map<String, Long> aboveCuts = resolve(basis, above, parent, out, seen);
+            pot = aboveCuts == null ? null : aboveCuts.get("pool-" + pool.name());
+        } else {
+            pot = basis.pot().isBlank() ? null : cents(basis.pot());
+        }
+        Map<String, Long> result = pot == null ? null : cuts(basis, pool, pot);
+        out.put(pool.name(), result);
+        return result;
+    }
+
+    private static String key(Member m) {
+        return m.pool() != null ? "pool-" + m.pool() : String.valueOf(m.personId());
+    }
+
+    private static long cents(String amount) {
+        return new BigDecimal(amount.trim()).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_EVEN)
+                .longValueExact();
+    }
+
+    private static boolean inForce(Member m, String today) {
+        return (m.from() == null || m.from().compareTo(today) <= 0) && (m.to() == null || today.compareTo(m.to()) <= 0);
+    }
+
+    private static boolean retiredIn(PeriodPools basis, Member m) {
+        if (m.pool() != null) {
+            return false;
+        }
+        for (PersonThen p : basis.people()) {
+            if (p.id() == m.personId()) {
+                return p.retiredFrom() != null;
+            }
+        }
+        return m.retired();
+    }
+
+    private static boolean heldOn(PeriodPools basis, Member m) {
+        if (m.pool() != null) {
+            return false;
+        }
+        String today = basis.today();
+        for (PersonThen p : basis.people()) {
+            if (p.id() == m.personId()) {
+                for (PersonHolds.Hold h : p.holds()) {
+                    if (h.from().compareTo(today) <= 0 && (h.to() == null || today.compareTo(h.to()) <= 0)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A pool's cuts by member key in cents, or null when it shows none (unbalanced, or every member retired). */
+    private static Map<String, Long> cuts(PeriodPools basis, Pool pool, long pot) {
+        List<Member> members = new ArrayList<>();
+        long total = 0;
+        for (Member m : pool.members()) {
+            if (inForce(m, basis.today())) {
+                members.add(m);
+                total += cents(m.share());
+            }
+        }
+        if (total != 10000 || members.stream().allMatch(m -> retiredIn(basis, m))) {
+            return null;
+        }
+        Map<String, Long> out = new HashMap<>();
+        long over = 0;
+        for (Member m : members) {
+            over += retiredIn(basis, m) || heldOn(basis, m) ? 0 : cents(m.share());
+        }
+        long sum = 0;
+        Member smallest = null;
+        long smallestCut = 0;
+        Member lastWithShare = null;
+        for (Member m : members) {
+            long share = retiredIn(basis, m) || heldOn(basis, m) ? 0 : cents(m.share());
+            long cut = share == 0 ? 0 : spread(pot, share, over);
+            out.put(key(m), cut);
+            sum += cut;
+            if (share > 0) {
+                lastWithShare = m;
+            }
+            if (cut > 0 && (smallest == null || cut <= smallestCut)) {
+                smallest = m;
+                smallestCut = cut;
+            }
+        }
+        Member taker = smallest != null ? smallest : lastWithShare;
+        if (taker != null) {
+            out.merge(key(taker), pot - sum, Long::sum);
+        }
+        return out;
+    }
+
+    /** Whole cents of the pot times a share over the shares with a cut, half to even. */
+    private static long spread(long pot, long share, long over) {
+        return BigDecimal.valueOf(pot).multiply(BigDecimal.valueOf(share))
+                .divide(BigDecimal.valueOf(over), 0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+    }
+
     /** Add a pool (trimmed); a blank name (400) or one already used (409) is refused. */
     public static void add(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);

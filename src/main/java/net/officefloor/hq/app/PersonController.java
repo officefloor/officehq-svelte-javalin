@@ -600,7 +600,8 @@ public final class PersonController {
             BigDecimal sum = rateOnDay || figured ? total : null;
             BigDecimal dueTotal;
             if (asOf == null) {
-                dueTotal = SettingsController.capped(c, sheet, sum);
+                dueTotal = SettingsController.capped(sum, SettingsController.cap(c, sheet),
+                        Pools.personCuts(c, sheet).get(id));
             } else {
                 BigDecimal cap = History.moneyOn(c, sheet, "cap", asOf, asOf, null);
                 dueTotal = sum != null && cap != null && sum.compareTo(cap) > 0 ? cap : sum;

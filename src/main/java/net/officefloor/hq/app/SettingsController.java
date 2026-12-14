@@ -1119,8 +1119,19 @@ public final class SettingsController {
         if (dueTotal == null) {
             return null;
         }
-        BigDecimal cap = cap(c, sheet);
-        return cap != null && dueTotal.compareTo(cap) > 0 ? cap : dueTotal;
+        return capped(dueTotal, cap(c, sheet), BigDecimal.ZERO);
+    }
+
+    /**
+     * A due-total held to the cap less the person's cut total (not below 0.00): the cap covers the
+     * due-total and the cut total together. n/a (null) is not capped, nor is anything with no cap.
+     */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cut) {
+        if (dueTotal == null || cap == null) {
+            return dueTotal;
+        }
+        BigDecimal room = cap.subtract(cut == null ? BigDecimal.ZERO : cut).max(BigDecimal.ZERO).setScale(2);
+        return dueTotal.compareTo(room) > 0 ? room : dueTotal;
     }
 
     /** The proof threshold in force on a date, or null when there is none. */

@@ -68,6 +68,8 @@ public final class Rollup {
                 }
             }
         }
+        Map<Long, BigDecimal> cuts = Pools.personCuts(c, sheet);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
@@ -119,7 +121,8 @@ public final class Rollup {
                         figured = true;
                     }
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
-                    BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
+                    BigDecimal dueTotal = SettingsController.capped(rateToday || figured ? due.setScale(2) : null, cap,
+                            cuts.get(id));
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
                             overdue.setScale(2), score(settled, overdueCount), overdueCount));
                     claimedTotal = claimedTotal.add(claimed);

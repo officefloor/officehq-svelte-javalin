@@ -284,18 +284,21 @@
   const settledTotalAll = $derived(people.reduce((sum, p) => sum + settledTotal(p), 0));
   const openTotalAll = $derived(people.reduce((sum, p) => sum + openTotal(p), 0));
 
-  /** A person's due-total in cents: the sum of their figures, held to the sheet's cap (n/a is not capped). */
+  /**
+   * A person's due-total in cents: the sum of their figures, held to the sheet's cap less their cut
+   * total (not below 0.00) — the cap covers the due-total and the cut total together (n/a is not capped).
+   */
   function dueTotal(person: Person): number | null {
     const sum = figuresTotal(person);
     if (sum === null || cap === '') return sum;
-    return Math.min(sum, cents(cap));
+    return Math.min(sum, Math.max(0, cents(cap) - (personCuts[person.id] ?? 0)));
   }
 
-  /** How far the sum of a person's figures is above the cap, in cents; 0 when it is not. */
+  /** How far a person's figures plus their cut total are above the cap, in cents; 0 when not (or no cap, or n/a). */
   function excess(person: Person): number {
     const sum = figuresTotal(person);
-    const due = dueTotal(person);
-    return sum === null || due === null ? 0 : sum - due;
+    if (sum === null || cap === '') return 0;
+    return Math.max(0, sum + (personCuts[person.id] ?? 0) - cents(cap));
   }
 
   function showDue(due: number | null): string {

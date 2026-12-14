@@ -45,7 +45,7 @@ public final class SnapshotCompare {
             for (Map.Entry<Long, Rollup.Figures> e : current.people().entrySet()) {
                 String a = then.getOrDefault(e.getKey(), "");
                 String b = now == null ? money(e.getValue().dueTotal()) : now.getOrDefault(e.getKey(), "");
-                lines.add((e.getValue().name() + " " + a + " " + b).trim().replaceAll(" +", " "));
+                lines.add((e.getValue().name() + " " + a + " " + b).trim());
             }
             ctx.json(lines);
         }
