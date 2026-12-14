@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ce22944fc7ea9c1bfd6208066bce3422b4f31433",
+  "reset_sha": "",
+  "preagent_sha": "55b98d1e5ba639132c2d215505d4b3a98b2de2b7",
+  "prev_sha": "55b98d1e5ba639132c2d215505d4b3a98b2de2b7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3068872,
+    "input_tokens": 16,
+    "output_tokens": 5201,
+    "cache_read_tokens": 181496,
+    "cache_creation_tokens": 20813,
+    "num_turns": 8,
+    "duration_ms": 80941,
+    "duration_api_ms": 50020,
+    "model": "claude-opus-5-5",
+    "session_id": "a32da989-9817-4306-ae99-7086d3af543e",
+    "stop_reason": "success",
+    "result_text": "Sign-in and sheet loading are in, and `bin/e2e` passes: both users sign in on the same sheet and each sees their own name and that sheet's id.\n\n**How it works:**\n- **Sign-in:** there is a sign-in form where you type only a name; a blank name shows an error. Once signed in, the name is shown, and every request after that sends it to the server in an `X-User` header.\n- **Sheets:** you type a sheet id and load it, and the active id is shown. The first time an id is loaded, the server records it as a new, empty sheet (with who created it). Loading it again just returns it. If two users create the same sheet at the same moment, the second one simply gets the existing sheet.\n- **Errors:** both forms have their own error element (`signin-error`, `sheet-error`), and it clears as soon as you type in that form again.\n\n**Where it lives:**\n- New table: `src/main/resources/db/migration/V1__sheet.sql`\n- Server: `SessionController.java` and `SheetController.java`, with the two routes added in `Application.java`\n- Front end: a new `session.svelte.ts` for the shared state, `api/http.ts` now sends the header, and the screen itself is `pages/Home.svelte`\n\nOne thing that changed: the existing `home-empty` \"Nothing here yet.\" message now only appears after a sheet is loaded, not on the screen before sign-in.\n\nNothing writes to the audit file, because the spec doesn't expect any records for this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3068872,
+        "num_turns": 8,
+        "duration_ms": 80941,
+        "duration_api_ms": 50020,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
