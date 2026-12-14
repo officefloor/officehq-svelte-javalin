@@ -1,0 +1,64 @@
+{
+  "checkpoint": 194,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp194_settle-as-of-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d414162c2dc066bfccbcd5f6f73ab174b93648a4",
+  "reset_sha": "",
+  "preagent_sha": "f07786b376f099b156e07fd96a54a8c20dd3cd3d",
+  "prev_sha": "f07786b376f099b156e07fd96a54a8c20dd3cd3d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5046644,
+    "input_tokens": 72,
+    "output_tokens": 14678,
+    "cache_read_tokens": 2548242,
+    "cache_creation_tokens": 87646,
+    "num_turns": 37,
+    "duration_ms": 490527,
+    "duration_api_ms": 184333,
+    "model": "claude-opus-5-5",
+    "session_id": "91ed6a85-3f14-4828-bcb6-262867e2527d",
+    "stop_reason": "success",
+    "result_text": "You can now settle a claim as of a date, and all 4 tests in `bin/e2e` pass.\n\n**Server (`ClaimController.java`)**\n- The settle request takes an optional `on` date. A date that isn't `yyyy-mm-dd` gets a 400, and a date after the sheet's today gets a 409 (refused).\n- With a date, the figure that gets frozen comes from the sheet as it stood at the end of that date, with that date as today. It uses the same past copy of the sheet and the same calculation as the as-of view. A claim that wasn't on the sheet then is refused with \"the claim was not on the sheet on <date>\".\n- `CLAIM_SETTLED` gets ` on=<date>` added at the end of the line. Leaving the date blank settles as before, with no `on=`.\n- I moved the existing due calculation out of `log` into a shared `dueOf` method so the live figure and the dated figure are worked out by the same code. The new `dueAsOf` method runs it on the past copy of the sheet.\n- If a clerk's dated settle is above the clerk limit, the claim goes PENDING as usual. That audit line (`CLAIM_PENDING`) doesn't carry the date, because the request only adds `on=` to `CLAIM_SETTLED`.\n\n**Front end**\n- Each claim row has a new `claim-settle-date` box next to the Settle button. A malformed date shows an error on the claim. The box clears after a successful settle, and a server refusal shows in `claim-error`.\n\n**A fix outside the request:** scenario 1 failed because of an existing bug, not this change. Viewers are supposed to be allowed to send bulk actions, which then report every item as refused. But `claims/void` was missing from that allowed list in `RoleController.java`, so a viewer's bulk void got a 403 and no result. I added it to the list.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5046644,
+        "num_turns": 37,
+        "duration_ms": 490527,
+        "duration_api_ms": 184333,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp194.agent.jsonl",
+  "agent_diff_file": "cp194.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
