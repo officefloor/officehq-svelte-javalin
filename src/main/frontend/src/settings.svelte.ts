@@ -3,7 +3,7 @@
 // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
 // terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
 // terms-A, terms-B, terms-C: a grade's own terms, a whole number, or blank for the sheet's terms. A claim's
-// due-by is fixed by the server when the claim is created, from the terms of its person's grade then.
+// due-by is fixed by the server when the claim is created, from the person's own terms, else their grade's, else the sheet's.
 // late-pct: the percent of its figure an overdue claim gains for every full 30 days it is overdue, two
 // decimals; it starts at 0.00 and cannot be blank.
 // policy-date: yyyy-mm-dd, or blank for the sheet's today. A claim dated before it rounds half up, one

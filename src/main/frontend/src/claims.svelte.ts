@@ -29,7 +29,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  sheet's today then and its due as computed then (null: n/a). */
   log: ClaimLogLine[];
   /** The date an OPEN claim was deferred until (yyyy-mm-dd); null when it never was, or its status
-   *  has changed since. It is deferred while that date is after the sheet's today (see deferred). */
+   *  has changed since other than to VOID, which keeps it. It is deferred while that date is after the sheet's today (see deferred). */
   deferredUntil: string | null;
   /** Its proofs count, raised by one at a time while DRAFT, OPEN or PENDING. A claim whose due is
    *  above the proof threshold in force on its date cannot be settled or approved while it is 0. */

@@ -18,6 +18,8 @@ import java.util.Set;
  * The people on a sheet: each has a name (required, stored trimmed, unique on the sheet without
  * regard to case) and a grade, one of A, B or C. A person may be retired from a date
  * (retiredFrom): set at all, they count as retired at once, and a claim dated after it is refused.
+ * A person may have their own terms (a whole number of days, 0 or more, or none): a claim's due-by
+ * is fixed from them, ahead of their grade's and the sheet's terms (see SettingController.dueBy).
  */
 public final class PersonController {
 
@@ -27,7 +29,8 @@ public final class PersonController {
     }
 
     /** gradeFrom: the date the form's grade applies from; blank takes the sheet's today. */
-    record PersonInput(String name, String grade, String gradeFrom, Integer version) {
+    /** terms: the person's own terms in days, null for none. */
+    record PersonInput(String name, String grade, String gradeFrom, String terms, Integer version) {
     }
 
     /** A grade a person has from a date (null: from the beginning of time). */
@@ -40,7 +43,7 @@ public final class PersonController {
      */
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
-            List<GradeFrom> grades, List<Hold> holds) {
+            List<GradeFrom> grades, List<Hold> holds, Integer terms) {
     }
 
     /** A hold from a date to an optional to-date (null: no end), both inclusive. */
@@ -106,7 +109,7 @@ public final class PersonController {
             + "(SELECT LISTAGG(COALESCE(CAST(g.from_date AS VARCHAR), '') || ':' || g.grade, ',')"
             + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
-            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id)";
+            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -114,7 +117,8 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
-                patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)));
+                patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
+                rs.getObject(13) == null ? null : rs.getInt(13));
     }
 
     private static List<Hold> holds(String joined) {
@@ -181,10 +185,11 @@ public final class PersonController {
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name) VALUES (?, ?)",
+                        "INSERT INTO person (sheet_id, name, terms) VALUES (?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, in.name());
+            ps.setObject(3, termsValue(in), java.sql.Types.INTEGER);
             long id;
             synchronized (Audit.class) {
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
@@ -205,7 +210,8 @@ public final class PersonController {
                     c.setAutoCommit(true);
                 }
                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
-                        + " name=" + in.name() + " grade=" + in.grade());
+                        + " name=" + in.name() + " grade=" + in.grade()
+                        + (in.terms() == null ? "" : " terms=" + in.terms()));
                 Rollup.record(c, sheet, user, before);
             }
             ctx.status(201).json(find(c, sheet, id));
@@ -230,12 +236,13 @@ public final class PersonController {
         LocalDate from = in.gradeFrom() == null ? null : SheetController.parseDate(in.gradeFrom());
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, in.name());
-            ps.setLong(2, personId);
-            ps.setString(3, sheet);
-            ps.setInt(4, version);
+            ps.setObject(2, termsValue(in), java.sql.Types.INTEGER);
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            ps.setInt(5, version);
             synchronized (Audit.class) {
                 Person was = find(c, sheet, personId);
                 if (was == null) {
@@ -262,7 +269,9 @@ public final class PersonController {
                 }
                 Person now = find(c, sheet, personId);
                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
-                        + " name=" + in.name() + " grade=" + now.grade());
+                        + " name=" + in.name() + " grade=" + now.grade()
+                        + (java.util.Objects.equals(termsValue(in), was.terms()) ? ""
+                                : " terms=" + (in.terms() == null ? "" : in.terms())));
                 Rollup.record(c, sheet, user, before);
                 ctx.json(now);
             }
@@ -446,7 +455,26 @@ public final class PersonController {
         if (!gradeFrom.isEmpty() && SheetController.parseDate(gradeFrom) == null) {
             throw new BadRequestResponse("the grade's from-date must be yyyy-mm-dd");
         }
-        return new PersonInput(name.trim(), grade, gradeFrom.isEmpty() ? null : gradeFrom, in.version());
+        String terms = in.terms() == null ? "" : in.terms().trim();
+        if (!terms.isEmpty() && !terms.matches("\\d{1,6}")) {
+            throw new BadRequestResponse("terms must be a whole number of days, 0 or more, or blank for none");
+        }
+        return new PersonInput(name.trim(), grade, gradeFrom.isEmpty() ? null : gradeFrom,
+                terms.isEmpty() ? null : String.valueOf(Integer.parseInt(terms)), in.version());
+    }
+
+    private static Integer termsValue(PersonInput in) {
+        return in.terms() == null ? null : Integer.valueOf(in.terms());
+    }
+
+    /** The person's own terms in days; null for none (or no such person). */
+    static Integer terms(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getObject(1) != null ? rs.getInt(1) : null;
+            }
+        }
     }
 
     /** Runs an insert or update of a person, refusing (409) a name already in use on the sheet. */

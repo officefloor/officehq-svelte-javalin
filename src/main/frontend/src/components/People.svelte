@@ -18,6 +18,8 @@
   let grade = $state<Grade>('A');
   /** The date the form's grade applies from; blank takes the sheet's today. */
   let gradeFrom = $state('');
+  /** The person's own terms in days; blank for none. */
+  let terms = $state('');
   let error = $state('');
   let saving = $state(false);
   /** A refused row action, per person id; cleared by the next action on that row. */
@@ -191,6 +193,7 @@
     name = p.name;
     grade = gradeNow(p);
     gradeFrom = '';
+    terms = p.terms === null ? '' : String(p.terms);
     error = '';
   }
 
@@ -199,6 +202,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     error = '';
   }
 
@@ -214,10 +218,16 @@
       error = 'A grade\'s from-date is yyyy-mm-dd, or blank for the sheet\'s today.';
       return;
     }
+    if (terms.trim() !== '' && !/^\d+$/.test(terms.trim())) {
+      // refused terms save nothing and close the editor: the form is back to adding a person
+      reset();
+      error ='Terms are a whole number of days, 0 or more, or blank for none.';
+      return;
+    }
     saving = true;
     try {
-      if (editingId === null) await addPerson(sheet, name, grade);
-      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), editingVersion);
+      if (editingId === null) await addPerson(sheet, name, grade, terms.trim());
+      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), terms.trim(), editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -225,6 +235,7 @@
         editingVersion = e.current.version;
         name = e.current.name;
         grade = gradeNow(e.current);
+        terms = e.current.terms === null ? '' : String(e.current.terms);
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
       } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
@@ -248,13 +259,14 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
           <tr data-testid="person-row-{p.id}">
             <td data-testid="person-name">{p.name}</td>
             <td data-testid="person-grade">{gradeNow(p)}</td>
+            <td data-testid="person-terms">{p.terms ?? ''}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
             {#each periods.list as per (per.id)}
@@ -355,6 +367,10 @@
     <label>
       Grade from
       <input data-testid="person-form-grade-from" placeholder="yyyy-mm-dd" bind:value={gradeFrom} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" inputmode="numeric" placeholder="none" bind:value={terms} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add' : 'Save'}

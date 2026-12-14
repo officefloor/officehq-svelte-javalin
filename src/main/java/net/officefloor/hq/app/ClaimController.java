@@ -60,7 +60,8 @@ public final class ClaimController {
      * corrects is the number of the settled claim a correction corrects (null for an ordinary claim).
      * dueBy is the date it is due by, fixed when the claim was created (see SettingController.dueBy).
      * log is its status log, oldest first. deferredUntil is the date an OPEN claim is deferred until
-     * (yyyy-mm-dd; null when it never was, or its status has changed since): it is deferred while that
+     * (yyyy-mm-dd; null when it never was, or its status has changed since other than to VOID, which keeps
+     * it): it is deferred while it is OPEN and that
      * date is after the sheet's today. proofs is its proofs count (see addProof).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -481,15 +482,18 @@ public final class ClaimController {
                     auditNumber = newNumber;
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, deferred_until = NULL "
+                        "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, "
+                                // a voided claim keeps the date it was deferred until (VOID is final)
+                                + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                     ps.setString(1, t.to());
                     ps.setString(2, newNumber);
                     ps.setBigDecimal(3, settledDue);
                     ps.setString(4, openedBy);
-                    ps.setLong(5, claimId);
-                    ps.setString(6, sheet);
-                    ps.setString(7, status);
+                    ps.setString(5, t.to());
+                    ps.setLong(6, claimId);
+                    ps.setString(7, sheet);
+                    ps.setString(8, status);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim's status has changed");
                     }

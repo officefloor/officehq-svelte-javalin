@@ -381,11 +381,15 @@ public final class SettingController {
     }
 
     /**
-     * The due-by a claim created now takes: its date plus the terms of its person's grade in force on
-     * that date (terms-<grade>, as in force on that date), or the sheet's terms in force on that date
-     * when the grade has none of its own.
+     * The due-by a claim created now takes: its date plus the first of the person's own terms, the
+     * terms of its person's grade in force on that date (terms-<grade>, as in force on that date), or
+     * the sheet's terms in force on that date.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        Integer personTerms = PersonController.terms(c, personId);
+        if (personTerms != null) {
+            return date.plusDays(personTerms);
+        }
         String grade = PersonController.gradeOn(c, personId, date);
         Dated d = dated(c, sheet);
         String own = grade == null ? null : d.on(TERMS + "-" + grade, date);
