@@ -457,6 +457,11 @@
     return led.length === 0 ? '' : formatCents(led.reduce((sum, c) => sum + c.due, 0));
   });
 
+  /** The due-totals of the people the signed-in user watches, added up (0.00 when watching no one). */
+  const watchedDue = $derived(
+    formatCents(people.filter((p) => watchedIds.includes(p.id)).reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0)),
+  );
+
   /**
    * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
    * period's last day (a claim added after then does not count), with the live rules for deferred and
@@ -1791,7 +1796,7 @@
 </script>
 
 <section data-testid="people">
-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {dashboard} myReviews={myReviewsCount} />
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {watchedDue} {dashboard} myReviews={myReviewsCount} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,

@@ -8,6 +8,7 @@
     overdueTotal,
     mine,
     myCrewDue = '',
+    watchedDue = '0.00',
     dashboard = { pending: '', review: '', overdue: '' },
     myReviews = 0,
   }: {
@@ -23,6 +24,8 @@
     mine: { dueTotal: string; overdueTotal: string };
     /** The due-totals of the crews the signed-in user's person leads, added up, as text ('' when none). */
     myCrewDue?: string;
+    /** The due-totals of the people the signed-in user watches, added up, as text. */
+    watchedDue?: string;
     /** The steward's dashboard counts as text: PENDING, REVIEW and overdue claims that count ('' for anyone not a steward). */
     dashboard?: { pending: string; review: string; overdue: string };
     /** How many REVIEW claims are assigned to the signed-in user. */
@@ -40,6 +43,7 @@
   <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
   <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
   <span>My crew due <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
+  <span>Watched due <strong data-testid="watched-due-total">{figure(watchedDue)}</strong></span>
   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
   <span data-testid="dash">
     Pending <strong data-testid="dash-pending-count">{dashboard.pending}</strong>
