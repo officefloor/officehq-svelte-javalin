@@ -320,7 +320,7 @@ public final class ClaimController {
                 dueBy = SettingController.dueBy(c, sheet, personId, in.date());
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 PersonController.refuseIfRetired(c, sheet, personId, in.date());
-                refuseUnlessCorrectable(c, sheet, personId, in);
+                refuseUnlessCorrectable(c, sheet, personId, in, null);
                 refuseIfRefUsed(c, sheet, in.ref(), null);
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.setInt(11, SettingController.termsOf(c, sheet, personId, in.date()));
@@ -408,7 +408,7 @@ public final class ClaimController {
                     // its period is its due-by's, which an edit leaves as it is
                     PeriodController.refuseIfClosed(c, sheet, dueBy);
                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
-                    refuseUnlessCorrectable(c, sheet, personId, in);
+                    refuseUnlessCorrectable(c, sheet, personId, in, claimId);
                     refuseIfRefUsed(c, sheet, in.ref(), claimId);
                     BigDecimal linesTotal = linesTotal(c, sheet, claimId);
                     if (linesTotal != null && linesTotal.compareTo(in.amount()) != 0) {
@@ -1993,14 +1993,19 @@ public final class ClaimController {
         return amount.signum() < 0;
     }
 
-    /** A correction is refused (409) unless the number it corrects is a SETTLED claim of the same person. */
-    private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, Valid in)
+    /**
+     * A correction is refused (409) unless the number it corrects is a SETTLED claim of the same
+     * person, and unless it is within what remains of that claim: its amount less the amounts of the
+     * corrections already made against it (VOID or DELETED ones, and the claim being edited, left out).
+     */
+    private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, Valid in, Long editedId)
             throws SQLException {
         if (in.corrects() == null) {
             return;
         }
+        BigDecimal target;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
+                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.setString(3, in.corrects());
@@ -2008,7 +2013,32 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new ConflictResponse("claim " + in.corrects() + " is not a settled claim of this person");
                 }
+                target = rs.getBigDecimal(1);
             }
+        }
+        BigDecimal corrected;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND corrects = ? "
+                        + "AND status NOT IN ('VOID', 'DELETED') AND (? IS NULL OR id <> ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, in.corrects());
+            if (editedId == null) {
+                ps.setNull(3, java.sql.Types.BIGINT);
+                ps.setNull(4, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(3, editedId);
+                ps.setLong(4, editedId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                corrected = rs.getBigDecimal(1);
+            }
+        }
+        // corrections are negative: what remains is the target plus their (negative) sum
+        BigDecimal remaining = target.add(corrected);
+        if (in.amount().negate().compareTo(remaining) > 0) {
+            throw new ConflictResponse("the correction exceeds what remains of claim " + in.corrects() + ", "
+                    + money(remaining.max(BigDecimal.ZERO)));
         }
     }
 
