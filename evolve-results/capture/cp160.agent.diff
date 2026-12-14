@@ -1,0 +1,369 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 7787dc83..4b94ae7e 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -20,12 +20,11 @@
+     return people.list.find((p) => p.name.toLowerCase() === user
+       || p.aliases.some((a) => a.toLowerCase() === user)) ?? null;
+   });
+-  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them now,
+-   *  added up; while the screen is shown as of a date, the sheet's own as it stands too. */
+-  const asOf = $derived(session.asOf !== null);
+-  const consolidatedPeople = $derived((asOf ? descendants.own.people : peopleCount) + descendants.people);
+-  const consolidatedDue = $derived((asOf ? descendants.own.due : dueTotal) + descendants.due);
+-  const consolidatedOverdue = $derived((asOf ? descendants.own.overdue : overdueTotal) + descendants.overdue);
++  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them, added
++   *  up; while the screen is shown as of a date, every sheet as it stood at the end of that date. */
++  const consolidatedPeople = $derived(peopleCount + descendants.people);
++  const consolidatedDue = $derived(dueTotal + descendants.due);
++  const consolidatedOverdue = $derived(overdueTotal + descendants.overdue);
+ </script>
+ 
+ <header data-testid="header-counters">
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index a7d1bbb7..d12af442 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -1,14 +1,14 @@
+ // The active sheet's descendants (its children, the sheets naming it as their parent, their
+-// children, and so on): their figures added up, each sheet as it shows them. The screen's
+-// consolidated figures add the sheet's own to these. Re-read whenever a sheet is loaded.
++// children, and so on): their figures added up, each sheet as it shows them (while the screen is
++// shown as of a date, as it stood at the end of that date). The screen's consolidated figures add
++// the sheet's own, as the screen shows them, to these. Re-read whenever a sheet is loaded.
+ import { getJson } from './api/http';
+ import { cents } from './claims.svelte';
+ 
+ type Figures = { people: number; dueTotal: string; overdueTotal: string };
+ type Consolidated = Figures & { own: Figures };
+ 
+-/** `own` is the sheet's own figures as it stands: the consolidated figures use them while the
+- *  screen is shown as of a date, since they are always the sheets as they stand. */
++/** `own` is the sheet's own figures as the server works them out (as of the screen's date, when set). */
+ export const descendants = $state<{
+   sheet: string | null; people: number; due: number; overdue: number;
+   own: { people: number; due: number; overdue: number };
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 2dbb6562..14ce7649 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -72,10 +72,15 @@ export function personPeriodDueCents(person: Person, p: Period): number {
+     .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
+ }
+ 
+-/** A person's carried figure for a period in cents: the figures as shown now of their claims that
++/** A person's carried figure for a period in cents: fixed for everyone on the sheet when it was
++ *  closed or soft-closed (0 for a person added since); while open, the figures as shown now of their claims that
+  *  count, belonging to a period (by due-by) ending before this one starts, that were still OPEN or
+  *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none). */
+ export function personPeriodCarriedCents(person: Person, p: Period): number {
++  if (p.closed || p.softClosed) {
++    const fixed = p.closedCarried?.[String(person.id)];
++    return fixed === undefined ? 0 : cents(fixed);
++  }
+   return claimsOf(person.id)
+     .filter((c) => {
+       const own = periodOf(c.dueBy);
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 0ff710c4..929f5b27 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -9,9 +9,10 @@ import { getJson, postJson } from './api/http';
+ 
+ /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
+  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
+- *  added since has none, and shows 0.00). */
++ *  added since has none, and shows 0.00); `closedCarried` each person's carried figure for it fixed then,
++ *  by person id, the same way. */
+ export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
+-  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null };
++  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string> };
+ 
+ export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfView.java b/src/main/java/net/officefloor/hq/app/AsOfView.java
+index 9bf884d8..c523468a 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfView.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfView.java
+@@ -38,6 +38,18 @@ public final class AsOfView {
+         return DATE.get();
+     }
+ 
++    /**
++     * Sets (or, with null, clears) the as-of date of the work on this thread, for figures worked out
++     * on a view taken outside {@link #run} (such as each descendant's, ConsolidatedController).
++     */
++    static void setAsOf(LocalDate date) {
++        if (date == null) {
++            DATE.remove();
++        } else {
++            DATE.set(date);
++        }
++    }
++
+     /** Before every sheet endpoint: a change asked for while the screen is shown as of a date is refused. */
+     public static void refuseChange(Context ctx) {
+         if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
+@@ -87,7 +99,8 @@ public final class AsOfView {
+         }
+     }
+ 
+-    private static LocalDate date(Context ctx) {
++    /** The request's as-of date (null: the sheet as it stands); refused (400) when not a date. */
++    static LocalDate date(Context ctx) {
+         String text = ctx.header(HEADER);
+         if (text == null || text.isBlank()) {
+             return null;
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 8b7db0a7..d130135f 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -7,6 +7,8 @@ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.sql.Statement;
++import java.time.LocalDate;
+ import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.Deque;
+@@ -18,7 +20,8 @@ import java.util.Set;
+  * A sheet's descendants: its children (the sheets naming it as their parent, read live), their
+  * children, and so on; a repeat is skipped. The consolidated figures add a sheet's own figures (as
+  * its screen shows them) to its descendants' figures, each as that sheet shows it now
+- * ({@link Rollup#snapshot}).
++ * ({@link Rollup#snapshot}); while the screen is shown as of a date ({@link AsOfView}), each as it
++ * stood at the end of that date, with that date as its today ({@link SheetHistory#view}).
+  */
+ public final class ConsolidatedController {
+ 
+@@ -34,9 +37,8 @@ public final class ConsolidatedController {
+ 
+     /**
+      * GET /api/sheets/{id}/descendants/figures -> {people, dueTotal, overdueTotal}: the descendants'
+-     * figures added up (0 with none), each sheet as it stands, even while the screen is shown as of a date;
+-     * and {own}: the sheet's own figures as it stands, which the consolidated figures use while the
+-     * screen is shown as of a date (they are always the sheets as they stand).
++     * figures added up (0 with none), each sheet as it stands, or, while the screen is shown as of a
++     * date, as it stood at the end of that date; and {own}: the sheet's own figures the same way.
+      */
+     public static void figures(Context ctx) throws SQLException {
+         SessionController.user(ctx);
+@@ -48,18 +50,19 @@ public final class ConsolidatedController {
+         BigDecimal due = BigDecimal.ZERO;
+         BigDecimal overdue = BigDecimal.ZERO;
+         Figures own = new Figures(0, "0.00", "0.00");
++        LocalDate asOf = AsOfView.date(ctx);
+         try (Connection c = Database.live().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     if (rs.next()) {
+-                        Rollup.Snapshot s = Rollup.snapshot(c, sheet);
++                        Rollup.Snapshot s = snapshot(c, sheet, asOf);
+                         own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
+                     }
+                 }
+             }
+             for (String d : descendants(c, sheet)) {
+-                Rollup.Snapshot s = Rollup.snapshot(c, d);
++                Rollup.Snapshot s = snapshot(c, d, asOf);
+                 people += s.people().size();
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+@@ -68,6 +71,36 @@ public final class ConsolidatedController {
+         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own));
+     }
+ 
++    /**
++     * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
++     * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
++     */
++    private static Rollup.Snapshot snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
++        if (asOf == null) {
++            return Rollup.snapshot(c, sheet);
++        }
++        String schema;
++        synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
++            schema = SheetHistory.view(c, sheet, asOf);
++        }
++        if (schema == null) {
++            return Rollup.snapshot(c, sheet);
++        }
++        try (Statement st = c.createStatement()) {
++            st.execute("SET SCHEMA " + schema);
++            AsOfView.setAsOf(asOf); // ancestors' rates as of the date too
++            try {
++                return Rollup.snapshot(c, sheet);
++            } finally {
++                AsOfView.setAsOf(null);
++                st.execute("SET SCHEMA PUBLIC");
++                synchronized (Audit.class) {
++                    SheetHistory.drop(c, schema);
++                }
++            }
++        }
++    }
++
+     /** The sheet's descendants, breadth first, the sheet itself and repeats left out. */
+     static List<String> descendants(Connection c, String sheet) throws SQLException {
+         List<String> out = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index d0e5ac1c..45083271 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -43,10 +43,11 @@ public final class PeriodController {
+     /**
+      * A period as the client sees it: dates are yyyy-mm-dd; closedTotal is the due-total fixed when
+      * it was closed (null while open); closedTotals each person's due-total for it fixed then, by
++     * person id (empty while open); closedCarried each person's carried figure for it fixed then, by
+      * person id (empty while open).
+      */
+     record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+-            Map<Long, String> closedTotals, boolean softClosed, Integer cap) {
++            Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried) {
+     }
+ 
+     /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
+@@ -64,11 +65,11 @@ public final class PeriodController {
+                     periods.add(new Period(rs.getLong(1), rs.getString(2),
+                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
+                             rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6)),
+-                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8)));
++                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>()));
+                 }
+             }
+             try (PreparedStatement totals = c.prepareStatement(
+-                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
++                    "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t"
+                             + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+                 totals.setString(1, sheet);
+                 try (ResultSet rs = totals.executeQuery()) {
+@@ -77,6 +78,7 @@ public final class PeriodController {
+                         for (Period p : periods) {
+                             if (p.id() == periodId) {
+                                 p.closedTotals().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
++                                p.closedCarried().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(4)));
+                             }
+                         }
+                     }
+@@ -150,7 +152,7 @@ public final class PeriodController {
+                         + " from=" + from + " to=" + to + (cap == null ? "" : " cap=" + cap));
+             }
+         }
+-        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap));
++        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap, Map.of()));
+     }
+ 
+     record GenerateInput(String from, String to) {
+@@ -243,7 +245,7 @@ public final class PeriodController {
+                         try (ResultSet keys = ps.getGeneratedKeys()) {
+                             keys.next();
+                             made.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false,
+-                                    null, Map.of(), false, null));
++                                    null, Map.of(), false, null, Map.of()));
+                         }
+                     }
+                     Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
+@@ -353,16 +355,21 @@ public final class PeriodController {
+             ps.executeUpdate();
+         }
+         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
++        Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         Map<Long, String> shown = new LinkedHashMap<>();
++        Map<Long, String> shownCarried = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
++                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
+             for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
++                BigDecimal personCarried = carried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2));
+                 total = total.add(e.getValue());
+                 shown.put(e.getKey(), ClaimController.money(e.getValue()));
++                shownCarried.put(e.getKey(), ClaimController.money(personCarried));
+                 ps.setLong(1, periodId);
+                 ps.setLong(2, e.getKey());
+                 ps.setBigDecimal(3, e.getValue());
++                ps.setBigDecimal(4, personCarried);
+                 ps.executeUpdate();
+             }
+         }
+@@ -378,7 +385,7 @@ public final class PeriodController {
+         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
+                 + " total=" + ClaimController.money(total) + (auto ? " auto=yes" : ""));
+         return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft,
+-                capOf(c, periodId));
++                capOf(c, periodId), shownCarried);
+     }
+ 
+     /**
+@@ -458,7 +465,7 @@ public final class PeriodController {
+                 }
+                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
+                 ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), false,
+-                        capOf(c, periodId)));
++                        capOf(c, periodId), Map.of()));
+             }
+         }
+     }
+@@ -504,6 +511,29 @@ public final class PeriodController {
+      */
+     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
+             throws SQLException {
++        return figures(c, sheet, to, "due_by BETWEEN ? AND ?", from, to, false);
++    }
++
++    /**
++     * Each person's carried figure for a period from..to: the figures as shown now of their claims
++     * belonging to a period of the sheet (by due-by) ending before from, that were still OPEN or
++     * PENDING at the end of to by the status log and count then (see countsAtEnd), as the screen
++     * works it out: every person on the sheet, in their list positions (0.00 with none).
++     */
++    private static Map<Long, BigDecimal> carriedTotals(Connection c, String sheet, LocalDate from, LocalDate to)
++            throws SQLException {
++        return figures(c, sheet, to, "due_by < ? AND EXISTS (SELECT 1 FROM period op WHERE op.sheet_id = claim.sheet_id"
++                + " AND op.from_date <= claim.due_by AND op.to_date >= claim.due_by AND op.to_date < ?)", from, from, true);
++    }
++
++    /**
++     * Each person's sum of the figures as shown now of their claims matching where (on claim,
++     * unaliased, with two date parameters) that count as of the end of end (see countsAtEnd); only
++     * those OPEN or PENDING then when live: every person on the sheet, in their list positions.
++     */
++    private static Map<Long, BigDecimal> figures(Connection c, String sheet, LocalDate end, String where,
++            LocalDate first, LocalDate second, boolean live) throws SQLException {
++        LocalDate to = end;
+         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position")) {
+             ps.setString(1, sheet);
+@@ -517,13 +547,16 @@ public final class PeriodController {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+                         + ", due_by, stated, stated_na, " + AT_END + ", id AS claim_id FROM claim "
+-                        + "WHERE sheet_id = ? AND due_by BETWEEN ? AND ?")) {
++                        + "WHERE sheet_id = ? AND " + where)) {
+             ps.setDate(1, Date.valueOf(to));
+             ps.setString(2, sheet);
+-            ps.setDate(3, Date.valueOf(from));
+-            ps.setDate(4, Date.valueOf(to));
++            ps.setDate(3, Date.valueOf(first));
++            ps.setDate(4, Date.valueOf(second));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
++                    if (live && !"OPEN".equals(rs.getString(11)) && !"PENDING".equals(rs.getString(11))) {
++                        continue;
++                    }
+                     if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9),
+                             rs.getBoolean(14))) {
+                         continue;
+diff --git a/src/main/resources/db/migration/V76__period_person_carried.sql b/src/main/resources/db/migration/V76__period_person_carried.sql
+new file mode 100644
+index 00000000..567ac98a
+--- /dev/null
++++ b/src/main/resources/db/migration/V76__period_person_carried.sql
+@@ -0,0 +1,5 @@
++-- Each person's carried figure for a closed or soft-closed period, fixed when it was closed with
++-- their due-total for it (the figures of their claims belonging to an earlier period that were still
++-- OPEN or PENDING at the end of its last day, as PeriodController works them out). Reopening drops it
++-- with the row; a person added later has none and shows 0.00.
++ALTER TABLE period_person_total ADD COLUMN carried DECIMAL(19, 2) NOT NULL DEFAULT 0;
