@@ -33,6 +33,10 @@
     /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
      *  previous reminder was at least this many days before the sheet's today escalates it. */
     escalateAfter: string;
+    /** The score thresholds (whole numbers; '' when blank), not dated: while both are set each
+     *  person shows a band, HIGH at or above the high one, MID at or above the mid one, else LOW. */
+    scoreMid: string;
+    scoreHigh: string;
     /** The review SLA (whole days; '' when blank: none), not dated: a REVIEW claim whose review day
      *  (the sheet's today on which it went to REVIEW) plus these is before the sheet's today is late. */
     reviewSla: string;
@@ -134,7 +138,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -170,6 +174,10 @@
   let defaultGradeTyped = $state(false);
   let escalateAfter = $state('');
   let escalateAfterTyped = $state(false);
+  let scoreMid = $state('');
+  let scoreMidTyped = $state(false);
+  let scoreHigh = $state('');
+  let scoreHighTyped = $state(false);
   let reviewSla = $state('');
   let reviewSlaTyped = $state(false);
   let fiscalStartMonth = $state('');
@@ -255,6 +263,10 @@
         defaultGradeTyped = false;
         escalateAfter = loaded.escalateAfter;
         escalateAfterTyped = false;
+        scoreMid = loaded.scoreMid ?? '';
+        scoreMidTyped = false;
+        scoreHigh = loaded.scoreHigh ?? '';
+        scoreHighTyped = false;
         reviewSla = loaded.reviewSla ?? '';
         reviewSlaTyped = false;
         fiscalStartMonth = String(loaded.fiscalStartMonth);
@@ -434,6 +446,16 @@
       settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    const scoreMidValue = scoreMid.trim();
+    if (scoreMidTyped && scoreMidValue !== '' && !/^-?\d{1,6}$/.test(scoreMidValue)) {
+      settingsError = 'A mid score threshold is a whole number, or blank for none.';
+      return;
+    }
+    const scoreHighValue = scoreHigh.trim();
+    if (scoreHighTyped && scoreHighValue !== '' && !/^-?\d{1,6}$/.test(scoreHighValue)) {
+      settingsError = 'A high score threshold is a whole number, or blank for none.';
+      return;
+    }
     const reviewSlaValue = reviewSla.trim();
     if (reviewSlaTyped && reviewSlaValue !== '' && !/^\d{1,4}$/.test(reviewSlaValue)) {
       settingsError = 'A review SLA is a whole number of days, 0 or more, or blank for none.';
@@ -506,6 +528,8 @@
         proofKinds: proofKindsTyped ? kindsValue : null,
         defaultGrade: defaultGradeTyped ? defaultGradeValue : null,
         escalateAfter: escalateAfterTyped ? escalateValue : null,
+        scoreMid: scoreMidTyped ? scoreMidValue : null,
+        scoreHigh: scoreHighTyped ? scoreHighValue : null,
         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
         parent: parentTyped ? parent.trim() : null,
@@ -560,6 +584,10 @@
       defaultGradeTyped = false;
       escalateAfter = settings.escalateAfter;
       escalateAfterTyped = false;
+      scoreMid = settings.scoreMid ?? '';
+      scoreMidTyped = false;
+      scoreHigh = settings.scoreHigh ?? '';
+      scoreHighTyped = false;
       reviewSla = settings.reviewSla ?? '';
       reviewSlaTyped = false;
       fiscalStartMonth = String(settings.fiscalStartMonth);
@@ -886,6 +914,32 @@
       />
     </label>
     <label>
+      Score mid threshold
+      <input
+        data-testid="setting-score-mid"
+        placeholder="blank: none"
+        bind:value={scoreMid}
+        onfocus={() => (scoreMidTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          scoreMidTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      Score high threshold
+      <input
+        data-testid="setting-score-high"
+        placeholder="blank: none"
+        bind:value={scoreHigh}
+        onfocus={() => (scoreHighTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          scoreHighTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Review SLA (days)
       <input
         data-testid="setting-review-sla"
@@ -1119,6 +1173,8 @@
   <p>Proof kinds <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong></p>
   <p>Default grade <strong data-testid="setting-default-grade-current">{settings.defaultGrade}</strong></p>
   <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
+  <p>Score mid threshold <strong data-testid="setting-score-mid-current">{settings.scoreMid}</strong></p>
+  <p>Score high threshold <strong data-testid="setting-score-high-current">{settings.scoreHigh}</strong></p>
   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>

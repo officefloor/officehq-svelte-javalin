@@ -324,6 +324,18 @@
     return q - 5 * overdueClaims(person).length;
   }
 
+  /** A person's score band while both score thresholds are set: HIGH at or above the high one,
+   *  MID at or above the mid one, else LOW; '' while either is blank. */
+  function band(person: Person): string {
+    const mid = sheetSettings?.scoreMid ?? '';
+    const high = sheetSettings?.scoreHigh ?? '';
+    if (mid === '' || high === '') return '';
+    const s = score(person);
+    if (s >= Number(high)) return 'HIGH';
+    if (s >= Number(mid)) return 'MID';
+    return 'LOW';
+  }
+
   /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
   function overdueTotal(person: Person): number {
     return overdueClaims(person).reduce(
@@ -1989,6 +2001,7 @@
           </span>
           <span>Settled <strong data-testid="person-settled-total">{figure(formatCents(settledTotal(person)))}</strong></span>
           <span>Score <strong data-testid="person-score">{score(person)}</strong></span>
+          <span>Band <strong data-testid="person-band">{band(person)}</strong></span>
           <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
           {#each periods as period (period.id)}
             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>

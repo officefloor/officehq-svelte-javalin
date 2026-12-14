@@ -81,6 +81,7 @@ public final class SettingsController {
     static final int DEFAULT_TERMS = 14;
     static final int DEFAULT_FISCAL_START_MONTH = 1;
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,6}");
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold",
@@ -163,7 +164,7 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
     }
 
     public record Role(String user, String role) {
@@ -177,7 +178,7 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -301,6 +302,16 @@ public final class SettingsController {
             throw new BadRequestResponse("An escalation gap is a whole number of days, 0 or more, or blank for off");
         }
         Integer escalateAfter = escalateText == null || escalateText.isEmpty() ? null : Integer.valueOf(escalateText);
+        String scoreMidText = form == null || form.scoreMid() == null ? null : form.scoreMid().trim();
+        if (scoreMidText != null && !scoreMidText.isEmpty() && !WHOLE.matcher(scoreMidText).matches()) {
+            throw new BadRequestResponse("A mid score threshold is a whole number, or blank for none");
+        }
+        Integer scoreMid = scoreMidText == null || scoreMidText.isEmpty() ? null : Integer.valueOf(scoreMidText);
+        String scoreHighText = form == null || form.scoreHigh() == null ? null : form.scoreHigh().trim();
+        if (scoreHighText != null && !scoreHighText.isEmpty() && !WHOLE.matcher(scoreHighText).matches()) {
+            throw new BadRequestResponse("A high score threshold is a whole number, or blank for none");
+        }
+        Integer scoreHigh = scoreHighText == null || scoreHighText.isEmpty() ? null : Integer.valueOf(scoreHighText);
         String reviewSlaText = form == null || form.reviewSla() == null ? null : form.reviewSla().trim();
         if (reviewSlaText != null && !reviewSlaText.isEmpty() && !TERMS.matcher(reviewSlaText).matches()) {
             throw new BadRequestResponse("A review SLA is a whole number of days, 0 or more, or blank for none");
@@ -569,6 +580,16 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : String.valueOf(escalateAfter)));
             }
+            if (scoreMidText != null) {
+                saveWhole(c, sheet, "score_mid", scoreMid);
+                Audit.change("SETTING_CHANGED", sheet, user, "key=score-mid",
+                        "value=" + (scoreMid == null ? "" : String.valueOf(scoreMid)));
+            }
+            if (scoreHighText != null) {
+                saveWhole(c, sheet, "score_high", scoreHigh);
+                Audit.change("SETTING_CHANGED", sheet, user, "key=score-high",
+                        "value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
+            }
             if (reviewSlaText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
                     if (reviewSla == null) {
@@ -790,6 +811,33 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : DEFAULT_FISCAL_START_MONTH;
+            }
+        }
+    }
+
+    /** Saves a whole-number, undated sheet setting into its column (null: blank). */
+    private static void saveWhole(Connection c, String sheet, String column, Integer value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+            if (value == null) {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(1, value);
+            }
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** A whole-number, undated sheet setting from its column, or null when it is blank. */
+    private static Integer whole(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    int v = rs.getInt(1);
+                    return rs.wasNull() ? null : v;
+                }
+                return null;
             }
         }
     }
@@ -1094,6 +1142,8 @@ public final class SettingsController {
         BigDecimal reviewThreshold = reviewThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         Integer escalate = escalateAfter(c, sheet);
+        Integer scoreMid = whole(c, sheet, "score_mid");
+        Integer scoreHigh = whole(c, sheet, "score_high");
         Integer reviewSla = reviewSla(c, sheet);
         BigDecimal pot = pot(c, sheet);
         BigDecimal alertThreshold = alertThreshold(c, sheet);
@@ -1137,7 +1187,9 @@ public final class SettingsController {
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
                 escalate == null ? "" : String.valueOf(escalate),
                 reviewSla == null ? "" : String.valueOf(reviewSla),
-                String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit);
+                String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
+                scoreMid == null ? "" : String.valueOf(scoreMid),
+                scoreHigh == null ? "" : String.valueOf(scoreHigh));
     }
 
     private static String roundingName(RoundingMode mode) {
