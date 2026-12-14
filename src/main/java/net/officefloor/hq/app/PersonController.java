@@ -698,7 +698,8 @@ public final class PersonController {
         }
         BigDecimal floor = History.moneyOn(c, sheet, "floor", LocalDate.parse(claim.date()), day,
                 new BigDecimal("1.00"));
-        return figure.add(lateChargeAsOf(c, sheet, grades, claim, figure, day)).max(floor);
+        BigDecimal floored = figure.max(floor);
+        return floored.add(lateChargeAsOf(c, sheet, grades, claim, floored, day));
     }
 
     /** {@link ClaimController#lateCharge} with the day standing in for the sheet's today. */

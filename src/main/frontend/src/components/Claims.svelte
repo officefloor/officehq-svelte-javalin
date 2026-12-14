@@ -181,7 +181,7 @@
 
   /**
    * The due a claim shows now, in cents: the greater of the floor in force on its date and its figure
-   * ({@link claimDueCents}) plus its late charge. A settled claim's fixed due stands as it is; a
+   * ({@link claimDueCents}), plus the late charge worked out on that floored figure. A settled claim's fixed due stands as it is; a
    * correction has no floor and no charge. Null when the figure is n/a.
    */
   export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
@@ -191,7 +191,9 @@
     if (figure === null || claim.settledDue !== null || claim.stated) return figure;
     // a correction's due has no floor and no late charge
     if (claim.corrects !== null) return figure;
-    return Math.max(cents(floor), figure + lateChargeCents(claim, figure, late, rounding));
+    // the floor applies to the figure first; the late charge is worked out on that floored figure
+    const floored = Math.max(cents(floor), figure);
+    return floored + lateChargeCents(claim, floored, late, rounding);
   }
 </script>
 

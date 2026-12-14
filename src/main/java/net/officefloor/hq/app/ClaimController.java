@@ -2773,7 +2773,7 @@ public final class ClaimController {
 
     /**
      * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
-     * plus its late charge (a settled claim's frozen due stands as it is, as does the due a statement
+     * (the floored figure), plus the late charge worked out on that floored figure (a settled claim's frozen due stands as it is, as does the due a statement
      * bound a claim to, late charge included; a correction has no floor and no charge). Null when the figure is n/a.
      */
     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
@@ -2792,8 +2792,9 @@ public final class ClaimController {
         if (claim.correction()) {
             return figure;
         }
-        return figure.add(lateCharge(c, sheet, claim, figure))
-                .max(SettingsController.floor(c, sheet, LocalDate.parse(claim.date())));
+        // the floor applies to the rate figure first; the late charge is worked out on that floored figure
+        BigDecimal floored = figure.max(SettingsController.floor(c, sheet, LocalDate.parse(claim.date())));
+        return floored.add(lateCharge(c, sheet, claim, floored));
     }
 
     /**
