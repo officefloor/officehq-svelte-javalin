@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -47,6 +47,37 @@
           : 'Could not reopen that period.';
     } finally {
       closing[p.id] = false;
+    }
+  }
+
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  let generated = $state<number | null>(null);
+  let generating = $state(false);
+
+  async function generate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const f = genFrom.trim();
+    const t = genTo.trim();
+    if (!DATE.test(f) || !DATE.test(t)) {
+      genError = 'Generating periods needs a from-date and a to-date, yyyy-mm-dd.';
+      return;
+    }
+    if (t < f) {
+      genError = 'The to-date is on or after the from-date.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generatePeriods(sheet, f, t);
+    } catch {
+      genError = 'Could not generate those periods.';
+    } finally {
+      generating = false;
     }
   }
 
@@ -134,5 +165,19 @@
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-form" onsubmit={generate}>
+    <label>
+      From
+      <input data-testid="period-generate-from" type="date" bind:value={genFrom} oninput={() => (genError = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="period-generate-to" type="date" bind:value={genTo} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
+    {#if generated !== null}<span>Made: <span data-testid="period-generated">{generated}</span></span>{/if}
+    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 </section>

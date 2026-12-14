@@ -35,6 +35,16 @@ export async function addPeriod(sheet: string, name: string, from: string, to: s
   periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
 }
 
+/** Generates one period per month from `from`'s month to `to`'s; resolves to how many were made. */
+export async function generatePeriods(sheet: string, from: string, to: string): Promise<number> {
+  const r = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, { from, to });
+  if (periods.sheet === sheet) {
+    const fresh = r.periods.filter((p) => !periods.list.some((x) => x.id === p.id));
+    periods.list = [...periods.list, ...fresh].sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return r.made;
+}
+
 /** Closes a period, fixing its due-total as it stands now. */
 export async function closePeriod(sheet: string, id: number): Promise<void> {
   const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {});

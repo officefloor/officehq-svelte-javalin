@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -138,6 +139,74 @@ public final class PeriodController {
             }
         }
         ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
+    }
+
+    record GenerateInput(String from, String to) {
+    }
+
+    record Generated(int made, List<Period> periods) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate {from, to} -> {made, periods}. Makes one period per
+     * calendar month from from's month to to's month, each from its first to its last day and named
+     * yyyy-mm, each written as PERIOD_ADDED; a month whose name is taken or whose days overlap a
+     * period is left out. Refused (400) with bad dates or to before from.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        GenerateInput in = ctx.bodyAsClass(GenerateInput.class);
+        LocalDate from = in == null ? null : SheetController.parseDate(in.from());
+        LocalDate to = in == null ? null : SheetController.parseDate(in.to());
+        if (from == null || to == null) {
+            throw new BadRequestResponse("from and to must be dates yyyy-mm-dd");
+        }
+        if (to.isBefore(from)) {
+            throw new BadRequestResponse("to must be on or after from");
+        }
+        SheetController.today(sheet); // refuses an unknown sheet
+        List<Period> made = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                    String name = m.toString();
+                    LocalDate first = m.atDay(1);
+                    LocalDate last = m.atEndOfMonth();
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND (name_key = LOWER(?)"
+                                    + " OR (from_date <= ? AND to_date >= ?))")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(last));
+                        ps.setDate(4, Date.valueOf(first));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            rs.next();
+                            if (rs.getInt(1) > 0) {
+                                continue;
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(first));
+                        ps.setDate(4, Date.valueOf(last));
+                        ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            made.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false,
+                                    null, Map.of()));
+                        }
+                    }
+                    Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
+                            + " from=" + first + " to=" + last);
+                }
+            }
+        }
+        ctx.json(new Generated(made.size(), made));
     }
 
     /**
