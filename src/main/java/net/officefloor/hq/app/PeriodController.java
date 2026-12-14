@@ -486,12 +486,14 @@ public final class PeriodController {
                     }
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
-                    BigDecimal figure = settled != null ? settled
+                    // a SETTLED claim keeps the figure frozen when it was settled (n/a included)
+                    boolean frozen = settled != null || "SETTLED".equals(rs.getString(6));
+                    BigDecimal figure = frozen ? settled
                             : stated != null ? stated
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
-                    if (settled == null) {
+                    if (!frozen) {
                         figure = late.withCharge(rs.getString(6), rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {

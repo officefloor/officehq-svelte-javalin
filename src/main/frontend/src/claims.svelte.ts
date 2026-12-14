@@ -9,7 +9,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Given when the claim is opened and kept once voided; null for a draft. A sheet-wide number ("3"),
    *  or, under period numbering, a number within its period ("P1-2", or "X-1" for no period). */
   number: string | null;
-  /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
+  /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays n/a while SETTLED). */
   settledDue: string | null;
   /** The user who opened the claim; null when never opened. That user cannot settle it. */
   openedBy: string | null;

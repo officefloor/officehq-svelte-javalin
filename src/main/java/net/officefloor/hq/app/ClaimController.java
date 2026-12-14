@@ -457,7 +457,7 @@ public final class ClaimController {
             reason = VoidReasonController.normalise(in == null ? null : in.reason());
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            ctx.json(transition(c, sheet, user, claimId, t, reason));
+            ctx.json(transition(c, sheet, user, claimId, t, reason, false));
         }
     }
 
@@ -482,15 +482,18 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/settle {ids} -> {settled, refused, claims}. Settles each selected
-     * claim, in list order, by exactly the rules of settling one claim, by the signed-in user: a claim
-     * a clerk's settle leaves PENDING counts as settled; each that cannot be settled (or is not on the
-     * sheet) is refused and left as it is. claims are the claims changed, as they are now.
+     * POST /api/sheets/{id}/claims/settle {ids} -> {settled, refused, claims}. All or nothing: when any
+     * selected claim cannot be settled by the signed-in user (any refusal settling one claim gives, or
+     * it is not on the sheet), none is settled, every one counts as refused and nothing is written.
+     * Otherwise each is settled in list order by exactly the rules of settling one claim (a claim a
+     * clerk's settle leaves PENDING counts as settled), then BATCH_SETTLED batch= count= total= (the
+     * frozen figures of those SETTLED, added up) is audited. claims are the claims changed, as they are now.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         Integer[] batch = {null};
-        Bulk b = bulk(ctx, TRANSITIONS.get("settle"), (c, changed) -> {
+        String user = SessionController.user(ctx);
+        Bulk b = bulk(ctx, TRANSITIONS.get("settle"), true, (c, changed) -> {
             batch[0] = lastSettleBatch(c, sheet);
             if (changed.isEmpty()) {
                 return changed; // settled nothing: not a batch
@@ -512,6 +515,14 @@ public final class ClaimController {
                 }
                 now.add(find(c, sheet, claim.id()));
             }
+            BigDecimal total = BigDecimal.ZERO;
+            for (Claim claim : now) {
+                if ("SETTLED".equals(claim.status()) && claim.settledDue() != null) {
+                    total = total.add(new BigDecimal(claim.settledDue()));
+                }
+            }
+            Audit.record("BATCH_SETTLED sheet=" + sheet + " by=" + user + " batch=" + batch[0]
+                    + " count=" + now.size() + " total=" + money(total));
             return now;
         });
         if (batch[0] == null) {
@@ -542,10 +553,14 @@ public final class ClaimController {
     }
 
     private static Bulk bulk(Context ctx, Transition t) throws SQLException {
-        return bulk(ctx, t, (c, changed) -> changed);
+        return bulk(ctx, t, false, (c, changed) -> changed);
     }
 
-    private static Bulk bulk(Context ctx, Transition t, AfterBulk after) throws SQLException {
+    /**
+     * allOrNothing: when any selected claim would be refused (or is not on the sheet), none is changed,
+     * every one counts as refused and nothing is written.
+     */
+    private static Bulk bulk(Context ctx, Transition t, boolean allOrNothing, AfterBulk after) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         BulkInput in = ctx.bodyAsClass(BulkInput.class);
@@ -571,6 +586,18 @@ public final class ClaimController {
                         }
                     }
                 }
+                if (allOrNothing) {
+                    if (ordered.size() < selected.size()) {
+                        return new Bulk(0, selected.size(), List.of());
+                    }
+                    for (long id : ordered) {
+                        try {
+                            transition(c, sheet, user, id, t, null, true);
+                        } catch (io.javalin.http.HttpResponseException refused) {
+                            return new Bulk(0, selected.size(), List.of());
+                        }
+                    }
+                }
                 for (long id : ordered) {
                     try {
                         changed.add(transition(c, sheet, user, id, t, null));
@@ -588,6 +615,15 @@ public final class ClaimController {
     /** Changes a claim's status, auditing it; a change that is not allowed is refused and writes nothing. */
     private static Claim transition(Connection c, String sheet, String user, long claimId, Transition t,
             String reason) throws SQLException {
+        return transition(c, sheet, user, claimId, t, reason, false);
+    }
+
+    /**
+     * Changes a claim's status, auditing it; with checkOnly, only checks that the change would go
+     * through (refused as the change would be) and writes nothing, returning null.
+     */
+    private static Claim transition(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason, boolean checkOnly) throws SQLException {
         synchronized (Audit.class) {
             long personId;
             Valid claim;
@@ -718,6 +754,9 @@ public final class ClaimController {
                     t = PENDING;
                     settledDue = null;
                 }
+            }
+            if (checkOnly) {
+                return null;
             }
             // a claim settled one at a time is in no batch (a bulk settle sets its batch afterwards)
             boolean settling = "settle".equals(t.action()) || t == PENDING;
@@ -1195,11 +1234,7 @@ public final class ClaimController {
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 SettingController.Late late = SettingController.late(c, sheet);
                 // The figure it has now (as its log would show it), and the one it gets.
-                BigDecimal oldDue = oldSettled != null ? oldSettled
-                        : statedDue != null ? statedDue
-                        : statedNa ? null
-                        : late.floored(claim.amount(), claim.date(),
-                                currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                BigDecimal oldDue = oldSettled; // the figure frozen when it was settled (n/a included)
                 BigDecimal newDue = late.withCharge("OPEN", personId, claim.amount(), claim.date(), dueBy,
                         currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
                 String person = personName(c, sheet, personId);
@@ -1787,7 +1822,7 @@ public final class ClaimController {
             }
         }
         SettingController.Late late = SettingController.late(c, sheet);
-        BigDecimal due = settledDue != null ? settledDue
+        BigDecimal due = settledDue != null || "SETTLED".equals(status) ? settledDue
                 : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
                         : statedNa ? null
                         : currentDue(c, sheet, personId, amount, date, roundDate));
