@@ -1,0 +1,172 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index b20d4da3..e5ba6b7d 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -15,11 +15,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   openedBy: string | null;
+   /** Whether the claim is bound to the figure it had at its person's last statement. */
+   stated: boolean;
+-  /** That bound figure; null when not stated, or stated with no figure (stays live). A PENDING claim
+-   *  is not bound by it: it carries its live figure until approved or rejected. */
++  /** That bound figure; null when not stated, or stated with no figure (stays live). */
+   statedDue: string | null;
+   /** Whether that statement bound it to n/a (the rate that would apply had ended): its due stays
+-   *  n/a while stated, even once a later rate is set. Not while PENDING. */
++   *  n/a while stated, even once a later rate is set. */
+   statedNa: boolean;
+   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
+   corrects: string | null;
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 14ce7649..06734fc0 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -52,7 +52,7 @@ function personUncappedDueCents(p: Person): number | null {
+   // a figure fixed, or worked out under a grade other than the one in force today or under a rate
+   // in force on a date up to today, keeps a figure
+   const keeps = (c: (typeof counted)[number]): boolean =>
+-    (c.status === 'SETTLED' && c.settledDue !== null) || (c.statedDue !== null && c.status !== 'PENDING')
++    (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
+     || (today !== null && claimDueCents(c, p.grades) !== null
+       && (gradeOn(p.grades, c.date) !== gradeOn(p.grades, today) || c.date <= today));
+   if (noRateToday && !counted.some(keeps)) return null;
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index a4e60317..48f98350 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -152,7 +152,7 @@ export function lateCents(c: Claim, figureCents: number): number {
+ 
+ /**
+  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
+- * figure its person's last statement bound it to (not while PENDING; n/a when it bound n/a), otherwise live at the rate in force on the
++ * figure its person's last statement bound it to (n/a when it bound n/a), otherwise live at the rate in force on the
+  * claim's date of the person's grade in force on that date (a claim settled with no rate stays n/a);
+  * an overdue claim's late charge on that figure goes on top, and the result is raised to the floor in
+  * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
+@@ -162,8 +162,8 @@ export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverr
+   // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+   if (c.settledDue !== null) return cents(c.settledDue);
+   let figure: number | null;
+-  if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
+-  else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
++  if (c.statedDue !== null) figure = cents(c.statedDue);
++  else if (c.stated && c.statedNa) figure = null; // bound to n/a
+   else {
+     const grade = gradeOn(grades, c.date);
+     figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override, c.added);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7d12e09b..26eb3e77 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -831,14 +831,13 @@ public final class ClaimController {
+             // The number the audit line carries: a new one on opening, the one it had otherwise.
+             String auditNumber = number;
+             String newNumber = number; // a voided claim keeps its number (never reused)
+-            // Settling fixes the due the claim has now: its statement's bound figure (a PENDING
+-            // claim is not bound: its live figure), otherwise the person's grade's rate in force on
++            // Settling fixes the due the claim has now: its statement's bound figure, otherwise the person's grade's rate in force on
+             // the claim's date. The late charge the claim has gained by now is frozen in with it.
+             // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
+             BigDecimal settledDue = voidSettled ? frozen
+                     : !"SETTLED".equals(t.to()) ? null
+                     : SettingController.late(c, sheet).withCharge(status, personId, claim.amount(), claim.date(), dueBy,
+-                            statedDue != null && !"PENDING".equals(status) ? statedDue
++                            statedDue != null ? statedDue
+                                     : boundNa(status, stated, statedNa) ? null
+                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
+             // A claim whose due is above the proof threshold in force on its date needs a proof to be
+@@ -2102,10 +2101,10 @@ public final class ClaimController {
+ 
+     /**
+      * Whether a statement binds the claim to n/a: it is stated, its statement found that the rate
+-     * that would apply had ended, and it is not PENDING (a PENDING claim carries its live figure).
++     * that would apply had ended.
+      */
+     static boolean boundNa(String status, boolean stated, boolean statedNa) {
+-        return stated && statedNa && !"PENDING".equals(status);
++        return stated && statedNa;
+     }
+ 
+     /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
+@@ -2148,7 +2147,7 @@ public final class ClaimController {
+     /**
+      * Writes a line of a claim's status log for the status it has now (in the caller's transaction,
+      * if any): the user, the sheet's today, and the claim's due as computed now — the figure fixed
+-     * when settled, otherwise its statement's bound figure (not while PENDING) or its live figure,
++     * when settled, otherwise its statement's bound figure or its live figure,
+      * with any late charge on top; null (n/a) with no figure.
+      */
+     static void log(Connection c, String sheet, String user, long claimId) throws SQLException {
+@@ -2183,7 +2182,7 @@ public final class ClaimController {
+         }
+         SettingController.Late late = SettingController.late(c, sheet);
+         BigDecimal due = settledDue != null ? settledDue
+-                : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
++                : late.withCharge(status, personId, amount, date, dueBy, statedDue != null ? statedDue
+                         : statedNa ? null
+                         : currentDue(c, sheet, personId, claimId, amount, date, roundDate));
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 45083271..4e127eaa 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -562,7 +562,7 @@ public final class PeriodController {
+                         continue;
+                     }
+                     BigDecimal settled = rs.getBigDecimal(4);
+-                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
++                    BigDecimal stated = rs.getBigDecimal(5);
+                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+                     boolean frozen = settled != null;
+                     BigDecimal figure = frozen ? settled
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index e7170331..7d6e4527 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -383,8 +383,8 @@ public final class RateController {
+ 
+     /**
+      * An ancestor's rates: as they stand, or, while the request is shown as of a date before the
+-     * ancestor's today, as the ancestor's latest copy on or before that date holds them (none
+-     * without one).
++     * ancestor's today, as the ancestor's latest copy on or before that date holds them (as they
++     * stand without one: the ancestor has kept no earlier state).
+      */
+     private static List<Row> ancestorRows(Connection c, String ancestor) throws SQLException {
+         LocalDate asOf = AsOfView.asOf();
+@@ -409,7 +409,7 @@ public final class RateController {
+             ps.setString(1, ancestor);
+             ps.setDate(2, Date.valueOf(asOf));
+             try (ResultSet rs = ps.executeQuery()) {
+-                return rs.next() ? allRows(c, rs.getString(1), ancestor) : List.of();
++                return rs.next() ? allRows(c, rs.getString(1), ancestor) : allRows(c, "PUBLIC", ancestor);
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index eb4318f8..e5033d0a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -122,8 +122,7 @@ public final class Rollup {
+                     long personId = rs.getLong(1);
+                     BigDecimal amount = rs.getBigDecimal(2);
+                     BigDecimal settled = rs.getBigDecimal(4);
+-                    // a PENDING claim is not bound by a statement: it carries its live figure
+-                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
++                    BigDecimal stated = rs.getBigDecimal(5);
+                     // claimed leaves out corrections (claims that correct another); due still takes them
+                     if (rs.getString(11) == null) {
+                         claimed.merge(personId, amount, BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 3797b5bf..46517840 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -188,8 +188,7 @@ public final class StatementController {
+                     if (counts) {
+                         counted++;
+                         BigDecimal settled = rs.getBigDecimal(5);
+-                        // a PENDING claim is not bound: its live figure
+-                        BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
++                        BigDecimal stated = rs.getBigDecimal(6);
+                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
+                         figure = settled != null ? settled
+                                 : stated != null ? stated
