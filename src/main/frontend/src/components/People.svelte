@@ -145,19 +145,15 @@
   let formError = $state('');
   let saving = $state(false);
 
-  /** Whether a claim's date is within one of the person's holds. */
-  function heldOn(person: Person, date: string): boolean {
-    return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
-  }
-
   /**
-   * Whether the person's claim counts in a live total: an OPEN or PENDING claim dated within one of
-   * their holds, or held itself, or of a person whose retirement date the sheet's today has reached, does not, unless
-   * a statement binds it (a pending claim too).
+   * Whether the person's claim counts in a live total: an OPEN or PENDING claim of a person whose
+   * retirement date the sheet's today has reached does not, unless a statement binds it (a pending
+   * claim too). A hold (the person's or the claim's own) takes nothing out of the totals; it only
+   * takes the person out of the pools' cuts.
    */
   function countsLive(person: Person, claim: Claim): boolean {
     const bound = claim.stated;
-    const out = claim.held === true || heldOn(person, claim.date) || retiredOn(person, session.today);
+    const out = retiredOn(person, session.today);
     // a deferred claim counts in no total until the sheet's today reaches its date
     return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && out);
   }
@@ -179,8 +175,7 @@
   }
 
   /**
-   * Whether the person's claim counts in claimed: as in a live total, except that a hold (the
-   * person's or the claim's own) does not take it out; only its due leaves the totals while held.
+   * Whether the person's claim counts in claimed: as in a live total.
    */
   function countsClaimed(person: Person, claim: Claim): boolean {
     const out = !claim.stated && isOpen(claim) && retiredOn(person, session.today);

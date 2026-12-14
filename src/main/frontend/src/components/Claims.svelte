@@ -43,7 +43,7 @@
     voidReason?: string | null;
     /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
     waived?: boolean;
-    /** Whether the claim is held: while OPEN or PENDING and not bound by a statement it counts in no live total. */
+    /** Whether the claim is held (it still counts in every total). */
     held?: boolean;
     /** The sheet's today on which the claim last went to REVIEW (YYYY-MM-DD); null (or absent) when never. */
     reviewDay?: string | null;
@@ -66,7 +66,7 @@
     return claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
   }
 
-  /** An OPEN or PENDING claim: it goes overdue, bears the late charge, and a hold takes it out. */
+  /** An OPEN or PENDING claim: it goes overdue, and bears the late charge. */
   export function isOpen(claim: Claim): boolean {
     return claim.status === 'OPEN' || claim.status === 'PENDING';
   }

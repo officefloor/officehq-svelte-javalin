@@ -265,20 +265,20 @@ public final class ClaimController {
         }
 
         /**
-         * Whether the claim counts in a live total: an open claim dated within one of its person's
-         * holds, or of a person whose retirement date the sheet's today has reached, does not, unless a
-         * statement binds it; a deferred claim never does.
+         * Whether the claim counts in a live total: an open claim of a person whose retirement date the
+         * sheet's today has reached does not, unless a statement binds it; a deferred claim never does.
+         * A hold (the person's or the claim's own) takes nothing out of a total: it only takes the
+         * person out of the pools' cuts.
          */
         boolean countsLive(List<PersonHolds.Hold> holds, boolean retired) {
             // a deferred claim counts in no total until the sheet's today reaches its date; an open claim
-            // of a person retired by the sheet's today leaves the totals as a held one does
-            return counts() && !deferred && !(open() && !bound() && (held || retired || PersonHolds.covers(holds, date)));
+            // of a person retired by the sheet's today leaves the totals
+            return counts() && !deferred && !(open() && !bound() && retired);
         }
 
         /**
          * Whether the claim counts in claimed (a person's claimed and the claimed-total): as in a live
-         * total, except that a hold (the person's or the claim's own) does not take it out; only its
-         * due leaves the totals while held.
+         * total.
          */
         boolean countsClaimed(boolean retired) {
             return counts() && !deferred && !(open() && !bound() && retired);
@@ -1987,9 +1987,8 @@ public final class ClaimController {
     }
 
     /**
-     * Hold an OPEN or PENDING claim, or release it when held (a toggle). While held and not bound by a
-     * statement it counts in no live total, as a held person's claims do; a figure a statement bound it
-     * to stays in. Refused (409) for a claim in any other status. Written as CLAIM_HELD or
+     * Hold an OPEN or PENDING claim, or release it when held (a toggle). A held claim still counts in
+     * every total. Refused (409) for a claim in any other status. Written as CLAIM_HELD or
      * CLAIM_RELEASED naming the claim.
      */
     public static void hold(Context ctx) throws SQLException {

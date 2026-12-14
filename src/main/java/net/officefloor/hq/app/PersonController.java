@@ -1011,8 +1011,8 @@ public final class PersonController {
 
     /**
      * Put the person on hold from a date (blank: the sheet's today) to an optional date; a person may
-     * have several holds. Their OPEN claims dated within a hold count in no live total, unless a
-     * statement binds them. Refused (400) for a date not YYYY-MM-DD, (422) for a to-date before the
+     * have several holds. Their claims still count in every total; a hold only takes them out of the
+     * pools' cuts (their share spread over the others). Refused (400) for a date not YYYY-MM-DD, (422) for a to-date before the
      * from-date.
      */
     public static void hold(Context ctx) throws SQLException {
