@@ -23,6 +23,10 @@ import java.util.Map;
  * (their cut is spread over the other members).
  * A pool is a member of at most one pool, never contains itself through any chain, and a chain of
  * pools is at most three deep.
+ * Each crew is also a pool under its name, after the pools added: its lead and members are its
+ * members, in that order, at equal shares (100.00 split as a person's patrons' shares are, the
+ * remainder on the lead). Its members follow the crew; a crew's pool may be a member of a pool.
+ * A pool cannot take a crew's name.
  */
 public final class Pools {
 
@@ -49,7 +53,8 @@ public final class Pools {
     /** How deep a chain of pools may be: a pool, a pool in it, and a pool in that. */
     static final int MAX_DEPTH = 3;
 
-    public record Pool(String name, List<Member> members, String totalShare, boolean balanced) {
+    /** A pool; crew is true for a crew's pool, whose members follow the crew. */
+    public record Pool(String name, List<Member> members, String totalShare, boolean balanced, boolean crew) {
     }
 
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
@@ -76,6 +81,9 @@ public final class Pools {
             SheetController.ensure(c, sheet, user);
             if (exists(c, sheet, name)) {
                 throw new ConflictResponse("A pool with that name already exists");
+            }
+            if (Crews.exists(c, sheet, name)) {
+                throw new ConflictResponse("A crew with that name already exists");
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
@@ -180,7 +188,7 @@ public final class Pools {
             BigDecimal share, LocalDate from, LocalDate to, List<String> dates) throws SQLException {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            if (!exists(c, sheet, pool) || !exists(c, sheet, member)) {
+            if (!exists(c, sheet, pool) || !(exists(c, sheet, member) || Crews.exists(c, sheet, member))) {
                 throw new NotFoundResponse("No such pool");
             }
             if (member.equals(pool)) {
@@ -253,7 +261,7 @@ public final class Pools {
         }
     }
 
-    private static boolean exists(Connection c, String sheet, String name) throws SQLException {
+    static boolean exists(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
@@ -307,9 +315,49 @@ public final class Pools {
             for (Member m : e.getValue()) {
                 total = total.add(new BigDecimal(m.share()));
             }
-            out.add(new Pool(e.getKey(), e.getValue(), total.toPlainString(), total.compareTo(HUNDRED) == 0));
+            out.add(new Pool(e.getKey(), e.getValue(), total.toPlainString(), total.compareTo(HUNDRED) == 0, false));
+        }
+        for (Crews.Crew crew : Crews.of(c, sheet)) {
+            out.add(crewPool(c, sheet, crew));
         }
         return out;
+    }
+
+    /**
+     * A crew's pool: its lead then its members at equal shares, each 100.00 over their count
+     * rounded half to even to two decimals, the remainder going to the lead.
+     */
+    private static Pool crewPool(Connection c, String sheet, Crews.Crew crew) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        ids.add(crew.leadId());
+        names.add(crew.lead());
+        for (Crews.Member m : crew.members()) {
+            ids.add(m.personId());
+            names.add(m.name());
+        }
+        int n = ids.size();
+        long whole = 10000 / n;
+        long rest = 10000 % n;
+        long each = 2 * rest > n || (2 * rest == n && whole % 2 == 1) ? whole + 1 : whole;
+        long first = 10000 - each * (n - 1);
+        List<Member> members = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            String share = BigDecimal.valueOf(i == 0 ? first : each, 2).toPlainString();
+            members.add(new Member(ids.get(i), null, names.get(i), share, retired(c, sheet, ids.get(i)), null, null));
+        }
+        return new Pool(crew.name(), members, HUNDRED.toPlainString(), true, true);
+    }
+
+    private static boolean retired(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT retired_from FROM person WHERE sheet_id = ? AND id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null;
+            }
+        }
     }
 
     private static String sheetId(Context ctx) {

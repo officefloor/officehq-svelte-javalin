@@ -680,6 +680,8 @@
   let merging = $state<number | null>(null);
   /** Goes up after a merge, so the pools are read again. */
   let poolsReload = $state(0);
+  /** Goes up when a crew changes, so the pools (each crew is one) are read again. */
+  let crewsChanged = $state(0);
   /** Each person's cut total in cents, by id, as the pools work it out. */
   let personCuts = $state<Record<number, number>>({});
   const cutTotalAll = $derived(Object.values(personCuts).reduce((sum, c) => sum + c, 0));
@@ -1513,11 +1515,12 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
-  <Pools {sheet} {people} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
+  <Pools {sheet} {people} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload + crewsChanged} oncuts={(byPerson) => (personCuts = byPerson)} />
   <Crews
     {sheet}
     {people}
     reload={poolsReload}
+    onchange={() => crewsChanged++}
     ondues={(dues) => (crewDues = dues)}
     dueOf={(id) => {
       const p = people.find((x) => x.id === id);

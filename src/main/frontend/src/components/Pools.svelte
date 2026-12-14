@@ -15,7 +15,8 @@
     from: string | null;
     to: string | null;
   };
-  type Pool = { name: string; members: Member[]; totalShare: string; balanced: boolean };
+  /** A pool; crew is true for a crew's pool, whose members follow the crew (none are added here). */
+  type Pool = { name: string; members: Member[]; totalShare: string; balanced: boolean; crew: boolean };
 
   let {
     sheet,
@@ -231,7 +232,7 @@
     try {
       pools = await postJson<Pool[]>(url, { name: trimmed });
     } catch {
-      error = 'The pool could not be added: its name must not be blank or already used.';
+      error = 'The pool could not be added: its name must not be blank or already used by a pool or a crew.';
     } finally {
       saving = false;
     }
@@ -311,6 +312,7 @@
             </li>
           {/each}
         </ul>
+        {#if !pool.crew}
         <form
           onsubmit={(e) => {
             e.preventDefault();
@@ -334,6 +336,7 @@
           <button type="submit" data-testid="pool-member-add">Add member</button>
           {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
         </form>
+        {/if}
       </li>
     {/each}
   </ul>

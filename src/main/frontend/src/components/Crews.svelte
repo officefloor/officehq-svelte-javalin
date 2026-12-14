@@ -11,6 +11,7 @@
     dueOf,
     reload = 0,
     ondues,
+    onchange,
   }: {
     sheet: string;
     /** The sheet's people: the ones a lead and a member are chosen from. */
@@ -21,6 +22,8 @@
     reload?: number;
     /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
     ondues?: (dues: { leadId: number; due: number }[]) => void;
+    /** Told when a crew or a crew member was added: each crew is also a pool. */
+    onchange?: () => void;
   } = $props();
 
   let crews = $state<Crew[]>([]);
@@ -76,8 +79,9 @@
     saving = true;
     try {
       crews = await postJson<Crew[]>(url, { name: trimmed, leadId: Number(lead) });
+      onchange?.();
     } catch {
-      error = 'The crew could not be added: its name must not be blank or already used.';
+      error = 'The crew could not be added: its name must not be blank or already used by a crew or a pool.';
     } finally {
       saving = false;
     }
@@ -100,6 +104,7 @@
     }
     try {
       crews = await postJson<Crew[]>(`${url}/${encodeURIComponent(crew.name)}/members`, { personId });
+      onchange?.();
     } catch {
       errors[crew.name] = 'The member could not be added: the lead, or a person already in the crew, cannot be.';
     }

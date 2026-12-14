@@ -16,7 +16,8 @@ import java.util.Map;
 /**
  * The sheet's crews: each has a unique, non-blank name, a lead chosen from the people, and members
  * (other people, each at most once). A crew's due-total — its lead's and members' due-totals added
- * up, n/a skipped — is worked out by the screen from the people's figures.
+ * up, n/a skipped — is worked out by the screen from the people's figures. Each crew is also a pool
+ * (see {@link Pools}); a crew cannot take a pool's name.
  */
 public final class Crews {
 
@@ -61,6 +62,9 @@ public final class Crews {
             SheetController.ensure(c, sheet, user);
             if (exists(c, sheet, name)) {
                 throw new ConflictResponse("A crew with that name already exists");
+            }
+            if (Pools.exists(c, sheet, name)) {
+                throw new ConflictResponse("A pool with that name already exists");
             }
             String lead = personName(c, sheet, leadId);
             try (PreparedStatement ps = c.prepareStatement(
@@ -176,7 +180,7 @@ public final class Crews {
         throw new NotFoundResponse("No such person");
     }
 
-    private static boolean exists(Connection c, String sheet, String name) throws SQLException {
+    static boolean exists(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM crew WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
