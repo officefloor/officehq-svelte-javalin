@@ -1,0 +1,108 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** The people on a sheet: each has a name (required) and a grade, one of A, B or C. */
+public final class PersonController {
+
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+
+    private PersonController() {
+    }
+
+    record PersonInput(String name, String grade) {
+    }
+
+    record Person(long id, String name, String grade) {
+    }
+
+    /** GET /api/sheets/{id}/people -> [{id, name, grade}] in the order they were added. */
+    public static void list(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<Person> people = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                }
+            }
+        }
+        ctx.json(people);
+    }
+
+    /** POST /api/sheets/{id}/people {name, grade} -> {id, name, grade}. */
+    public static void add(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        PersonInput in = valid(ctx);
+        SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, in.name());
+            ps.setString(3, in.grade());
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                ctx.status(201).json(new Person(keys.getLong(1), in.name(), in.grade()));
+            }
+        }
+    }
+
+    /** PUT /api/sheets/{id}/people/{personId} {name, grade} -> {id, name, grade}. */
+    public static void update(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PersonInput in = valid(ctx);
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, in.name());
+            ps.setString(2, in.grade());
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("no such person");
+            }
+        }
+        ctx.json(new Person(personId, in.name(), in.grade()));
+    }
+
+    private static PersonInput valid(Context ctx) {
+        PersonInput in = ctx.bodyAsClass(PersonInput.class);
+        String name = in == null ? null : in.name();
+        String grade = in == null || in.grade() == null ? "" : in.grade().trim();
+        if (name == null || name.isBlank()) {
+            throw new BadRequestResponse("name is required");
+        }
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        return new PersonInput(name, grade);
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        return id;
+    }
+}

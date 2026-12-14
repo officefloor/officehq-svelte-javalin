@@ -1,0 +1,89 @@
+<script lang="ts">
+  import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+
+  let { sheet }: { sheet: string } = $props();
+
+  let editingId = $state<number | null>(null);
+  let name = $state('');
+  let grade = $state<Grade>('A');
+  let error = $state('');
+  let saving = $state(false);
+
+  function openEditor(p: Person): void {
+    editingId = p.id;
+    name = p.name;
+    grade = p.grade;
+    error = '';
+  }
+
+  function reset(): void {
+    editingId = null;
+    name = '';
+    grade = 'A';
+    error = '';
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    error = '';
+    if (name.trim() === '') {
+      error = 'A person needs a name.';
+      return;
+    }
+    saving = true;
+    try {
+      if (editingId === null) await addPerson(sheet, name, grade);
+      else await updatePerson(sheet, editingId, name, grade);
+      reset();
+    } catch {
+      error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section data-testid="people">
+  <h3>People</h3>
+  {#if people.list.length === 0}
+    <p data-testid="home-empty">Nothing here yet.</p>
+  {:else}
+    <table data-testid="people-list">
+      <thead>
+        <tr><th>Name</th><th>Grade</th><th></th></tr>
+      </thead>
+      <tbody>
+        {#each people.list as p (p.id)}
+          <tr data-testid="person-row-{p.id}">
+            <td data-testid="person-name">{p.name}</td>
+            <td data-testid="person-grade">{p.grade}</td>
+            <td>
+              <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+
+  <form data-testid="person-form" onsubmit={submit}>
+    <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>
+    <label>
+      Name
+      <input data-testid="person-form-name" bind:value={name} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Grade
+      <select data-testid="person-form-grade" bind:value={grade} onchange={() => (error = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="person-form-submit" disabled={saving}>
+      {editingId === null ? 'Add' : 'Save'}
+    </button>
+    {#if editingId !== null}
+      <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
+    {/if}
+    {#if error}<p data-testid="person-form-error" role="alert">{error}</p>{/if}
+  </form>
+</section>

@@ -2,6 +2,7 @@
 // whole screen. Every date the screen uses (defaults, date-dependent decisions) is the sheet's
 // today, never the real clock.
 import { getJson, postJson, setUser } from './api/http';
+import { loadPeople } from './people.svelte';
 
 type Sheet = { id: string; today: string };
 
@@ -23,6 +24,7 @@ export async function loadSheet(id: string): Promise<void> {
   const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
   session.sheet = res.id;
   session.today = res.today;
+  await loadPeople(res.id);
 }
 
 export async function setToday(today: string): Promise<void> {
