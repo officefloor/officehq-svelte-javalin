@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index f35c75ba..b21541eb 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -6,9 +6,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -37,6 +37,7 @@
+     pot: 'A pot is an amount 0.00 or more with up to two decimals, or blank for none.',
+     'proof-kinds': 'Proof kinds are a comma separated list of receipt and photo, or blank for none.',
+     'alert-threshold': 'An alert threshold is an amount 0.00 or more with up to two decimals, or blank for off.',
++    'default-grade': 'A default grade is A, B or C, or blank for A.',
+     parent: 'A parent is the id of a sheet, or blank for none.',
+     ...Object.fromEntries(PERM_KEYS.map((k) => [k, `The roles for ${k.slice('perm-'.length)} are a comma separated list of clerk and steward, or blank for the standing rule.`])) as Record<(typeof PERM_KEYS)[number], string>,
+   };
+@@ -68,6 +69,7 @@
+     pot: '',
+     'alert-threshold': '',
+     'proof-kinds': '',
++    'default-grade': '',
+     parent: '',
+     'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
+   };
+@@ -83,7 +85,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -291,6 +293,12 @@
+       <input data-testid="setting-proof-kinds" placeholder="blank: none" bind:value={inputs['proof-kinds']}
+         oninput={() => typed('proof-kinds')} onkeydown={(e) => erasing(e, 'proof-kinds')} />
+     </label>
++    <label>
++      Default grade (a person the quick-add bar adds, or an import line with no grade, gets it)
++      <span data-testid="setting-default-grade-current">{current('default-grade') ?? ''}</span>
++      <input data-testid="setting-default-grade" placeholder="blank: A" bind:value={inputs['default-grade']}
++        oninput={() => typed('default-grade')} onkeydown={(e) => erasing(e, 'default-grade')} />
++    </label>
+     <label>
+       Parent sheet (its rates fill in where this sheet has none)
+       <span data-testid="setting-parent-current">{fig(current('parent') ?? '')}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 48de79a8..7cdbc003 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -39,6 +39,8 @@
+ // for each person whose due-total crosses above it.
+ // proof-kinds: a comma separated list of receipt and photo; blank means none. Not dated. While set, a claim
+ // whose due is above the proof threshold needs a proof of each listed kind to be settled or approved (the server refuses it).
++// default-grade: one of the grades A, B or C; blank means A. Not dated. The quick-add bar gives a new person
++// it, and an import line with a blank grade uses it (the server decides); changing it changes no one.
+ // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
+ // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
+ // sheet never loaded, and a sheet that has this sheet as an ancestor.
+@@ -55,7 +57,7 @@ import { session } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -196,6 +198,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+   if (key === 'parent') return true;
++  if (key === 'default-grade') return t === '' || ['A', 'B', 'C'].includes(t);
+   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
+   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
+   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f400374c..84724d6c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -369,7 +369,8 @@ public final class PersonController {
+ 
+     /**
+      * POST /api/sheets/{id}/people/import {text} -> {added, updated, people}. Each non-blank line is
+-     * name,grade[,terms[,contact]]. A line whose name matches a person on the sheet (by name or
++     * name,grade[,terms[,contact]]; a blank grade takes the sheet's default grade (see
++     * SettingController.defaultGrade). A line whose name matches a person on the sheet (by name or
+      * alias, as names are compared) updates that person as the person form would save them with no
+      * from-date, keeping their name: the grade recorded from the sheet's today (when it changes), the
+      * terms and contact set when the line gives them, PERSON_EDITED and the rollup. Other lines add
+@@ -386,6 +387,10 @@ public final class PersonController {
+         LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+         List<PersonInput> inputs = new ArrayList<>();
+         List<Integer> lineNumbers = new ArrayList<>();
++        String defaultGrade;
++        try (Connection c = Database.dataSource().getConnection()) {
++            defaultGrade = SettingController.defaultGrade(c, sheet);
++        }
+         String[] lines = text.split("\\r?\\n", -1);
+         for (int i = 0; i < lines.length; i++) {
+             if (lines[i].isBlank()) {
+@@ -396,7 +401,7 @@ public final class PersonController {
+                 throw new BadRequestResponse("line " + (i + 1) + ": expected name,grade,terms,contact");
+             }
+             try {
+-                inputs.add(valid(new PersonInput(f[0], f[1], null, f.length > 2 ? f[2] : null, null,
++                inputs.add(valid(new PersonInput(f[0], f[1].isBlank() ? defaultGrade : f[1], null, f.length > 2 ? f[2] : null, null,
+                         f.length > 3 ? f[3] : null, null)));
+             } catch (BadRequestResponse e) {
+                 throw new BadRequestResponse("line " + (i + 1) + ": " + e.getMessage());
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 3d49c11d..066a0eb6 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -13,14 +13,13 @@ import java.time.LocalDate;
+ /**
+  * The quick-add bar: a name and an amount make a DRAFT claim for that amount, dated the sheet's
+  * today with an empty note, for the person of that name (matched as the person form matches names:
+- * trimmed, without regard to case). A name not on the sheet adds the person first, with grade A.
++ * trimmed, without regard to case). A name not on the sheet adds the person first, with the sheet's default grade
++ * (SettingController.defaultGrade: blank means A).
+  * The person and claim forms' rules all apply, and the whole quick-add is one change: when any part
+  * is refused nothing is stored and nothing is audited.
+  */
+ public final class QuickAddController {
+ 
+-    private static final String NEW_GRADE = "A";
+-
+     private QuickAddController() {
+     }
+ 
+@@ -110,7 +109,7 @@ public final class QuickAddController {
+                 keys.next();
+                 id = keys.getLong(1);
+             }
+-            PersonController.recordGrade(c, id, null, NEW_GRADE);
++            PersonController.recordGrade(c, id, null, SettingController.defaultGrade(c, sheet));
+             return id;
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 7d1f5e41..660fefc8 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -103,6 +103,8 @@ import java.util.regex.Pattern;
+  * (has been loaded), not the sheet itself, and not a sheet that has this sheet as an ancestor. A
+  * grade with no rate in force on a date takes its parent's, up to three levels up (see
+  * RateController.Chain). Changing it moves the figures, so it records the rollup.
++ * default-grade (not dated): one of the grades A, B or C, or blank for A. A person the quick-add bar
++ * adds, and one an import line with a blank grade adds, gets it; changing it changes no one.
+  */
+ public final class SettingController {
+ 
+@@ -158,6 +160,9 @@ public final class SettingController {
+             "reassign", List.of(RoleController.STEWARD),
+             "reopen", List.of(RoleController.STEWARD));
+     static final String PERM_PREFIX = "perm-";
++    /** The grade a person added by the quick-add bar or an import line with a blank grade gets (not dated); blank means A. */
++    static final String DEFAULT_GRADE = "default-grade";
++    static final List<String> GRADES = List.of("A", "B", "C");
+     /** The parent sheet's id (not dated); blank means none. */
+     static final String PARENT = "parent";
+     /** The dated keys: each value is recorded from a from-date. */
+@@ -204,6 +209,7 @@ public final class SettingController {
+             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
+             values.put(PROOF_KINDS, value(c, sheet, PROOF_KINDS));
+             values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
++            values.put(DEFAULT_GRADE, value(c, sheet, DEFAULT_GRADE));
+             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
+             for (String action : PERM_ACTIONS) {
+                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
+@@ -321,6 +327,14 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse("rounding must be half-up or half-even, or blank");
+             }
++        } else if (DEFAULT_GRADE.equals(key)) {
++            if (text.isEmpty()) {
++                value = null;
++            } else if (GRADES.contains(text)) {
++                value = text;
++            } else {
++                throw new BadRequestResponse("default-grade must be A, B or C, or blank");
++            }
+         } else if (PARENT.equals(key)) {
+             value = text.isEmpty() ? null : text;
+         } else {
+@@ -515,6 +529,12 @@ public final class SettingController {
+         return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+     }
+ 
++    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else A. */
++    static String defaultGrade(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, DEFAULT_GRADE);
++        return v == null || v.isEmpty() ? "A" : v;
++    }
++
+     static String value(Connection c, String sheet, String key) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?")) {
