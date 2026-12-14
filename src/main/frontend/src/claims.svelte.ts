@@ -390,6 +390,17 @@ export async function bulkSettleClaims(sheet: string, ids: number[]): Promise<{ 
   return { settled: r.settled, refused: r.refused };
 }
 
+/** Move the given claims to a person together: the store moves each it can, in list order, by the
+ *  rules of moving one claim, and refuses the rest. Each moved claim is listed as its person's newest. */
+export async function bulkReassignClaims(sheet: string, ids: number[], personId: number): Promise<{ reassigned: number; refused: number }> {
+  const r = await postJson<{ reassigned: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/reassign`, { ids, personId });
+  if (claims.sheet === sheet && r.claims.length > 0) {
+    const moved = new Set(r.claims.map((c) => c.id));
+    claims.list = [...[...r.claims].reverse(), ...claims.list.filter((x) => !moved.has(x.id))];
+  }
+  return { reassigned: r.reassigned, refused: r.refused };
+}
+
 /** Paste lines of name,amount,date,note: a DRAFT claim per line, in order, for the named person on
  *  the sheet. All or nothing: a refused line stores nothing. Resolves to how many were added. */
 /** Pastes claims; onAdded receives the count in the same update that lists the new claims, so the
