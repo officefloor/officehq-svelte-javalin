@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bcea5336939b1e501dd7b88cf1bda350caf58637",
+  "reset_sha": "",
+  "preagent_sha": "270f00fc9081e5b5b19af4d6269f4545b0ef7573",
+  "prev_sha": "270f00fc9081e5b5b19af4d6269f4545b0ef7573",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.64828,
+    "input_tokens": 32,
+    "output_tokens": 7140,
+    "cache_read_tokens": 587560,
+    "cache_creation_tokens": 48480,
+    "num_turns": 17,
+    "duration_ms": 129050,
+    "duration_api_ms": 78234,
+    "model": "claude-opus-5-5",
+    "session_id": "68b0032c-2512-4ba4-bc73-429b1cfe2fad",
+    "stop_reason": "success",
+    "result_text": "Claims can now be ticked and opened together with one button, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- Each claim row has a checkbox, and there is an **Open selected claims** button below the people table.\n- When you press it, the server sorts the ticked claims into list order: people in the order they were added, then each person's claims newest first. It opens every claim it can, giving each the sheet's next number in that order.\n- A claim that can't be opened is counted as refused and left unchanged. That covers claims that aren't drafts, claims dated inside a closed period, and ids that aren't on the sheet.\n- The result shows how many were opened and how many were refused. That count disappears while the action runs, and the selection is cleared afterwards and whenever a sheet is loaded.\n- Each opened claim writes the same audit lines as opening it on its own: `CLAIM_OPENED`, then the usual `ROLLUP`/`TOTALS` lines.\n\n**What changed**\n- **Server (`ClaimController.java`):** I moved the existing single-claim status-change logic into a shared method, so a bulk open applies exactly the same rules. The new handler `bulkOpen` is registered in `Application.java` as `POST /api/sheets/{id}/claims/open` with a body of `{ids}`.\n- **Front end:**\n  - `claims.svelte.ts` holds the shared selection and the bulk-open request.\n  - `PersonClaims.svelte` adds the checkbox (`claim-select`).\n  - `People.svelte` adds the button (`bulk-open`) and the counts (`bulk-opened`, `bulk-refused`).\n\n**Choices the test doesn't check**\n- If you press the button with nothing ticked, it shows a message (`bulk-open-error`) and sends nothing to the server.\n- Ticked claims belonging to retired people who are hidden from the list still count towards the action.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.64828,
+        "num_turns": 17,
+        "duration_ms": 129050,
+        "duration_api_ms": 78234,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
