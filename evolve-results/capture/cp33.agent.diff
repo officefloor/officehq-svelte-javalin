@@ -1,0 +1,36 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 56011e9a..2bc53670 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -118,6 +118,23 @@
+   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+ 
++  /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote
++   *  or a line break. */
++  const csvField = (v: string): string => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
++
++  /** Download everyone, retired people included, in list order, as the row shows them. */
++  function exportPeople(): void {
++    const lines = [['name', 'grade', 'retired-from', 'due-total'],
++      ...people.list.map((p) => [p.name, gradeNow(p), p.retiredFrom ?? '', dueText(personDue(p))])];
++    const csv = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${sheet}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   function openEditor(p: Person): void {
+     editingId = p.id;
+     editingVersion = p.version;
+@@ -174,6 +191,7 @@
+     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
+     Show retired
+   </label>
++  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   {#if people.list.length === 0}
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
