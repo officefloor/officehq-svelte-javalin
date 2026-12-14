@@ -211,3 +211,14 @@ export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade
   for (const p of r.people) replace(sheet, p);
   return r.graded;
 }
+
+/** Import people from pasted lines of name,grade,terms,contact (the last two may be blank or
+ *  absent): every line is checked first, and any failing refuses the whole paste, adding no one.
+ *  Otherwise each is added in order as the person form would. Resolves to how many were added. */
+export async function importPeople(sheet: string, text: string): Promise<number> {
+  const r = await postJson<{ added: number; people: Person[] }>(`${base(sheet)}/import`, { text });
+  if (people.sheet === sheet) {
+    for (const p of r.people) if (!people.list.some((x) => x.id === p.id)) people.list.push(p);
+  }
+  return r.added;
+}

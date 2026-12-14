@@ -209,42 +209,133 @@ public final class PersonController {
         String sheet = sheetId(ctx);
         PersonInput in = valid(ctx);
         SheetController.today(sheet); // refuses an unknown sheet
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
-                        Statement.RETURN_GENERATED_KEYS)) {
+        try (Connection c = Database.dataSource().getConnection()) {
+            long id;
+            synchronized (Audit.class) {
+                refuseIfAlias(c, sheet, in.name());
+                refuseIfUsedInTree(sheet, in.name());
+                id = insert(c, sheet, user, in);
+            }
+            ctx.status(201).json(find(c, sheet, id));
+        }
+    }
+
+    /**
+     * Adds a person as the person form does, once its input is valid and its name is clear of the
+     * sheet's aliases and the tree: the person, their first grade, PERSON_ADDED and the rollup.
+     * Called holding the Audit lock. Refuses (409) a name or contact already in use on the sheet.
+     */
+    private static long insert(Connection c, String sheet, String user, PersonInput in) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, in.name());
             ps.setObject(3, termsValue(in), java.sql.Types.INTEGER);
             ps.setString(4, in.contact());
             long id;
-            synchronized (Audit.class) {
-                refuseIfAlias(c, sheet, in.name());
-                refuseIfUsedInTree(sheet, in.name());
-                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                c.setAutoCommit(false);
-                try {
-                    executeUnique(ps);
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        keys.next();
-                        id = keys.getLong(1);
-                    }
-                    // the first grade a person is given applies from the beginning of time
-                    recordGrade(c, id, null, in.grade());
-                    c.commit();
-                } catch (RuntimeException | SQLException e) {
-                    c.rollback();
-                    throw e;
-                } finally {
-                    c.setAutoCommit(true);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            c.setAutoCommit(false);
+            try {
+                executeUnique(ps);
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    id = keys.getLong(1);
                 }
-                Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
-                        + " name=" + in.name() + " grade=" + in.grade()
-                        + (in.terms() == null ? "" : " terms=" + in.terms())
-                        + (in.contact() == null ? "" : " contact=" + in.contact()));
-                Rollup.record(c, sheet, user, before);
+                // the first grade a person is given applies from the beginning of time
+                recordGrade(c, id, null, in.grade());
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
             }
-            ctx.status(201).json(find(c, sheet, id));
+            Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
+                    + " name=" + in.name() + " grade=" + in.grade()
+                    + (in.terms() == null ? "" : " terms=" + in.terms())
+                    + (in.contact() == null ? "" : " contact=" + in.contact()));
+            Rollup.record(c, sheet, user, before);
+            return id;
+        }
+    }
+
+    record ImportInput(String text) {
+    }
+
+    record ImportResult(int added, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/import {text} -> {added, people}. Each non-blank line is
+     * name,grade[,terms[,contact]]. Every line is checked first with the person form's rules (and
+     * the names, aliases and contacts already in use on the sheet and its tree; a name or contact
+     * repeated within the paste is refused too): any line failing refuses the whole paste (400/409,
+     * naming the line), adding no one. Otherwise each is added in order exactly as the form adds.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        ImportInput body = ctx.bodyAsClass(ImportInput.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        SheetController.today(sheet); // refuses an unknown sheet
+        List<PersonInput> inputs = new ArrayList<>();
+        List<Integer> lineNumbers = new ArrayList<>();
+        String[] lines = text.split("\\r?\\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].isBlank()) {
+                continue;
+            }
+            String[] f = lines[i].split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("line " + (i + 1) + ": expected name,grade,terms,contact");
+            }
+            try {
+                inputs.add(valid(new PersonInput(f[0], f[1], null, f.length > 2 ? f[2] : null, null,
+                        f.length > 3 ? f[3] : null)));
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("line " + (i + 1) + ": " + e.getMessage());
+            }
+            lineNumbers.add(i + 1);
+        }
+        if (inputs.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line of name,grade,terms,contact");
+        }
+        List<Person> added = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Set<String> names = new java.util.HashSet<>();
+                Set<String> contacts = new java.util.HashSet<>();
+                for (int i = 0; i < inputs.size(); i++) {
+                    PersonInput in = inputs.get(i);
+                    String at = "line " + lineNumbers.get(i) + ": ";
+                    if (!names.add(key(in.name())) || namedOrAliased(c, sheet, in.name()) != null) {
+                        throw new ConflictResponse(at + "the name " + in.name() + " is already in use on this sheet");
+                    }
+                    try {
+                        refuseIfUsedInTree(sheet, in.name());
+                    } catch (ConflictResponse e) {
+                        throw new ConflictResponse(at + e.getMessage());
+                    }
+                    if (in.contact() != null && (!contacts.add(in.contact()) || contactInUse(c, sheet, in.contact()))) {
+                        throw new ConflictResponse(at + "the contact " + in.contact() + " is already in use on this sheet");
+                    }
+                }
+                for (PersonInput in : inputs) {
+                    added.add(find(c, sheet, insert(c, sheet, user, in)));
+                }
+            }
+        }
+        ctx.json(new ImportResult(added.size(), added));
+    }
+
+    private static boolean contactInUse(Connection c, String sheet, String contact) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE sheet_id = ? AND contact = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, contact);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
@@ -847,7 +938,11 @@ public final class PersonController {
     }
 
     private static PersonInput valid(Context ctx) {
-        PersonInput in = ctx.bodyAsClass(PersonInput.class);
+        return valid(ctx.bodyAsClass(PersonInput.class));
+    }
+
+    /** The person form's rules for its fields: refuses (400) a bad one, else the input normalised. */
+    static PersonInput valid(PersonInput in) {
         String name = in == null ? null : in.name();
         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
         if (name == null || name.isBlank()) {
