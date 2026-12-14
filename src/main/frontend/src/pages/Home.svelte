@@ -19,6 +19,7 @@
   import Counters from '../components/Counters.svelte';
   import StewardDashboard from '../components/StewardDashboard.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
 
@@ -238,6 +239,7 @@
         <ClassicSummary />
         <TreeSearch sheet={session.sheet} />
         <AuditViewer sheet={session.sheet} />
+        <Activity sheet={session.sheet} />
       {/key}
     </section>
   {:else}

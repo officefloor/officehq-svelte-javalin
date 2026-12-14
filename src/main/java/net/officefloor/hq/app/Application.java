@@ -132,6 +132,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
             config.routes.post("/api/sheets/{id}/notes", NoteController::add);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
             config.routes.get("/api/sheets/{id}/periods", AsOfView.wrap(PeriodController::list));
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);

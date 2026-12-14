@@ -103,6 +103,48 @@ public final class AuditController {
         ctx.json(out);
     }
 
+    /**
+     * GET /api/sheets/{id}/activity -> ["user EVENT count"]: for every user and every event in the
+     * sheet's lines of the audit file, how many lines that user wrote of that event, sorted by user
+     * then event.
+     */
+    public static void activity(Context ctx) {
+        SessionController.user(ctx);
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        String sheetField = " sheet=" + id + " ";
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.lines()) {
+            if (!line.contains(sheetField)) {
+                continue;
+            }
+            int space = line.indexOf(' ');
+            String by = valueOf(line, "by");
+            if (space <= 0 || by == null) {
+                continue;
+            }
+            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>())
+                    .merge(line.substring(0, space), 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(out);
+    }
+
+    /** The value of a line's first {@code name=value} field, or null when it has none. */
+    private static String valueOf(String line, String name) {
+        String key = " " + name + "=";
+        int at = line.indexOf(key);
+        if (at < 0) {
+            return null;
+        }
+        int start = at + key.length();
+        int end = line.indexOf(' ', start);
+        return line.substring(start, end < 0 ? line.length() : end);
+    }
+
     /** A sheet's lines about the person, newest first. */
     private static List<String> sheetLines(String sheet, String wanted) {
         String sheetField = " sheet=" + sheet + " ";
