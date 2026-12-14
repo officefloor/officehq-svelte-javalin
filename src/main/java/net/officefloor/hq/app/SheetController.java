@@ -106,6 +106,11 @@ public final class SheetController {
             synchronized (Audit.class) {
                 Rollup.Snapshot before = Rollup.snapshot(c, id);
                 if (!date.equals(was)) {
+                    // each person's due-total as it stood on the day being left, in list order
+                    for (Rollup.Figures f : before.people().values()) {
+                        Audit.record("SNAPSHOT sheet=" + id + " by=" + user + " name=" + f.name()
+                                + " due-total=" + f.dueTotal());
+                    }
                     // the sheet as it stands is how it stood at the end of the today it leaves
                     SheetHistory.keep(c, id, was);
                 }
