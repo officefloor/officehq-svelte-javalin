@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1fd8058b0b5092504f91d6b5e46dccc43d9df67a",
+  "reset_sha": "",
+  "preagent_sha": "175b1282c3e9e636bb8588d3d2cf91358ec014d8",
+  "prev_sha": "175b1282c3e9e636bb8588d3d2cf91358ec014d8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.016372,
+    "input_tokens": 42,
+    "output_tokens": 11471,
+    "cache_read_tokens": 1142240,
+    "cache_creation_tokens": 69792,
+    "num_turns": 23,
+    "duration_ms": 253399,
+    "duration_api_ms": 123821,
+    "model": "claude-opus-5-5",
+    "session_id": "47ce1512-8f22-4151-a53c-6825ee5875e0",
+    "stop_reason": "success",
+    "result_text": "A steward can now waive a claim's late charge, and all 4 tests in the e2e spec pass on `bin/e2e`.\n\n- **Who and when:** each claim has a \"Waive late charge\" button. It only works for a steward on an OPEN or PENDING claim that hasn't been waived yet. Anyone else, any other status, or a claim already waived is refused with a message in the claim's error element and nothing is stored.\n- **Effect:** from then on the claim bears no late charge, overdue or not, so its due falls back to its figure or the floor. Each claim shows \"Waived yes/no\".\n- **Audit:** a successful waive writes `CLAIM_WAIVED` naming the claim, in the same format as the other claim events. The usual `ROLLUP`/`TOTALS` lines follow only if the figures changed.\n\nWhat changed:\n- **Stored data:** new migration `V95__claim_waived.sql` adds a `waived_on` column holding the sheet's \"today\" on the day the claim was waived. Empty means not waived.\n- **Server:** a new `ClaimController.waive` handler and a `POST /api/sheets/{id}/claims/{claimId}/waive` route in `Application`. The claim data now carries `waived`, filled in both when the sheet loads and in the reply to every claim action. The live late-charge calculation in `ClaimController` returns zero for a waived claim.\n- **Front end:** `Claims.svelte` has the button, the yes/no display and the error messages. It also sets the late charge to zero for a waived claim, since that screen works out dues itself.\n\nOne choice of mine: for a statement taken \"as of\" a past day, the waiver only counts if it happened on or before that day. That's my reading of \"from then on\". On the live screen, a waived claim stays waived even if the sheet's today is later moved back before the waiver date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.016372,
+        "num_turns": 23,
+        "duration_ms": 253399,
+        "duration_api_ms": 123821,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
