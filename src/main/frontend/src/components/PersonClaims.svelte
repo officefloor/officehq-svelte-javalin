@@ -61,6 +61,8 @@
     { action: 'settle', label: 'Settle' },
     { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
+    { action: 'delete', label: 'Delete' },
+    { action: 'restore', label: 'Restore' },
   ];
 
   /** The person picked to move each claim to, by claim id. */
@@ -203,7 +205,7 @@
 
   async function addProof(c: Claim): Promise<void> {
     delete claimErrors[c.id];
-    if (c.status === 'SETTLED' || c.status === 'VOID') {
+    if (c.status === 'SETTLED' || c.status === 'VOID' || c.status === 'DELETED') {
       claimErrors[c.id] = `A ${c.status} claim cannot gain a proof.`;
       return;
     }
@@ -236,7 +238,7 @@
   let voidChoices = $state<Record<number, string>>({});
 
   const DONE: Record<ClaimAction, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', delete: 'deleted', restore: 'restored',
   };
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {

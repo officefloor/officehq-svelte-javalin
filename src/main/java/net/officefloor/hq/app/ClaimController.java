@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
  * is otherwise handled like an OPEN one (counts, goes overdue, can be voided), except that it is not
  * bound by its person's statement: it carries its live figure. A claim due by a date inside a closed period
  * cannot be added, edited, opened, settled, approved, rejected, voided or
- * re-settled (409). A steward may re-settle a SETTLED claim, freezing its due again (see resettle).
+ * re-settled (409). A DRAFT claim can be deleted (DELETED, CLAIM_DELETED): it counts nowhere and can
+ * only be restored to DRAFT (CLAIM_RESTORED), on the sheet's today it was deleted. A steward may re-settle a SETTLED claim, freezing its due again (see resettle).
  *
  * <p>A claim with a negative amount is a correction: it is allowed only when the form names, by
  * number (corrects), a SETTLED claim of the same person; otherwise it is refused (400 when no number
@@ -120,7 +121,9 @@ public final class ClaimController {
             "settle", new Transition("settle", List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "approve", new Transition("approve", List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition("reject", List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"));
+            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+            "delete", new Transition("delete", List.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
+            "restore", new Transition("restore", List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
     /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
     private static final int VOID_SETTLED_DAYS = 7;
@@ -440,7 +443,7 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/{action} (open, settle, approve, reject {reason}, void)
+     * POST /api/sheets/{id}/claims/{claimId}/{action} (open, settle, approve, reject {reason}, void, delete, restore)
      * -> claim. A change its current status does not allow is refused (409) and writes nothing; a
      * reject without a reason is refused (400).
      */
@@ -699,6 +702,9 @@ public final class ClaimController {
             if (("approve".equals(t.action()) || "reject".equals(t.action())) && !steward) {
                 throw new ConflictResponse("only a steward can " + t.action() + " a pending claim");
             }
+            if ("restore".equals(t.action())) {
+                refuseUnlessRestorable(c, sheet, claimId);
+            }
             boolean voidSettled = "void".equals(t.action()) && "SETTLED".equals(status);
             if (voidSettled) {
                 refuseUnlessVoidable(c, sheet, claimId, steward);
@@ -820,6 +826,29 @@ public final class ClaimController {
             }
             Rollup.record(c, sheet, user, before);
             return find(c, sheet, claimId);
+        }
+    }
+
+    /**
+     * A DELETED claim may be restored (to DRAFT) only on the sheet's today it was deleted (the date of
+     * its status log's latest DELETED line); refused (409) on any later day.
+     */
+    private static void refuseUnlessRestorable(Connection c, String sheet, long claimId) throws SQLException {
+        LocalDate deletedOn = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'DELETED' "
+                        + "ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    deletedOn = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        LocalDate today = SettingController.late(c, sheet).today();
+        if (deletedOn == null || today == null || !today.equals(deletedOn)) {
+            throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
         }
     }
 
