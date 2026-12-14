@@ -6,6 +6,8 @@ import { loadPeople } from './people.svelte';
 import { loadClaims } from './claims.svelte';
 import { loadRates } from './rates.svelte';
 import { loadPeriods } from './periods.svelte';
+import { loadRoles } from './roles.svelte';
+import { loadSettings } from './settings.svelte';
 
 type Sheet = { id: string; today: string };
 
@@ -27,7 +29,7 @@ export async function loadSheet(id: string): Promise<void> {
   const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
   session.sheet = res.id;
   session.today = res.today;
-  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id)]);
+  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadRoles(res.id), loadSettings(res.id)]);
 }
 
 export async function setToday(today: string): Promise<void> {

@@ -25,7 +25,8 @@ import java.util.regex.Pattern;
  * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
  * gaps, never reused); a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
  * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
- * and that user cannot settle it (four eyes). A claim dated inside a closed period cannot be added,
+ * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
+ * the sheet's clerk limit (409); a steward can. A claim dated inside a closed period cannot be added,
  * edited (from or to such a date), opened, settled or voided (409).
  */
 public final class ClaimController {
@@ -249,6 +250,16 @@ public final class ClaimController {
                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
                         : statedDue != null ? statedDue
                         : currentDue(c, sheet, personId, claim.amount(), claim.date());
+                // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
+                // n/a is within any limit); a steward settles anything.
+                if ("SETTLED".equals(t.to()) && settledDue != null
+                        && !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    BigDecimal limit = SettingController.clerkLimit(c, sheet);
+                    if (limit != null && settledDue.compareTo(limit) > 0) {
+                        throw new ConflictResponse("a clerk cannot settle a claim whose due " + money(settledDue)
+                                + " is above the clerk limit " + money(limit));
+                    }
+                }
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {

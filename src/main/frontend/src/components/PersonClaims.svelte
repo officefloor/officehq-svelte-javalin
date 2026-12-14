@@ -14,6 +14,7 @@
   import { periodOf } from '../periods.svelte';
   import type { Grade } from '../people.svelte';
   import { session } from '../session.svelte';
+  import { HttpError } from '../api/http';
 
   let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
 
@@ -46,8 +47,9 @@
     }
     try {
       await changeClaimStatus(sheet, c.id, action);
-    } catch {
-      claimErrors[c.id] = 'That status change was refused.';
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That status change was refused.';
     }
   }
 
