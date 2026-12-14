@@ -1,0 +1,271 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 63f16b56..053f844c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,10 +1,11 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, mergePerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods } from '../periods.svelte';
++  import { refreshPools } from '../pools.svelte';
+   import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+@@ -124,6 +125,25 @@
+     }
+   }
+ 
++  /** The person picked on each row to merge it into (a person id). */
++  let mergePicks = $state<Record<number, string>>({});
++
++  async function merge(p: Person): Promise<void> {
++    delete personErrors[p.id];
++    const into = Number(mergePicks[p.id] ?? '');
++    if (!into || into === p.id) {
++      personErrors[p.id] = 'Pick another person to merge into.';
++      return;
++    }
++    try {
++      await mergePerson(sheet, p.id, into);
++      await refreshPools(sheet);
++      delete mergePicks[p.id];
++    } catch {
++      personErrors[p.id] = 'Could not merge that person.';
++    }
++  }
++
+   async function patron(p: Person): Promise<void> {
+     delete patronErrors[p.id];
+     const pick = Number(patronPicks[p.id] ?? '');
+@@ -467,6 +487,15 @@
+                 oninput={() => delete personErrors[p.id]}
+               />
+               <button type="button" data-testid="person-alias-add" onclick={() => alias(p)}>Add alias</button>
++              <select
++                data-testid="person-merge-into"
++                bind:value={mergePicks[p.id]}
++                onchange={() => delete personErrors[p.id]}
++              >
++                <option value="">Merge into…</option>
++                {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
++              </select>
++              <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
+               {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
+               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
+             </td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index cc67e754..f80221d4 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1,7 +1,7 @@
+ // The people on the active sheet, in the order they were added. Re-read from the store whenever
+ // a sheet is loaded.
+ import { HttpError, getJson, postJson, putJson } from './api/http';
+-import { addLoadedClaim, replacePersonClaims, type Claim } from './claims.svelte';
++import { addLoadedClaim, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ /** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
+@@ -149,6 +149,18 @@ export async function addAlias(sheet: string, id: number, alias: string): Promis
+   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias }));
+ }
+ 
++/** Merge the person into another (a steward only): their claims, aliases, patrons and pool
++ *  memberships move to the other, and they leave the list. Re-reads the people and claims the
++ *  server changed (the caller re-reads the pools). */
++export async function mergePerson(sheet: string, id: number, intoId: number): Promise<void> {
++  await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId });
++  const [list] = await Promise.all([getJson<Person[]>(base(sheet)), refreshClaims(sheet)]);
++  if (people.sheet !== sheet) return;
++  people.list = list;
++  personSelection.ids = personSelection.ids.filter((x) => list.some((p) => p.id === x));
++  watches.ids = watches.ids.filter((x) => list.some((p) => p.id === x));
++}
++
+ /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
+  *  showing the current person) when someone else has saved it since. */
+ /** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index b627f6e8..c97ecb78 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -85,6 +85,12 @@ export async function loadPools(sheet: string): Promise<void> {
+   if (pools.sheet === sheet) pools.list = list;
+ }
+ 
++/** Re-reads the sheet's pools in place, after a change the server applied to their members. */
++export async function refreshPools(sheet: string): Promise<void> {
++  const list = await getJson<Pool[]>(`${base(sheet)}/pools`);
++  if (pools.sheet === sheet) pools.list = list;
++}
++
+ function replace(sheet: string, p: Pool): void {
+   if (pools.sheet !== sheet) return;
+   const i = pools.list.findIndex((x) => x.name === p.name);
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e52a351f..7e385ea3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/watches", AsOfView.wrap(WatchController::list));
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
++            config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 6546cea2..0499c495 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -561,6 +561,146 @@ public final class PersonController {
+         }
+     }
+ 
++    record MergeInput(Long intoId) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/merge {intoId} -> the person merged into. A steward
++     * merges the person into another on the sheet: the merged person's claims move to the other
++     * (numbers and dates kept, listed after the other's claims in the order they were added, each
++     * losing any figure a statement bound); the merged name and aliases become the other's aliases;
++     * the merged person's patrons are added to the other's (never the other themselves, no repeats);
++     * anyone naming the merged person as patron names the other instead (no repeats, never
++     * themselves); the merged person's pool memberships move to the other (shares added, at most
++     * 100.00, when the other is already a member). Their statements, holds, watchers, grades, period
++     * figures and contact are dropped with them. Refused (409, writing nothing) for anyone but a
++     * steward, the same person, or either of them retired; (404) for a person not on the sheet.
++     * Writes PERSON_MERGED from=<name> into=<name> and the ROLLUP/TOTALS lines that follow.
++     */
++    public static void merge(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long fromId = ctx.pathParamAsClass("personId", Long.class).get();
++        MergeInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(MergeInput.class);
++        if (in == null || in.intoId() == null) {
++            throw new BadRequestResponse("pick the person to merge into");
++        }
++        long intoId = in.intoId();
++        SheetController.today(sheet); // refuses an unknown sheet
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("only a steward can merge people");
++                }
++                Person from = find(c, sheet, fromId);
++                Person into = find(c, sheet, intoId);
++                if (from == null || into == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                if (fromId == intoId) {
++                    throw new ConflictResponse("a person cannot be merged into themselves");
++                }
++                if (from.retiredFrom() != null || into.retiredFrom() != null) {
++                    throw new ConflictResponse("a retired person cannot be merged");
++                }
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                c.setAutoCommit(false);
++                try {
++                    // claims: in the order they were added, each listed as the other's newest
++                    List<Long> claimIds = new ArrayList<>();
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order")) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, fromId);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            while (rs.next()) {
++                                claimIds.add(rs.getLong(1));
++                            }
++                        }
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
++                                    + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
++                        for (long claimId : claimIds) {
++                            ps.setLong(1, intoId);
++                            ps.setLong(2, claimId);
++                            ps.setString(3, sheet);
++                            ps.executeUpdate();
++                        }
++                    }
++                    // aliases move; the merged name is added as an alias once the person is gone
++                    update(c, "UPDATE person_alias SET person_id = ? WHERE person_id = ?", intoId, fromId);
++                    // the merged person's patrons become the other's
++                    update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
++                            + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
++                            + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?)", intoId, fromId, intoId, intoId);
++                    // anyone naming the merged person names the other instead
++                    update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT pp.person_id, ? FROM person_patron pp"
++                            + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
++                            + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
++                    update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);
++                    // pool memberships: shares added where the other is already a member
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE pool_member m SET share = LEAST(100, share + (SELECT f.share FROM pool_member f"
++                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?))"
++                                    + " WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f"
++                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?)")) {
++                        ps.setLong(1, fromId);
++                        ps.setString(2, sheet);
++                        ps.setLong(3, intoId);
++                        ps.setLong(4, fromId);
++                        ps.executeUpdate();
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "DELETE FROM pool_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1"
++                                    + " FROM pool_member o WHERE o.sheet_id = m.sheet_id AND o.pool_name = m.pool_name"
++                                    + " AND o.person_id = ?)")) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, fromId);
++                        ps.setLong(3, intoId);
++                        ps.executeUpdate();
++                    }
++                    update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
++                    // dropped with the merged person
++                    update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
++                    update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
++                    update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
++                    update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
++                    update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
++                    update(c, "DELETE FROM person WHERE id = ?", fromId);
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)")) {
++                        ps.setLong(1, intoId);
++                        ps.setString(2, sheet);
++                        ps.setString(3, from.name());
++                        ps.executeUpdate();
++                    }
++                    update(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
++                }
++                Audit.record("PERSON_MERGED sheet=" + sheet + " by=" + user
++                        + " from=" + from.name() + " into=" + into.name());
++                Rollup.record(c, sheet, user, before);
++            }
++            ctx.json(find(c, sheet, intoId));
++        }
++    }
++
++    /** Runs an update whose parameters are all ids. */
++    private static void update(Connection c, String sql, long... ids) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(sql)) {
++            for (int i = 0; i < ids.length; i++) {
++                ps.setLong(i + 1, ids[i]);
++            }
++            ps.executeUpdate();
++        }
++    }
++
+     /**
+      * The id of the sheet's person with this name or alias, compared as the store compares names
+      * (trimmed, without regard to case); null if none.

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 107,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp107_merge-people",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a person into another (a select of the other person and a merge button on\nthe row; PERSON_MERGED from=<name> into=<name>; anyone else, the same person, or either of them\nretired, is refused with an error on the row). The merged person's claims move to the other\n(numbers and dates kept, listed after the other's claims in the order they were added, each losing\nany figure a statement bound); the merged name and aliases become aliases of the other; the merged\nperson's patrons are added to the other's (not themselves, no repeats), anyone naming the merged\nperson as patron names the other instead (no repeats), and the merged person's pool memberships move\nto the other (shares added when the other is already a member). Their statements, holds, watchers\nand contact are dropped. The merged person leaves the list (no row), and every total follows.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a person into another (a select of the other person and a merge button on\nthe row; PERSON_MERGED from=<name> into=<name>; anyone else, the same person, or either of them\nretired, is refused with an error on the row). The merged person's claims move to the other\n(numbers and dates kept, listed after the other's claims in the order they were added, each losing\nany figure a statement bound); the merged name and aliases become aliases of the other; the merged\nperson's patrons are added to the other's (not themselves, no repeats), anyone naming the merged\nperson as patron names the other instead (no repeats), and the merged person's pool memberships move\nto the other (shares added when the other is already a member). Their statements, holds, watchers\nand contact are dropped. The merged person leaves the list (no row), and every total follows.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1c59a453b35b874729b67468efbd5d7f0521562e",
+  "reset_sha": "",
+  "preagent_sha": "e061468c78b34257cd9b8085c1407711eb5404d2",
+  "prev_sha": "e061468c78b34257cd9b8085c1407711eb5404d2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2957756,
+    "input_tokens": 44,
+    "output_tokens": 13680,
+    "cache_read_tokens": 1440238,
+    "cache_creation_tokens": 91744,
+    "num_turns": 23,
+    "duration_ms": 230696,
+    "duration_api_ms": 151373,
+    "model": "claude-opus-5-5",
+    "session_id": "5c80ece4-d4a7-4630-bd3d-281ece86ce9c",
+    "stop_reason": "success",
+    "result_text": "Merging people now works, and `bin/e2e` passes all 4 tests (the merge test plus the three existing scenarios).\n\n**How it works**\n- **The row:** each person's row now has a `person-merge-into` select and a `person-merge` button. The select lists everyone, including the person themselves. Picking yourself or nothing shows an error on the row without asking the server.\n- **The server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/merge`, added in `PersonController.merge` and registered in `Application`. It refuses anyone who isn't a steward, merging a person into themselves, and either person being retired. A refusal shows an error on the row and writes nothing.\n- **What moves:** everything happens in one transaction:\n  - **Claims** move to the other person with their numbers and dates kept, and lose any figure a statement bound. Each takes the next place in the list order, so they show after the other's own claims, in the order they were added.\n  - **Aliases:** the merged person's aliases, then their name, become aliases of the other.\n  - **Patrons** are combined with no repeats, and no one ends up as their own patron. Anyone who named the merged person as patron now names the other.\n  - **Pool memberships** move to the other. Where the other is already a member, the shares are added.\n- **What's dropped:** the merged person's statements, holds, watchers, grades and contact are deleted along with their row.\n- **Audit:** it writes `PERSON_MERGED \u2026 from=<name> into=<name>`, then the usual ROLLUP/TOTALS lines.\n- **Refresh:** after a merge the screen re-reads people, claims and pools, so every total and the backing figures update.\n\nNo database migration was needed.\n\n**Choices the request didn't settle:**\n- **Pool shares** that add up to more than 100.00 are capped at 100.00. Without the cap the store would reject the merge.\n- **Period figures:** the merged person's fixed per-person figures for closed periods are deleted rather than added to the other person's. A closed period's stored total itself isn't changed.\n- **\"In the order they were added\"** I took as the order the merged person's claims were listed in. That differs from creation order only if a claim had been reassigned to them earlier.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2957756,
+        "num_turns": 23,
+        "duration_ms": 230696,
+        "duration_api_ms": 151373,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp107.agent.jsonl",
+  "agent_diff_file": "cp107.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
