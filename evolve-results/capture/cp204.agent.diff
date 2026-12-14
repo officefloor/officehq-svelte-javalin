@@ -1,0 +1,242 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 4441da19..9c0d3ec9 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -1,10 +1,10 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { money } from '../claims.svelte';
+-  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
++  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
+   import { dueText } from '../rates.svelte';
+   import { people } from '../people.svelte';
+-  import { descendants } from '../consolidated.svelte';
++  import { descendants, distinctPeople } from '../consolidated.svelte';
+   import { session } from '../session.svelte';
+   import { crews, crewDueCents } from '../crews.svelte';
+ 
+@@ -32,11 +32,22 @@
+     if (led.length === 0) return null;
+     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
+   });
+-  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them, added
+-   *  up; while the screen is shown as of a date, every sheet as it stood at the end of that date. */
+-  const consolidatedPeople = $derived(peopleCount + descendants.people);
+-  const consolidatedDue = $derived(dueTotal + descendants.due);
+-  const consolidatedOverdue = $derived(overdueTotal + descendants.overdue);
++  /** Over the sheet and all its descendants (while the screen is shown as of a date, every sheet as
++   *  it stood at the end of that date): each person counted once across the tree (names or aliases
++   *  matching, as names are compared, are one person); the due- and overdue-totals are every
++   *  person's figure over the tree, trimmed once over them all. */
++  const consolidatedPeople = $derived(
++    distinctPeople([...people.list.map((p) => [p.name, ...p.aliases]), ...descendants.personNames]),
++  );
++  const consolidatedDue = $derived(
++    trimmedSum([
++      ...people.list.map(personDueCents).filter((d): d is number => d !== null),
++      ...descendants.personDues,
++    ]),
++  );
++  const consolidatedOverdue = $derived(
++    trimmedSum([...people.list.map((p) => personOverdue(p).total), ...descendants.personOverdues]),
++  );
+   /** Per grade: the due-totals of the people on it (retired people left out), over the tree. */
+   const consolidatedGrades = $derived(
+     gradeFigures().map((g) => ({ grade: g.grade, due: g.due + (descendants.gradeDue[g.grade] ?? 0) })),
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index b6c99907..dd524942 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -10,6 +10,9 @@ type Consolidated = Figures & {
+   own: Figures;
+   gradeDueTotals: Record<string, string>;
+   statusCounts: Record<string, number>;
++  personDues: string[];
++  personOverdues: string[];
++  personNames: string[][];
+ };
+ 
+ /** `own` is the sheet's own figures as the server works them out (as of the screen's date, when set). */
+@@ -20,6 +23,12 @@ export const descendants = $state<{
+   gradeDue: Record<string, number>;
+   /** Per status: how many of the descendants' claims have it. */
+   statusCounts: Record<string, number>;
++  /** Each descendant person's due-total in cents (n/a left out), for the trim over the whole tree. */
++  personDues: number[];
++  /** Each descendant person's overdue-total in cents, for the trim over the whole tree. */
++  personOverdues: number[];
++  /** Each descendant person's name and aliases, as names are compared (lower case). */
++  personNames: string[][];
+ }>({
+   sheet: null,
+   people: 0,
+@@ -28,6 +37,9 @@ export const descendants = $state<{
+   own: { people: 0, due: 0, overdue: 0 },
+   gradeDue: {},
+   statusCounts: {},
++  personDues: [],
++  personOverdues: [],
++  personNames: [],
+ });
+ 
+ export async function loadDescendants(sheet: string): Promise<void> {
+@@ -38,6 +50,9 @@ export async function loadDescendants(sheet: string): Promise<void> {
+   descendants.own = { people: 0, due: 0, overdue: 0 };
+   descendants.gradeDue = {};
+   descendants.statusCounts = {};
++  descendants.personDues = [];
++  descendants.personOverdues = [];
++  descendants.personNames = [];
+   const f = await getJson<Consolidated>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
+   if (descendants.sheet !== sheet) return;
+   descendants.people = f.people;
+@@ -46,4 +61,24 @@ export async function loadDescendants(sheet: string): Promise<void> {
+   descendants.own = { people: f.own.people, due: cents(f.own.dueTotal), overdue: cents(f.own.overdueTotal) };
+   descendants.gradeDue = Object.fromEntries(Object.entries(f.gradeDueTotals).map(([g, d]) => [g, cents(d)]));
+   descendants.statusCounts = f.statusCounts;
++  descendants.personDues = f.personDues.map(cents);
++  descendants.personOverdues = f.personOverdues.map(cents);
++  descendants.personNames = f.personNames;
++}
++
++/** How many people there are among these, each counted once: people whose names or aliases match
++ *  (as names are compared, without regard to case) are one person, transitively. */
++export function distinctPeople(names: string[][]): number {
++  const parent = names.map((_, i) => i);
++  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++  const owner = new Map<string, number>();
++  names.forEach((keys, i) => {
++    for (const k of keys) {
++      const key = k.trim().toLowerCase();
++      const j = owner.get(key);
++      if (j === undefined) owner.set(key, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return names.filter((_, i) => find(i) === i).length;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index f4872320..1ccfa22f 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -33,9 +33,19 @@ public final class ConsolidatedController {
+     record Figures(int people, String dueTotal, String overdueTotal) {
+     }
+ 
+-    /** The descendants' figures added up, and the sheet's own figures as it stands. */
++    /**
++     * The descendants' figures added up, and the sheet's own figures as it stands; and, for the trim
++     * over the whole tree and the people counted once across it, each descendant person's due-total
++     * (n/a left out), each one's overdue-total, and each one's name and aliases in the comparison
++     * form (as names are compared).
++     */
+     record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
+-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
++            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
++            List<String> personDues, List<String> personOverdues, List<List<String>> personNames) {
++    }
++
++    /** A sheet's figures, with each person's name and aliases in the comparison form. */
++    private record SheetFigures(Rollup.Snapshot snapshot, Map<Long, List<String>> names) {
+     }
+ 
+     static final List<String> GRADES = List.of("A", "B", "C");
+@@ -62,20 +72,31 @@ public final class ConsolidatedController {
+         GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
+         Map<String, Integer> statuses = new LinkedHashMap<>();
+         STATUSES.forEach(st -> statuses.put(st, 0));
++        List<String> personDues = new ArrayList<>();
++        List<String> personOverdues = new ArrayList<>();
++        List<List<String>> personNames = new ArrayList<>();
+         LocalDate asOf = AsOfView.date(ctx);
+         try (Connection c = Database.live().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     if (rs.next()) {
+-                        Rollup.Snapshot s = snapshot(c, sheet, asOf);
++                        Rollup.Snapshot s = snapshot(c, sheet, asOf).snapshot();
+                         own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
+                     }
+                 }
+             }
+             for (String d : descendants(c, sheet)) {
+-                Rollup.Snapshot s = snapshot(c, d, asOf);
++                SheetFigures sf = snapshot(c, d, asOf);
++                Rollup.Snapshot s = sf.snapshot();
+                 people += s.people().size();
++                s.people().forEach((id, p) -> {
++                    if (!"n/a".equals(p.dueTotal())) {
++                        personDues.add(p.dueTotal());
++                    }
++                    personOverdues.add(p.overdueTotal());
++                    personNames.add(sf.names().getOrDefault(id, List.of()));
++                });
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+                 // per grade: the due-totals of the people not retired on it (n/a skipped)
+@@ -91,29 +112,29 @@ public final class ConsolidatedController {
+         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
+         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
+-                gradeDueTotals, statuses));
++                gradeDueTotals, statuses, personDues, personOverdues, personNames));
+     }
+ 
+     /**
+      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
+      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
+      */
+-    private static Rollup.Snapshot snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
++    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
+         if (asOf == null) {
+-            return Rollup.snapshot(c, sheet);
++            return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
+         }
+         String schema;
+         synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
+             schema = SheetHistory.view(c, sheet, asOf);
+         }
+         if (schema == null) {
+-            return Rollup.snapshot(c, sheet);
++            return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
+         }
+         try (Statement st = c.createStatement()) {
+             st.execute("SET SCHEMA " + schema);
+             AsOfView.setAsOf(asOf); // ancestors' rates as of the date too
+             try {
+-                return Rollup.snapshot(c, sheet);
++                return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
+             } finally {
+                 AsOfView.setAsOf(null);
+                 st.execute("SET SCHEMA PUBLIC");
+@@ -124,6 +145,29 @@ public final class ConsolidatedController {
+         }
+     }
+ 
++    /** Each person of the sheet (in the current schema): their name and aliases, as names are compared. */
++    private static Map<Long, List<String>> names(Connection c, String sheet) throws SQLException {
++        Map<Long, List<String>> out = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, LOWER(name) FROM person WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, LOWER(alias) FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
++                }
++            }
++        }
++        return out;
++    }
++
+     /** The sheet's descendants, breadth first, the sheet itself and repeats left out. */
+     static List<String> descendants(Connection c, String sheet) throws SQLException {
+         List<String> out = new ArrayList<>();
