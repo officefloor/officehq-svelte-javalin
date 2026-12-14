@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index e4e6f428..d8803014 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -1,7 +1,8 @@
+ // The active sheet's pools, in the order added, each with its members (a person or another pool,
+ // and a share percent). Re-read whenever a sheet is loaded.
+ import { getJson, postJson } from './api/http';
+-import { people } from './people.svelte';
++import { people, heldOn } from './people.svelte';
++import { session } from './session.svelte';
+ import { current } from './settings.svelte';
+ 
+ export type PoolMember = {
+@@ -64,9 +65,18 @@ function money(c: bigint): string {
+   return `${s}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+ }
+ 
+-/** Each member's cut of the pool's pot, by member key (memberKey): the pot times their share divided by 100,
+- *  rounded half to even to two decimals (a retired member's is 0.00), the remainder going to the
+- *  member with the largest share (the earliest added on a tie) so the cuts total exactly the pot.
++/** Whether a member is a person with a hold in force on the sheet's today (a pool is never held). */
++function heldToday(m: PoolMember): boolean {
++  if (m.memberPool !== null || session.today === null) return false;
++  const p = people.list.find((x) => x.id === m.personId);
++  return p !== undefined && heldOn(p, session.today);
++}
++
++/** Each member's cut of the pool's pot, by member key (memberKey). A retired member, or a person with a
++ *  hold in force on the sheet's today, gets 0.00; every other member (one with a cut) gets the pot
++ *  times their share divided by the shares of the members with a cut added up, rounded half to even
++ *  to two decimals, the remainder going to the member with a cut with the largest share (the earliest
++ *  added on a tie) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00.
+  *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
+  *  in that pool as its pot. Empty for an unbalanced pool, or with no pot. */
+ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
+@@ -76,18 +86,17 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
+   if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
+   const potCents = cents(pot);
+   const raw = new Map<string, bigint>();
++  const cutting = pool.members.filter((m) => !retired(m) && !heldToday(m));
++  for (const m of pool.members) raw.set(memberKey(m), 0n);
++  const shares = cutting.reduce((sum, m) => sum + cents(m.share), 0n);
+   let sum = 0n;
+   let top: PoolMember | null = null;
+-  for (const m of pool.members) {
+-    if (retired(m)) {
+-      raw.set(memberKey(m), 0n);
+-      continue;
+-    }
++  for (const m of cutting) {
+     const share = cents(m.share);
+-    const n = potCents * share; // in ten-thousandths of a cent
+-    let q = n / 10000n;
+-    const r = n % 10000n;
+-    if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) q += 1n;
++    const n = potCents * share;
++    let q = n / shares;
++    const r = n % shares;
++    if (r * 2n > shares || (r * 2n === shares && q % 2n === 1n)) q += 1n;
+     raw.set(memberKey(m), q);
+     sum += q;
+     if (top === null || share > cents(top.share)) top = m;
