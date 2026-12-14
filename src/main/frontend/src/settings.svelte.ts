@@ -39,6 +39,8 @@
 // for each person whose due-total crosses above it.
 // proof-kinds: a comma separated list of receipt and photo; blank means none. Not dated. While set, a claim
 // whose due is above the proof threshold needs a proof of each listed kind to be settled or approved (the server refuses it).
+// default-grade: one of the grades A, B or C; blank means A. Not dated. The quick-add bar gives a new person
+// it, and an import line with a blank grade uses it (the server decides); changing it changes no one.
 // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
 // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
 // sheet never loaded, and a sheet that has this sheet as an ancestor.
@@ -55,7 +57,7 @@ import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -196,6 +198,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
+  if (key === 'default-grade') return t === '' || ['A', 'B', 'C'].includes(t);
   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;

@@ -369,7 +369,8 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/import {text} -> {added, updated, people}. Each non-blank line is
-     * name,grade[,terms[,contact]]. A line whose name matches a person on the sheet (by name or
+     * name,grade[,terms[,contact]]; a blank grade takes the sheet's default grade (see
+     * SettingController.defaultGrade). A line whose name matches a person on the sheet (by name or
      * alias, as names are compared) updates that person as the person form would save them with no
      * from-date, keeping their name: the grade recorded from the sheet's today (when it changes), the
      * terms and contact set when the line gives them, PERSON_EDITED and the rollup. Other lines add
@@ -386,6 +387,10 @@ public final class PersonController {
         LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
         List<PersonInput> inputs = new ArrayList<>();
         List<Integer> lineNumbers = new ArrayList<>();
+        String defaultGrade;
+        try (Connection c = Database.dataSource().getConnection()) {
+            defaultGrade = SettingController.defaultGrade(c, sheet);
+        }
         String[] lines = text.split("\\r?\\n", -1);
         for (int i = 0; i < lines.length; i++) {
             if (lines[i].isBlank()) {
@@ -396,7 +401,7 @@ public final class PersonController {
                 throw new BadRequestResponse("line " + (i + 1) + ": expected name,grade,terms,contact");
             }
             try {
-                inputs.add(valid(new PersonInput(f[0], f[1], null, f.length > 2 ? f[2] : null, null,
+                inputs.add(valid(new PersonInput(f[0], f[1].isBlank() ? defaultGrade : f[1], null, f.length > 2 ? f[2] : null, null,
                         f.length > 3 ? f[3] : null, null)));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("line " + (i + 1) + ": " + e.getMessage());

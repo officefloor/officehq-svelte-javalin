@@ -103,6 +103,8 @@ import java.util.regex.Pattern;
  * (has been loaded), not the sheet itself, and not a sheet that has this sheet as an ancestor. A
  * grade with no rate in force on a date takes its parent's, up to three levels up (see
  * RateController.Chain). Changing it moves the figures, so it records the rollup.
+ * default-grade (not dated): one of the grades A, B or C, or blank for A. A person the quick-add bar
+ * adds, and one an import line with a blank grade adds, gets it; changing it changes no one.
  */
 public final class SettingController {
 
@@ -158,6 +160,9 @@ public final class SettingController {
             "reassign", List.of(RoleController.STEWARD),
             "reopen", List.of(RoleController.STEWARD));
     static final String PERM_PREFIX = "perm-";
+    /** The grade a person added by the quick-add bar or an import line with a blank grade gets (not dated); blank means A. */
+    static final String DEFAULT_GRADE = "default-grade";
+    static final List<String> GRADES = List.of("A", "B", "C");
     /** The parent sheet's id (not dated); blank means none. */
     static final String PARENT = "parent";
     /** The dated keys: each value is recorded from a from-date. */
@@ -204,6 +209,7 @@ public final class SettingController {
             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
             values.put(PROOF_KINDS, value(c, sheet, PROOF_KINDS));
             values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
+            values.put(DEFAULT_GRADE, value(c, sheet, DEFAULT_GRADE));
             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
@@ -320,6 +326,14 @@ public final class SettingController {
                 value = text;
             } else {
                 throw new BadRequestResponse("rounding must be half-up or half-even, or blank");
+            }
+        } else if (DEFAULT_GRADE.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (GRADES.contains(text)) {
+                value = text;
+            } else {
+                throw new BadRequestResponse("default-grade must be A, B or C, or blank");
             }
         } else if (PARENT.equals(key)) {
             value = text.isEmpty() ? null : text;
@@ -513,6 +527,12 @@ public final class SettingController {
     static List<String> proofKinds(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, PROOF_KINDS);
         return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+    }
+
+    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else A. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, DEFAULT_GRADE);
+        return v == null || v.isEmpty() ? "A" : v;
     }
 
     static String value(Connection c, String sheet, String key) throws SQLException {

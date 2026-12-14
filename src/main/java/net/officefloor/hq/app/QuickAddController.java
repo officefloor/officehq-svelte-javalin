@@ -13,13 +13,12 @@ import java.time.LocalDate;
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim for that amount, dated the sheet's
  * today with an empty note, for the person of that name (matched as the person form matches names:
- * trimmed, without regard to case). A name not on the sheet adds the person first, with grade A.
+ * trimmed, without regard to case). A name not on the sheet adds the person first, with the sheet's default grade
+ * (SettingController.defaultGrade: blank means A).
  * The person and claim forms' rules all apply, and the whole quick-add is one change: when any part
  * is refused nothing is stored and nothing is audited.
  */
 public final class QuickAddController {
-
-    private static final String NEW_GRADE = "A";
 
     private QuickAddController() {
     }
@@ -110,7 +109,7 @@ public final class QuickAddController {
                 keys.next();
                 id = keys.getLong(1);
             }
-            PersonController.recordGrade(c, id, null, NEW_GRADE);
+            PersonController.recordGrade(c, id, null, SettingController.defaultGrade(c, sheet));
             return id;
         }
     }
