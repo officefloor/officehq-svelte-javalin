@@ -235,6 +235,21 @@ public final class TransferController {
                 ps.executeUpdate();
             }
         }
+        if (movePerson) {
+            // the person's own tags count on the other sheet as well
+            try (PreparedStatement ps = c.prepareStatement("SELECT tags FROM person WHERE id = ?")) {
+                ps.setLong(1, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        for (String tag : ClaimController.tagList(rs.getString(1))) {
+                            if (!tags.contains(tag)) {
+                                tags.add(tag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         ClaimController.keepTags(c, to, tags);
         // dropped: this sheet's links, memberships, watches, holds, statements and period figures
         update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);

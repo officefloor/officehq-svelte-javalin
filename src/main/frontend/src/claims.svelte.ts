@@ -180,10 +180,14 @@ export function tagsText(c: Claim): string {
   return c.tags.join(', ');
 }
 
-/** Note tags just given to a claim as used on the sheet. */
-function keepTags(c: Claim): void {
-  const fresh = c.tags.filter((t) => !sheetTags.list.includes(t));
+/** Note tags just given to a claim or a person as used on the sheet. */
+export function keepSheetTags(tags: string[]): void {
+  const fresh = tags.filter((t) => !sheetTags.list.includes(t));
   if (fresh.length > 0) sheetTags.list = [...sheetTags.list, ...fresh].sort();
+}
+
+function keepTags(c: Claim): void {
+  keepSheetTags(c.tags);
 }
 
 function sheetBase(sheet: string): string {

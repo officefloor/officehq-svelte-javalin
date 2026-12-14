@@ -161,14 +161,15 @@ export function sheetSplit(): { settled: number; open: number } {
   );
 }
 
-/** Per tag ever used on the sheet: the dues in cents of the claims that count which carry it
- *  (n/a skipped; a claim with two tags counts in both). */
+/** Per tag ever used on the sheet: the dues in cents of the claims that count which carry it, or
+ *  whose person carries it, once (n/a skipped; a claim with two tags counts in both). */
 export function tagDueTotals(): { tag: string; due: number }[] {
   return sheetTags.list.map((tag) => ({
     tag,
     due: claims.list.reduce((sum, c) => {
-      if (!c.tags.includes(tag) || !counts(c)) return sum;
+      if (!counts(c)) return sum;
       const p = people.list.find((x) => x.id === c.personId);
+      if (!c.tags.includes(tag) && !(p?.tags.includes(tag) ?? false)) return sum;
       return sum + (p === undefined ? 0 : claimDueCents(c, p.grades) ?? 0);
     }, 0),
   }));

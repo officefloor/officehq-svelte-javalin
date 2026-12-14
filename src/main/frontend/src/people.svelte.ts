@@ -1,7 +1,7 @@
 // The people on the active sheet, in their list positions (a new person goes to the end). Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
-import { addLoadedClaim, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
+import { addLoadedClaim, keepSheetTags, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 /** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
@@ -32,6 +32,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   terms: number | null;
   /** The person's contact, trimmed and lower-cased (null for none); unique on the sheet. */
   contact: string | null;
+  /** The person's tags: trimmed, lower-cased, repeats dropped, sorted (empty when none). A claim
+   *  counts in a tag's due-total when it or its person carries the tag. */
+  tags: string[];
   /** The person's aliases, sorted as names are compared (without regard to case). */
   aliases: string[];
   /** Whether the name or an alias is already used on another sheet of the sheet's tree (its
@@ -106,9 +109,12 @@ export async function setWatched(sheet: string, id: number, watched: boolean): P
   watches.ids = r.watched ? [...rest, r.personId] : rest;
 }
 
-/** `terms` is the person's own terms in days, blank for none; `contact` blank for none. */
-export async function addPerson(sheet: string, name: string, grade: Grade, terms: string, contact: string): Promise<void> {
-  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact });
+/** `terms` is the person's own terms in days, blank for none; `contact` blank for none; `tags`
+ *  comma separated text. */
+export async function addPerson(sheet: string, name: string, grade: Grade, terms: string, contact: string,
+  tags: string): Promise<void> {
+  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact, tags });
+  if (people.sheet === sheet) keepSheetTags(p.tags);
   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
 }
 
@@ -199,9 +205,11 @@ export async function transferPerson(sheet: string, id: number, to: string): Pro
 /** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the
  *  grade as the row showed it, with a blank from-date, records no grade. */
 export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, gradeFrom: string,
-  terms: string, contact: string, version: number): Promise<void> {
+  terms: string, contact: string, tags: string, version: number): Promise<void> {
   try {
-    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, version }));
+    const p = await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version });
+    if (people.sheet === sheet) keepSheetTags(p.tags);
+    replace(sheet, p);
   } catch (e) {
     const body = e instanceof HttpError && e.status === 409 ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {
