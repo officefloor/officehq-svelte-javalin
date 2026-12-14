@@ -1,0 +1,153 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 9b9c4659..d68e72a6 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -4,9 +4,16 @@
+   import { people } from '../people.svelte';
+   import { dueText } from '../rates.svelte';
+   import { pools } from '../pools.svelte';
++  import { shownName } from '../figures.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
++  /** The crew lead as the screen shows a name: with their grade in force today. */
++  function leadName(crew: Crew): string {
++    const p = people.list.find((x) => x.id === crew.leadId);
++    return p ? shownName(p) : crew.lead;
++  }
++
+   let name = $state('');
+   let lead = $state('');
+   let error = $state('');
+@@ -84,7 +91,7 @@
+     {#each crews.list as crew (crew.name)}
+       <li data-testid="crew-row-{crew.name}">
+         <strong data-testid="crew-name">{crew.name}</strong>
+-        Lead <span data-testid="crew-lead">{nameOf(crew.leadId, crew.lead)}</span>
++        Lead <span data-testid="crew-lead">{leadName(crew)}</span>
+         Due-total <span data-testid="crew-due-total">{fig(dueText(crewDueCents(crew)))}</span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7fb09211..e57b7637 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -11,7 +11,7 @@
+   import { periods, periodOf } from '../periods.svelte';
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import { refreshCrews } from '../crews.svelte';
+-  import { gradeNow, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
++  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import PlanGenerate from './PlanGenerate.svelte';
+@@ -137,7 +137,7 @@
+   const patronNames = (p: Person): string[] =>
+     patronShares(p)
+       .sort((a, b) => byName(a.patron.name, b.patron.name))
+-      .map(({ patron, share }) => `${patron.name} ${money(share)}`);
++      .map(({ patron, share }) => `${shownName(patron)} ${money(share)}`);
+   /** A person's backing: over their patrons, the figures of the patron's SETTLED claims dated within
+    *  the 90 days up to and including the sheet's today (each at its frozen figure) times the patron's
+    *  share over 100, added up and rounded half to even (0 with none). */
+@@ -658,7 +658,7 @@
+                 onchange={(e) => { bulkGradeError = ''; bulkRetireError = ''; togglePersonSelected(p.id, e.currentTarget.checked); }}
+               />
+             </td>
+-            <td data-testid="person-name">{p.name}</td>
++            <td data-testid="person-name">{shownName(p)}</td>
+             <td data-testid="person-origin">{p.origin ?? ''}</td>
+             {#if shown('aliases')}<td data-testid="person-aliases">{p.aliases.join(', ')}</td>{/if}
+             <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index cbb52159..9e79d9f8 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -3,7 +3,7 @@
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+-  type Line = { sheet: string; id: number; name: string; dueTotal: string };
++  type Line = { sheet: string; id: number; name: string; dueTotal: string; grade: string | null };
+ 
+   let text = $state('');
+   let lines = $state<Line[]>([]);
+@@ -44,7 +44,7 @@
+   {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
+   <ul>
+     {#each lines as l (`${l.sheet}/${l.id}`)}
+-      <li data-testid="search-line">{l.sheet} {l.name} {l.dueTotal}</li>
++      <li data-testid="search-line">{l.sheet} {l.grade ? `${l.name} (${l.grade})` : l.name} {l.dueTotal}</li>
+     {/each}
+   </ul>
+ </section>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 70f1e55b..284a7fd8 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -13,6 +13,12 @@ export function gradeNow(p: Person): Grade {
+   return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+ }
+ 
++/** How the screen shows a person's name: `<name> (<grade in force today>)`, the plain name with no grade. */
++export function shownName(p: Person): string {
++  const g = gradeNow(p);
++  return g ? `${p.name} (${g})` : p.name;
++}
++
+ /** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
+  *  including the sheet's today. */
+ export function isActive(p: Person): boolean {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 49055988..ce2f4c9c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -30,9 +30,10 @@ public final class Rollup {
+ 
+     /**
+      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
+-     * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals.
++     * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
++     * in force on the sheet's today (null with none).
+      */
+-    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade) {
+     }
+ 
+     /**
+@@ -192,7 +193,8 @@ public final class Rollup {
+             BigDecimal personOverdue = overdue.getOrDefault(p.id(), BigDecimal.ZERO);
+             overdues.add(personOverdue);
+             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
+-                    personDue == null ? "n/a" : money(personDue), money(personOverdue)));
++                    personDue == null ? "n/a" : money(personDue), money(personOverdue),
++                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today)));
+         }
+         return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
+                 SettingController.alertThreshold(c, sheet));
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 471b0e45..15d4b9a6 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -23,10 +23,10 @@ public final class SearchController {
+     private SearchController() {
+     }
+ 
+-    record Line(String sheet, long id, String name, String dueTotal) {
++    record Line(String sheet, long id, String name, String dueTotal, String grade) {
+     }
+ 
+-    /** GET /api/sheets/{id}/search?text= -> [{sheet, id, name, dueTotal}]. */
++    /** GET /api/sheets/{id}/search?text= -> [{sheet, id, name, dueTotal, grade}]. */
+     public static void search(Context ctx) throws SQLException {
+         SessionController.user(ctx);
+         String sheet = ctx.pathParam("id").trim();
+@@ -64,7 +64,7 @@ public final class SearchController {
+             boolean match = contains(name, needle)
+                     || aliases.getOrDefault(e.getKey(), List.of()).stream().anyMatch(a -> contains(a, needle));
+             if (match) {
+-                out.add(new Line(sheet, e.getKey(), name, e.getValue().dueTotal()));
++                out.add(new Line(sheet, e.getKey(), name, e.getValue().dueTotal(), e.getValue().grade()));
+             }
+         }
+     }
