@@ -14,10 +14,14 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings, by key; each value may be blank. clerk-limit: the highest due a clerk may
  * settle, an amount 0.00 or more with up to two decimals (kept with two); blank means no limit.
+ * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
+ * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
  */
 public final class SettingController {
 
     static final String CLERK_LIMIT = "clerk-limit";
+    static final String FLOOR = "floor";
+    static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingController() {
@@ -36,6 +40,7 @@ public final class SettingController {
         Map<String, String> settings = new LinkedHashMap<>();
         try (Connection c = Database.dataSource().getConnection()) {
             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
+            settings.put(FLOOR, floor(c, sheet).toPlainString());
         }
         ctx.json(settings);
     }
@@ -56,12 +61,19 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("clerk-limit must be an amount 0.00 or more with up to two decimals, or blank");
             }
+        } else if (FLOOR.equals(key)) {
+            if (AMOUNT.matcher(text).matches()) {
+                value = new BigDecimal(text).setScale(2).toPlainString();
+            } else {
+                throw new BadRequestResponse("floor must be an amount 0.00 or more with up to two decimals");
+            }
         } else {
             throw new BadRequestResponse("no such setting");
         }
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 try (PreparedStatement ps = c.prepareStatement(
                         "MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                                 + "VALUES (?, ?, ?)")) {
@@ -72,6 +84,7 @@ public final class SettingController {
                 }
                 Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key
                         + " value=" + (value == null ? "" : value));
+                Rollup.record(c, sheet, user, before);
             }
         }
         ctx.json(new Setting(key, value));
@@ -93,6 +106,17 @@ public final class SettingController {
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, CLERK_LIMIT);
         return v == null ? null : new BigDecimal(v);
+    }
+
+    /** The sheet's floor: the least a claim's live due can be (1.00 until set). */
+    static BigDecimal floor(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, FLOOR);
+        return v == null ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** A live due raised to the floor; null (no rate) stays null. */
+    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return due == null ? null : due.max(floor);
     }
 
     private static String sheetId(Context ctx) {

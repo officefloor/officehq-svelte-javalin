@@ -6,6 +6,7 @@
 import { getJson, putJson } from './api/http';
 import { cents, money, type Claim } from './claims.svelte';
 import type { Grade } from './people.svelte';
+import { floorCents } from './settings.svelte';
 
 /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; rate: string; from: string | null };
@@ -51,12 +52,14 @@ export function dueCents(amountCents: number, grade: Grade, date: string): numbe
 /**
  * A claim's due: the figure fixed when it was settled, otherwise the figure its person's last
  * statement bound it to, otherwise live at its grade's rate in force
- * on the claim's date (also for a claim settled with no rate, which had no figure to fix).
+ * on the claim's date (also for a claim settled with no rate, which had no figure to fix), raised to
+ * the sheet's floor. A live due of n/a stays n/a.
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.statedDue !== null) return cents(c.statedDue);
-  return dueCents(cents(c.amount), grade, c.date);
+  const live = dueCents(cents(c.amount), grade, c.date);
+  return live === null ? null : Math.max(live, floorCents());
 }
 
 /** Due cents as shown: two decimals, or n/a. */

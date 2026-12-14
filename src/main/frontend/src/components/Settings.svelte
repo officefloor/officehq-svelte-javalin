@@ -1,24 +1,51 @@
 <script lang="ts">
-  import { saveSetting, settings, validSetting } from '../settings.svelte';
+  import { DEFAULT_FLOOR, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
-  let clerkLimit = $state('');
+  // Each field starts at the value in force; saving writes only the fields typed into since.
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false });
   let error = $state('');
   let saving = $state(false);
+
+  const MESSAGES: Record<SettingKey, string> = {
+    'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
+    floor: 'A floor is an amount 0.00 or more with up to two decimals.',
+  };
+
+  /** Show the values in force (on load, and after each save). */
+  $effect(() => {
+    inputs = {
+      'clerk-limit': settings.values['clerk-limit'] ?? '',
+      floor: settings.values.floor ?? DEFAULT_FLOOR,
+    };
+    edited = { 'clerk-limit': false, floor: false };
+  });
+
+  function typed(key: SettingKey): void {
+    edited[key] = true;
+    error = '';
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
     error = '';
-    if (!validSetting('clerk-limit', clerkLimit)) {
-      error = 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.';
+    const keys = (Object.keys(edited) as SettingKey[]).filter((k) => edited[k]);
+    const values = keys.map((k) => inputs[k].trim());
+    const bad = keys.find((k, i) => !validSetting(k, values[i]));
+    if (bad) {
+      error = MESSAGES[bad];
       return;
     }
     saving = true;
     try {
-      await saveSetting(sheet, 'clerk-limit', clerkLimit.trim());
-      clerkLimit = '';
+      for (const [i, k] of keys.entries()) {
+        await saveSetting(sheet, k, values[i]);
+        edited[k] = false;
+        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : '');
+      }
     } catch {
       error = 'Could not save the settings.';
     } finally {
@@ -34,7 +61,12 @@
       Clerk limit
       <span data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</span>
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit"
-        bind:value={clerkLimit} oninput={() => (error = '')} />
+        bind:value={inputs['clerk-limit']} oninput={() => typed('clerk-limit')} />
+    </label>
+    <label>
+      Floor
+      <span data-testid="setting-floor-current">{settings.values.floor ?? DEFAULT_FLOOR}</span>
+      <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}

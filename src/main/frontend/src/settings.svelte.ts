@@ -1,8 +1,9 @@
 // The active sheet's settings, by key; a value is null when blank. Re-read from the store whenever a
 // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
+// floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
 import { getJson, putJson } from './api/http';
 
-export const SETTING_KEYS = ['clerk-limit'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -14,14 +15,20 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/settings`;
 }
 
-/** A setting's value as entered: blank, or for clerk-limit an amount 0.00 or more with up to two decimals. */
+/** The floor every sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
+
+/** The sheet's floor in cents. */
+export function floorCents(): number {
+  const [whole, frac = ''] = (settings.values.floor ?? DEFAULT_FLOOR).split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
-  if (t === '') return true;
-  switch (key) {
-    case 'clerk-limit':
-      return /^\d{1,10}(\.\d{1,2})?$/.test(t);
-  }
+  if (t === '') return key === 'clerk-limit';
+  return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
 export async function loadSettings(sheet: string): Promise<void> {

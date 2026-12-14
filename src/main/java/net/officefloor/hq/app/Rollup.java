@@ -71,6 +71,7 @@ public final class Rollup {
                 }
             }
         }
+        BigDecimal floor = SettingController.floor(c, sheet);
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -101,7 +102,8 @@ public final class Rollup {
                     claimed.merge(personId, amount, BigDecimal::add);
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
-                            : due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate());
+                            : SettingController.floored(
+                                    due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate()), floor);
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
                     }

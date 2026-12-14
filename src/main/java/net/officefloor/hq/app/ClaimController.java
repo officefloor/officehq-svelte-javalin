@@ -341,8 +341,8 @@ public final class ClaimController {
 
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
-     * one with the latest from-date on or before it) / 100, rounded half to even to cents; null when no
-     * rate of the grade applies on that date.
+     * one with the latest from-date on or before it) / 100, rounded half to even to cents, and at
+     * least the sheet's floor; null when no rate of the grade applies on that date.
      */
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date) throws SQLException {
@@ -357,7 +357,9 @@ public final class ClaimController {
                 if (!rs.next()) {
                     return null;
                 }
-                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+                return SettingController.floored(
+                        amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN),
+                        SettingController.floor(c, sheet));
             }
         }
     }
