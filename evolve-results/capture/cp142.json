@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c14eeb7117ac8d50b30f995fff33b27549f6ed59",
+  "reset_sha": "",
+  "preagent_sha": "57ecc57569e7a318fd6220012886a59b36fc8b4d",
+  "prev_sha": "57ecc57569e7a318fd6220012886a59b36fc8b4d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.275771,
+    "input_tokens": 16,
+    "output_tokens": 2933,
+    "cache_read_tokens": 180755,
+    "cache_creation_tokens": 22612,
+    "num_turns": 8,
+    "duration_ms": 120420,
+    "duration_api_ms": 35061,
+    "model": "claude-opus-5-5",
+    "session_id": "ec0cb7cd-e0e7-4852-82d5-c5876f770582",
+    "stop_reason": "success",
+    "result_text": "Each plan row now shows its next dates, and all 4 tests in `bin/e2e` pass.\n\nThe list goes in a new `plan-next-dates` element in `components/PersonPlans.svelte`. It holds up to five plan dates that fall after the sheet's today and on or before the plan's end, separated by a comma and a space. It is empty when no dates are left.\n\n- **Where it's worked out:** a new `nextDates` helper in `plans.svelte.ts`, in the browser. It follows the same date rules the server uses when generating claims: every N days from the start, or monthly on a day of the month (moved to the month's last day when the month is shorter, with dates before the start left out). The helper reads the sheet's today the same way the claim checks already do, so the list updates by itself when today changes.\n- **Server and stored data:** unchanged. Nothing new is stored and no audit records are written.\n- **One thing to keep in mind:** those date rules now exist in two places, the server's `PlanController.dates` and the new helper. If the rules change, both need updating.\n\n`plans.svelte.ts` now imports `session.svelte.ts`, and `session.svelte.ts` most likely already imports `plans.svelte.ts`. Imports that point at each other like that are fine here because the value is only read when the helper runs, and the build and tests are fine with it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.275771,
+        "num_turns": 8,
+        "duration_ms": 120420,
+        "duration_api_ms": 35061,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
