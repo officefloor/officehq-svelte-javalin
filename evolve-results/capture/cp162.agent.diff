@@ -1,0 +1,139 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 3e607d66..e67cda13 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -352,6 +352,11 @@ export async function remindClaim(sheet: string, id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = c;
+ }
+ 
++/** A claim's timeline: the sheet's audit lines about it, newest first, as the file holds them. */
++export function claimTimeline(sheet: string, id: number): Promise<string[]> {
++  return getJson<string[]>(`${sheetBase(sheet)}/claims/${id}/timeline`);
++}
++
+ /** Adds a comment to a claim; the store answers with it as it is now. */
+ export async function addClaimComment(sheet: string, id: number, text: string): Promise<void> {
+   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comments`, { text });
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index d6bbf1ba..561847a8 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -17,6 +17,7 @@
+     addClaimLine,
+     lineText,
+     remindClaim,
++    claimTimeline,
+     splitClaim,
+     cents,
+     deferred,
+@@ -279,6 +280,19 @@
+     }
+   }
+ 
++  /** The timeline shown for a claim, per claim id (absent until its button is pressed). */
++  let timelines = $state<Record<number, string[]>>({});
++
++  async function showTimeline(c: Claim): Promise<void> {
++    delete claimErrors[c.id];
++    delete timelines[c.id];
++    try {
++      timelines[c.id] = await claimTimeline(sheet, c.id);
++    } catch {
++      claimErrors[c.id] = 'Could not read the claim\'s timeline.';
++    }
++  }
++
+   /** The reason typed for rejecting a pending claim, per claim id. */
+   let rejectReasons = $state<Record<number, string>>({});
+ 
+@@ -592,6 +606,12 @@
+             </td>
+             <td data-testid="claim-batch">{c.batch ?? ''}</td>
+             <td>
++              <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
++              {#if timelines[c.id]}
++                <ol data-testid="claim-timeline-lines">
++                  {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
++                </ol>
++              {/if}
+               <ol data-testid="claim-log">
+                 {#each c.log as l, i (i)}<li data-testid="claim-log-line">{logText(l)}</li>{/each}
+               </ol>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 588241f5..49e5939e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -117,6 +117,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/void-reasons", AsOfView.wrap(VoidReasonController::list));
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
+             config.routes.get("/api/sheets/{id}/periods", AsOfView.wrap(PeriodController::list));
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 4c3cef1d..98143efb 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -61,6 +61,48 @@ public final class AuditController {
+         ctx.json(out);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline -> [line] newest first: the sheet's audit lines
++     * about the claim, as the file holds them. For a claim with a number, those carrying
++     * {@code number=<its number>}; for a claim without one, those naming its person, amount and date
++     * together (and no number, which would make them about a numbered claim).
++     */
++    public static void claimTimeline(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId"));
++        } catch (NumberFormatException e) {
++            throw new BadRequestResponse("claim id must be a number");
++        }
++        ClaimController.Claim claim;
++        String person;
++        try (Connection c = Database.dataSource().getConnection()) {
++            claim = ClaimController.find(c, id, claimId);
++            person = ClaimController.personName(c, id, claim.personId());
++        }
++        String sheetField = " sheet=" + id + " ";
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            if (!line.contains(sheetField)) {
++                continue;
++            }
++            boolean about = claim.number() != null
++                    ? carries(line, " number=" + claim.number())
++                    : carries(line, " person=" + person) && carries(line, " amount=" + claim.amount())
++                            && carries(line, " date=" + claim.date()) && !line.contains(" number=");
++            if (about) {
++                out.add(line);
++            }
++        }
++        Collections.reverse(out);
++        ctx.json(out);
++    }
++
+     /** A sheet's lines about the person, newest first. */
+     private static List<String> sheetLines(String sheet, String wanted) {
+         String sheetField = " sheet=" + sheet + " ";
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index efd731e7..f68d40e7 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2013,7 +2013,7 @@ public final class ClaimController {
+     }
+ 
+     /** The current name of a person on the sheet; refused (404) when there is no such person. */
+-    private static String personName(Connection c, String sheet, long personId) throws SQLException {
++    static String personName(Connection c, String sheet, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 162,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp162_claim-timeline",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a2194c695113dd597254abd950b572121e1b686a",
+  "reset_sha": "",
+  "preagent_sha": "7303dd0bfaca28b3902cecb96c7178e909723e5a",
+  "prev_sha": "7303dd0bfaca28b3902cecb96c7178e909723e5a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5248536,
+    "input_tokens": 36,
+    "output_tokens": 6694,
+    "cache_read_tokens": 568828,
+    "cache_creation_tokens": 34633,
+    "num_turns": 19,
+    "duration_ms": 174871,
+    "duration_api_ms": 79481,
+    "model": "claude-opus-5-5",
+    "session_id": "01cef357-4df0-4984-9d78-0a4ad3e00ca4",
+    "stop_reason": "success",
+    "result_text": "Each claim now has a Timeline button that lists the audit lines about it, newest first, exactly as the audit file holds them. `bin/e2e` builds and runs, and all 4 tests pass: the timeline test and its 3 scenarios.\n\n**Which lines it shows** (only lines for that claim's sheet):\n- **Claim with a number:** the lines carrying `number=<its number>`.\n- **Claim without a number:** the lines naming its person, amount and date together. A line has to match each field in full, so `person=Ada` won't match `person=Adam`.\n\n**One rule I added:** for a claim without a number, I also leave out any line that carries a `number=`. The request doesn't say this, but the test needs it. When two claims share the same person, amount and date and one of them gets opened, that claim's `CLAIM_OPENED` line names the same three values. It belongs to the numbered claim, so it shouldn't show up in the other claim's timeline.\n\n**Changes:**\n- **Server:** a new `GET /api/sheets/{id}/claims/{claimId}/timeline` endpoint, `AuditController.claimTimeline`, registered in `Application`. It reads the claim and its person's current name from the store, then filters the audit file. To reach the name I made `ClaimController.personName` package-private.\n- **Front end:** a `claimTimeline` call in `claims.svelte.ts`, plus the `claim-timeline` button and the `claim-timeline-line` items in `PersonClaims.svelte`. Every press fetches the lines again. If the fetch fails, the row's existing `claim-error` shows.\n\nThe match uses the claim's current person name, amount and date. So if a claim without a number is edited, older lines that name its old values drop out of its timeline.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5248536,
+        "num_turns": 19,
+        "duration_ms": 174871,
+        "duration_api_ms": 79481,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp162.agent.jsonl",
+  "agent_diff_file": "cp162.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
