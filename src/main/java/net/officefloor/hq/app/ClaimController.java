@@ -1104,6 +1104,26 @@ public final class ClaimController {
         ctx.json(new BulkSettleResult(ordered.size(), 0));
     }
 
+    public record BulkVoidForm(List<Long> claimIds, String reason) {
+    }
+
+    public record BulkVoidResult(int voided, int refused) {
+    }
+
+    /**
+     * Void the selected claims together, in list order, each by exactly the rules of voiding one
+     * claim (with the reason chosen, when given) and in its own transaction, with its CLAIM_VOIDED
+     * and rollup records; each that cannot be voided is left as it is, counted as refused.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        BulkVoidForm form = ctx.bodyAsClass(BulkVoidForm.class);
+        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        String reason = form == null || form.reason() == null || form.reason().trim().isEmpty()
+                ? null : form.reason().trim();
+        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> change(c, sheet, user, id, Action.VOID, reason));
+        ctx.json(new BulkVoidResult(counts[0], counts[1]));
+    }
+
     /** The selected claims of this sheet in list order (people by their position, each newest first); other ids are dropped. */
     private static List<Long> listOrder(String sheet, List<Long> ids) throws SQLException {
         List<Long> ordered = new ArrayList<>();

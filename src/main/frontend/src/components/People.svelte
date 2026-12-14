@@ -1145,6 +1145,36 @@
     }
   }
 
+  /** The reason chosen for a bulk void ('' until one is chosen). */
+  let bulkVoidReason = $state('');
+  let bulkVoiding = $state(false);
+  /** The last bulk void's counts; null while one runs or before any. */
+  let bulkVoidResult = $state<{ voided: number; refused: number } | null>(null);
+  let bulkVoidError = $state('');
+
+  /** Void every selected claim by the rules of voiding one, in list order. */
+  async function bulkVoid(): Promise<void> {
+    if (bulkVoiding) return;
+    bulkVoidResult = null;
+    bulkVoidError = '';
+    bulkVoiding = true;
+    try {
+      const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+      const body = bulkVoidReason !== '' && voidReasons.includes(bulkVoidReason)
+        ? { claimIds, reason: bulkVoidReason } : { claimIds };
+      const result = await postJson<{ voided: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/bulk-void`, body);
+      people = await getJson<Person[]>(base);
+      selectedClaims = {};
+      bulkVoidReason = '';
+      bulkVoidResult = result;
+    } catch {
+      bulkVoidError = 'The claims could not be voided.';
+    } finally {
+      bulkVoiding = false;
+    }
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   /** Whether this screen shows the people-list column; display only, every figure is unchanged. */
   function shows(column: Column): boolean {
@@ -1698,6 +1728,19 @@
       <span>refused <strong data-testid="bulk-redate-refused">{bulkRedateResult.refused}</strong></span>
     {/if}
     {#if bulkRedateError}<p data-testid="bulk-redate-error" role="alert">{bulkRedateError}</p>{/if}
+    {#if voidReasons.length > 0}
+      <select data-testid="bulk-void-reason" aria-label="Reason to void selected" bind:value={bulkVoidReason}
+        onchange={() => (bulkVoidError = '')}>
+        <option value="">Reason…</option>
+        {#each voidReasons as r (r)}<option value={r}>{r}</option>{/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={bulkVoid}>Void selected</button>
+    {#if bulkVoidResult}
+      <span>Voided <strong data-testid="bulk-voided">{bulkVoidResult.voided}</strong></span>
+      <span>refused <strong data-testid="bulk-void-refused">{bulkVoidResult.refused}</strong></span>
+    {/if}
+    {#if bulkVoidError}<p data-testid="bulk-void-error" role="alert">{bulkVoidError}</p>{/if}
   </div>
 
   <fieldset data-testid="columns">

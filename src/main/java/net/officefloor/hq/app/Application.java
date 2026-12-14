@@ -134,6 +134,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
+            config.routes.post("/api/sheets/{id}/bulk-void", ClaimController::bulkVoid);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", Audit::claimTimeline);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
