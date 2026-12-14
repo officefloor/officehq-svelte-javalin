@@ -1,0 +1,74 @@
+{
+  "checkpoint": 236,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp236_deferred-bound-counts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    52,
+    54,
+    89,
+    160
+  ],
+  "replaced_tests": [
+    "cp160_frozen-carried-and-as-of-tree.spec.ts::frozen carried and as of tree scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 2",
+    "cp89_claim-tags.spec.ts::claim tags scenario 3"
+  ],
+  "request": {
+    "spec": "A claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "285b2acc1c3f3141b4352c0643b047dce8e286f9",
+  "reset_sha": "",
+  "preagent_sha": "50c2470e012e5bd32152b655b3eac67bcb6e398b",
+  "prev_sha": "50c2470e012e5bd32152b655b3eac67bcb6e398b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6774332000000001,
+    "input_tokens": 28,
+    "output_tokens": 6588,
+    "cache_read_tokens": 557726,
+    "cache_creation_tokens": 54252,
+    "num_turns": 14,
+    "duration_ms": 337829,
+    "duration_api_ms": 76330,
+    "model": "claude-opus-5-5",
+    "session_id": "c3420401-72da-4395-bd42-4b4318e062d0",
+    "stop_reason": "success",
+    "result_text": "A deferred claim that a statement has bound now stays in the totals and counts, and can be settled. The deferral takes effect only once the binding ends. `bin/e2e` passes all 4 tests; before the change the main scenario failed because the bound, deferred claims dropped out of the totals.\n\n**The rule.** A claim counts as deferred only when all of these hold:\n- it has a deferral date that the sheet's today hasn't reached;\n- it still counts (OPEN or SETTLED);\n- no statement binds it.\n\n**Server**\n- `ClaimController.withDeferral` uses the rule above, so live totals, counts, overdue, late charges and period figures all follow it.\n- The settle check (`A deferred claim cannot be settled until its date`) is skipped when the claim is bound.\n- `PersonController.statedAsOf` (statements taken as of a past date) uses the same rule, based on whether the claim was bound on that date.\n\n**Front end** (`Claims.svelte`)\n- `deferred()` uses the same rule, so the totals on screen match the server.\n- `shownDeferred()` shows \"no\" while the claim is bound.\n\n**Settled claims become deferred again.** If a bound, deferred claim is settled and its binding then ends while the date is still ahead, it drops out of the totals and shows as deferred. The test expects exactly this. One side effect: a claim that wasn't bound, was settled after its deferral date, and then had the sheet's today moved back before that date would also show as deferred.\n\nNo stored data or schema changed. Taking or cancelling a statement already updates each claim's bound flag, and the deferral check now reads that flag.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6774332000000001,
+        "num_turns": 14,
+        "duration_ms": 337829,
+        "duration_api_ms": 76330,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp236.agent.jsonl",
+  "agent_diff_file": "cp236.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

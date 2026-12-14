@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 71ee9a4d..558ae87e 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -55,19 +55,23 @@
+     lockedBy?: string | null };
+ 
+   /**
+-   * A deferred claim: OPEN and deferred until a date the sheet's today has not reached. Until then it
+-   * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
++   * A deferred claim: deferred (when OPEN) until a date the sheet's today has not reached, still counting
++   * (it may have been settled while bound since) and not bound by a statement. Until then it counts in
++   * no total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
++   * binds stays in the totals and can be settled: its deferral takes effect only once the binding ends.
+    */
+   export function deferred(claim: Claim, today: string | null): boolean {
+-    return claim.status === 'OPEN' && claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
++    return counts(claim) && !claim.stated && claim.deferredUntil != null && today !== null
++      && today < claim.deferredUntil;
+   }
+ 
+   /**
+    * Whether the claim is shown as deferred: it was deferred until a date the sheet's today has not
+-   * reached, whatever its status has become since (only while OPEN does the deferral take effect).
++   * reached, whatever its status has become since, and no statement binds it (while bound the deferral
++   * does not take effect).
+    */
+   export function shownDeferred(claim: Claim, today: string | null): boolean {
+-    return claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
++    return !claim.stated && claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
+   }
+ 
+   /** An OPEN or PENDING claim: it goes overdue, and bears the late charge. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d95b198a..2b08373f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -198,13 +198,15 @@ public final class ClaimController {
+         }
+ 
+         /**
+-         * The claim with the date it is deferred until (null: never deferred); it is deferred while it is
+-         * OPEN and the sheet's today is before that date.
++         * The claim with the date it is deferred until (null: never deferred); it is deferred while the
++         * sheet's today is before that date, it counts (it was OPEN when deferred; it may have been settled
++         * while bound since) and no statement binds it: a bound claim's deferral takes effect only once the
++         * binding ends.
+          */
+         Claim withDeferral(LocalDate until, LocalDate today) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, until == null ? null : until.toString(),
+-                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto, held, reviewAssigned);
++                    until != null && counts() && !stated && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto, held, reviewAssigned);
+         }
+ 
+         /** The claim with its tags, sorted (none: empty). */
+@@ -1472,8 +1474,9 @@ public final class ClaimController {
+             if (action == Action.OPEN || action == Action.REVIEW) {
+                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
+             }
+-            // a deferred claim cannot be settled until the sheet's today reaches its date
+-            if (action == Action.SETTLE && deferredUntil(c, sheet, id) != null
++            // a deferred claim cannot be settled until the sheet's today reaches its date, unless a
++            // statement binds it (its deferral takes effect only once the binding ends)
++            if (action == Action.SETTLE && !current.bound() && deferredUntil(c, sheet, id) != null
+                     && SheetController.today(c, sheet).isBefore(deferredUntil(c, sheet, id))) {
+                 throw new ConflictResponse("A deferred claim cannot be settled until its date");
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 64a2263b..c68fbcb9 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -738,7 +738,8 @@ public final class PersonController {
+         History.Binding binding = History.binding(c, sheet, claim.id(), day);
+         LocalDate deferredOn = History.deferredOn(c, sheet, claim.id());
+         boolean deferred = claim.deferredUntil() != null && deferredOn != null && !deferredOn.isAfter(day)
+-                && status.status().equals("OPEN") && day.isBefore(LocalDate.parse(claim.deferredUntil()));
++                && (status.status().equals("OPEN") || status.status().equals("SETTLED")) && !binding.stated()
++                && day.isBefore(LocalDate.parse(claim.deferredUntil()));
+         ClaimController.Claim then = new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(),
+                 claim.date(), claim.note(), status.status(), claim.number(), settledDue, claim.openedBy(),
+                 binding.stated(), binding.statedDue(), claim.corrects(), claim.dueBy(), claim.log(),
