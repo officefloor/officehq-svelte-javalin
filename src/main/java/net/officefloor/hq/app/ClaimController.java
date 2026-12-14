@@ -1242,6 +1242,10 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
             }
             // a period may cap how many OPEN or PENDING claims each person has in it
+            // while a person's flag is in force only a steward may open a claim of theirs
+            if (action == Action.OPEN) {
+                PersonFlags.refuseIfFlagged(c, sheet, user, current.personId());
+            }
             if (action == Action.OPEN || action == Action.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
             }

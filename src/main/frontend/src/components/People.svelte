@@ -660,6 +660,37 @@
     }
   }
 
+  /** The sheet's flags by person id: a flag is in force while the sheet's today is on or before its until date. */
+  let flags = $state<Record<number, { reason: string; until: string }>>({});
+  let flagging = $state<number | null>(null);
+  /** The flag form's reason and until date, per person id. */
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+
+  /** The reason of the person's flag while it is in force on the sheet's today, else ''. */
+  function flagShown(personId: number): string {
+    const f = flags[personId];
+    return f && session.today != null && session.today <= f.until ? f.reason : '';
+  }
+
+  /** Flag the person with a reason until a date (a steward only). */
+  async function flagPerson(person: Person): Promise<void> {
+    if (flagging === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    flagging = person.id;
+    try {
+      flags = await postJson<typeof flags>(`${base}/${person.id}/flag`, {
+        reason: flagReasons[person.id] ?? '',
+        until: flagUntils[person.id] ?? '',
+      });
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be flagged.';
+    } finally {
+      flagging = null;
+    }
+  }
+
   let holding = $state<number | null>(null);
 
   /** The hold form's dates, per person id (blank from: the sheet's today; blank to: open ended). */
@@ -1222,6 +1253,7 @@
     loadError = '';
     peopleLoaded = false;
     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
+    const flagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/flags`;
     void session.user;
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
@@ -1233,9 +1265,10 @@
     }).catch(() => (plans = []));
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
       getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl),
-      getJson<Record<number, string[]>>(linesUrl)])
-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines]) => {
+      getJson<Record<number, string[]>>(linesUrl), getJson<typeof flags>(flagsUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines, loadedFlags]) => {
         if (url !== base) return;
+        flags = loadedFlags;
         comments = loadedComments;
         claimLines = loadedLines;
         settleBatches = batches;
@@ -1767,6 +1800,16 @@
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
           <PersonPlans {sheet} personId={person.id} plans={plans.filter((p) => p.personId === person.id)}
             onadd={(plan) => (plans = [...plans, plan])} />
+          <span>Flag <strong data-testid="person-flag-shown">{flagShown(person.id)}</strong></span>
+          <label>
+            Flag reason
+            <input data-testid="person-flag-reason" bind:value={flagReasons[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <label>
+            until
+            <input data-testid="person-flag-until" placeholder="YYYY-MM-DD" bind:value={flagUntils[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-flag" disabled={flagging === person.id} onclick={() => flagPerson(person)}>Flag</button>
           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
           {#if shows('patrons')}<span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>{/if}
