@@ -173,3 +173,17 @@ export function tagDueTotals(): { tag: string; due: number }[] {
     }, 0),
   }));
 }
+
+/** Per calendar month (yyyy-mm) any claim on the sheet is dated in, oldest first: the due-total of
+ *  the claims dated in it that count. */
+export function monthDueTotals(): { month: string; due: number }[] {
+  const months = [...new Set(claims.list.map((c) => c.date.slice(0, 7)))].sort();
+  return months.map((month) => ({
+    month,
+    due: claims.list.reduce((sum, c) => {
+      if (c.date.slice(0, 7) !== month || !counts(c)) return sum;
+      const p = people.list.find((x) => x.id === c.personId);
+      return sum + (p === undefined ? 0 : claimDueCents(c, p.grades) ?? 0);
+    }, 0),
+  }));
+}

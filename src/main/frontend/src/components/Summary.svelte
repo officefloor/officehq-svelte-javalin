@@ -1,6 +1,6 @@
 <script lang="ts">
   import { claims, money } from '../claims.svelte';
-  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
+  import { gradeNow, isActive, periodDueCents, personDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
   import { periods } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -18,6 +18,9 @@
 
   /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
   const tags = $derived(tagDueTotals());
+
+  /** Per calendar month any claim is dated in: the due-total of the claims that count dated in it. */
+  const months = $derived(monthDueTotals());
 
   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
   const voids = $derived(voidReasonCounts(voidReasons.list.map((r) => r.reason)));
@@ -67,6 +70,17 @@
         <tr>
           <td>{t.tag}</td>
           <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table data-testid="summary-months">
+    <thead><tr><th>Month</th><th>Due total</th></tr></thead>
+    <tbody>
+      {#each months as m (m.month)}
+        <tr>
+          <td>{m.month}</td>
+          <td data-testid="month-{m.month}-due-total">{money(m.due)}</td>
         </tr>
       {/each}
     </tbody>
