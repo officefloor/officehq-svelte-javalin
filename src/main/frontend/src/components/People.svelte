@@ -5,7 +5,7 @@
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods } from '../periods.svelte';
-  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, sheetDueCents, sheetOverdue } from '../figures.svelte';
+  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -225,6 +225,8 @@
   const overdueTotals = $derived(sheetOverdue());
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
   const dueTotal = $derived(sheetDueCents());
+  /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
+  const splitTotals = $derived(sheetSplit());
 
   /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote
    *  or a line break. */
@@ -315,7 +317,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -333,6 +335,8 @@
             <td data-testid="person-terms">{p.terms ?? ''}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
+            <td data-testid="person-settled-total">{money(personSplit(p).settled)}</td>
+            <td data-testid="person-open-total">{money(personSplit(p).open)}</td>
             {#each periods.list as per (per.id)}
               <td data-testid="person-period-{per.name}-due-total">{money(personPeriodDueCents(p, per))}</td>
             {/each}
@@ -433,6 +437,8 @@
   </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{money(splitTotals.settled)}</strong>,
+    open total <strong data-testid="rollup-open-total">{money(splitTotals.open)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
     due <strong data-testid="rollup-overdue-total">{money(overdueTotals.total)}</strong></p>
 
