@@ -121,4 +121,73 @@ final class SheetHistory {
         }
         return schema;
     }
+
+    /** Names the sheet's views apart: each view is a schema of its own, dropped once read. */
+    private static final java.util.concurrent.atomic.AtomicLong VIEWS = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * A schema of its own holding the sheet as it stood at the end of date, that date standing in for
+     * its today: the sheet as it stands when date is on or after its today; otherwise the latest-taken
+     * copy as of a date on or before date; otherwise the sheet with nothing on it yet. Drop it with
+     * {@link #drop} once read. Null when there is no such sheet.
+     */
+    static String view(Connection c, String sheet, LocalDate date) throws SQLException {
+        LocalDate today;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM PUBLIC.sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                Date d = rs.getDate(1);
+                today = d == null ? LocalDate.now() : d.toLocalDate();
+            }
+        }
+        String source = null;
+        if (!date.isBefore(today)) {
+            source = "PUBLIC";
+        } else {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT schema_name FROM PUBLIC.sheet_snapshot WHERE sheet_id = ? AND as_of <= ? "
+                            + "AND schema_name IS NOT NULL ORDER BY id DESC LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, Date.valueOf(date));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        source = rs.getString(1);
+                    }
+                }
+            }
+        }
+        String schema = "ASOF_" + VIEWS.incrementAndGet();
+        String literal = "'" + sheet.replace("'", "''") + "'";
+        try (Statement st = c.createStatement()) {
+            st.execute("CREATE SCHEMA " + schema);
+            for (String[] t : TABLES) {
+                String from = source == null
+                        ? "PUBLIC." + t[0] + " WHERE FALSE"
+                        : "PUBLIC".equals(source)
+                                ? "PUBLIC." + t[0] + " WHERE " + t[1].replace("?", literal)
+                                : source + "." + t[0];
+                st.execute("CREATE TABLE " + schema + "." + t[0] + " AS SELECT * FROM " + from);
+            }
+            if (source == null) {
+                // nothing had been done on the sheet yet: the sheet itself, before any change to it
+                st.execute("INSERT INTO " + schema + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + literal);
+                st.execute("UPDATE " + schema + ".sheet SET archived = FALSE, last_claim_number = 0");
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE " + schema + ".sheet SET today = ?")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.executeUpdate();
+        }
+        return schema;
+    }
+
+    /** Drops a view made by {@link #view}. */
+    static void drop(Connection c, String schema) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            st.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
 }

@@ -27,11 +27,14 @@ public final class SheetController {
     record TodayChange(String today) {
     }
 
-    /** GET /api/sheets/{id} -> {id, today} (the sheet is created on first load). */
-    public static void load(Context ctx) throws SQLException {
+    /**
+     * GET /api/sheets/{id} -> {id, today, archived} (the sheet is created on first load); shown as of
+     * the screen's as-of date when it has one ({@link AsOfView}), that date standing in for today.
+     */
+    public static void load(Context ctx) throws Exception {
         String user = SessionController.user(ctx);
         String id = sheetId(ctx);
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.live().getConnection();
                 PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO sheet (id, created_by, today) "
                                 + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
@@ -44,6 +47,11 @@ public final class SheetController {
         } catch (SQLIntegrityConstraintViolationException raced) {
             // Another user created the same sheet at the same moment: it exists, which is all we need.
         }
+        AsOfView.run(ctx, SheetController::show);
+    }
+
+    private static void show(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
         ctx.json(Map.of("id", id, "today", today(id).toString(), "archived", isArchived(id)));
     }
 

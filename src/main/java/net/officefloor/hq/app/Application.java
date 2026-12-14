@@ -36,24 +36,27 @@ public class Application {
             // A viewer, or anyone on an archived sheet, changes nothing: refused before any sheet endpoint
             // that writes.
             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
+            // A screen shown as of a date (AsOfView) changes nothing: every change is refused, and every
+            // read below is answered from the sheet as it stood then.
+            config.routes.before("/api/sheets/{id}/*", AsOfView::refuseChange);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
-            config.routes.get("/api/sheets/{id}/people", PersonController::list);
+            config.routes.get("/api/sheets/{id}/people", AsOfView.wrap(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::set);
-            config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+            config.routes.get("/api/sheets/{id}/watches", AsOfView.wrap(WatchController::list));
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
-            config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+            config.routes.get("/api/sheets/{id}/claims", AsOfView.wrap(ClaimController::list));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/paste", PasteController::paste);
@@ -68,15 +71,15 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
-            config.routes.get("/api/sheets/{id}/rates", RateController::list);
+            config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
-            config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+            config.routes.get("/api/sheets/{id}/roles", AsOfView.wrap(RoleController::list));
             config.routes.put("/api/sheets/{id}/roles", RoleController::set);
-            config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+            config.routes.get("/api/sheets/{id}/delegations", AsOfView.wrap(DelegationController::list));
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
-            config.routes.get("/api/sheets/{id}/settings", SettingController::list);
+            config.routes.get("/api/sheets/{id}/settings", AsOfView.wrap(SettingController::list));
             config.routes.put("/api/sheets/{id}/settings", SettingController::set);
-            config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+            config.routes.get("/api/sheets/{id}/periods", AsOfView.wrap(PeriodController::list));
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);

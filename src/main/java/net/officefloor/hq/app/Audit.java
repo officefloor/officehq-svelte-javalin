@@ -39,6 +39,9 @@ public final class Audit {
      * ends with {@code for=<the steward who delegated>}, except on a line that only reports figures.
      */
     public static synchronized void record(String entry) {
+        if (AsOfView.schema() != null) {
+            return; // a screen shown as of a date changes nothing, the audit file included
+        }
         write(entry + actingFor(entry));
     }
 

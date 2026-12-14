@@ -31,9 +31,11 @@
 
   async function statement(p: Person): Promise<void> {
     delete personErrors[p.id];
+    const asOf = (statementAsOfs[p.id] ?? '').trim();
+    // the typed date is used once: it never carries into the next statement, refused or not
+    statementAsOfs[p.id] = '';
     try {
-      await takeStatement(sheet, p.id, (statementAsOfs[p.id] ?? '').trim());
-      statementAsOfs[p.id] = '';
+      await takeStatement(sheet, p.id, asOf);
     } catch {
       personErrors[p.id] = 'Could not take that statement.';
     }

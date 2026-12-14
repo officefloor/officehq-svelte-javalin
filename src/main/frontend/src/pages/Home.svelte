@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, showAsOf } from '../session.svelte';
   import { loadPeriods } from '../periods.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -18,6 +18,32 @@
   let todayInput = $state('');
   let savingToday = $state(false);
   let archiving = $state(false);
+  let asOfInput = $state('');
+  let asOfError = $state('');
+  let showingAsOf = $state(false);
+
+  /** Shows this screen as of a date (null: as the sheet stands); other users' screens are unaffected. */
+  async function changeAsOf(date: string | null): Promise<void> {
+    if (showingAsOf) return;
+    asOfError = '';
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      asOfError = 'Type the as-of date as a date, yyyy-mm-dd.';
+      return;
+    }
+    showingAsOf = true;
+    try {
+      await showAsOf(date);
+    } catch {
+      asOfError = 'Could not show the sheet as of that date.';
+    } finally {
+      showingAsOf = false;
+    }
+  }
+
+  function submitAsOf(event: SubmitEvent): void {
+    event.preventDefault();
+    void changeAsOf(asOfInput.trim());
+  }
 
   async function archive(): Promise<void> {
     if (archiving) return;
@@ -122,6 +148,23 @@
           />
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+      </form>
+      <form data-testid="asof-form" onsubmit={submitAsOf}>
+        As of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong>
+        <label>
+          Show as of
+          <input
+            data-testid="asof-date"
+            placeholder="yyyy-mm-dd"
+            bind:value={asOfInput}
+            oninput={() => (asOfError = '')}
+          />
+        </label>
+        <button type="submit" data-testid="asof-set" disabled={showingAsOf}>Set as-of</button>
+        <button type="button" data-testid="asof-clear" disabled={showingAsOf} onclick={() => changeAsOf(null)}>
+          Clear as-of
+        </button>
+        {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
       </form>
       <p>
         Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>

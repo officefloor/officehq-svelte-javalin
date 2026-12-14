@@ -7,6 +7,14 @@ export function setUser(name: string | null): void {
   user = name;
 }
 
+// The screen's as-of date travels with every request as X-As-Of: reads answer as the sheet stood at
+// the end of that date, and every change is refused while it is set.
+let asOf: string | null = null;
+
+export function setAsOfHeader(date: string | null): void {
+  asOf = date;
+}
+
 /** A non-2xx response; `status` is its HTTP status, `body` its JSON body (null when it has none). */
 export class HttpError extends Error {
   constructor(message: string, readonly status: number, readonly body: unknown = null) {
@@ -17,6 +25,7 @@ export class HttpError extends Error {
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (user) headers.set('X-User', user);
+  if (asOf) headers.set('X-As-Of', asOf);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);

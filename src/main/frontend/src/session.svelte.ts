@@ -1,7 +1,7 @@
 // Who is signed in, which sheet is active and that sheet's today. Shared reactive state for the
 // whole screen. Every date the screen uses (defaults, date-dependent decisions) is the sheet's
 // today, never the real clock.
-import { getJson, postJson, setUser } from './api/http';
+import { getJson, postJson, setUser, setAsOfHeader } from './api/http';
 import { loadPeople } from './people.svelte';
 import { loadClaims, releaseLocks } from './claims.svelte';
 import { loadRates } from './rates.svelte';
@@ -17,11 +17,14 @@ export const session = $state<{
   sheet: string | null;
   today: string | null;
   archived: boolean;
+  /** The date this user's screen is shown as of (null: as the sheet stands). */
+  asOf: string | null;
 }>({
   user: null,
   sheet: null,
   today: null,
   archived: false,
+  asOf: null,
 });
 
 export async function signIn(name: string): Promise<void> {
@@ -31,6 +34,26 @@ export async function signIn(name: string): Promise<void> {
   session.sheet = null;
   session.today = null;
   session.archived = false;
+  setAsOf(null);
+}
+
+/**
+ * Shows this user's screen as of a date (null: as the sheet stands), re-reading the active sheet.
+ * Only this screen is affected.
+ */
+export async function showAsOf(date: string | null): Promise<void> {
+  setAsOfHeader(date);
+  try {
+    if (session.sheet !== null) await loadSheet(session.sheet);
+  } finally {
+    // shown once the screen holds the sheet as of it
+    session.asOf = date;
+  }
+}
+
+function setAsOf(date: string | null): void {
+  setAsOfHeader(date);
+  session.asOf = date;
 }
 
 export async function loadSheet(id: string): Promise<void> {
