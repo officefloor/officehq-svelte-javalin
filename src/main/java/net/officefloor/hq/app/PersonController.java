@@ -50,7 +50,7 @@ public final class PersonController {
 
     /** POST /api/sheets/{id}/people {name, grade} -> {id, name, grade}. */
     public static void add(Context ctx) throws SQLException {
-        SessionController.user(ctx);
+        String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         PersonInput in = valid(ctx);
         SheetController.today(sheet); // refuses an unknown sheet
@@ -61,17 +61,23 @@ public final class PersonController {
             ps.setString(1, sheet);
             ps.setString(2, in.name());
             ps.setString(3, in.grade());
-            executeUnique(ps);
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                keys.next();
-                ctx.status(201).json(new Person(keys.getLong(1), in.name(), in.grade()));
+            long id;
+            synchronized (Audit.class) {
+                executeUnique(ps);
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    id = keys.getLong(1);
+                }
+                Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
+                        + " name=" + in.name() + " grade=" + in.grade());
             }
+            ctx.status(201).json(new Person(id, in.name(), in.grade()));
         }
     }
 
     /** PUT /api/sheets/{id}/people/{personId} {name, grade} -> {id, name, grade}. */
     public static void update(Context ctx) throws SQLException {
-        SessionController.user(ctx);
+        String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         PersonInput in = valid(ctx);
@@ -82,8 +88,12 @@ public final class PersonController {
             ps.setString(2, in.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
-            if (executeUnique(ps) == 0) {
-                throw new NotFoundResponse("no such person");
+            synchronized (Audit.class) {
+                if (executeUnique(ps) == 0) {
+                    throw new NotFoundResponse("no such person");
+                }
+                Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
+                        + " name=" + in.name() + " grade=" + in.grade());
             }
         }
         ctx.json(new Person(personId, in.name(), in.grade()));
