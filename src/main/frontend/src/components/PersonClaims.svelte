@@ -295,6 +295,12 @@
       claimErrors[c.id] = `A ${c.status} claim cannot be edited. To change it, void it and add a new one.`;
       return;
     }
+    // refused at once when the screen already shows its period closed (the store decides otherwise)
+    const period = periodOf(c.dueBy);
+    if (period?.closed) {
+      claimErrors[c.id] = `Refused: the period ${period.name} is closed.`;
+      return;
+    }
     try {
       fillEditor(await lockClaim(sheet, c.id));
     } catch (e) {
