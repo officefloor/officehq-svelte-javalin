@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
@@ -86,6 +86,21 @@
       delete holdTos[p.id];
     } catch {
       personErrors[p.id] = 'Could not hold that person.';
+    }
+  }
+
+  /** The flag reason and until-date typed on each row (blank until: the sheet's today). */
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+
+  async function flag(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await flagPerson(sheet, p.id, (flagReasons[p.id] ?? '').trim(), (flagUntils[p.id] ?? '').trim());
+      delete flagReasons[p.id];
+      delete flagUntils[p.id];
+    } catch {
+      personErrors[p.id] = 'Could not flag that person.';
     }
   }
 
@@ -602,7 +617,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -668,6 +683,7 @@
                 {/each}
               </td>
             {/if}
+            <td data-testid="person-flag-shown">{p.flag ?? ''}</td>
             <td>
               <span data-testid="person-watched">{isWatched(p) ? 'yes' : 'no'}</span>
               <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{isWatched(p) ? 'Unwatch' : 'Watch'}</button>
@@ -715,6 +731,19 @@
                 oninput={() => delete personErrors[p.id]}
               />
               <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
+              <input
+                data-testid="person-flag-reason"
+                placeholder="flag reason"
+                bind:value={flagReasons[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <input
+                data-testid="person-flag-until"
+                placeholder="flag until yyyy-mm-dd"
+                bind:value={flagUntils[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <button type="button" data-testid="person-flag" onclick={() => flag(p)}>Flag</button>
               <select
                 data-testid="person-patron-select"
                 bind:value={patronPicks[p.id]}

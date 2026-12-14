@@ -64,14 +64,14 @@ public final class PersonController {
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements) {
+            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements, String flag) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
                     held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots,
-                    statements);
+                    statements, flag);
         }
     }
 
@@ -191,7 +191,9 @@ public final class PersonController {
             + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(st.taken_on AS VARCHAR) || ' ' || st.due_total, ',')"
             + " WITHIN GROUP (ORDER BY st.taken_on, COALESCE(st.list_order, st.id))"
-            + " FROM statement st WHERE st.person_id = p.id)";
+            + " FROM statement st WHERE st.person_id = p.id), "
+            + "CASE WHEN p.flag_until >= COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = p.sheet_id), CURRENT_DATE)"
+            + " THEN p.flag_reason END";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -203,7 +205,7 @@ public final class PersonController {
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
                 rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
-                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)));
+                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)), rs.getString(21));
     }
 
     private static List<StatementLine> statementLines(String joined) {
@@ -1022,6 +1024,66 @@ public final class PersonController {
                 Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    record FlagInput(String reason, String until) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/flag {reason, until} -> person. A steward flags the
+     * person with a reason (trimmed, required) until a date (blank takes the sheet's today), replacing
+     * any flag before; PERSON_FLAGGED. While the sheet's today is on or before the until-date the flag
+     * is in force (the person's flag is its reason): only a steward may open the person's claims.
+     * Refused (writing nothing) for a blank reason or bad date (400), or anyone but a steward (409).
+     */
+    public static void flag(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        FlagInput in = ctx.bodyAsClass(FlagInput.class);
+        String reason = in == null || in.reason() == null ? "" : in.reason().trim();
+        String untilText = in == null || in.until() == null ? "" : in.until().trim();
+        if (reason.isEmpty()) {
+            throw new BadRequestResponse("a flag needs a reason");
+        }
+        LocalDate until = untilText.isEmpty() ? SheetController.today(sheet) : SheetController.parseDate(untilText);
+        if (until == null) {
+            throw new BadRequestResponse("until must be yyyy-mm-dd");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Person p = find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can flag a person");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET flag_reason = ?, flag_until = ?, version = version + 1"
+                                + " WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, reason);
+                    ps.setDate(2, java.sql.Date.valueOf(until));
+                    ps.setLong(3, personId);
+                    ps.setString(4, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERSON_FLAGGED sheet=" + sheet + " by=" + user
+                        + " name=" + p.name() + " reason=" + reason + " until=" + until);
+            }
+            ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    /**
+     * Refuses (409) opening a claim of a person whose flag is in force, for anyone but a steward.
+     */
+    static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
+        Person p = find(c, sheet, personId);
+        if (p != null && p.flag() != null
+                && !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+            throw new ConflictResponse(p.name() + " is flagged (" + p.flag() + "): only a steward can open their claims");
         }
     }
 

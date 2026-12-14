@@ -28,6 +28,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   snapshots: SnapshotLine[];
   /** Their standing statements, oldest first by date (those a merge brought over among them). */
   statements: StatementLine[];
+  /** The reason of the person's flag while it is in force (the sheet's today on or before its
+   *  until-date): only a steward may open their claims. null when not flagged or past its date. */
+  flag: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
@@ -181,6 +184,11 @@ export function heldOn(p: Person, date: string): boolean {
 /** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: no end). */
 export async function addHold(sheet: string, id: number, from: string, to: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to }));
+}
+
+/** A steward flags the person with a reason until a date (blank: the sheet's today). */
+export async function flagPerson(sheet: string, id: number, reason: string, until: string): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until }));
 }
 
 /** Name another person on the sheet as the person's patron. */

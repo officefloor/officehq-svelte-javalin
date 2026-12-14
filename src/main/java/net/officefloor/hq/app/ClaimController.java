@@ -785,6 +785,9 @@ public final class ClaimController {
             if ("review".equals(t.action()) && !steward) {
                 throw new ConflictResponse("only a steward can review a claim");
             }
+            if ("open".equals(t.action())) {
+                PersonController.refuseIfFlagged(c, sheet, user, personId);
+            }
             if ("restore".equals(t.action())) {
                 refuseUnlessRestorable(c, sheet, claimId);
             }
