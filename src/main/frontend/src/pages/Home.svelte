@@ -21,6 +21,7 @@
   import AuditViewer from '../components/AuditViewer.svelte';
   import Activity from '../components/Activity.svelte';
   import Duplicates from '../components/Duplicates.svelte';
+  import SnapshotCompare from '../components/SnapshotCompare.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
 
@@ -242,6 +243,7 @@
         <AuditViewer sheet={session.sheet} />
         <Activity sheet={session.sheet} />
         <Duplicates sheet={session.sheet} />
+        <SnapshotCompare sheet={session.sheet} />
       {/key}
     </section>
   {:else}

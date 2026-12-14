@@ -135,6 +135,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/duplicates", AsOfView.wrap(DuplicateController::list));
+            config.routes.get("/api/sheets/{id}/snapshot-compare", AsOfView.wrap(SnapshotCompareController::compare));
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
             config.routes.get("/api/sheets/{id}/periods", AsOfView.wrap(PeriodController::list));
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
