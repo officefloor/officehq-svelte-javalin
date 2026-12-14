@@ -1,0 +1,64 @@
+{
+  "checkpoint": 177,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp177_proof-kinds",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8e7803aa80c1d415e26f326e77e11ff05ea8d2c0",
+  "reset_sha": "",
+  "preagent_sha": "1c3b38142341d1507fce8dd79e9b729f407c9489",
+  "prev_sha": "1c3b38142341d1507fce8dd79e9b729f407c9489",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9123184,
+    "input_tokens": 40,
+    "output_tokens": 10893,
+    "cache_read_tokens": 943412,
+    "cache_creation_tokens": 63202,
+    "num_turns": 21,
+    "duration_ms": 233448,
+    "duration_api_ms": 115819,
+    "model": "claude-opus-5-5",
+    "session_id": "db4231b1-9327-44f2-a469-1c534cf29633",
+    "stop_reason": "success",
+    "result_text": "Proof kinds are in. `bin/e2e` passes all 4 tests in the spec, and the front-end type check reports no errors.\n\n**What changed**\n\n- **Stored data:** a new migration, `V87__claim_proof_photos.sql`, adds a `proof_photos` column to each claim. The existing `proofs` column stays the total, so the receipt count is the total minus the photos.\n- **Adding a proof:** the proof endpoint now takes an optional `kind` of `receipt` or `photo` and refuses anything else. With no kind it adds a receipt. `CLAIM_PROOF_ADDED` ends with ` kind=<kind>` only when a kind was chosen.\n- **New setting:** `proof-kinds` is an undated, comma-separated list of `receipt` and `photo`, stored trimmed and without repeats. Blank means none. Saving it writes `SETTING_CHANGED key=proof-kinds value=<list>`.\n- **Settling and approving:** a claim whose due is above the proof threshold is refused if it has no proofs, or if it lacks a proof of any kind the setting lists. Without a threshold, `proof-kinds` has no effect, as the request says.\n- **Front end:**\n  - Each claim row shows the receipt and photo counts beside the total, with a kind picker next to \"Add proof\". The picker's blank option means a receipt, and it resets to blank after each successful add.\n  - The Settings panel has a \"Proof kinds\" field.\n\nThe test checks that a kind other than receipt or photo is refused by finding no such option in the picker, so a kind is only ever chosen from that list. The server also checks the kind independently.\n\nProofs added before this change are all counted as receipts, since none of them recorded a kind.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9123184,
+        "num_turns": 21,
+        "duration_ms": 233448,
+        "duration_api_ms": 115819,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp177.agent.jsonl",
+  "agent_diff_file": "cp177.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
