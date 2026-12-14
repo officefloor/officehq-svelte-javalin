@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6e5199f3c829df48ce19d18a5afca025fbaaa636",
+  "reset_sha": "",
+  "preagent_sha": "0da7910e7d63646af2db0bae1f1a0de74f4f77dc",
+  "prev_sha": "0da7910e7d63646af2db0bae1f1a0de74f4f77dc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5698979999999998,
+    "input_tokens": 88,
+    "output_tokens": 17032,
+    "cache_read_tokens": 2912810,
+    "cache_creation_tokens": 80793,
+    "num_turns": 45,
+    "duration_ms": 509365,
+    "duration_api_ms": 223872,
+    "model": "claude-opus-5-5",
+    "session_id": "cdf0b2d9-2735-45dd-82ea-471868f988e9",
+    "stop_reason": "success",
+    "result_text": "Review assignment is in place. Three of the four tests in `e2e/specs/acceptance.spec.ts` now pass, including the main \"review assignment\" test with its full audit check. \"Review assignment scenario 1\" still fails, and the cause is the real date on this machine, not this change.\n\n**What I changed**\n- **Stored data:** a new migration, `V116__claim_review_assigned.sql`, adds a `review_assigned` column to claims.\n- **Server:** a new action at `POST /api/sheets/{id}/claims/{claimId}/review-assign` in `ClaimController.assignReview`, registered in `Application`.\n  - It refuses anyone who isn't a steward, a blank user, and any claim that isn't in REVIEW. A refusal writes nothing.\n  - On success it writes `REVIEW_ASSIGNED \u2026 person= amount= date= user=<user>`. If the person acting holds a delegated steward role, the existing audit code adds `for=<steward>` at the end, as the test expects.\n  - Every claim the server returns now includes who its review is assigned to. The assignment stays on the claim after it leaves REVIEW, which the test also expects.\n- **Front end:**\n  - `Claims.svelte` has the user entry, the assign button, the assigned user shown on the claim, and an error message when the action is refused.\n  - `Header.svelte` (fed from `People.svelte`) shows `my-reviews-count`: the REVIEW claims assigned to whoever is signed in.\n\n**Why scenario 1 fails**\nAt `acceptance.spec.ts:375` the test expects `rate-current-B` to show `7.50`, a rate inherited from the parent sheet, while the sheet is viewed as of 2026-03-20. The screen shows `n/a`.\n- A new sheet's \"today\" starts at the real date, and the parent sheet in this test is never given a \"today\" of its own.\n- Its rates are therefore recorded as made on 2026-12-14, the date on this machine.\n- A view as of 2026-03-20 only counts rates made on or before that date, so the parent's rates are left out.\n\nThe test only passes if it runs on or before 2026-03-20 by the real clock. That rule (\"a new sheet starts at the real date\") is existing, documented behaviour that has nothing to do with review assignment, so I didn't change it.\n\nThe new assignment is not copied when a sheet is cloned or a person is transferred.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5698979999999998,
+        "num_turns": 45,
+        "duration_ms": 509365,
+        "duration_api_ms": 223872,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
