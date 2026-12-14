@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8aef235d..4aace835 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claims, claimedCents, cents, counts, money } from '../claims.svelte';
+-  import { dueCents, dueText } from '../rates.svelte';
++  import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
++  import { claimDueCents, dueText, rateOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+ 
+@@ -16,11 +16,18 @@
+ 
+   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+   /**
+-   * A person's due-total: their claimed times their grade's rate in force on the sheet's today / 100,
+-   * rounded; null with no rate in force.
++   * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
++   * none). n/a when their grade has no rate in force on the sheet's today, unless a settled claim
++   * keeps a figure: then the sum of the figures there are.
+    */
+-  const personDue = (p: Person): number | null =>
+-    session.today === null ? null : dueCents(claimedCents(p.id), p.grade, session.today);
++  const personDue = (p: Person): number | null => {
++    const counted = claimsOf(p.id).filter(counts);
++    const figures = counted.map((c) => claimDueCents(c, p.grade)).filter((f): f is number => f !== null);
++    const sum = figures.reduce((a, b) => a + b, 0);
++    const noRateToday = session.today === null || rateOn(p.grade, session.today) === null;
++    if (noRateToday && !counted.some((c) => c.status === 'SETTLED' && c.settledDue !== null)) return null;
++    return sum;
++  };
+   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+ 
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index e7e99616..303a22b1 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
+ // no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
+ // claim's due is its amount times its grade's rate in force on the claim's date (the latest
+-// from-date on or before it), divided by 100, rounded half up to two decimals; with no rate in
++// from-date on or before it), divided by 100, rounded half to even to two decimals; with no rate in
+ // force on that date its due is n/a (null here).
+ import { getJson, putJson } from './api/http';
+ import { cents, money, type Claim } from './claims.svelte';
+@@ -37,12 +37,15 @@ export function rateOn(grade: Grade, date: string): string | null {
+   return found?.rate ?? null;
+ }
+ 
+-/** Cents times a grade's rate in force on a date, divided by 100, rounded half up to whole cents; null with no rate. */
++/** Cents times a grade's rate in force on a date, divided by 100, rounded half to even to whole cents; null with no rate. */
+ export function dueCents(amountCents: number, grade: Grade, date: string): number | null {
+   const rate = rateOn(grade, date);
+   if (rate === null) return null;
+   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
+-  return Number((product + 5000n) / 10000n);
++  let q = product / 10000n;
++  const r = product % 10000n;
++  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
++  return Number(q);
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index bef90510..e7060f28 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -269,7 +269,7 @@ public final class ClaimController {
+ 
+     /**
+      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
+-     * one with the latest from-date on or before it) / 100, rounded half up to cents; null when no
++     * one with the latest from-date on or before it) / 100, rounded half to even to cents; null when no
+      * rate of the grade applies on that date.
+      */
+     private static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
+@@ -285,7 +285,7 @@ public final class ClaimController {
+                 if (!rs.next()) {
+                     return null;
+                 }
+-                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
++                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+             }
+         }
+     }
