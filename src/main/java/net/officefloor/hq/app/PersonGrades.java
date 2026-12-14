@@ -90,4 +90,13 @@ public final class PersonGrades {
         }
         History.grade(c, sheet, personId, grade, from);
     }
+
+    /** Re-record every grade of the person on one grade as another, keeping each from-date. */
+    static void regrade(Connection c, String sheet, long personId, String from, String into) throws SQLException {
+        for (GradeFrom g : of(c, sheet, personId)) {
+            if (from.equals(g.grade())) {
+                record(c, sheet, personId, into, g.from() == null ? null : LocalDate.parse(g.from()));
+            }
+        }
+    }
 }

@@ -517,7 +517,10 @@ public final class PersonController {
      * Merge a grade into another: every person whose grade in force on the sheet's today is the
      * merged grade is given the other from the sheet's today, each in list order saved exactly as the
      * person form would save them, with the same PERSON_EDITED and rollup records, after one
-     * GRADE_MERGED record. Refused (400) for a grade not of the sheet or the same grade twice, (403) for
+     * GRADE_MERGED record. The merge is retroactive: every grade record of a moved person on the merged
+     * grade then becomes the other grade, so all their claims, whatever their date, use the other
+     * grade's rates, terms and thresholds; frozen and statement-bound figures are unchanged. The
+     * figures the merge as a whole moved are recorded last. Refused (400) for a grade not of the sheet or the same grade twice, (403) for
      * anyone but a steward; a refusal changes nothing.
      */
     public static void mergeGrade(Context ctx) throws SQLException {
@@ -552,6 +555,8 @@ public final class PersonController {
                         latest.version(), latest.terms(), latest.contact())) == null) {
                     throw new ConflictResponse("A person changed while the grade was merged");
                 }
+                // retroactive: every grade record of theirs on the merged grade becomes the other
+                PersonGrades.regrade(c, sheet, current.id(), from, into);
                 merged++;
             }
             // then the figures the merge as a whole moved

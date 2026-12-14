@@ -73,7 +73,7 @@
     }
   }
 
-  /** Merge one grade into another: everyone on the merged grade today is given the other from today. */
+  /** Merge one grade into another, retroactively: everyone on the merged grade today has every record of it become the other. */
   async function merge(): Promise<void> {
     if (merging) return;
     merged = null;
