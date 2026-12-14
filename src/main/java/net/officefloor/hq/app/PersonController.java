@@ -1195,6 +1195,16 @@ public final class PersonController {
             ps.executeUpdate();
         }
         update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        // crews: the other leads what the merged person led; a membership the other already has, or
+        // of a crew the other leads, is dropped
+        update(c, "UPDATE crew SET lead_id = ? WHERE lead_id = ?", intoId, fromId);
+        update(c, "DELETE FROM crew_member m WHERE m.person_id = ? AND (EXISTS (SELECT 1 FROM crew_member o"
+                + " WHERE o.sheet_id = m.sheet_id AND o.crew_name = m.crew_name AND o.person_id = ?) OR EXISTS"
+                + " (SELECT 1 FROM crew w WHERE w.sheet_id = m.sheet_id AND w.name = m.crew_name AND w.lead_id = ?))",
+                fromId, intoId, intoId);
+        update(c, "UPDATE crew_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew w WHERE w.sheet_id = m.sheet_id"
+                + " AND w.name = m.crew_name AND w.lead_id = m.person_id)");
         // statements move, placed before the other's own (in their order), so the other's last
         // statement stays theirs, or becomes the merged person's when they had none
         long offset = 0;

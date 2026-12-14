@@ -254,6 +254,10 @@ public final class TransferController {
         // dropped: this sheet's links, memberships, watches, holds, statements and period figures
         update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         update(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
+        update(c, "DELETE FROM crew_member WHERE person_id = ?", personId);
+        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew w WHERE w.sheet_id = m.sheet_id"
+                + " AND w.name = m.crew_name AND w.lead_id = ?)", personId);
+        update(c, "DELETE FROM crew WHERE lead_id = ?", personId);
         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);

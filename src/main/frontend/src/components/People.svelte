@@ -9,6 +9,7 @@
   import { session } from '../session.svelte';
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+  import { refreshCrews } from '../crews.svelte';
   import { gradeNow, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
@@ -165,6 +166,7 @@
     try {
       await mergePerson(sheet, p.id, into);
       await refreshPools(sheet);
+      await refreshCrews(sheet);
       delete mergePicks[p.id];
     } catch {
       personErrors[p.id] = 'Could not merge that person.';
@@ -184,6 +186,7 @@
     try {
       await transferPerson(sheet, p.id, to);
       await refreshPools(sheet);
+      await refreshCrews(sheet);
       delete transferTargets[p.id];
     } catch {
       personErrors[p.id] = 'Could not transfer that person.';

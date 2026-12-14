@@ -165,6 +165,16 @@ public final class CloneController {
             return row;
         }, false);
         rows(c, "pool_pool", "SELECT * FROM pool_pool WHERE sheet_id = ? ORDER BY position", sheet, toSheet, false);
+        rows(c, "crew", "SELECT * FROM crew WHERE sheet_id = ? ORDER BY position", sheet, row -> {
+            row.put("SHEET_ID", to);
+            row.put("LEAD_ID", people.get(((Number) row.get("LEAD_ID")).longValue()));
+            return row;
+        }, false);
+        rows(c, "crew_member", "SELECT * FROM crew_member WHERE sheet_id = ? ORDER BY position", sheet, row -> {
+            toPerson.apply(row);
+            row.put("SHEET_ID", to);
+            return row;
+        }, false);
 
         // claims, in their list order (each copy takes the next list_order, keeping the order)
         List<Long> oldClaims = new ArrayList<>();

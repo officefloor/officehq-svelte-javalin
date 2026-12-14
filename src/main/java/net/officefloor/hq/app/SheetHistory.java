@@ -53,6 +53,8 @@ final class SheetHistory {
             {"pool", "sheet_id = ?"},
             {"pool_member", "sheet_id = ?"},
             {"pool_pool", "sheet_id = ?"},
+            {"crew", "sheet_id = ?"},
+            {"crew_member", "sheet_id = ?"},
             {"plan", "sheet_id = ?"},
             {"plan_claim", "sheet_id = ?"},
     };
