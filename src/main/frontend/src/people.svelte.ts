@@ -55,11 +55,29 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
 
+/** The ids of the people the signed-in user watches on the active sheet. */
+export const watches = $state<{ ids: number[] }>({ ids: [] });
+
+export const isWatched = (p: Person): boolean => watches.ids.includes(p.id);
+
 export async function loadPeople(sheet: string): Promise<void> {
   people.sheet = sheet;
   people.list = [];
-  const list = await getJson<Person[]>(base(sheet));
-  if (people.sheet === sheet) people.list = list;
+  watches.ids = [];
+  const [list, watched] = await Promise.all([getJson<Person[]>(base(sheet)),
+    getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`)]);
+  if (people.sheet === sheet) {
+    people.list = list;
+    watches.ids = watched;
+  }
+}
+
+/** Start (true) or stop (false) the signed-in user watching the person. */
+export async function setWatched(sheet: string, id: number, watched: boolean): Promise<void> {
+  const r = await postJson<{ personId: number; watched: boolean }>(`${base(sheet)}/${id}/watch`, { watched });
+  if (people.sheet !== sheet) return;
+  const rest = watches.ids.filter((x) => x !== r.personId);
+  watches.ids = r.watched ? [...rest, r.personId] : rest;
 }
 
 export async function addPerson(sheet: string, name: string, grade: Grade): Promise<void> {

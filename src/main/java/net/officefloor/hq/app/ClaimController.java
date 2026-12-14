@@ -510,6 +510,9 @@ public final class ClaimController {
                 line += " reason=" + reason;
             }
             Audit.record(line);
+            if ("SETTLED".equals(t.to())) {
+                WatchController.notifyWatchers(c, sheet, user, personId, person, auditNumber);
+            }
             Rollup.record(c, sheet, user, before);
             return find(c, sheet, claimId);
         }
@@ -719,6 +722,7 @@ public final class ClaimController {
                 Audit.record(claimLine("CLAIM_RESETTLED", sheet, user, person, claim, number)
                         + " old=" + (oldDue == null ? "n/a" : money(oldDue))
                         + " new=" + (newDue == null ? "n/a" : money(newDue)));
+                WatchController.notifyWatchers(c, sheet, user, personId, person, number);
                 Rollup.record(c, sheet, user, before);
                 ctx.json(find(c, sheet, claimId));
             }

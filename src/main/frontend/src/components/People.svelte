@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueText } from '../rates.svelte';
   import { periods } from '../periods.svelte';
@@ -29,6 +29,15 @@
       await takeStatement(sheet, p.id);
     } catch {
       personErrors[p.id] = 'Could not take that statement.';
+    }
+  }
+
+  async function watch(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await setWatched(sheet, p.id, !isWatched(p));
+    } catch {
+      personErrors[p.id] = 'Could not change watching that person.';
     }
   }
 
@@ -239,7 +248,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -264,6 +273,10 @@
               {#each p.holds as h, i (i)}
                 <div data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</div>
               {/each}
+            </td>
+            <td>
+              <span data-testid="person-watched">{isWatched(p) ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{isWatched(p) ? 'Unwatch' : 'Watch'}</button>
             </td>
             <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
             <td data-testid="person-backing">{money(backing(p))}</td>
