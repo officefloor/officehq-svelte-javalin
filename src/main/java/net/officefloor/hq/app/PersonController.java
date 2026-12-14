@@ -115,7 +115,7 @@ public final class PersonController {
             + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
             + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
             + "p.retired_from, EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = p.id), "
-            + "(SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
+            + "(SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.position)"
             + " FROM person_patron pp WHERE pp.person_id = p.id), "
             + "(SELECT LISTAGG(COALESCE(CAST(g.from_date AS VARCHAR), '') || ':' || g.grade, ',')"
             + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id), "
@@ -633,9 +633,9 @@ public final class PersonController {
                     // the merged person's patrons become the other's
                     update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
                             + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
-                            + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?)", intoId, fromId, intoId, intoId);
+                            + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?) ORDER BY pp.position", intoId, fromId, intoId, intoId);
                     // anyone naming the merged person names the other instead
-                    update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT pp.person_id, ? FROM person_patron pp"
+                    update(c, "INSERT INTO person_patron (person_id, patron_id, position) SELECT pp.person_id, ?, pp.position FROM person_patron pp"
                             + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
                             + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
                     update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);

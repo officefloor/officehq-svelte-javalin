@@ -86,25 +86,44 @@
     people.list.filter((x) => x.id !== p.id && !p.patronIds.includes(x.id));
 
   const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  /** A person's patrons' names, sorted. */
+  /** a / b (b > 0) rounded half to even to a whole number. */
+  const divHalfEven = (a: number, b: number): number => {
+    const q = Math.floor(a / b);
+    const r = a - q * b;
+    if (2 * r > b) return q + 1;
+    if (2 * r < b) return q;
+    return q % 2 === 0 ? q : q + 1;
+  };
+  /** A person's patrons in the order named, each with their share in hundredths of a percent:
+   *  100.00 split equally, each share rounded half to even, the remainder to the first-named. */
+  const patronShares = (p: Person): { patron: Person; share: number }[] => {
+    const patrons = p.patronIds
+      .map((id) => people.list.find((x) => x.id === id))
+      .filter((x): x is Person => x !== undefined);
+    if (patrons.length === 0) return [];
+    const each = divHalfEven(10000, patrons.length);
+    const rest = 10000 - each * patrons.length;
+    return patrons.map((patron, i) => ({ patron, share: i === 0 ? each + rest : each }));
+  };
+  /** A person's patrons as "<name> <share>", sorted by name. */
   const patronNames = (p: Person): string[] =>
-    p.patronIds
-      .map((id) => people.list.find((x) => x.id === id)?.name)
-      .filter((n): n is string => n !== undefined)
-      .sort(byName);
-  /** A person's backing: the figures of their patrons' SETTLED claims dated within the 90 days up to
-   *  and including the sheet's today, each at its frozen figure, added up (0 with none). */
+    patronShares(p)
+      .sort((a, b) => byName(a.patron.name, b.patron.name))
+      .map(({ patron, share }) => `${patron.name} ${money(share)}`);
+  /** A person's backing: over their patrons, the figures of the patron's SETTLED claims dated within
+   *  the 90 days up to and including the sheet's today (each at its frozen figure) times the patron's
+   *  share over 100, added up and rounded half to even (0 with none). */
   const backing = (p: Person): number => {
     const today = session.today;
     if (today === null) return 0;
     const from = addDays(today, -89);
-    return p.patronIds.reduce((sum, id) => {
-      const patron = people.list.find((x) => x.id === id);
-      if (!patron) return sum;
-      return claimsOf(patron.id)
+    const total = patronShares(p).reduce((sum, { patron, share }) => {
+      const figure = claimsOf(patron.id)
         .filter((c) => c.status === 'SETTLED' && from <= c.date && c.date <= today)
-        .reduce((s, c) => s + (claimDueCents(c, patron.grades) ?? 0), sum);
+        .reduce((s, c) => s + (claimDueCents(c, patron.grades) ?? 0), 0);
+      return sum + figure * share;
     }, 0);
+    return divHalfEven(total, 10000);
   };
 
   /** The alias typed on each row. */
