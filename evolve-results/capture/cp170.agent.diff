@@ -1,0 +1,203 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 4e80faad..17ed7801 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -28,7 +28,7 @@
+     if (!user) return null;
+     const mine = new Set(people.list.filter((p) => p.name.toLowerCase() === user
+       || p.aliases.some((a) => a.toLowerCase() === user)).map((p) => p.id));
+-    const led = crews.list.filter((w) => mine.has(w.leadId));
++    const led = crews.list.filter((w) => w.leadId !== null && mine.has(w.leadId));
+     if (led.length === 0) return null;
+     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
+   });
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 608c9450..431afcd5 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -68,6 +68,13 @@
+     preview = null;
+   }
+ 
++  /** The twelve months (yyyy-mm) of the calendar year of the sheet's today; none without a today. */
++  const months = $derived(
++    session.today === null
++      ? []
++      : Array.from({ length: 12 }, (_, i) => `${session.today!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
++  );
++
+   /** Every rate, by grade, undated first, then by from-date. */
+   const list = $derived(
+     [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
+@@ -124,6 +131,23 @@
+     </tbody>
+   </table>
+ 
++  <table data-testid="rates-calendar">
++    <caption>Rate % on the first of each month</caption>
++    <thead>
++      <tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr>
++    </thead>
++    <tbody>
++      {#each GRADES as g (g)}
++        <tr>
++          <td>{g}</td>
++          {#each months as m (m)}
++            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? 'n/a')}</td>
++          {/each}
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++
+   <table data-testid="rates-list">
+     <thead>
+       <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr>
+diff --git a/src/main/frontend/src/crews.svelte.ts b/src/main/frontend/src/crews.svelte.ts
+index 33bc8d3a..36590f3c 100644
+--- a/src/main/frontend/src/crews.svelte.ts
++++ b/src/main/frontend/src/crews.svelte.ts
+@@ -6,7 +6,8 @@ import { personDueCents } from './figures.svelte';
+ import { refreshPools } from './pools.svelte';
+ 
+ export type CrewMember = { personId: number; name: string };
+-export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
++/** leadId is null once the lead has left the sheet (lead is then blank). */
++export type Crew = { name: string; leadId: number | null; lead: string; members: CrewMember[] };
+ 
+ export const crews = $state<{ sheet: string | null; list: Crew[] }>({ sheet: null, list: [] });
+ 
+@@ -48,7 +49,7 @@ export async function addCrewMember(sheet: string, crew: string, personId: numbe
+ }
+ 
+ /** A person's name as the people list shows it now, else as the crew was read. */
+-export function nameOf(personId: number, fallback: string): string {
++export function nameOf(personId: number | null, fallback: string): string {
+   return people.list.find((p) => p.id === personId)?.name ?? fallback;
+ }
+ 
+@@ -56,6 +57,7 @@ export function nameOf(personId: number, fallback: string): string {
+ export function crewDueCents(w: Crew): number {
+   let sum = 0;
+   for (const id of [w.leadId, ...w.members.map((m) => m.personId)]) {
++    if (id === null) continue;
+     const p = people.list.find((x) => x.id === id);
+     const due = p === undefined ? null : personDueCents(p);
+     if (due !== null) sum += due;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 5546ec6a..8e22c246 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -168,7 +168,9 @@ public final class CloneController {
+         rows(c, "pool_pool", "SELECT * FROM pool_pool WHERE sheet_id = ? ORDER BY position", sheet, toSheet, false);
+         rows(c, "crew", "SELECT * FROM crew WHERE sheet_id = ? ORDER BY position", sheet, row -> {
+             row.put("SHEET_ID", to);
+-            row.put("LEAD_ID", people.get(((Number) row.get("LEAD_ID")).longValue()));
++            if (row.get("LEAD_ID") != null) { // none once the lead has left the sheet
++                row.put("LEAD_ID", people.get(((Number) row.get("LEAD_ID")).longValue()));
++            }
+             return row;
+         }, false);
+         rows(c, "crew_member", "SELECT * FROM crew_member WHERE sheet_id = ? ORDER BY position", sheet, row -> {
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 956c7e75..ba790ccd 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -14,7 +14,7 @@ import java.util.List;
+ import java.util.Map;
+ 
+ /**
+- * The sheet's crews: each a name (trimmed, not blank, unique on the sheet) with a lead, a person of
++ * The sheet's crews: each a name (trimmed, not blank, unique on the sheet) with a lead (none once the lead is transferred away), a person of
+  * the sheet, and members, people of the sheet other than the lead, each at most once. A crew's
+  * due-total (its lead's and members' due-totals added up) is worked out on the screen from the
+  * people's own figures (see crews.svelte.ts).
+@@ -33,7 +33,7 @@ public final class CrewController {
+     record Member(long personId, String name) {
+     }
+ 
+-    record Crew(String name, long leadId, String lead, List<Member> members) {
++    record Crew(String name, Long leadId, String lead, List<Member> members) {
+     }
+ 
+     /** GET /api/sheets/{id}/crews -> [{name, leadId, lead, members}] in the order added. */
+@@ -99,7 +99,7 @@ public final class CrewController {
+                 Crew crew = crews(c, sheet).stream().filter(w -> w.name().equals(crewName)).findFirst()
+                         .orElseThrow(() -> new NotFoundResponse("no such crew"));
+                 String person = personName(c, sheet, in.personId());
+-                if (crew.leadId() == in.personId()) {
++                if (in.personId().equals(crew.leadId())) {
+                     throw new ConflictResponse("the lead is not also a member of the crew");
+                 }
+                 if (crew.members().stream().anyMatch(m -> m.personId() == in.personId())) {
+@@ -153,12 +153,13 @@ public final class CrewController {
+     static List<Crew> crews(Connection c, String sheet) throws SQLException {
+         Map<String, Crew> out = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT w.name, w.lead_id, p.name FROM crew w JOIN person p ON p.id = w.lead_id"
++                "SELECT w.name, w.lead_id, p.name FROM crew w LEFT JOIN person p ON p.id = w.lead_id"
+                         + " WHERE w.sheet_id = ? ORDER BY w.position")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.put(rs.getString(1), new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
++                    out.put(rs.getString(1), new Crew(rs.getString(1), rs.getObject(2, Long.class),
++                            rs.getString(3) == null ? "" : rs.getString(3), new ArrayList<>()));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 8a049f77..24652a08 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -395,9 +395,15 @@ public final class PoolController {
+         }
+         for (CrewController.Crew crew : crews) {
+             List<CrewController.Member> people = new ArrayList<>();
+-            people.add(new CrewController.Member(crew.leadId(), crew.lead()));
++            if (crew.leadId() != null) { // none once the lead has left the sheet
++                people.add(new CrewController.Member(crew.leadId(), crew.lead()));
++            }
+             people.addAll(crew.members());
+             long n = people.size();
++            if (n == 0) {
++                out.put(crew.name(), new ArrayList<>());
++                continue;
++            }
+             long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, java.math.RoundingMode.HALF_EVEN)
+                     .longValueExact();
+             long rest = 10000 - each * n;
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 2694c8de..07310e98 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -23,7 +23,7 @@ import java.util.Map;
+  * a correction or split names its claim by the new number. Figures a statement bound are kept; the
+  * statement count starts at 0 (when merged on arrival the statements join the receiving person's), and references, settle batches and editor locks are not carried. The
+  * person leaves this sheet entirely: patron links (either way), pool memberships, watches, holds,
+- * statements and closed-period figures are dropped. The rows move in place (their ids are kept), and
++ * statements and closed-period figures are dropped; a crew they led keeps its members with no lead. The rows move in place (their ids are kept), and
+  * the person records the sheet they came from (origin_sheet).
+  */
+ public final class TransferController {
+@@ -255,9 +255,8 @@ public final class TransferController {
+         update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
+         update(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
+         update(c, "DELETE FROM crew_member WHERE person_id = ?", personId);
+-        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew w WHERE w.sheet_id = m.sheet_id"
+-                + " AND w.name = m.crew_name AND w.lead_id = ?)", personId);
+-        update(c, "DELETE FROM crew WHERE lead_id = ?", personId);
++        // a crew they led keeps its members, with no lead
++        update(c, "UPDATE crew SET lead_id = NULL WHERE lead_id = ?", personId);
+         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
+         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
+         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
+diff --git a/src/main/resources/db/migration/V80__crew_lead_optional.sql b/src/main/resources/db/migration/V80__crew_lead_optional.sql
+new file mode 100644
+index 00000000..d0018c03
+--- /dev/null
++++ b/src/main/resources/db/migration/V80__crew_lead_optional.sql
+@@ -0,0 +1,3 @@
++-- A crew keeps going when its lead leaves the sheet (a transfer): it then has no lead (null) and
++-- keeps its members.
++ALTER TABLE crew ALTER COLUMN lead_id SET NULL;
