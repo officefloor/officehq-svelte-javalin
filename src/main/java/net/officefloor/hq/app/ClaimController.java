@@ -198,13 +198,15 @@ public final class ClaimController {
         }
 
         /**
-         * The claim with the date it is deferred until (null: never deferred); it is deferred while it is
-         * OPEN and the sheet's today is before that date.
+         * The claim with the date it is deferred until (null: never deferred); it is deferred while the
+         * sheet's today is before that date, it counts (it was OPEN when deferred; it may have been settled
+         * while bound since) and no statement binds it: a bound claim's deferral takes effect only once the
+         * binding ends.
          */
         Claim withDeferral(LocalDate until, LocalDate today) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, until == null ? null : until.toString(),
-                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto, held, reviewAssigned);
+                    until != null && counts() && !stated && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq, reviewDay, waived, proofsPhoto, held, reviewAssigned);
         }
 
         /** The claim with its tags, sorted (none: empty). */
@@ -1472,8 +1474,9 @@ public final class ClaimController {
             if (action == Action.OPEN || action == Action.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
             }
-            // a deferred claim cannot be settled until the sheet's today reaches its date
-            if (action == Action.SETTLE && deferredUntil(c, sheet, id) != null
+            // a deferred claim cannot be settled until the sheet's today reaches its date, unless a
+            // statement binds it (its deferral takes effect only once the binding ends)
+            if (action == Action.SETTLE && !current.bound() && deferredUntil(c, sheet, id) != null
                     && SheetController.today(c, sheet).isBefore(deferredUntil(c, sheet, id))) {
                 throw new ConflictResponse("A deferred claim cannot be settled until its date");
             }

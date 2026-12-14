@@ -738,7 +738,8 @@ public final class PersonController {
         History.Binding binding = History.binding(c, sheet, claim.id(), day);
         LocalDate deferredOn = History.deferredOn(c, sheet, claim.id());
         boolean deferred = claim.deferredUntil() != null && deferredOn != null && !deferredOn.isAfter(day)
-                && status.status().equals("OPEN") && day.isBefore(LocalDate.parse(claim.deferredUntil()));
+                && (status.status().equals("OPEN") || status.status().equals("SETTLED")) && !binding.stated()
+                && day.isBefore(LocalDate.parse(claim.deferredUntil()));
         ClaimController.Claim then = new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(),
                 claim.date(), claim.note(), status.status(), claim.number(), settledDue, claim.openedBy(),
                 binding.stated(), binding.statedDue(), claim.corrects(), claim.dueBy(), claim.log(),

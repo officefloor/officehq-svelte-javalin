@@ -55,19 +55,23 @@
     lockedBy?: string | null };
 
   /**
-   * A deferred claim: OPEN and deferred until a date the sheet's today has not reached. Until then it
-   * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+   * A deferred claim: deferred (when OPEN) until a date the sheet's today has not reached, still counting
+   * (it may have been settled while bound since) and not bound by a statement. Until then it counts in
+   * no total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
+   * binds stays in the totals and can be settled: its deferral takes effect only once the binding ends.
    */
   export function deferred(claim: Claim, today: string | null): boolean {
-    return claim.status === 'OPEN' && claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
+    return counts(claim) && !claim.stated && claim.deferredUntil != null && today !== null
+      && today < claim.deferredUntil;
   }
 
   /**
    * Whether the claim is shown as deferred: it was deferred until a date the sheet's today has not
-   * reached, whatever its status has become since (only while OPEN does the deferral take effect).
+   * reached, whatever its status has become since, and no statement binds it (while bound the deferral
+   * does not take effect).
    */
   export function shownDeferred(claim: Claim, today: string | null): boolean {
-    return claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
+    return !claim.stated && claim.deferredUntil != null && today !== null && today < claim.deferredUntil;
   }
 
   /** An OPEN or PENDING claim: it goes overdue, and bears the late charge. */
