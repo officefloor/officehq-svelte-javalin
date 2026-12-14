@@ -74,7 +74,8 @@ public final class Rollup {
                         if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
                             overdueCount++;
                         }
-                        if (figure != null && "SETTLED".equals(claim.status())) {
+                        // only a settled claim that corrects nothing counts toward the score
+                        if (figure != null && "SETTLED".equals(claim.status()) && claim.corrects() == null) {
                             settled = settled.add(figure);
                         }
                         if (figure != null) {
@@ -107,7 +108,7 @@ public final class Rollup {
     }
 
     /**
-     * A person's score: their settled figures divided by 100, rounded half to even to a whole number,
+     * A person's score: the settled figures of their claims that correct nothing, divided by 100, rounded half to even to a whole number,
      * minus 5 for each overdue claim that counts.
      */
     static long score(BigDecimal settled, int overdueCount) {

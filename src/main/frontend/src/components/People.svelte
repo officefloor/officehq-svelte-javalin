@@ -311,12 +311,13 @@
   }
 
   /**
-   * A person's score: their settled figures (in cents) divided by 100 as money, so cents / 10000,
+   * A person's score: the settled figures (in cents) of their SETTLED claims that correct nothing,
+   * divided by 100 as money, so cents / 10000,
    * minus 5 for each overdue claim that counts, rounded half to even to a whole number. Worked in
    * whole numbers so no float error creeps in.
    */
   function score(person: Person): number {
-    const settled = settledTotal(person);
+    const settled = partTotal(person, (c) => c.status === 'SETTLED' && c.corrects === null);
     let q = Math.trunc(settled / 10000);
     const r = settled - q * 10000;
     const twice = Math.abs(r) * 2;
