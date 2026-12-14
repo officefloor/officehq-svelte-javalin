@@ -410,7 +410,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Log</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -511,6 +511,7 @@
               <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
               {#if claimErrors[c.id]}<p data-testid="claim-error" role="alert">{claimErrors[c.id]}</p>{/if}
             </td>
+            <td data-testid="claim-batch">{c.batch ?? ''}</td>
             <td>
               <ol data-testid="claim-log">
                 {#each c.log as l, i (i)}<li data-testid="claim-log-line">{logText(l)}</li>{/each}

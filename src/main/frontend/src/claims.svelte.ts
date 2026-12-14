@@ -51,7 +51,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The reason it was voided with, from the sheet's void reasons; null when none was given or it is not VOID. */
   voidReason: string | null;
   /** Its comments, oldest first: each with who wrote it and the sheet's today then. */
-  comments: ClaimComment[] };
+  comments: ClaimComment[];
+  /** The number of the bulk settle (batch) that settled it; null when it was not settled by one. */
+  batch: number | null };
 export type ClaimComment = { by: string; on: string; text: string };
 
 /** A comment as shown: "<user> on <date>: <text>". */
@@ -386,7 +388,8 @@ export async function bulkOpenClaims(sheet: string, ids: number[]): Promise<{ op
 /** Settle the given claims together: the store settles each it can, in list order, by the rules of
  *  settling one claim (a claim left PENDING counts as settled), and refuses the rest. */
 export async function bulkSettleClaims(sheet: string, ids: number[]): Promise<{ settled: number; refused: number }> {
-  const r = await postJson<{ settled: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/settle`, { ids });
+  const r = await postJson<{ settled: number; refused: number; claims: Claim[]; batch: number | null }>(`${sheetBase(sheet)}/claims/settle`, { ids });
+  if (session.sheet === sheet) session.lastBatch = r.batch;
   if (claims.sheet === sheet) {
     for (const c of r.claims) {
       const i = claims.list.findIndex((x) => x.id === c.id);

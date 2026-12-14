@@ -86,7 +86,7 @@ public final class ClaimController {
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments) {
+            List<Comment> comments, Integer batch) {
     }
 
     /** A comment on a claim: who wrote it, the sheet's today then (yyyy-mm-dd), its text. */
@@ -205,7 +205,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -224,7 +224,8 @@ public final class ClaimController {
                             rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                             rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                             tagList(rs.getString(22)), rs.getString(23),
-                            comments.getOrDefault(rs.getLong(1), List.of())));
+                            comments.getOrDefault(rs.getLong(1), List.of()),
+                            (Integer) rs.getObject(24)));
                 }
             }
         }
@@ -477,7 +478,7 @@ public final class ClaimController {
         ctx.json(new BulkResult(b.done(), b.refused(), b.claims()));
     }
 
-    record BulkSettleResult(int settled, int refused, List<Claim> claims) {
+    record BulkSettleResult(int settled, int refused, List<Claim> claims, Integer batch) {
     }
 
     /**
@@ -487,15 +488,64 @@ public final class ClaimController {
      * sheet) is refused and left as it is. claims are the claims changed, as they are now.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        Bulk b = bulk(ctx, TRANSITIONS.get("settle"));
-        ctx.json(new BulkSettleResult(b.done(), b.refused(), b.claims()));
+        String sheet = sheetId(ctx);
+        Integer[] batch = {null};
+        Bulk b = bulk(ctx, TRANSITIONS.get("settle"), (c, changed) -> {
+            batch[0] = lastSettleBatch(c, sheet);
+            if (changed.isEmpty()) {
+                return changed; // settled nothing: not a batch
+            }
+            batch[0] = batch[0] == null ? 1 : batch[0] + 1;
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_settle_batch = ? WHERE id = ?")) {
+                ps.setInt(1, batch[0]);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            List<Claim> now = new ArrayList<>();
+            for (Claim claim : changed) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setInt(1, batch[0]);
+                    ps.setLong(2, claim.id());
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                now.add(find(c, sheet, claim.id()));
+            }
+            return now;
+        });
+        if (batch[0] == null) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                batch[0] = lastSettleBatch(c, sheet);
+            }
+        }
+        ctx.json(new BulkSettleResult(b.done(), b.refused(), b.claims(), batch[0]));
     }
 
     private record Bulk(int done, int refused, List<Claim> claims) {
     }
 
     /** Applies a transition to each selected claim in list order; one that is refused is left as it is. */
+    /** The number of the sheet's last settle batch; null when there has been none. */
+    static Integer lastSettleBatch(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
+    }
+
+    /** Work done after a bulk change, under the same lock, on the claims it changed: the claims as they are then. */
+    private interface AfterBulk {
+        List<Claim> apply(Connection c, List<Claim> changed) throws SQLException;
+    }
+
     private static Bulk bulk(Context ctx, Transition t) throws SQLException {
+        return bulk(ctx, t, (c, changed) -> changed);
+    }
+
+    private static Bulk bulk(Context ctx, Transition t, AfterBulk after) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         BulkInput in = ctx.bodyAsClass(BulkInput.class);
@@ -529,6 +579,7 @@ public final class ClaimController {
                         // left as it is
                     }
                 }
+                changed = after.apply(c, changed);
             }
         }
         return new Bulk(done, selected.size() - done, changed);
@@ -668,6 +719,8 @@ public final class ClaimController {
                     settledDue = null;
                 }
             }
+            // a claim settled one at a time is in no batch (a bulk settle sets its batch afterwards)
+            boolean settling = "settle".equals(t.action()) || t == PENDING;
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             c.setAutoCommit(false);
             try {
@@ -679,7 +732,8 @@ public final class ClaimController {
                         "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, "
                                 // a voided claim keeps the date it was deferred until (VOID is final)
                                 + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END, "
-                                + "void_reason = ? "
+                                + "void_reason = ?, "
+                                + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                     ps.setString(1, t.to());
                     ps.setString(2, newNumber);
@@ -687,9 +741,10 @@ public final class ClaimController {
                     ps.setString(4, openedBy);
                     ps.setString(5, t.to());
                     ps.setString(6, "VOID".equals(t.to()) ? reason : null);
-                    ps.setLong(7, claimId);
-                    ps.setString(8, sheet);
-                    ps.setString(9, status);
+                    ps.setBoolean(7, settling);
+                    ps.setLong(8, claimId);
+                    ps.setString(9, sheet);
+                    ps.setString(10, status);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim's status has changed");
                     }

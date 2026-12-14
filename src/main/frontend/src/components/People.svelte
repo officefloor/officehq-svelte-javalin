@@ -453,6 +453,7 @@
       <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
     {/if}
+    <span>Last batch <strong data-testid="bulk-settle-batch">{session.lastBatch ?? ''}</strong></span>
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
     <select data-testid="bulk-reassign-to" aria-label="Move selected claims to" bind:value={reassignTo} onchange={() => (reassignError = '')}>
       <option value="">move to…</option>

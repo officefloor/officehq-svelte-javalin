@@ -28,7 +28,7 @@ public final class SheetController {
     }
 
     /**
-     * GET /api/sheets/{id} -> {id, today, archived} (the sheet is created on first load); shown as of
+     * GET /api/sheets/{id} -> {id, today, archived, lastBatch} (the sheet is created on first load); shown as of
      * the screen's as-of date when it has one ({@link AsOfView}), that date standing in for today.
      */
     public static void load(Context ctx) throws Exception {
@@ -52,7 +52,14 @@ public final class SheetController {
 
     private static void show(Context ctx) throws SQLException {
         String id = sheetId(ctx);
-        ctx.json(Map.of("id", id, "today", today(id).toString(), "archived", isArchived(id)));
+        Map<String, Object> sheet = new java.util.LinkedHashMap<>();
+        sheet.put("id", id);
+        sheet.put("today", today(id).toString());
+        sheet.put("archived", isArchived(id));
+        try (Connection c = Database.dataSource().getConnection()) {
+            sheet.put("lastBatch", ClaimController.lastSettleBatch(c, id)); // null: no batch yet
+        }
+        ctx.json(sheet);
     }
 
     /** POST /api/sheets/{id}/archive -> {id, today, archived}: a steward archives the sheet. */

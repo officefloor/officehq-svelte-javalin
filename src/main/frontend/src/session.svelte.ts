@@ -12,13 +12,15 @@ import { loadHolidays } from './holidays.svelte';
 import { loadSettings } from './settings.svelte';
 import { loadVoidReasons } from './voidReasons.svelte';
 
-type Sheet = { id: string; today: string; archived: boolean };
+type Sheet = { id: string; today: string; archived: boolean; lastBatch?: number | null };
 
 export const session = $state<{
   user: string | null;
   sheet: string | null;
   today: string | null;
   archived: boolean;
+  /** The number of the sheet's last settle batch (bulk settle); null when there has been none. */
+  lastBatch: number | null;
   /** The date this user's screen is shown as of (null: as the sheet stands). */
   asOf: string | null;
 }>({
@@ -26,6 +28,7 @@ export const session = $state<{
   sheet: null,
   today: null,
   archived: false,
+  lastBatch: null,
   asOf: null,
 });
 
@@ -36,6 +39,7 @@ export async function signIn(name: string): Promise<void> {
   session.sheet = null;
   session.today = null;
   session.archived = false;
+  session.lastBatch = null;
   setAsOf(null);
 }
 
@@ -63,6 +67,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.sheet = res.id;
   session.today = res.today;
   session.archived = res.archived;
+  session.lastBatch = res.lastBatch ?? null;
   await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadSettings(res.id)]);
 }
 
