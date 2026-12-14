@@ -250,6 +250,36 @@
     }
   }
 
+  let quarterYear = $state('');
+
+  /** Generate the four calendar quarters of a year (yyyy-Q1 to yyyy-Q4), as the period form adds them. */
+  async function generateQuarters(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = quarterYear.trim();
+    if (y !== '' && !/^\d{4}$/.test(y)) {
+      genError = 'A year is a four-digit year (YYYY).';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/periods/generate-quarters`,
+        { year: y },
+      );
+      onsaved(result.periods);
+      generated = result.made;
+    } catch (err) {
+      genError =
+        err instanceof HttpError && err.status === 400
+          ? 'A year is a four-digit year (YYYY).'
+          : 'The quarters could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
@@ -311,6 +341,8 @@
     <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
     <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
+    <label>Year <input data-testid="period-generate-quarters-year" placeholder="YYYY" bind:value={quarterYear} oninput={() => (genError = '')} /></label>
+    <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuarters}>Generate quarters</button>
     {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </div>

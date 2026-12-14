@@ -90,6 +90,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/openings/import", OpeningBalances::importOpenings);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
+            config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);

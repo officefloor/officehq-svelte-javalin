@@ -156,9 +156,20 @@ public final class PeriodController {
         List<Period> existing = periods(c, sheet);
         int made = 0;
         for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
-            String name = m.toString();
-            LocalDate first = m.atDay(1);
-            LocalDate last = m.atEndOfMonth();
+            if (addIfFree(c, sheet, user, existing, m.toString(), m.atDay(1), m.atEndOfMonth())) {
+                made++;
+            }
+        }
+        return made;
+    }
+
+    /**
+     * Add a period as the period form would, unless its name is already a period or its days overlap
+     * one (in {@code existing}, which it is added to); returns whether it was made.
+     */
+    private static boolean addIfFree(Connection c, String sheet, String user, List<Period> existing, String name,
+            LocalDate first, LocalDate last) throws SQLException {
+        {
             boolean clash = false;
             for (Period p : existing) {
                 if (p.name().equalsIgnoreCase(name)
@@ -168,7 +179,7 @@ public final class PeriodController {
                 }
             }
             if (clash) {
-                continue;
+                return false;
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
@@ -180,9 +191,8 @@ public final class PeriodController {
             }
             Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
             existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false, null, new LinkedHashMap<>(), new LinkedHashMap<>(), false));
-            made++;
+            return true;
         }
-        return made;
     }
 
     public record FiscalYearForm(String year) {
@@ -213,6 +223,40 @@ public final class PeriodController {
                     : Integer.parseInt(yearText);
             YearMonth first = YearMonth.of(year, startMonth);
             int made = generateMonths(c, sheet, user, first, first.plusMonths(11));
+            ctx.json(new Generated(made, periods(c, sheet)));
+        });
+    }
+
+    /**
+     * Generate the four calendar quarters of a year as periods named yyyy-Q1 to yyyy-Q4, each as the
+     * period form would add it: a quarter whose name is already a period, or whose days overlap one,
+     * is left out. A blank year is the calendar year of the sheet's today; anything but a four-digit
+     * year is refused (400).
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        FiscalYearForm form = ctx.bodyAsClass(FiscalYearForm.class);
+        String yearText = form == null || form.year() == null ? "" : form.year().trim();
+        if (!yearText.isEmpty() && !yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("A year is a four-digit year (YYYY)");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            int year = yearText.isEmpty() ? SheetController.today(c, sheet).getYear() : Integer.parseInt(yearText);
+            List<Period> existing = periods(c, sheet);
+            int made = 0;
+            for (int q = 1; q <= 4; q++) {
+                YearMonth start = YearMonth.of(year, 3 * q - 2);
+                if (addIfFree(c, sheet, user, existing, year + "-Q" + q, start.atDay(1),
+                        start.plusMonths(2).atEndOfMonth())) {
+                    made++;
+                }
+            }
             ctx.json(new Generated(made, periods(c, sheet)));
         });
     }
