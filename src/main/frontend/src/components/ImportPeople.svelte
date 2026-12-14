@@ -6,6 +6,7 @@
   let text = $state('');
   let error = $state('');
   let added = $state('');
+  let updated = $state('');
   let saving = $state(false);
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -13,15 +14,18 @@
     if (saving) return;
     error = '';
     added = '';
+    updated = '';
     if (text.trim() === '') {
       error = 'Paste at least one line of name,grade,terms,contact.';
       return;
     }
     saving = true;
     try {
-      added = String(await importPeople(sheet, text));
+      const r = await importPeople(sheet, text);
+      added = String(r.added);
+      updated = String(r.updated);
     } catch {
-      error = 'Could not import those people: every line must be a valid person whose name and contact are not already in use.';
+      error = 'Could not import those people: every line must be a valid person with a name given once and a contact no one else uses.';
     } finally {
       saving = false;
     }
@@ -36,5 +40,6 @@
   </label>
   <button type="submit" data-testid="import-submit" disabled={saving}>Import people</button>
   <span>Added <strong data-testid="import-added">{added}</strong></span>
+  <span>Updated <strong data-testid="import-updated">{updated}</strong></span>
   {#if error}<p data-testid="import-error" role="alert">{error}</p>{/if}
 </form>
