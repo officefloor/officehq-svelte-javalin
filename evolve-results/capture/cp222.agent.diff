@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2bc66538..3cc4c9b2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1382,13 +1382,15 @@
+     overdueTotal: number;
+     gradeDueTotals: Record<string, number>;
+     statusCounts: Record<string, number>;
++    /** How many overdue claims count. */
++    overdueCount: number;
+     /** Each person's due-total in cents (null: n/a), overdue-total in cents and the names they go by. */
+     members: TreeMember[];
+   };
+ 
+   type TreeMember = { dueTotal: number | null; overdueTotal: number; names: string[] };
+ 
+-  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, members: [] };
++  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, overdueCount: 0, members: [] };
+ 
+   function membersFrom(loaded: { dueTotal: string | null; overdueTotal: string; names: string[] }[] | undefined): TreeMember[] {
+     return (loaded ?? []).map((m) => ({
+@@ -1430,9 +1432,9 @@
+     own = NO_FIGURES;
+     getJson<{
+       peopleCount: number; dueTotal: string; overdueTotal: string;
+-      gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>;
++      gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>; overdueCount: number;
+       ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
+-      ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>;
++      ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>; ownOverdueCount: number;
+       members: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
+       ownMembers: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
+     }>(url)
+@@ -1441,12 +1443,12 @@
+           descendants = {
+             peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal),
+             gradeDueTotals: centsByKey(loaded.gradeDueTotals), statusCounts: loaded.statusCounts ?? {},
+-            members: membersFrom(loaded.members),
++            overdueCount: loaded.overdueCount ?? 0, members: membersFrom(loaded.members),
+           };
+           own = {
+             peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal),
+             gradeDueTotals: centsByKey(loaded.ownGradeDueTotals), statusCounts: loaded.ownStatusCounts ?? {},
+-            members: membersFrom(loaded.ownMembers),
++            overdueCount: loaded.ownOverdueCount ?? 0, members: membersFrom(loaded.ownMembers),
+           };
+         }
+       })
+@@ -1469,13 +1471,13 @@
+       .catch(() => (myRole = ''));
+   });
+ 
+-  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet; blanks for anyone not a steward. */
++  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet and all its descendants; blanks for anyone not a steward. */
+   const dashboard = $derived(
+     myRole === 'steward'
+       ? {
+-          pending: String(statusSummary.find((s) => s.status === 'PENDING')?.count ?? 0),
+-          review: String(statusSummary.find((s) => s.status === 'REVIEW')?.count ?? 0),
+-          overdue: String(overdueCountAll),
++          pending: String((ownShown.statusCounts.PENDING ?? 0) + (descendants.statusCounts.PENDING ?? 0)),
++          review: String((ownShown.statusCounts.REVIEW ?? 0) + (descendants.statusCounts.REVIEW ?? 0)),
++          overdue: String(ownShown.overdueCount + descendants.overdueCount),
+         }
+       : { pending: '', review: '', overdue: '' },
+   );
+@@ -1489,6 +1491,7 @@
+         overdueTotal: overdueTotalAll,
+         gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
+         statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
++        overdueCount: overdueCountAll,
+         members: people.map((p) => ({ dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), names: [p.name, ...p.aliases] })),
+       });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 44437e3f..772a81fe 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -26,8 +26,8 @@ public final class Rollup {
+     private Rollup() {
+     }
+ 
+-    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, and their score. */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score) {
++    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, their score, and how many overdue claims count. */
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score, int overdueCount) {
+     }
+ 
+     /** The sheet's figures, per person id in the order they were added, and its three totals. */
+@@ -121,7 +121,7 @@ public final class Rollup {
+                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
+                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
+                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
+-                            overdue.setScale(2), score(settled, overdueCount)));
++                            overdue.setScale(2), score(settled, overdueCount), overdueCount));
+                     claimedTotal = claimedTotal.add(claimed);
+                 }
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index c07031f2..085f2d22 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -89,11 +89,13 @@ public final class SheetController {
+         out.put("overdueTotal", overdue.setScale(2).toPlainString());
+         out.put("gradeDueTotals", tree.gradeDueTotalsJson());
+         out.put("statusCounts", tree.statusCounts);
++        out.put("overdueCount", tree.overdueCount);
+         out.put("ownPeopleCount", own.people().size());
+         out.put("ownDueTotal", own.dueTotal().toPlainString());
+         out.put("ownOverdueTotal", own.overdueTotal().toPlainString());
+         out.put("ownGradeDueTotals", ownBreakdown.gradeDueTotalsJson());
+         out.put("ownStatusCounts", ownBreakdown.statusCounts);
++        out.put("ownOverdueCount", ownBreakdown.overdueCount);
+         out.put("members", members);
+         out.put("ownMembers", ownMembers);
+         ctx.json(out);
+@@ -154,6 +156,8 @@ public final class SheetController {
+     private static final class Breakdown {
+         final Map<String, java.math.BigDecimal> gradeDueTotals = new java.util.LinkedHashMap<>();
+         final Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
++        /** How many overdue claims count, over the sheet's people. */
++        int overdueCount;
+ 
+         Breakdown() {
+             for (String g : SettingsController.GRADES) {
+@@ -167,6 +171,7 @@ public final class SheetController {
+         void add(Breakdown other) {
+             other.gradeDueTotals.forEach((g, v) -> gradeDueTotals.merge(g, v, java.math.BigDecimal::add));
+             other.statusCounts.forEach((s, n) -> statusCounts.merge(s, n, Integer::sum));
++            overdueCount += other.overdueCount;
+         }
+ 
+         Map<String, String> gradeDueTotalsJson() {
+@@ -182,6 +187,9 @@ public final class SheetController {
+         LocalDate today = today(c, sheet);
+         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+         Map<Long, LocalDate> retired = PersonController.retiredBySheet(c, sheet);
++        for (Rollup.Figures f : snapshot.people().values()) {
++            out.overdueCount += f.overdueCount();
++        }
+         for (Map.Entry<Long, Rollup.Figures> e : snapshot.people().entrySet()) {
+             if (retired.containsKey(e.getKey()) || e.getValue().dueTotal() == null) {
+                 continue;

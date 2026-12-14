@@ -1,0 +1,64 @@
+{
+  "checkpoint": 222,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp222_dashboard-over-tree",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The steward's dashboard counts are now over the sheet and all its descendants.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe steward's dashboard counts are now over the sheet and all its descendants.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7180df7dd622e312bb47639f654ee8c5c9e2720",
+  "reset_sha": "",
+  "preagent_sha": "5be8e574a1235da899e0beb98335fbfc6437a3bd",
+  "prev_sha": "5be8e574a1235da899e0beb98335fbfc6437a3bd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5193034,
+    "input_tokens": 26,
+    "output_tokens": 5611,
+    "cache_read_tokens": 443257,
+    "cache_creation_tokens": 39791,
+    "num_turns": 14,
+    "duration_ms": 156485,
+    "duration_api_ms": 61778,
+    "model": "claude-opus-5-5",
+    "session_id": "651ea426-d42b-4d3b-998c-29a68f068360",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard (pending, review and overdue counts) now adds up the sheet and all its descendants, not just the sheet itself. `bin/e2e` passes all 4 tests in the spec.\n\n**Server**\n- `Rollup.Figures` now records each person's count of overdue claims that count. The score already used this number but didn't keep it.\n- `SheetController`'s breakdown adds those counts up per sheet.\n- The `/descendants` endpoint now also returns `overdueCount` (summed over the descendants) and `ownOverdueCount` (the sheet alone), alongside the status counts it already returned for both.\n\n**Front end (`People.svelte`)**\n- Each sheet's figures now include an overdue count.\n- The dashboard's pending and review numbers are the sheet's own status counts plus the descendants'. The overdue number is the sheet's own overdue count plus the descendants'.\n- The sheet's own figures come from the screen's live data, or from the server while an as-of date is shown. This is the same way the consolidated figures already work.\n\nThe descendants' pending and review counts include every claim with that status, the same rule the consolidated status totals already use.\n\nNothing else changed: the `rollup-*` and header figures still cover only the sheet itself, and no audit records were added.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5193034,
+        "num_turns": 14,
+        "duration_ms": 156485,
+        "duration_api_ms": 61778,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp222.agent.jsonl",
+  "agent_diff_file": "cp222.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
