@@ -32,7 +32,9 @@ export function memberKey(m: PoolMember): string {
 export function parentPool(name: string): Pool | undefined {
   return pools.list.find((p) => p.members.some((m) => m.memberPool === name));
 }
-export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean };
+/** A pool; crew is set for a crew's own pool, listed after the sheet's own pools, whose members are the
+ *  crew's lead and members at equal shares (kept by the crew: none are added to it here). */
+export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean; crew: boolean };
 
 export const pools = $state<{ sheet: string | null; list: Pool[] }>({ sheet: null, list: [] });
 

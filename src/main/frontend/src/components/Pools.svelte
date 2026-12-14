@@ -2,6 +2,7 @@
   import { fig } from '../locale.svelte';
   import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
+  import { crews } from '../crews.svelte';
   import { downloadCsv } from '../csv';
 
   let { sheet }: { sheet: string } = $props();
@@ -41,6 +42,10 @@
     }
     if (pools.list.some((p) => p.name === n)) {
       error = 'There is already a pool with that name.';
+      return;
+    }
+    if (crews.list.some((w) => w.name === n)) {
+      error = 'There is already a crew with that name.';
       return;
     }
     saving = true;
@@ -128,49 +133,53 @@
             </li>
           {/each}
         </ul>
-        <form onsubmit={(e) => addMember(e, pool)}>
-          <select
-            data-testid="pool-member-select"
-            bind:value={chosen[pool.name]}
-            onchange={() => (errors[pool.name] = '')}
-          >
-            <option value="">Choose a person or a pool</option>
-            {#each people.list as p (p.id)}
-              <option value={String(p.id)}>{p.name}</option>
-            {/each}
-            {#each pools.list as other (other.name)}
-              <option value="pool:{other.name}">pool:{other.name}</option>
-            {/each}
-          </select>
-          <label>
-            Share %
-            <input
-              data-testid="pool-member-share"
-              bind:value={shares[pool.name]}
-              oninput={() => (errors[pool.name] = '')}
-            />
-          </label>
-          <label>
-            From
-            <input
-              data-testid="pool-member-from"
-              placeholder="yyyy-mm-dd"
-              bind:value={froms[pool.name]}
-              oninput={() => (errors[pool.name] = '')}
-            />
-          </label>
-          <label>
-            To
-            <input
-              data-testid="pool-member-to"
-              placeholder="yyyy-mm-dd"
-              bind:value={tos[pool.name]}
-              oninput={() => (errors[pool.name] = '')}
-            />
-          </label>
-          <button type="submit" data-testid="pool-member-add" disabled={adding[pool.name]}>Add member</button>
-          {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
-        </form>
+        {#if pool.crew}
+          <p>The crew's lead and members, at equal shares.</p>
+        {:else}
+          <form onsubmit={(e) => addMember(e, pool)}>
+            <select
+              data-testid="pool-member-select"
+              bind:value={chosen[pool.name]}
+              onchange={() => (errors[pool.name] = '')}
+            >
+              <option value="">Choose a person or a pool</option>
+              {#each people.list as p (p.id)}
+                <option value={String(p.id)}>{p.name}</option>
+              {/each}
+              {#each pools.list.filter((o) => !o.crew) as other (other.name)}
+                <option value="pool:{other.name}">pool:{other.name}</option>
+              {/each}
+            </select>
+            <label>
+              Share %
+              <input
+                data-testid="pool-member-share"
+                bind:value={shares[pool.name]}
+                oninput={() => (errors[pool.name] = '')}
+              />
+            </label>
+            <label>
+              From
+              <input
+                data-testid="pool-member-from"
+                placeholder="yyyy-mm-dd"
+                bind:value={froms[pool.name]}
+                oninput={() => (errors[pool.name] = '')}
+              />
+            </label>
+            <label>
+              To
+              <input
+                data-testid="pool-member-to"
+                placeholder="yyyy-mm-dd"
+                bind:value={tos[pool.name]}
+                oninput={() => (errors[pool.name] = '')}
+              />
+            </label>
+            <button type="submit" data-testid="pool-member-add" disabled={adding[pool.name]}>Add member</button>
+            {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
+          </form>
+        {/if}
       </li>
     {/each}
   </ul>

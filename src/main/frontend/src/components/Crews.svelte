@@ -3,6 +3,7 @@
   import { crews, addCrew, addCrewMember, crewDueCents, nameOf, type Crew } from '../crews.svelte';
   import { people } from '../people.svelte';
   import { dueText } from '../rates.svelte';
+  import { pools } from '../pools.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -32,6 +33,10 @@
     }
     if (crews.list.some((w) => w.name === n)) {
       error = 'There is already a crew with that name.';
+      return;
+    }
+    if (pools.list.some((p) => p.name === n)) {
+      error = 'There is already a pool with that name.';
       return;
     }
     saving = true;

@@ -52,7 +52,8 @@ public final class PoolController {
     /** The deepest a chain of pools may be, counting the pool at its top. */
     private static final int MAX_DEPTH = 3;
 
-    record Pool(String name, List<Member> members, String totalShare, boolean balanced) {
+    /** A pool; crew is set for a crew's own pool (its lead and members at equal shares, kept by the crew). */
+    record Pool(String name, List<Member> members, String totalShare, boolean balanced, boolean crew) {
     }
 
     /** GET /api/sheets/{id}/pools -> [{name, members, totalShare, balanced}] in the order added. */
@@ -81,6 +82,9 @@ public final class PoolController {
             synchronized (Audit.class) {
                 if (exists(c, sheet, name)) {
                     throw new ConflictResponse("there is already a pool with that name");
+                }
+                if (CrewController.exists(c, sheet, name)) {
+                    throw new ConflictResponse("there is already a crew with that name");
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO pool (sheet_id, name, position) "
@@ -119,6 +123,9 @@ public final class PoolController {
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 if (!exists(c, sheet, poolName)) {
+                    if (CrewController.exists(c, sheet, poolName)) {
+                        throw new ConflictResponse("a crew's pool has the crew's lead and members");
+                    }
                     throw new NotFoundResponse("no such pool");
                 }
                 String name;
@@ -208,6 +215,9 @@ public final class PoolController {
             LocalDate from, LocalDate to)
             throws SQLException {
         if (!exists(c, sheet, memberPool)) {
+            if (CrewController.exists(c, sheet, memberPool)) {
+                throw new ConflictResponse("a crew's pool is not a member of another pool");
+            }
             throw new NotFoundResponse("no such pool");
         }
         Map<String, String> parent = parents(c, sheet);
@@ -283,7 +293,8 @@ public final class PoolController {
         return share;
     }
 
-    private static boolean exists(Connection c, String sheet, String name) throws SQLException {
+    /** Whether the sheet has a pool of its own (not a crew's) with the name. */
+    static boolean exists(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
@@ -297,7 +308,12 @@ public final class PoolController {
         return pools(c, sheet).stream().filter(p -> p.name().equals(name)).findFirst().orElseThrow();
     }
 
-    /** The sheet's pools now, in the order added, each with its members in the order added. */
+    /**
+     * The sheet's pools now: its own pools in the order added, each with its members in the order
+     * added, then each crew's pool in the order the crews were added — the lead and then the members
+     * in the order added, at equal shares of 100.00 split as patrons' shares are (each the even split
+     * rounded half to even, the remainder on the lead).
+     */
     static List<Pool> pools(Connection c, String sheet) throws SQLException {
         Map<String, List<Member>> members = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM pool WHERE sheet_id = ? ORDER BY position")) {
@@ -341,8 +357,12 @@ public final class PoolController {
         for (List<Member> list : members.values()) {
             list.sort(java.util.Comparator.comparingLong(Member::position));
         }
+        Map<String, List<Member>> crewPools = crewPools(c, sheet);
         LocalDate today = members.isEmpty() ? null : SheetController.today(sheet);
         List<Pool> out = new ArrayList<>();
+        for (Map.Entry<String, List<Member>> e : crewPools.entrySet()) {
+            members.putIfAbsent(e.getKey(), e.getValue());
+        }
         for (Map.Entry<String, List<Member>> e : members.entrySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (Member m : e.getValue()) {
@@ -350,7 +370,45 @@ public final class PoolController {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }
-            out.add(new Pool(e.getKey(), e.getValue(), ClaimController.money(total), total.compareTo(HUNDRED) == 0));
+            out.add(new Pool(e.getKey(), e.getValue(), ClaimController.money(total), total.compareTo(HUNDRED) == 0,
+                    crewPools.containsKey(e.getKey())));
+        }
+        return out;
+    }
+
+    /** Each crew's pool members by crew name, in the order the crews were added. */
+    private static Map<String, List<Member>> crewPools(Connection c, String sheet) throws SQLException {
+        Map<String, List<Member>> out = new LinkedHashMap<>();
+        List<CrewController.Crew> crews = CrewController.crews(c, sheet);
+        if (crews.isEmpty()) {
+            return out;
+        }
+        java.util.Set<Long> retired = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.add(rs.getLong(1));
+                }
+            }
+        }
+        for (CrewController.Crew crew : crews) {
+            List<CrewController.Member> people = new ArrayList<>();
+            people.add(new CrewController.Member(crew.leadId(), crew.lead()));
+            people.addAll(crew.members());
+            long n = people.size();
+            long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, java.math.RoundingMode.HALF_EVEN)
+                    .longValueExact();
+            long rest = 10000 - each * n;
+            List<Member> list = new ArrayList<>();
+            for (int i = 0; i < people.size(); i++) {
+                CrewController.Member m = people.get(i);
+                long cents = i == 0 ? each + rest : each;
+                list.add(new Member(m.personId(), null, m.name(), ClaimController.money(BigDecimal.valueOf(cents, 2)),
+                        retired.contains(m.personId()), i, null, null));
+            }
+            out.put(crew.name(), list);
         }
         return out;
     }

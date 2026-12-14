@@ -3,6 +3,7 @@
 import { getJson, postJson } from './api/http';
 import { people } from './people.svelte';
 import { personDueCents } from './figures.svelte';
+import { refreshPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
 export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
@@ -32,14 +33,18 @@ function replace(sheet: string, w: Crew): void {
   crews.list = i < 0 ? [...crews.list, w] : crews.list.map((x, j) => (j === i ? w : x));
 }
 
-/** Adds a crew led by a person; a blank name, or one already used, is refused. */
+/** Adds a crew led by a person; a blank name, or one already used by a crew or a pool, is refused.
+ *  The crew is also a pool, so the pools are re-read. */
 export async function addCrew(sheet: string, name: string, leadId: number): Promise<void> {
   replace(sheet, await postJson<Crew>(`${base(sheet)}/crews`, { name, leadId }));
+  await refreshPools(sheet);
 }
 
-/** Adds a person to a crew; the lead, or a person already in it, is refused. */
+/** Adds a person to a crew; the lead, or a person already in it, is refused. The crew's pool shares
+ *  change with it, so the pools are re-read. */
 export async function addCrewMember(sheet: string, crew: string, personId: number): Promise<void> {
   replace(sheet, await postJson<Crew>(`${base(sheet)}/crew-members`, { crew, personId }));
+  await refreshPools(sheet);
 }
 
 /** A person's name as the people list shows it now, else as the crew was read. */
