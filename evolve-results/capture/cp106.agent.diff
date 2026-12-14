@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 36cee85d..6ed19a71 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { pools, addPool, addPoolMember, parseShare, poolTotal, type Pool } from '../pools.svelte';
++  import { pools, addPool, addPoolMember, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
+   import { people } from '../people.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+@@ -73,6 +73,7 @@
+   <ul data-testid="pools-list">
+     {#each pools.list as pool (pool.name)}
+       {@const t = poolTotal(pool)}
++      {@const cuts = poolCuts(pool)}
+       <li data-testid="pool-row-{pool.name}">
+         <strong data-testid="pool-name">{pool.name}</strong>
+         Total share <span data-testid="pool-total-share">{t.total}</span>
+@@ -82,6 +83,7 @@
+             <li data-testid="pool-member-{pool.name}-{m.personId}">
+               <span>{m.name}</span>
+               <span data-testid="pool-share">{m.share}</span>
++              <span data-testid="pool-cut">{cuts.get(m.personId) ?? ''}</span>
+             </li>
+           {/each}
+         </ul>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index d5177dca..f459f38e 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -5,9 +5,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -28,6 +28,7 @@
+     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+     ...Object.fromEntries(GRADE_PROOF_THRESHOLD_KEYS.map((k) => [k, `Grade ${k.slice('proof-threshold-'.length)} proof threshold is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_PROOF_THRESHOLD_KEYS)[number], string>,
+     'note-threshold': 'A note threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
++    pot: 'A pot is an amount 0.00 or more with up to two decimals, or blank for none.',
+     ...Object.fromEntries(PERM_KEYS.map((k) => [k, `The roles for ${k.slice('perm-'.length)} are a comma separated list of clerk and steward, or blank for the standing rule.`])) as Record<(typeof PERM_KEYS)[number], string>,
+   };
+ 
+@@ -52,6 +53,7 @@
+     'proof-threshold-B': '',
+     'proof-threshold-C': '',
+     'note-threshold': '',
++    pot: '',
+     'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
+   };
+ 
+@@ -66,7 +68,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -222,6 +224,12 @@
+       <input data-testid="setting-note-threshold-from" placeholder="from: the sheet's today" bind:value={froms['note-threshold']}
+         oninput={() => typed('note-threshold')} onkeydown={(e) => erasing(e, 'note-threshold')} />
+     </label>
++    <label>
++      Pot (shared out among a balanced pool's members)
++      <span data-testid="setting-pot-current">{current('pot') ?? ''}</span>
++      <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={inputs.pot}
++        oninput={() => typed('pot')} onkeydown={(e) => erasing(e, 'pot')} />
++    </label>
+     <fieldset>
+       <legend>Permissions (the roles that may take each action, comma separated)</legend>
+       {#each PERM_KEYS as key (key)}
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index c25718b2..b627f6e8 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -2,6 +2,7 @@
+ // percent). Re-read whenever a sheet is loaded.
+ import { getJson, postJson } from './api/http';
+ import { people } from './people.svelte';
++import { current } from './settings.svelte';
+ 
+ export type PoolMember = { personId: number; name: string; share: string; retired: boolean };
+ export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean };
+@@ -35,6 +36,48 @@ export function poolTotal(pool: Pool): { total: string; balanced: boolean } {
+   return { total: (cents / 100).toFixed(2), balanced: cents === 10000 };
+ }
+ 
++function cents(text: string): bigint {
++  const [whole, frac = ''] = text.split('.');
++  return BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
++}
++
++function money(c: bigint): string {
++  const s = c < 0n ? '-' : '';
++  const a = c < 0n ? -c : c;
++  return `${s}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
++}
++
++/** Each member's cut of the sheet's pot, by person id: the pot times their share divided by 100,
++ *  rounded half to even to two decimals (a retired member's is 0.00), the remainder going to the
++ *  member with the largest share (the earliest added on a tie) so the cuts total exactly the pot.
++ *  Empty for an unbalanced pool, or with no pot. */
++export function poolCuts(pool: Pool): Map<number, string> {
++  const out = new Map<number, string>();
++  const pot = current('pot');
++  if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
++  const potCents = cents(pot);
++  const raw = new Map<number, bigint>();
++  let sum = 0n;
++  let top: PoolMember | null = null;
++  for (const m of pool.members) {
++    if (retired(m)) {
++      raw.set(m.personId, 0n);
++      continue;
++    }
++    const share = cents(m.share);
++    const n = potCents * share; // in ten-thousandths of a cent
++    let q = n / 10000n;
++    const r = n % 10000n;
++    if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) q += 1n;
++    raw.set(m.personId, q);
++    sum += q;
++    if (top === null || share > cents(top.share)) top = m;
++  }
++  if (top !== null) raw.set(top.personId, raw.get(top.personId)! + (potCents - sum));
++  for (const [id, c] of raw) out.set(id, money(c));
++  return out;
++}
++
+ export async function loadPools(sheet: string): Promise<void> {
+   pools.sheet = sheet;
+   pools.list = [];
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 0fb4d958..19baa68a 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -25,6 +25,8 @@
+ // one is set, else the sheet's.
+ // note-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
+ // date cannot be opened while its note is empty (the server refuses it).
++// pot: two decimals; blank means none. Not dated. Each member of a balanced pool is shown a cut of it
++// (see pools.svelte.ts).
+ // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
+ // (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
+ // from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
+@@ -35,7 +37,7 @@ import { getJson, putJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -164,7 +166,7 @@ function validDate(t: string): boolean {
+ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 66f04629..6c51b1fa 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -72,6 +72,8 @@ import java.util.regex.Pattern;
+  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
+  * while its note is empty (see ClaimController).
++ * pot (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank means none.
++ * Each member of a balanced pool is shown a cut of it (see pools.svelte.ts on the front end).
+  * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
+  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
+  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
+@@ -93,6 +95,8 @@ public final class SettingController {
+     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+     static final String ENTRY_DATE = "entry-date";
+     static final String CAP = "cap";
++    /** The pot shared out among a balanced pool's members (not dated); blank means none. */
++    static final String POT = "pot";
+     static final String GRACE_DAYS = "grace-days";
+     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
+     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
+@@ -150,6 +154,7 @@ public final class SettingController {
+             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
+             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
++            values.put(POT, value(c, sheet, POT));
+             for (String action : PERM_ACTIONS) {
+                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
+             }
+@@ -171,7 +176,7 @@ public final class SettingController {
+         String text = in == null || in.value() == null ? "" : in.value().trim();
+         String value;
+         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+-                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key)) {
++                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+             } else if (AMOUNT.matcher(text).matches()) {
