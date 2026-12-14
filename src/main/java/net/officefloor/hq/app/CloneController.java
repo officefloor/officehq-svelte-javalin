@@ -91,11 +91,12 @@ public final class CloneController {
     /** Copies the sheet's rows to the new sheet within the caller's transaction. */
     private static void copy(Connection c, String sheet, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, created_by, today, last_claim_number, archived, last_settle_batch) "
-                        + "SELECT ?, ?, today, 0, FALSE, last_settle_batch FROM sheet WHERE id = ?")) {
+                "INSERT INTO sheet (id, created_by, today, last_claim_number, archived, last_settle_batch, cloned_from) "
+                        + "SELECT ?, ?, today, 0, FALSE, last_settle_batch, ? FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
             ps.setString(3, sheet);
+            ps.setString(4, sheet);
             ps.executeUpdate();
         }
         UnaryOperator<Map<String, Object>> toSheet = row -> {

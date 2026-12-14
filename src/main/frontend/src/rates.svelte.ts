@@ -6,7 +6,9 @@
 // claim it corrects); with no rate in force on that date its due is n/a (null here).
 // A sheet may name a parent (the parent setting): a grade with no rate in force on a date on this sheet
 // takes the parent's rate for that grade and date, then the parent's parent, up to three levels up
-// (`inherited`, nearest first, re-read with the sheet and whenever the parent setting is saved).
+// and, for a sheet that was cloned, then the rate of the sheet it was cloned from (and so on up that
+// sheet's parents and source) (`inherited`, nearest first, re-read with the sheet and whenever the
+// parent setting is saved).
 // A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
 // claims added after it was saved (a claim's `added` greater than the rate's `after`); a claim
 // added before it uses the newest older version of that grade and from-date that applies to it (or,
