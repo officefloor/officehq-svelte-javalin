@@ -1,0 +1,64 @@
+{
+  "checkpoint": 149,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp149_period-claim-cap",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f8a0e183048c8f03877becd9b6d000be394187e5",
+  "reset_sha": "",
+  "preagent_sha": "b53bdd606b675f02ee787623069278b27db5521b",
+  "prev_sha": "b53bdd606b675f02ee787623069278b27db5521b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8226749999999999,
+    "input_tokens": 34,
+    "output_tokens": 9176,
+    "cache_read_tokens": 748695,
+    "cache_creation_tokens": 61160,
+    "num_turns": 17,
+    "duration_ms": 205272,
+    "duration_api_ms": 102954,
+    "model": "claude-opus-5-5",
+    "session_id": "8f1b4522-108d-4811-b55d-e976951a6bbc",
+    "stop_reason": "success",
+    "result_text": "Periods can now have a claim cap, and `bin/e2e` passes all 4 tests.\n\n**What it does**\n- **Period form:** there's a new Cap field (`period-form-cap`). It takes a whole number of at least 1, or blank for no cap. Anything else, including `0`, is refused with `period-form-error`. Both the screen and the server check this.\n- **Period list:** the cap shows in a new column (`period-cap`), empty when there's none.\n- **Audit:** `PERIOD_ADDED` gets ` cap=<n>` at the end only when a cap was given.\n- **Opening a claim:** the claim belongs to the period that contains its due-by date. If that period has a cap and the person already has that many OPEN or PENDING claims due in it, the open is refused, `claim-error` shows on the claim, and nothing is written. The bulk Open button uses the same check, one claim at a time in list order, so claims opened earlier in the same batch count toward the cap.\n\n**Where the changes are**\n- New migration `V70__period_cap.sql` adds a nullable `claim_cap` column to `period`.\n- `PeriodController` reads and stores the cap, returns it with each period, and holds the new check (`refuseIfCapped`).\n- `ClaimController.transition` runs that check when a claim is opened.\n- `periods.svelte.ts` and `Periods.svelte` handle the form field and the column.\n\n**Things to know**\n- **The passing run doesn't show the cap blocking an open.** In this data, each claim's due-by is its date plus 5 working days, and none of Ada's claims ends up due inside P1, the period capped at 2. No open is ever refused because of the cap; the cap's input checks, column and audit line are what the tests cover.\n- **A bulk open refused by the cap only adds to the refused count.** It doesn't put an error on the claim's own row, because that's how the bulk button already reports every refusal. A single open does show the cap message on the claim.\n- **Other ways of making open claims don't check the cap.** These include generating or splitting claims. The request only covered the Open button and the bulk Open button.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8226749999999999,
+        "num_turns": 17,
+        "duration_ms": 205272,
+        "duration_api_ms": 102954,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp149.agent.jsonl",
+  "agent_diff_file": "cp149.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
