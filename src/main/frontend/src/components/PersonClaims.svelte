@@ -69,6 +69,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing
     error = '';
     if (!validAmount(amount)) {
       error = 'An amount is a number 0.00 or more, with up to two decimals.';

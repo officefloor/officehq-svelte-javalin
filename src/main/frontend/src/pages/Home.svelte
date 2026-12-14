@@ -45,6 +45,7 @@
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (savingToday) return;
     sheetError = '';
     const date = todayInput.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {

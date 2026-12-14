@@ -24,31 +24,35 @@ public final class PersonController {
     private PersonController() {
     }
 
-    record PersonInput(String name, String grade) {
+    record PersonInput(String name, String grade, Integer version) {
     }
 
-    record Person(long id, String name, String grade) {
+    record Person(long id, String name, String grade, int version) {
     }
 
-    /** GET /api/sheets/{id}/people -> [{id, name, grade}] in the order they were added. */
+    /** The body of a refused edit of a person someone else saved since it was loaded. */
+    record Stale(String error, Person current) {
+    }
+
+    /** GET /api/sheets/{id}/people -> [{id, name, grade, version}] in the order they were added. */
     public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = sheetId(ctx);
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
                 }
             }
         }
         ctx.json(people);
     }
 
-    /** POST /api/sheets/{id}/people {name, grade} -> {id, name, grade}. */
+    /** POST /api/sheets/{id}/people {name, grade} -> {id, name, grade, version}. */
     public static void add(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
@@ -71,32 +75,58 @@ public final class PersonController {
                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
             }
-            ctx.status(201).json(new Person(id, in.name(), in.grade()));
+            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0));
         }
     }
 
-    /** PUT /api/sheets/{id}/people/{personId} {name, grade} -> {id, name, grade}. */
+    /**
+     * PUT /api/sheets/{id}/people/{personId} {name, grade, version} -> {id, name, grade, version}.
+     * {@code version} is the version the editor loaded; when someone has saved the person since,
+     * the edit is refused (409) with {error: "stale", current: {id, name, grade, version}}.
+     */
     public static void update(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         PersonInput in = valid(ctx);
+        if (in.version() == null) {
+            throw new BadRequestResponse("version is required");
+        }
+        int version = in.version();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, in.name());
             ps.setString(2, in.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
+            ps.setInt(5, version);
             synchronized (Audit.class) {
                 if (executeUnique(ps) == 0) {
-                    throw new NotFoundResponse("no such person");
+                    Person current = find(c, sheet, personId);
+                    if (current == null) {
+                        throw new NotFoundResponse("no such person");
+                    }
+                    ctx.status(409).json(new Stale("stale", current));
+                    return;
                 }
                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
             }
         }
-        ctx.json(new Person(personId, in.name(), in.grade()));
+        ctx.json(new Person(personId, in.name(), in.grade(), version + 1));
+    }
+
+    private static Person find(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)) : null;
+            }
+        }
     }
 
     private static PersonInput valid(Context ctx) {
@@ -109,7 +139,7 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("grade must be A, B or C");
         }
-        return new PersonInput(name.trim(), grade);
+        return new PersonInput(name.trim(), grade, in.version());
     }
 
     /** Runs an insert or update of a person, refusing (409) a name already in use on the sheet. */

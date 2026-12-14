@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, addPerson, updatePerson, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -9,6 +9,8 @@
   let { sheet }: { sheet: string } = $props();
 
   let editingId = $state<number | null>(null);
+  /** The version of the person the editor loaded. */
+  let editingVersion = $state(0);
   let name = $state('');
   let grade = $state<Grade>('A');
   let error = $state('');
@@ -33,6 +35,7 @@
 
   function openEditor(p: Person): void {
     editingId = p.id;
+    editingVersion = p.version;
     name = p.name;
     grade = p.grade;
     error = '';
@@ -47,6 +50,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing
     error = '';
     if (name.trim() === '') {
       error = 'A person needs a name.';
@@ -55,10 +59,16 @@
     saving = true;
     try {
       if (editingId === null) await addPerson(sheet, name, grade);
-      else await updatePerson(sheet, editingId, name, grade);
+      else await updatePerson(sheet, editingId, name, grade, editingVersion);
       reset();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
+      if (e instanceof StaleEdit) {
+        // the editor now shows (and holds) the person as it is stored
+        editingVersion = e.current.version;
+        name = e.current.name;
+        grade = e.current.grade;
+        error = 'Someone else saved this person meanwhile; the form now shows their values.';
+      } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
     } finally {
       saving = false;

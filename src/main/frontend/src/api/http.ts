@@ -7,9 +7,9 @@ export function setUser(name: string | null): void {
   user = name;
 }
 
-/** A non-2xx response; `status` is its HTTP status. */
+/** A non-2xx response; `status` is its HTTP status, `body` its JSON body (null when it has none). */
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly body: unknown = null) {
     super(message);
   }
 }
@@ -19,7 +19,8 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (user) headers.set('X-User', user);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+    const body: unknown = await res.json().catch(() => null);
+    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

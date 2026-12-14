@@ -18,6 +18,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing
     error = '';
     if (!validRate(pct)) {
       error = 'A rate is a percent 0.00 or more, with up to two decimals.';

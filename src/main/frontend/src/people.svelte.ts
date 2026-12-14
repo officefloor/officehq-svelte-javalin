@@ -1,9 +1,18 @@
 // The people on the active sheet, in the order they were added. Re-read from the store whenever
 // a sheet is loaded.
-import { getJson, postJson, putJson } from './api/http';
+import { HttpError, getJson, postJson, putJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
-export type Person = { id: number; name: string; grade: Grade };
+/** `version` rises by one on every save; an edit names the version it loaded. */
+export type Person = { id: number; name: string; grade: Grade; version: number };
+
+/** An edit refused because someone else saved the person since it was loaded; `current` is the
+ *  person as the store holds it now. */
+export class StaleEdit extends Error {
+  constructor(readonly current: Person) {
+    super('person was saved by someone else');
+  }
+}
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
@@ -24,9 +33,23 @@ export async function addPerson(sheet: string, name: string, grade: Grade): Prom
   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
 }
 
-export async function updatePerson(sheet: string, id: number, name: string, grade: Grade): Promise<void> {
-  const p = await putJson<Person>(`${base(sheet)}/${id}`, { name, grade });
+function replace(sheet: string, p: Person): void {
   if (people.sheet !== sheet) return;
   const i = people.list.findIndex((x) => x.id === p.id);
   if (i >= 0) people.list[i] = p;
+}
+
+/** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
+ *  showing the current person) when someone else has saved it since. */
+export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, version: number): Promise<void> {
+  try {
+    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, version }));
+  } catch (e) {
+    const body = e instanceof HttpError && e.status === 409 ? (e.body as { error?: string; current?: Person } | null) : null;
+    if (body?.error === 'stale' && body.current) {
+      replace(sheet, body.current);
+      throw new StaleEdit(body.current);
+    }
+    throw e;
+  }
 }
