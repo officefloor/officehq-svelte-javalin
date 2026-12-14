@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
+  import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
   // Each field starts at the value in force; saving writes only the fields typed into since.
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '' });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -13,6 +13,9 @@
     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
     floor: 'A floor is an amount 0.00 or more with up to two decimals.',
     terms: 'Terms are a whole number of days, 0 or more.',
+    'terms-A': 'Grade A terms are a whole number of days, 0 or more, or blank for the sheet\'s terms.',
+    'terms-B': 'Grade B terms are a whole number of days, 0 or more, or blank for the sheet\'s terms.',
+    'terms-C': 'Grade C terms are a whole number of days, 0 or more, or blank for the sheet\'s terms.',
     'late-pct': 'A late percent is a percent 0.00 or more with up to two decimals.',
     'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
@@ -22,6 +25,9 @@
     'clerk-limit': '',
     floor: DEFAULT_FLOOR,
     terms: DEFAULT_TERMS,
+    'terms-A': '',
+    'terms-B': '',
+    'terms-C': '',
     'late-pct': DEFAULT_LATE_PCT,
     'policy-date': '',
     'period-numbering-from': '',
@@ -33,11 +39,14 @@
       'clerk-limit': settings.values['clerk-limit'] ?? '',
       floor: settings.values.floor ?? DEFAULT_FLOOR,
       terms: settings.values.terms ?? DEFAULT_TERMS,
+      'terms-A': settings.values['terms-A'] ?? '',
+      'terms-B': settings.values['terms-B'] ?? '',
+      'terms-C': settings.values['terms-C'] ?? '',
       'late-pct': settings.values['late-pct'] ?? DEFAULT_LATE_PCT,
       'policy-date': settings.values['policy-date'] ?? '',
       'period-numbering-from': settings.values['period-numbering-from'] ?? '',
     };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false };
   });
 
   function typed(key: SettingKey): void {
@@ -95,6 +104,14 @@
       <span data-testid="setting-terms-current">{settings.values.terms ?? DEFAULT_TERMS}</span>
       <input data-testid="setting-terms" inputmode="numeric" bind:value={inputs.terms} oninput={() => typed('terms')} onkeydown={(e) => erasing(e, 'terms')} />
     </label>
+    {#each GRADE_TERMS_KEYS as key (key)}
+      <label>
+        Grade {key.slice('terms-'.length)} terms (days)
+        <span data-testid="setting-{key}-current">{settings.values[key] ?? ''}</span>
+        <input data-testid="setting-{key}" inputmode="numeric" placeholder="blank: the sheet's terms"
+          bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
+      </label>
+    {/each}
     <label>
       Late percent (per 30 days overdue)
       <span data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? DEFAULT_LATE_PCT}</span>

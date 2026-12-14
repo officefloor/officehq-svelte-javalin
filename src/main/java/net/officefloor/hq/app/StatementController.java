@@ -50,7 +50,7 @@ public final class StatementController {
                     SettingController.Late late = SettingController.late(c, sheet);
                     try (PreparedStatement read = c.prepareStatement(
                             "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
-                                    + " FROM claim "
+                                    + ", due_by FROM claim "
                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
                             PreparedStatement bind = c.prepareStatement(
                                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
@@ -74,7 +74,7 @@ public final class StatementController {
                                     if (figure != null) {
                                         // the statement binds the figure; the late charge stays live
                                         sum = sum.add(settled != null ? figure
-                                                : late.withCharge(status, rs.getDate(3).toLocalDate(), figure));
+                                                : late.withCharge(status, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
                                         // a figure fixed, or worked out under a grade other than
                                         // the one in force today, keeps the due-total a figure
                                         fixedFigure |= settled != null || stated != null

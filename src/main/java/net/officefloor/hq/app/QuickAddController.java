@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim for that amount, dated the sheet's
@@ -53,13 +54,15 @@ public final class QuickAddController {
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 Rollup.Snapshot afterPerson = before;
                 long claimId;
+                LocalDate dueBy;
                 c.setAutoCommit(false);
                 try {
                     if (personAdded) {
                         personId = insertPerson(c, sheet, name);
                         afterPerson = Rollup.snapshot(c, sheet);
                     }
-                    claimId = insertClaim(c, sheet, personId, claim);
+                    dueBy = SettingController.dueBy(c, sheet, personId, claim.date());
+                    claimId = insertClaim(c, sheet, personId, claim, dueBy);
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
                     c.rollback();
@@ -77,7 +80,8 @@ public final class QuickAddController {
                 Rollup.record(c, sheet, user, afterPerson);
                 ctx.status(201).json(new QuickAdded(person,
                         new ClaimController.Claim(claimId, personId, ClaimController.money(claim.amount()),
-                                claim.date().toString(), claim.note(), "DRAFT", null, null, null, false, null, null),
+                                claim.date().toString(), claim.note(), "DRAFT", null, null, null, false, null, null,
+                                dueBy.toString()),
                         personAdded));
             }
         }
@@ -111,16 +115,17 @@ public final class QuickAddController {
         }
     }
 
-    private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim)
-            throws SQLException {
+    private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
+            LocalDate dueBy) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, claim.amount());
             ps.setDate(4, Date.valueOf(claim.date()));
             ps.setString(5, claim.note());
+            ps.setDate(6, Date.valueOf(dueBy));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

@@ -2,6 +2,8 @@
 // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
 // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
 // terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
+// terms-A, terms-B, terms-C: a grade's own terms, a whole number, or blank for the sheet's terms. A claim's
+// due-by is fixed by the server when the claim is created, from the terms of its person's grade then.
 // late-pct: the percent of its figure an overdue claim gains for every full 30 days it is overdue, two
 // decimals; it starts at 0.00 and cannot be blank.
 // policy-date: yyyy-mm-dd, or blank for the sheet's today. A claim dated before it rounds half up, one
@@ -11,7 +13,13 @@
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
+  'period-numbering-from'] as const;
+/** The per-grade terms keys. */
+export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;
+function isGradeTerms(key: SettingKey): boolean {
+  return (GRADE_TERMS_KEYS as readonly string[]).includes(key);
+}
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -35,10 +43,6 @@ export function floorCents(): number {
 /** The terms every sheet starts with. */
 export const DEFAULT_TERMS = '14';
 
-/** The sheet's terms in days. */
-export function termsDays(): number {
-  return Number(settings.values.terms ?? DEFAULT_TERMS);
-}
 
 /** The late percent every sheet starts with. */
 export const DEFAULT_LATE_PCT = '0.00';
@@ -70,9 +74,9 @@ function validDate(t: string): boolean {
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
-  if (t === '') return key === 'clerk-limit' || key === 'policy-date' || key === 'period-numbering-from';
+  if (t === '') return key === 'clerk-limit' || key === 'policy-date' || key === 'period-numbering-from' || isGradeTerms(key);
   if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
-  if (key === 'terms') return /^\d{1,5}$/.test(t);
+  if (key === 'terms' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 

@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -20,7 +21,10 @@ import java.util.regex.Pattern;
  * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
  * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
  * terms: the number of days after a claim's date it is due by, a whole number 0 or more; it starts
- * at 14 and cannot be blank. An OPEN claim whose due-by is before the sheet's today is overdue.
+ * at 14 and cannot be blank. terms-A, terms-B, terms-C: the terms of a grade, a whole number 0 or more,
+ * or blank for the sheet's terms. A claim's due-by is fixed when it is created: its date plus the
+ * terms of its person's grade in force on its date; later changes to the terms or the claim's date do
+ * not move it. An OPEN claim whose due-by is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains the late percent of its figure for every full 30 days it is overdue.
  * policy-date: a date yyyy-mm-dd, or blank for the sheet's today. A claim dated before the policy
@@ -37,6 +41,8 @@ public final class SettingController {
     static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     static final String TERMS = "terms";
     static final int DEFAULT_TERMS = 14;
+    /** The per-grade terms keys: terms-A, terms-B, terms-C. */
+    static final List<String> GRADE_TERMS = List.of(TERMS + "-A", TERMS + "-B", TERMS + "-C");
     static final String LATE_PCT = "late-pct";
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     static final String POLICY_DATE = "policy-date";
@@ -62,6 +68,9 @@ public final class SettingController {
             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
             settings.put(FLOOR, floor(c, sheet).toPlainString());
             settings.put(TERMS, String.valueOf(terms(c, sheet)));
+            for (String key : GRADE_TERMS) {
+                settings.put(key, value(c, sheet, key));
+            }
             settings.put(LATE_PCT, latePct(c, sheet).toPlainString());
             settings.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             settings.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
@@ -96,6 +105,14 @@ public final class SettingController {
                 value = String.valueOf(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
+            }
+        } else if (GRADE_TERMS.contains(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (DAYS.matcher(text).matches()) {
+                value = String.valueOf(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse(key + " must be a whole number of days, 0 or more, or blank");
             }
         } else if (LATE_PCT.equals(key)) {
             if (AMOUNT.matcher(text).matches()) {
@@ -166,6 +183,16 @@ public final class SettingController {
         return v == null ? DEFAULT_TERMS : Integer.parseInt(v);
     }
 
+    /**
+     * The due-by a claim created now takes: its date plus the terms of its person's grade in force on
+     * that date (terms-<grade>), or the sheet's terms when the grade has none of its own.
+     */
+    static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        String grade = PersonController.gradeOn(c, personId, date);
+        String own = grade == null ? null : value(c, sheet, TERMS + "-" + grade);
+        return date.plusDays(own != null ? Integer.parseInt(own) : terms(c, sheet));
+    }
+
     /** The sheet's late percent (0.00 until set). */
     static BigDecimal latePct(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, LATE_PCT);
@@ -217,31 +244,31 @@ public final class SettingController {
             + "AND k.person_id = claim.person_id AND k.claim_number = claim.corrects), claim.claim_date)";
 
     /**
-     * What a claim's late charge is worked out from: the sheet's today, terms and late percent, and
-     * the policy date that decides its rounding.
+     * What a claim's late charge is worked out from: the sheet's today and late percent, and the
+     * policy date that decides its rounding. (A claim's due-by is its own, fixed when created.)
      */
-    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
+    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
 
         /**
          * The late charge on an OPEN (or PENDING) claim's figure: the late percent of the figure for every full
-         * 30 days its due-by (date plus terms) is before today, rounded to cents by the claim's date
+         * 30 days its due-by is before today, rounded to cents by the claim's date
          * against the policy date (a correction has no late charge, so its own date serves). Zero
          * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
          */
-        BigDecimal charge(String status, LocalDate claimDate, BigDecimal figure) {
+        BigDecimal charge(String status, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
             if (figure == null || today == null || !("OPEN".equals(status) || "PENDING".equals(status)) || figure.signum() < 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
-            long days = ChronoUnit.DAYS.between(claimDate.plusDays(terms), today);
+            long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
             return figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
                     .divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate));
         }
 
         /** The figure with its late charge on top; null (no figure) stays null. */
-        BigDecimal withCharge(String status, LocalDate claimDate, BigDecimal figure) {
-            return figure == null ? null : figure.add(charge(status, claimDate, figure));
+        BigDecimal withCharge(String status, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+            return figure == null ? null : figure.add(charge(status, claimDate, dueBy, figure));
         }
     }
 
@@ -256,7 +283,7 @@ public final class SettingController {
                 }
             }
         }
-        return new Late(today, terms(c, sheet), latePct(c, sheet), policyDate(c, sheet));
+        return new Late(today, latePct(c, sheet), policyDate(c, sheet));
     }
 
     /** A live due raised to the floor; null (no rate) stays null. A correction's due has no floor. */

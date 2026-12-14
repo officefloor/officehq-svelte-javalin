@@ -2,7 +2,6 @@
 import { getJson, postJson, putJson } from './api/http';
 import { people } from './people.svelte';
 import { session } from './session.svelte';
-import { termsDays } from './settings.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -19,7 +18,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  is not bound by it: it carries its live figure until approved or rejected. */
   statedDue: string | null;
   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
-  corrects: string | null };
+  corrects: string | null;
+  /** The date it is due by (yyyy-mm-dd): fixed when the claim was created, from its date and the terms
+   *  of its person's grade in force on that date; later changes to the terms or its date leave it. */
+  dueBy: string };
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED (a clerk's settle above the
@@ -48,11 +50,9 @@ export function counts(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
   return isOpen(c) && !people.list.some((p) => p.id === c.personId && p.held);
 }
-/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
+/** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {
-  const d = new Date(`${c.date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + termsDays());
-  return d.toISOString().slice(0, 10);
+  return c.dueBy;
 }
 
 /** Overdue: OPEN or PENDING with its due-by before the sheet's today. */
