@@ -1,0 +1,64 @@
+{
+  "checkpoint": 210,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp210_score-bands",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "74471cc581450ddb651169db766a1b4877a66ffe",
+  "reset_sha": "",
+  "preagent_sha": "425c23edf3a47691575d551e151280323b09efe8",
+  "prev_sha": "425c23edf3a47691575d551e151280323b09efe8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5884135999999999,
+    "input_tokens": 30,
+    "output_tokens": 7364,
+    "cache_read_tokens": 524628,
+    "cache_creation_tokens": 42011,
+    "num_turns": 15,
+    "duration_ms": 266683,
+    "duration_api_ms": 79978,
+    "model": "claude-opus-5-5",
+    "session_id": "140b9d08-0d0f-4ff4-a354-4b67e3edfe07",
+    "stop_reason": "success",
+    "result_text": "Score bands are working: each person now shows HIGH, MID or LOW once both score thresholds are set, and nothing while either is blank. All 4 tests pass in `bin/e2e`.\n\n- **Stored data:** a new migration, `V110__score_bands.sql`, adds two blank-able whole-number columns to the sheet, `score_mid` and `score_high`. They are not dated.\n- **Server (`SettingsController.java`):** the save form and the settings it sends back now include `scoreMid` and `scoreHigh`. A value that isn't a whole number is refused and nothing is written. Saving either one writes `SETTING_CHANGED key=score-mid value=\u2026` (or `key=score-high`) to the audit file, with an empty value when it is cleared.\n- **Settings screen (`Settings.svelte`):** new inputs `setting-score-mid` and `setting-score-high`, plus `-current` displays, built the same way as the escalate-after setting, including the check before saving.\n- **People screen (`People.svelte`):** a new `person-band` value beside each person's score. It uses the existing score: HIGH at or above the high threshold, MID at or above the mid one, else LOW.\n\nThresholds can be negative and are limited to six digits, since scores can go below zero (one test expects -5). Nothing checks that the high threshold is above the mid one. If it isn't, HIGH wins for any score at or above it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5884135999999999,
+        "num_turns": 15,
+        "duration_ms": 266683,
+        "duration_api_ms": 79978,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp210.agent.jsonl",
+  "agent_diff_file": "cp210.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
