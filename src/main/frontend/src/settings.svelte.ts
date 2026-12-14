@@ -34,6 +34,8 @@
 // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
 // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
 // sheet never loaded, and a sheet that has this sheet as an ancestor.
+// rounding: half-up or half-even; blank means none. Dated. A claim whose round date has a mode in force
+// rounds every live figure by it; with none in force it rounds by the policy date (see roundsHalfUp).
 // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
 // (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
 // from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
@@ -44,7 +46,7 @@ import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
   'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
@@ -78,7 +80,7 @@ function isGradeProofThreshold(key: SettingKey): boolean {
 export type SettingKey = (typeof SETTING_KEYS)[number];
 /** The dated keys: each value is recorded from a from-date. */
 export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C',
-  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
+  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 export function isDated(key: SettingKey): key is DatedKey {
   return (DATED_KEYS as readonly string[]).includes(key);
@@ -99,7 +101,7 @@ export const settings = $state<{
 /** The starting value of a dated key, in force before every from-date; null for a key with none. */
 const STARTING: Record<DatedKey, string | null> = {
   'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'grace-A': null, 'grace-B': null, 'grace-C': null, 'late-pct': '0.00', cap: null,
-  'proof-threshold': null, 'proof-threshold-A': null, 'proof-threshold-B': null, 'proof-threshold-C': null, 'note-threshold': null,
+  'proof-threshold': null, 'proof-threshold-A': null, 'proof-threshold-B': null, 'proof-threshold-C': null, 'note-threshold': null, rounding: null,
 };
 
 /** A dated key's value in force on a date: the latest from-date on or before it, else its starting value. */
@@ -157,8 +159,15 @@ export function policyDate(): string | null {
   return settings.values['policy-date'] ?? session.today;
 }
 
-/** Whether a claim rounding by this date rounds half up (dated before the policy date); otherwise half to even. */
+/** The rounding modes a sheet's rounding setting may be (blank: none, the policy date decides). */
+export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
+
+/** Whether a claim rounding by this date rounds half up: by the rounding mode in force on that date
+ *  when one is; otherwise when dated before the policy date (on or after it, half to even). */
 export function roundsHalfUp(roundDate: string): boolean {
+  const mode = valueOn('rounding', roundDate);
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
   const policy = policyDate();
   return policy !== null && roundDate < policy;
 }
@@ -175,6 +184,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
+  if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
   if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);

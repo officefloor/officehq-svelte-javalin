@@ -40,6 +40,9 @@ import java.util.regex.Pattern;
  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
  * corrects.
+ * rounding (dated): half-up or half-even; blank means none. A claim whose round date (as for the
+ * policy date) has a rounding mode in force on it rounds every live figure by that mode; one with
+ * none in force rounds by the policy date. Changing it moves the figures, so it records the rollup.
  * entry-date (not dated): a date yyyy-mm-dd, or blank for off. While it is set, it is the date a new
  * claim takes when its date is blank, wherever the sheet's today would be taken: the claim form, the
  * quick-add bar, a pasted line with a blank date and a correction (see ClaimController.valid).
@@ -102,6 +105,10 @@ public final class SettingController {
     static final String LATE_PCT = "late-pct";
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     static final String POLICY_DATE = "policy-date";
+    /** The rounding mode (dated): half-up or half-even; blank means none (the policy date decides). */
+    static final String ROUNDING = "rounding";
+    static final String HALF_UP = "half-up";
+    static final String HALF_EVEN = "half-even";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     static final String ENTRY_DATE = "entry-date";
     static final String CAP = "cap";
@@ -135,7 +142,7 @@ public final class SettingController {
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
             LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C",
-            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C");
+            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING);
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -267,6 +274,14 @@ public final class SettingController {
                     roles.add(role);
                 }
                 value = String.join(",", roles);
+            }
+        } else if (ROUNDING.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (HALF_UP.equals(text) || HALF_EVEN.equals(text)) {
+                value = text;
+            } else {
+                throw new BadRequestResponse("rounding must be half-up or half-even, or blank");
             }
         } else if (PARENT.equals(key)) {
             value = text.isEmpty() ? null : text;
@@ -539,7 +554,22 @@ public final class SettingController {
      * How a claim rounds: half up when the date it rounds by (its own, or for a correction the date
      * of the claim it corrects) is before the policy date, half to even on or after it.
      */
-    static RoundingMode rounding(LocalDate policy, LocalDate roundDate) {
+    /**
+     * How a claim rounds: by the rounding mode in force on the date it rounds by, when one is; else
+     * by that date against the policy date.
+     */
+    static RoundingMode rounding(Dated dated, LocalDate policy, LocalDate roundDate) {
+        String mode = dated.on(ROUNDING, roundDate);
+        if (HALF_UP.equals(mode)) {
+            return RoundingMode.HALF_UP;
+        }
+        if (HALF_EVEN.equals(mode)) {
+            return RoundingMode.HALF_EVEN;
+        }
+        return policyRounding(policy, roundDate);
+    }
+
+    private static RoundingMode policyRounding(LocalDate policy, LocalDate roundDate) {
         return policy != null && roundDate != null && roundDate.isBefore(policy) ? RoundingMode.HALF_UP
                 : RoundingMode.HALF_EVEN;
     }
@@ -621,7 +651,7 @@ public final class SettingController {
                 if (pct.signum() == 0) {
                     continue;
                 }
-                total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate)));
+                total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding(dated, policy, claimDate)));
             }
             return total;
         }

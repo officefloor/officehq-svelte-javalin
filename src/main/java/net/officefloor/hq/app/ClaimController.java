@@ -2015,7 +2015,7 @@ public final class ClaimController {
         BigDecimal rate = chain.on(grade, date);
         return rate == null ? null
                 : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2,
-                        SettingController.rounding(SettingController.policyDate(c, sheet), roundDate));
+                        SettingController.rounding(SettingController.dated(c, sheet), SettingController.policyDate(c, sheet), roundDate));
     }
 
     /**
