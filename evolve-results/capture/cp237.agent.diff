@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index ab4db141..451bf67e 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -112,6 +112,7 @@
+     { action: 'reassign', standing: 'steward' },
+     { action: 'close', standing: 'clerk,steward' },
+     { action: 'reopen', standing: 'steward' },
++    { action: 'today', standing: 'clerk,steward' },
+   ] as const;
+ 
+   /** Whether a typed permission entry is blank or a comma separated list of clerk and steward. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index bfd7dc43..811f3f5b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -115,6 +115,7 @@ public final class SettingsController {
+         m.put("reassign", List.of(STEWARD));
+         m.put("close", List.of(CLERK, STEWARD));
+         m.put("reopen", List.of(STEWARD));
++        m.put("today", List.of(CLERK, STEWARD));
+         return java.util.Collections.unmodifiableMap(m);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index e58f3f74..ccee425e 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -378,6 +378,10 @@ public final class SheetController {
+         LocalDate today = parseDate(body == null ? null : body.today());
+         Database.inTransaction(c -> {
+             ensure(c, id, user);
++            // the permission matrix: which roles may change the sheet's today
++            if (!SettingsController.allowed(c, id, user, "today")) {
++                throw new io.javalin.http.ForbiddenResponse("Your role may not change the sheet's today");
++            }
+             Rollup.Snapshot before = Rollup.snapshot(c, id);
+             LocalDate was = today(c, id);
+             // the day being left: each person's due-total as it stood, before the change takes effect
