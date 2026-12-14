@@ -1,0 +1,226 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index b56cebc9..6d6cbe8d 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -470,7 +470,7 @@
+         err instanceof HttpError && err.status === 403 && action === 'review'
+           ? 'Only a steward may review a claim.'
+           : err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
+-          ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
++          ? 'Only a steward or the person\'s approver may approve or reject a pending claim, and its opener may not approve it.'
+           : err instanceof HttpError && err.status === 400 && action === 'reject'
+           ? 'Give a reason to reject the claim.'
+           : err instanceof HttpError && err.status === 400 && action === 'void'
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ead2172e..b903ef8b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -682,6 +682,29 @@
+     }
+   }
+ 
++  /** The sheet's approvers by person id: the user who may approve or reject the person's pending claims. */
++  let approvers = $state<Record<number, string>>({});
++  let approving = $state<number | null>(null);
++  /** The approver form's user name, per person id. */
++  let approverInputs = $state<Record<number, string>>({});
++
++  /** Set (or, blank, clear) the person's approver. */
++  async function setApprover(person: Person): Promise<void> {
++    if (approving === person.id) return;
++    delete rowErrors[person.id];
++    delete patronErrors[person.id];
++    approving = person.id;
++    try {
++      approvers = await postJson<typeof approvers>(`${base}/${person.id}/approver`, {
++        user: approverInputs[person.id] ?? '',
++      });
++    } catch (e) {
++      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The approver could not be set.';
++    } finally {
++      approving = null;
++    }
++  }
++
+   /** The sheet's flags by person id: a flag is in force while the sheet's today is on or before its until date. */
+   let flags = $state<Record<number, { reason: string; until: string }>>({});
+   let flagging = $state<number | null>(null);
+@@ -1321,6 +1344,10 @@
+     peopleLoaded = false;
+     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
+     const flagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/flags`;
++    const approversUrl = `/api/sheets/${encodeURIComponent(sheet)}/approvers`;
++    getJson<Record<number, string>>(approversUrl).then((loaded) => {
++      if (url === base) approvers = loaded;
++    }).catch(() => (approvers = {}));
+     void session.user;
+     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
+     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
+@@ -1898,6 +1925,12 @@
+             <input data-testid="person-flag-until" placeholder="YYYY-MM-DD" bind:value={flagUntils[person.id]} oninput={() => delete rowErrors[person.id]} />
+           </label>
+           <button type="button" data-testid="person-flag" disabled={flagging === person.id} onclick={() => flagPerson(person)}>Flag</button>
++          <span>Approver <strong data-testid="person-approver">{approvers[person.id] ?? ''}</strong></span>
++          <label>
++            Approver
++            <input data-testid="person-approver-input" bind:value={approverInputs[person.id]} oninput={() => delete rowErrors[person.id]} />
++          </label>
++          <button type="button" data-testid="person-approver-save" disabled={approving === person.id} onclick={() => setApprover(person)}>Set approver</button>
+           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
+           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
+           {#if shows('patrons')}<span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>{/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f4f37b5e..2e5fd02f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -121,6 +121,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
+             config.routes.get("/api/sheets/{id}/flags", PersonFlags::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/flag", PersonFlags::flag);
++            config.routes.get("/api/sheets/{id}/approvers", PersonApprovers::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/approver", PersonApprovers::set);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c49fced1..84ecdf8a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1401,8 +1401,10 @@ public final class ClaimController {
+             if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
+                 throw new ForbiddenResponse("Your role may not " + permission + " a claim");
+             }
+-            // only a steward approves or rejects a pending claim, and its opener may not approve it
+-            if ((action == Action.APPROVE || action == Action.REJECT) && !steward) {
++            // only a steward, or the person's approver, approves or rejects a pending claim, and its
++            // opener may not approve it
++            if ((action == Action.APPROVE || action == Action.REJECT) && !steward
++                    && !PersonApprovers.isApprover(c, sheet, user, current.personId())) {
+                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
+             }
+             // only a steward reviews a claim held for review
+diff --git a/src/main/java/net/officefloor/hq/app/PersonApprovers.java b/src/main/java/net/officefloor/hq/app/PersonApprovers.java
+new file mode 100644
+index 00000000..d7b24e30
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PersonApprovers.java
+@@ -0,0 +1,110 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * A person's approver: a user name who may approve or reject the person's PENDING claims as a
++ * steward may (the four-eyes rules still apply: the opener and the last editor may not approve).
++ */
++public final class PersonApprovers {
++
++    private PersonApprovers() {
++    }
++
++    /** The approver form: the user name (blank: none). */
++    public record ApproverForm(String user) {
++    }
++
++    /** The approvers of the sheet's people, by person id (only those who have one). */
++    public static void list(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.ensure(c, sheet, user);
++            ctx.json(approversOf(c, sheet));
++        }
++    }
++
++    /**
++     * Set the person's approver (blank clears it): refused (404) for a person not on the sheet.
++     * Answers with the sheet's approvers.
++     */
++    public static void set(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        ApproverForm form = ctx.bodyAsClass(ApproverForm.class);
++        String approver = form == null || form.user() == null ? "" : form.user().trim();
++        if (approver.length() > 200) {
++            throw new BadRequestResponse("An approver's name is at most 200 characters");
++        }
++        Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            String name = nameOf(c, sheet, id);
++            if (name == null) {
++                throw new NotFoundResponse("No such person on this sheet");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setString(1, approver.isEmpty() ? null : approver);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++            Audit.change("APPROVER_SET", sheet, user, "name=" + name, "user=" + approver);
++            ctx.json(approversOf(c, sheet));
++        });
++    }
++
++    /** Whether the user is the approver of the person. */
++    static boolean isApprover(Connection c, String sheet, String user, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && user.equals(rs.getString(1));
++            }
++        }
++    }
++
++    private static Map<Long, String> approversOf(Connection c, String sheet) throws SQLException {
++        Map<Long, String> out = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, approver FROM person WHERE sheet_id = ? AND approver IS NOT NULL ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getLong(1), rs.getString(2));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static String nameOf(Connection c, String sheet, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V106__person_approver.sql b/src/main/resources/db/migration/V106__person_approver.sql
+new file mode 100644
+index 00000000..6f4176fd
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__person_approver.sql
+@@ -0,0 +1,3 @@
++-- A person's approver: a user name who may approve or reject the person's PENDING claims as a
++-- steward may (null: none).
++ALTER TABLE person ADD COLUMN approver VARCHAR(200);
