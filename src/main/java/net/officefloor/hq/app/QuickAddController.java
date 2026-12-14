@@ -45,7 +45,6 @@ public final class QuickAddController {
                 new ClaimController.ClaimInput(in.amount(), "", "", null), sheet);
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
-                PeriodController.refuseIfClosed(c, sheet, claim.date());
                 Long personId = personNamed(c, sheet, name);
                 boolean personAdded = personId == null;
                 if (!personAdded) {
@@ -63,9 +62,11 @@ public final class QuickAddController {
                         afterPerson = Rollup.snapshot(c, sheet);
                     }
                     dueBy = SettingController.dueBy(c, sheet, personId, claim.date());
+                    // the claim belongs to the period its due-by falls in (rolled back when closed)
+                    PeriodController.refuseIfClosed(c, sheet, dueBy);
                     claimId = insertClaim(c, sheet, personId, claim, dueBy);
                     ClaimController.log(c, sheet, user, claimId);
-                    late = PeriodController.markLateEntry(c, sheet, claimId, claim.date());
+                    late = PeriodController.markLateEntry(c, sheet, claimId);
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
                     c.rollback();

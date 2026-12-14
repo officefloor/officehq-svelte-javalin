@@ -339,7 +339,7 @@
             <td data-testid="claim-amount">{c.amount}</td>
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
-            <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+            <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
             <td data-testid="claim-due">{dueText(claimDueCents(c, grades))}</td>
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>

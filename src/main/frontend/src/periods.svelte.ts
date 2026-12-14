@@ -1,7 +1,7 @@
 // The active sheet's periods, by from-date. Re-read from the store whenever a sheet is loaded. Each
 // has a name unique on the sheet and a from and to date, inclusive; no two overlap. A claim belongs
-// to the period whose dates contain its date, or to none. A closed period's due-total was fixed when
-// it was closed; no claim dated inside it can be added, edited, opened, settled or voided. A steward
+// to the period whose dates contain its due-by (as fixed at its creation), or to none. A closed
+// period's due-total was fixed when it was closed; no claim due by a date inside it can be added, edited, opened, settled or voided. A steward
 // can reopen a closed period, making its due-total live again. A soft-closed period's figures are
 // fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
 import { getJson, postJson } from './api/http';

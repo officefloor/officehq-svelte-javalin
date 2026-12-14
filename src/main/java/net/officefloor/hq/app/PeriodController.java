@@ -22,9 +22,9 @@ import java.util.Map;
 /**
  * The sheet's periods: each a name (required, stored trimmed, unique on the sheet without regard to
  * case) and a from and to date, inclusive, from on or before to; no two periods of a sheet overlap.
- * Which period a claim belongs to, and each open period's due-total, the screen works out from the
+ * A claim belongs to the period containing its due-by (as fixed at its creation). Which period a claim belongs to, and each open period's due-total, the screen works out from the
  * periods and claims it loads. A period can be closed: closing fixes its due-total at that moment
- * (later rate changes do not alter it), and no claim dated inside a closed period can be added,
+ * (later rate changes do not alter it), and no claim due by a date inside a closed period can be added,
  * edited, opened, settled or voided. A steward can reopen a closed period: its due-total is live
  * again and its claims can be changed again. Closing also fixes each person's due-total for the
  * period (the period's due-total is their sum); a person added later has 0.00 for it. A period can
@@ -447,7 +447,7 @@ public final class PeriodController {
     }
 
     /**
-     * Each person's due-total of the claims dated from..to that count as of the end of to (see
+     * Each person's due-total of the claims due by a date from..to that count as of the end of to (see
      * countsAtEnd), each at its figure as shown now, as the screen works it out:
      * every person on the sheet, by id in the order they were added (0.00 with none).
      */
@@ -466,7 +466,7 @@ public final class PeriodController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
                         + ", due_by, stated, stated_na, " + AT_END + " FROM claim "
-                        + "WHERE sheet_id = ? AND claim_date BETWEEN ? AND ?")) {
+                        + "WHERE sheet_id = ? AND due_by BETWEEN ? AND ?")) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
             ps.setDate(3, Date.valueOf(from));
@@ -496,23 +496,21 @@ public final class PeriodController {
     }
 
     /**
-     * After a claim has been added: when its date falls inside a soft-closed period of the sheet,
-     * marks it a late entry and answers true.
+     * After a claim has been added: when its due-by (as fixed at its creation) falls inside a
+     * soft-closed period of the sheet, marks it a late entry and answers true.
      */
-    static boolean markLateEntry(Connection c, String sheet, long claimId, LocalDate date) throws SQLException {
+    static boolean markLateEntry(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET late_entry = TRUE WHERE id = ? AND sheet_id = ? AND EXISTS (SELECT 1 FROM period p"
-                        + " WHERE p.sheet_id = ? AND p.soft_closed AND p.from_date <= ? AND p.to_date >= ?)")) {
+                        + " WHERE p.sheet_id = ? AND p.soft_closed AND p.from_date <= claim.due_by AND p.to_date >= claim.due_by)")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             ps.setString(3, sheet);
-            ps.setDate(4, Date.valueOf(date));
-            ps.setDate(5, Date.valueOf(date));
             return ps.executeUpdate() > 0;
         }
     }
 
-    /** Refused (409) when the date falls inside a closed period of the sheet. */
+    /** Refused (409) when the date (a claim's due-by) falls inside a closed period of the sheet. */
     static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {

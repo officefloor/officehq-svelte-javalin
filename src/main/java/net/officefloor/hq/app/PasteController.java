@@ -69,7 +69,8 @@ public final class PasteController {
                     if (personId == null) {
                         throw new BadRequestResponse("no person named " + name + " on the sheet");
                     }
-                    PeriodController.refuseIfClosed(c, sheet, claim.date());
+                    PeriodController.refuseIfClosed(c, sheet,
+                            SettingController.dueBy(c, sheet, personId, claim.date()));
                     PersonController.refuseIfRetired(c, sheet, personId, claim.date());
                     lines.add(new Line(personId, PersonController.find(c, sheet, personId).name(), claim));
                 }
@@ -83,7 +84,7 @@ public final class PasteController {
                         LocalDate dueBy = SettingController.dueBy(c, sheet, l.personId(), l.claim().date());
                         long id = insertClaim(c, sheet, l.personId(), l.claim(), dueBy);
                         ClaimController.log(c, sheet, user, id);
-                        late.add(PeriodController.markLateEntry(c, sheet, id, l.claim().date()));
+                        late.add(PeriodController.markLateEntry(c, sheet, id));
                         ids.add(id);
                     }
                     snapshots.add(Rollup.snapshot(c, sheet));
