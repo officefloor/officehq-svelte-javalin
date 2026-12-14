@@ -1,0 +1,155 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 6dbc1588..467ab782 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -3,7 +3,7 @@
+   import { HttpError } from '../api/http';
+   import { money } from '../claims.svelte';
+   import { people } from '../people.svelte';
+-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
++  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
+   import { periodDueCents } from '../figures.svelte';
+   import { fiscalYearOf } from '../settings.svelte';
+ 
+@@ -140,6 +140,28 @@
+     }
+   }
+ 
++  let quarterYear = $state('');
++
++  async function generateQuarterly(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (generating) return;
++    genError = '';
++    generated = null;
++    const y = quarterYear.trim();
++    if (!/^\d{4}$/.test(y)) {
++      genError = 'Generating quarters needs a year, yyyy.';
++      return;
++    }
++    generating = true;
++    try {
++      generated = await generateQuarters(sheet, y);
++    } catch {
++      genError = 'Could not generate those quarters.';
++    } finally {
++      generating = false;
++    }
++  }
++
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+   const dueTotal = (p: Period): number => periodDueCents(p, people.list);
+@@ -271,4 +293,13 @@
+     </label>
+     <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
+   </form>
++
++  <form data-testid="period-generate-quarters-form" onsubmit={generateQuarterly}>
++    <label>
++      Quarters of year
++      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="yyyy" bind:value={quarterYear}
++        oninput={() => (genError = '')} />
++    </label>
++    <button type="submit" data-testid="period-generate-quarters" disabled={generating}>Generate quarters</button>
++  </form>
+ </section>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index e855ce93..0486ea67 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -61,6 +61,17 @@ export async function generateFiscalYear(sheet: string, year: string): Promise<n
+   return r.made;
+ }
+ 
++/** Generates the four calendar quarters of `year`, named <yyyy>-Q1 to <yyyy>-Q4, as the period form
++ *  adds them (one whose name is taken or whose days overlap a period is left out); resolves to how many were made. */
++export async function generateQuarters(sheet: string, year: string): Promise<number> {
++  const r = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-quarters`, { year });
++  if (periods.sheet === sheet) {
++    const fresh = r.periods.filter((p) => !periods.list.some((x) => x.id === p.id));
++    periods.list = [...periods.list, ...fresh].sort((a, b) => a.from.localeCompare(b.from));
++  }
++  return r.made;
++}
++
+ /** Closes a period, fixing its due-total as it stands now. */
+ export async function closePeriod(sheet: string, id: number): Promise<void> {
+   const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {});
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 61477cf8..0b0c3d27 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -135,6 +135,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
++            config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index f9ce48da..68bea83a 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -223,16 +223,56 @@ public final class PeriodController {
+         ctx.json(generateMonths(sheet, user, first, first.plusMonths(11)));
+     }
+ 
++    record GenerateQuartersInput(String year) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/generate-quarters {year} -> {made, periods}. Makes the four
++     * calendar quarters of the year, named yyyy-Q1 to yyyy-Q4 (Q1 January to March, and so on), each
++     * as the period form adds it and written as PERIOD_ADDED; a quarter whose name is taken or whose
++     * days overlap a period is left out. Refused (400) unless the year is four digits.
++     */
++    public static void generateQuarters(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        GenerateQuartersInput in = ctx.bodyAsClass(GenerateQuartersInput.class);
++        String text = in == null || in.year() == null ? "" : in.year().trim();
++        if (!YEAR.matcher(text).matches()) {
++            throw new BadRequestResponse("a year is yyyy");
++        }
++        SheetController.today(sheet); // refuses an unknown sheet
++        int year = Integer.parseInt(text);
++        List<Range> quarters = new ArrayList<>();
++        for (int q = 1; q <= 4; q++) {
++            YearMonth start = YearMonth.of(year, q * 3 - 2);
++            quarters.add(new Range(year + "-Q" + q, start.atDay(1), start.plusMonths(2).atEndOfMonth()));
++        }
++        ctx.json(generateRanges(sheet, user, quarters));
++    }
++
++    /** A period to generate: its name and its first and last days. */
++    private record Range(String name, LocalDate first, LocalDate last) {
++    }
++
+     /** Makes one period per month from first to last (see generate). */
+     private static Generated generateMonths(String sheet, String user, YearMonth firstMonth, YearMonth lastMonth)
+             throws SQLException {
++        List<Range> months = new ArrayList<>();
++        for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
++            months.add(new Range(m.toString(), m.atDay(1), m.atEndOfMonth()));
++        }
++        return generateRanges(sheet, user, months);
++    }
++
++    /** Makes a period for each range in order, leaving out one whose name is taken or whose days overlap a period. */
++    private static Generated generateRanges(String sheet, String user, List<Range> ranges) throws SQLException {
+         List<Period> made = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+             synchronized (Audit.class) {
+-                for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
+-                    String name = m.toString();
+-                    LocalDate first = m.atDay(1);
+-                    LocalDate last = m.atEndOfMonth();
++                for (Range r : ranges) {
++                    String name = r.name();
++                    LocalDate first = r.first();
++                    LocalDate last = r.last();
+                     try (PreparedStatement ps = c.prepareStatement(
+                             "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND (name_key = LOWER(?)"
+                                     + " OR (from_date <= ? AND to_date >= ?))")) {
