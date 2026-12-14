@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -35,8 +36,9 @@
       if (editingId === null) await addPerson(sheet, name, grade);
       else await updatePerson(sheet, editingId, name, grade);
       reset();
-    } catch {
-      error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
+      else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
     } finally {
       saving = false;
     }
