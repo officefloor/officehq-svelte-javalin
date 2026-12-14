@@ -1,0 +1,324 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 647ba1e7..f15942ee 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -107,12 +107,14 @@ public final class ClaimController {
+                 long id;
+                 synchronized (Audit.class) {
+                     String person = personName(c, sheet, personId);
++                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                     ps.executeUpdate();
+                     try (ResultSet keys = ps.getGeneratedKeys()) {
+                         keys.next();
+                         id = keys.getLong(1);
+                     }
+                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
++                    Rollup.record(c, sheet, user, before);
+                 }
+                 ctx.status(201).json(new Claim(id, personId, money(in.amount()),
+                         in.date().toString(), in.note(), "DRAFT", null, null, null, false, null));
+@@ -161,10 +163,12 @@ public final class ClaimController {
+                 ps.setString(5, sheet);
+                 synchronized (Audit.class) {
+                     String person = personName(c, sheet, personId);
++                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                     if (ps.executeUpdate() == 0) {
+                         throw new NotFoundResponse("no such claim");
+                     }
+                     Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in, number));
++                    Rollup.record(c, sheet, user, before);
+                 }
+             }
+             ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status, number,
+@@ -230,6 +234,7 @@ public final class ClaimController {
+                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
+                         : statedDue != null ? statedDue
+                         : currentDue(c, sheet, personId, claim.amount(), claim.date());
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 c.setAutoCommit(false);
+                 try {
+                     if ("OPEN".equals(t.to())) {
+@@ -262,6 +267,7 @@ public final class ClaimController {
+                     line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
+                 }
+                 Audit.record(line);
++                Rollup.record(c, sheet, user, before);
+                 ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
+                         claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
+                         moneyOrNull(statedDue)));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index fc68ba23..048ec641 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -84,6 +84,7 @@ public final class PersonController {
+             ps.setString(3, in.grade());
+             long id;
+             synchronized (Audit.class) {
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 executeUnique(ps);
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+@@ -91,6 +92,7 @@ public final class PersonController {
+                 }
+                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
+                         + " name=" + in.name() + " grade=" + in.grade());
++                Rollup.record(c, sheet, user, before);
+             }
+             ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null));
+         }
+@@ -120,6 +122,7 @@ public final class PersonController {
+             ps.setString(4, sheet);
+             ps.setInt(5, version);
+             synchronized (Audit.class) {
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 if (executeUnique(ps) == 0) {
+                     Person current = find(c, sheet, personId);
+                     if (current == null) {
+@@ -130,6 +133,7 @@ public final class PersonController {
+                 }
+                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
+                         + " name=" + in.name() + " grade=" + in.grade());
++                Rollup.record(c, sheet, user, before);
+             }
+             ctx.json(find(c, sheet, personId));
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index d7b1d5e3..8ad76c9a 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -88,6 +88,7 @@ public final class RateController {
+         SheetController.today(sheet); // refuses an unknown sheet
+         try (Connection c = Database.dataSource().getConnection()) {
+             synchronized (Audit.class) {
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 c.setAutoCommit(false);
+                 try {
+                     try (PreparedStatement ps = c.prepareStatement(
+@@ -114,6 +115,7 @@ public final class RateController {
+                 }
+                 Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(rate)
+                         + (from == null ? "" : " from=" + from));
++                Rollup.record(c, sheet, user, before);
+             }
+         }
+         ctx.json(new Rate(grade, pct(rate), from == null ? null : from.toString()));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+new file mode 100644
+index 00000000..19263076
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -0,0 +1,165 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++
++/**
++ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
++ * claimed-total and due-total. A change takes a {@link #snapshot} before it writes and hands it to
++ * {@link #record} after its own audit lines, which appends a ROLLUP line per person whose figures
++ * moved (people in the order they were added; a new person counts as moved) and, when the sheet's
++ * totals moved, a TOTALS line. Call both inside {@code synchronized (Audit.class)}.
++ */
++public final class Rollup {
++
++    private Rollup() {
++    }
++
++    /** A person's figures: claimed with two decimals, due-total with two decimals or n/a. */
++    record Figures(String name, String claimed, String dueTotal) {
++    }
++
++    /** The sheet's figures: each person's by id in the order they were added, and the totals. */
++    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
++    }
++
++    private record RateRow(String grade, BigDecimal rate, LocalDate from) {
++    }
++
++    private record PersonRow(long id, String name, String grade) {
++    }
++
++    /** The sheet's figures as they stand in the store now. */
++    static Snapshot snapshot(Connection c, String sheet) throws SQLException {
++        LocalDate today = null;
++        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next() && rs.getDate(1) != null) {
++                    today = rs.getDate(1).toLocalDate();
++                }
++            }
++        }
++        List<RateRow> rates = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date from = rs.getDate(3);
++                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
++                            from == null ? null : from.toLocalDate()));
++                }
++            }
++        }
++        List<PersonRow> people = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    people.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getString(3)));
++                }
++            }
++        }
++        Map<Long, BigDecimal> claimed = new HashMap<>();
++        Map<Long, BigDecimal> due = new HashMap<>();
++        Map<Long, Boolean> fixed = new HashMap<>();
++        Map<Long, String> gradeOf = new HashMap<>();
++        for (PersonRow p : people) {
++            gradeOf.put(p.id(), p.grade());
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
++                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long personId = rs.getLong(1);
++                    BigDecimal amount = rs.getBigDecimal(2);
++                    BigDecimal settled = rs.getBigDecimal(4);
++                    BigDecimal stated = rs.getBigDecimal(5);
++                    claimed.merge(personId, amount, BigDecimal::add);
++                    BigDecimal figure = settled != null ? settled
++                            : stated != null ? stated
++                            : due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate());
++                    if (figure != null) {
++                        due.merge(personId, figure, BigDecimal::add);
++                    }
++                    if (settled != null || stated != null) {
++                        fixed.put(personId, true);
++                    }
++                }
++            }
++        }
++        Map<Long, Figures> figures = new LinkedHashMap<>();
++        BigDecimal claimedTotal = BigDecimal.ZERO;
++        BigDecimal dueTotal = BigDecimal.ZERO;
++        for (PersonRow p : people) {
++            BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
++            boolean rateToday = today != null && rateOn(rates, p.grade(), today) != null;
++            BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
++                    : due.getOrDefault(p.id(), BigDecimal.ZERO);
++            claimedTotal = claimedTotal.add(personClaimed);
++            if (personDue != null) {
++                dueTotal = dueTotal.add(personDue);
++            }
++            figures.put(p.id(), new Figures(p.name(), money(personClaimed),
++                    personDue == null ? "n/a" : money(personDue)));
++        }
++        return new Snapshot(figures, money(claimedTotal), money(dueTotal));
++    }
++
++    /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
++    static void record(Connection c, String sheet, String user, Snapshot before) throws SQLException {
++        Snapshot after = snapshot(c, sheet);
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before.people().get(e.getKey());
++            if (was == null || !Objects.equals(was.claimed(), now.claimed())
++                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
++                Audit.record("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
++                        + " claimed=" + now.claimed() + " due-total=" + now.dueTotal());
++            }
++        }
++        if (!before.claimedTotal().equals(after.claimedTotal()) || !before.dueTotal().equals(after.dueTotal())) {
++            Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
++                    + " due-total=" + after.dueTotal());
++        }
++    }
++
++    private static BigDecimal rateOn(List<RateRow> rates, String grade, LocalDate date) {
++        RateRow found = null;
++        for (RateRow r : rates) {
++            if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
++                continue;
++            }
++            if (found == null || (r.from() != null && (found.from() == null || r.from().isAfter(found.from())))) {
++                found = r;
++            }
++        }
++        return found == null ? null : found.rate();
++    }
++
++    private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date) {
++        BigDecimal rate = grade == null ? null : rateOn(rates, grade, date);
++        return rate == null ? null
++                : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
++    }
++
++    private static String money(BigDecimal amount) {
++        return amount.setScale(2).toPlainString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 2f6c2172..aa78253c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -48,7 +48,7 @@ public final class SheetController {
+ 
+     /** POST /api/sheets/{id}/today {today: yyyy-mm-dd} -> {id, today}. */
+     public static void setToday(Context ctx) throws SQLException {
+-        SessionController.user(ctx);
++        String user = SessionController.user(ctx);
+         String id = sheetId(ctx);
+         TodayChange body = ctx.bodyAsClass(TodayChange.class);
+         LocalDate date = parseDate(body == null ? null : body.today());
+@@ -59,8 +59,13 @@ public final class SheetController {
+                 PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+             ps.setDate(1, Date.valueOf(date));
+             ps.setString(2, id);
+-            if (ps.executeUpdate() == 0) {
+-                throw new BadRequestResponse("no such sheet");
++            synchronized (Audit.class) {
++                Rollup.Snapshot before = Rollup.snapshot(c, id);
++                if (ps.executeUpdate() == 0) {
++                    throw new BadRequestResponse("no such sheet");
++                }
++                // Changing today has no audit line of its own; only the figures it moves.
++                Rollup.record(c, id, user, before);
+             }
+         }
+         ctx.json(Map.of("id", id, "today", date.toString()));
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 5d8dc95b..a5a880fe 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -40,6 +40,7 @@ public final class StatementController {
+                 if (person == null) {
+                     throw new NotFoundResponse("no such person");
+                 }
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 c.setAutoCommit(false);
+                 String dueTotal;
+                 int counted = 0;
+@@ -100,6 +101,7 @@ public final class StatementController {
+                 }
+                 Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + person.name()
+                         + " due-total=" + dueTotal + " claims=" + counted);
++                Rollup.record(c, sheet, user, before);
+                 ctx.json(new Result(PersonController.find(c, sheet, personId),
+                         ClaimController.claimsOf(c, sheet, personId)));
+             }
