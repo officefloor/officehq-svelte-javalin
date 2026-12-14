@@ -1,0 +1,64 @@
+{
+  "checkpoint": 135,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp135_export-pools",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the pools as a CSV file: a header line pool,member,share,cut then one line per\nmember, pools in the order added and members in the order added, a pool member as pool:<name>, the\ncut as shown (empty when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the pools as a CSV file: a header line pool,member,share,cut then one line per\nmember, pools in the order added and members in the order added, a pool member as pool:<name>, the\ncut as shown (empty when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5cc2d34cea8c512a2956c8aa8552e384283bdde3",
+  "reset_sha": "",
+  "preagent_sha": "8092fefb39d2f580397b678e7ed7a5cf6e3cb196",
+  "prev_sha": "8092fefb39d2f580397b678e7ed7a5cf6e3cb196",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.292638,
+    "input_tokens": 20,
+    "output_tokens": 2903,
+    "cache_read_tokens": 247290,
+    "cache_creation_tokens": 23130,
+    "num_turns": 10,
+    "duration_ms": 133567,
+    "duration_api_ms": 38978,
+    "model": "claude-opus-5-5",
+    "session_id": "ad0f45f9-6a20-4e64-8b9c-1902517524bc",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export pools CSV\" button (`data-testid=\"export-pools\"`) to the Pools section, and all 4 tests in `bin/e2e` now pass.\n\nThe file starts with the header `pool,member,share,cut`, then has one line per member. Pools and members are both in the order they were added, and a pool that is a member of another pool is written as `pool:<name>`. A field that contains a comma or a quote is wrapped in quotes, so \"Lee, Jo\" comes out as `\"Lee, Jo\"`.\n\nThe cut column uses the same calculation the screen uses to show cuts, so the file always matches what's on screen. It is empty when the screen shows no cut, for example when the pool doesn't add up to 100%, there's no pot set, or the member's dates don't include today.\n\nThe file is built in the browser from what's already loaded, so nothing changed on the server, in the stored data, or in the audit file. It downloads as `pools-<sheet>.csv`.\n\nPeople and claims already had their own CSV export code inside `People.svelte`. I moved that code into a shared `src/main/frontend/src/csv.ts` so all three exports use it. The people and claims exports behave exactly as before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.292638,
+        "num_turns": 10,
+        "duration_ms": 133567,
+        "duration_api_ms": 38978,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp135.agent.jsonl",
+  "agent_diff_file": "cp135.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
