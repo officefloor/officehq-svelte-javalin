@@ -1,0 +1,64 @@
+{
+  "checkpoint": 187,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp187_cut-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "For every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nFor every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "93f9daa3c3256809106d0ac5ea5e1be017b79162",
+  "reset_sha": "",
+  "preagent_sha": "c64636d7bdd410fa1e6f769b0df9b5c704376ae0",
+  "prev_sha": "c64636d7bdd410fa1e6f769b0df9b5c704376ae0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3239768,
+    "input_tokens": 46,
+    "output_tokens": 17058,
+    "cache_read_tokens": 1406004,
+    "cache_creation_tokens": 87679,
+    "num_turns": 27,
+    "duration_ms": 293431,
+    "duration_api_ms": 188506,
+    "model": "claude-opus-5-5",
+    "session_id": "96669730-8010-4c9e-9408-878b2b990ac1",
+    "stop_reason": "success",
+    "result_text": "Each pool member's line now shows a cut for every period whose to-date is on or before the sheet's today, as `pool-cut-<period name>`. It's worked out from the pool, its members, the pot and the holds as they stood at the end of that period, and it's empty when there was no cut then. `bin/e2e` passes all 4 tests (3 of them failed before the change), and `svelte-check` reports 0 errors.\n\n**How it works:** I reused the copies the app already keeps of each sheet's past state (`SheetHistory`) rather than adding new stored data, so there is no migration.\n\n- **Server** (`PoolController.java`, route added in `Application.java`): a new read endpoint, `GET /api/sheets/{id}/pool-history?on=<date>&on=\u2026`. For each date it builds the sheet as it stood at the end of that day, with that day as its today. It returns the pools and members, the pot, and the people held on that date. Changes nothing and writes no audit lines.\n  - One fix was needed to make this work: `PoolController.pools` used to look up the sheet's today through a separate connection, which would have read the live sheet. It now reads it on the connection it is given, so inside a past view it sees that day. This gives the same result for live requests.\n- **Front end** (`pools.svelte.ts`, `components/Pools.svelte`):\n  - `poolCuts` now takes the state it works from as an optional argument and defaults to the live sheet, so existing callers are unchanged. The same rounding and hold/retirement rules apply to past periods.\n  - A period ending exactly on today is worked out from the live state; earlier ones come from the new endpoint.\n  - The history is re-fetched when the sheet, its today or the list of ended periods changes.\n\n**Things to know:**\n- The past figures come from those stored copies, which are taken when the sheet's today moves off a date. Any change made while today was on or before a period's to-date counts towards that period.\n- Each past period's figure means building one temporary copy of the sheet on the server per request. That is quick for sheets of the size the tests use, but grows with the number of ended periods and the amount of data. A request may ask for at most 400 dates.\n- I left the pools CSV export as it was; it does not include the per-period cuts.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3239768,
+        "num_turns": 27,
+        "duration_ms": 293431,
+        "duration_api_ms": 188506,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp187.agent.jsonl",
+  "agent_diff_file": "cp187.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
