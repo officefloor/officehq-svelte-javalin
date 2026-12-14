@@ -57,9 +57,15 @@ public final class ClaimController {
      * figure it had at its person's last statement, statedDue that figure (null when it had none).
      * corrects is the number of the settled claim a correction corrects (null for an ordinary claim).
      * dueBy is the date it is due by, fixed when the claim was created (see SettingController.dueBy).
+     * log is its status log, oldest first.
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
-            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy) {
+            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+            List<LogLine> log) {
+    }
+
+    /** A line of a claim's status log: the status, who made it, the sheet's today then, the due then (null: n/a). */
+    record LogLine(String status, String by, String on, String due) {
     }
 
     /** A status change: the action, the statuses it may start from, the status it ends in, its audit event. */
@@ -98,21 +104,52 @@ public final class ClaimController {
 
     /** The sheet's claims newest first: all of them, or a person's only when personId is given. */
     static List<Claim> claimsOf(Connection c, String sheet, Long personId) throws SQLException {
+        return claimsOf(c, sheet, personId, null);
+    }
+
+    /** A claim of the sheet as it is now; refused (404) when there is no such claim. */
+    static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+        List<Claim> found = claimsOf(c, sheet, null, claimId);
+        if (found.isEmpty()) {
+            throw new NotFoundResponse("no such claim");
+        }
+        return found.get(0);
+    }
+
+    private static List<Claim> claimsOf(Connection c, String sheet, Long personId, Long claimId) throws SQLException {
         List<Claim> claims = new ArrayList<>();
+        Map<Long, List<LogLine>> logs = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? "
+                        + "AND (? IS NULL OR claim_id = ?) ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, claimId);
+            ps.setObject(3, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new LogLine(rs.getString(2),
+                            rs.getString(3), rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString(),
+                            moneyOrNull(rs.getBigDecimal(5))));
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
                         + "stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
-                        + "ORDER BY list_order DESC")) {
+                        + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
             ps.setObject(3, personId);
+            ps.setObject(4, claimId);
+            ps.setObject(5, claimId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                             rs.getString(7), moneyOrNull(rs.getBigDecimal(8)),
                             rs.getString(9), rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)),
-                            rs.getString(12), rs.getDate(13).toLocalDate().toString()));
+                            rs.getString(12), rs.getDate(13).toLocalDate().toString(),
+                            logs.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -150,12 +187,11 @@ public final class ClaimController {
                         keys.next();
                         id = keys.getLong(1);
                     }
+                    log(c, sheet, user, id);
                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
                     Rollup.record(c, sheet, user, before);
                 }
-                ctx.status(201).json(new Claim(id, personId, money(in.amount()),
-                        in.date().toString(), in.note(), "DRAFT", null, null, null, false, null, in.corrects(),
-                        dueBy.toString()));
+                ctx.status(201).json(find(c, sheet, id));
             }
         }
     }
@@ -223,9 +259,7 @@ public final class ClaimController {
                     Rollup.record(c, sheet, user, before);
                 }
             }
-            ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status, number,
-                    moneyOrNull(settledDue), openedBy, stated, moneyOrNull(statedDue), in.corrects(),
-                    dueBy.toString()));
+            ctx.json(find(c, sheet, claimId));
         }
     }
 
@@ -396,6 +430,7 @@ public final class ClaimController {
                         throw new ConflictResponse("the claim's status has changed");
                     }
                 }
+                log(c, sheet, user, claimId);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -412,9 +447,7 @@ public final class ClaimController {
             }
             Audit.record(line);
             Rollup.record(c, sheet, user, before);
-            return new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
-                    claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
-                    moneyOrNull(statedDue), claim.corrects(), dueBy.toString());
+            return find(c, sheet, claimId);
         }
     }
 
@@ -494,13 +527,7 @@ public final class ClaimController {
                 Audit.record(claimLine("CLAIM_REASSIGNED", sheet, user, to, claim, number)
                         + " from=" + from + " to=" + to);
                 Rollup.record(c, sheet, user, before);
-                for (Claim moved : claimsOf(c, sheet, toId)) {
-                    if (moved.id() == claimId) {
-                        ctx.json(moved);
-                        return;
-                    }
-                }
-                throw new NotFoundResponse("no such claim");
+                ctx.json(find(c, sheet, claimId));
             }
         }
     }
@@ -609,6 +636,56 @@ public final class ClaimController {
                                 SettingController.rounding(SettingController.policyDate(c, sheet), roundDate)),
                         SettingController.floor(c, sheet));
             }
+        }
+    }
+
+    /**
+     * Writes a line of a claim's status log for the status it has now (in the caller's transaction,
+     * if any): the user, the sheet's today, and the claim's due as computed now — the figure fixed
+     * when settled, otherwise its statement's bound figure (not while PENDING) or its live figure,
+     * with any late charge on top; null (n/a) with no figure.
+     */
+    static void log(Connection c, String sheet, String user, long claimId) throws SQLException {
+        long personId;
+        BigDecimal amount;
+        LocalDate date;
+        String status;
+        BigDecimal settledDue;
+        BigDecimal statedDue;
+        LocalDate roundDate;
+        LocalDate dueBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, amount, claim_date, status, settled_due, stated_due, "
+                        + SettingController.ROUND_DATE + ", due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim");
+                }
+                personId = rs.getLong(1);
+                amount = rs.getBigDecimal(2);
+                date = rs.getDate(3).toLocalDate();
+                status = rs.getString(4);
+                settledDue = rs.getBigDecimal(5);
+                statedDue = rs.getBigDecimal(6);
+                roundDate = rs.getDate(7).toLocalDate();
+                dueBy = rs.getDate(8).toLocalDate();
+            }
+        }
+        SettingController.Late late = SettingController.late(c, sheet);
+        BigDecimal due = settledDue != null ? settledDue
+                : late.withCharge(status, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
+                        : currentDue(c, sheet, personId, amount, date, roundDate));
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, status);
+            ps.setString(4, user);
+            ps.setDate(5, late.today() == null ? null : Date.valueOf(late.today()));
+            ps.setBigDecimal(6, due);
+            ps.executeUpdate();
         }
     }
 

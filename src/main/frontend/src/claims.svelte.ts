@@ -21,7 +21,16 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   corrects: string | null;
   /** The date it is due by (yyyy-mm-dd): fixed when the claim was created, from its date and the terms
    *  of its person's grade in force on that date; later changes to the terms or its date leave it. */
-  dueBy: string };
+  dueBy: string;
+  /** Its status log, oldest first: one line per status it has had, with who made the change, the
+   *  sheet's today then and its due as computed then (null: n/a). */
+  log: ClaimLogLine[] };
+export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
+
+/** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
+export function logText(l: ClaimLogLine): string {
+  return `${l.status} by ${l.by} on ${l.on ?? ''} due=${l.due ?? 'n/a'}`;
+}
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED (a clerk's settle above the

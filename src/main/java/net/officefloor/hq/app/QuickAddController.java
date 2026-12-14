@@ -63,6 +63,7 @@ public final class QuickAddController {
                     }
                     dueBy = SettingController.dueBy(c, sheet, personId, claim.date());
                     claimId = insertClaim(c, sheet, personId, claim, dueBy);
+                    ClaimController.log(c, sheet, user, claimId);
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
                     c.rollback();
@@ -79,9 +80,7 @@ public final class QuickAddController {
                 Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, person.name(), claim, null));
                 Rollup.record(c, sheet, user, afterPerson);
                 ctx.status(201).json(new QuickAdded(person,
-                        new ClaimController.Claim(claimId, personId, ClaimController.money(claim.amount()),
-                                claim.date().toString(), claim.note(), "DRAFT", null, null, null, false, null, null,
-                                dueBy.toString()),
+                        ClaimController.find(c, sheet, claimId),
                         personAdded));
             }
         }
