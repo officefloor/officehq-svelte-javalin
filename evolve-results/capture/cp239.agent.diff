@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 42a70d09..93015570 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -524,6 +524,18 @@
+     return sum;
+   }
+ 
++  /** How many claims belong to a period (due by a day in it), VOID and DELETED claims left out. */
++  function periodClaimsCount(period: Period): number {
++    let count = 0;
++    for (const p of people) {
++      for (const c of p.claims) {
++        if (c.status === 'VOID' || c.status === 'DELETED') continue;
++        if (c.dueBy >= period.from && c.dueBy <= period.to) count++;
++      }
++    }
++    return count;
++  }
++
+   /** A period's due-total in cents: the sum of everyone's figures for it. */
+   function periodDueTotal(period: Period): number {
+     return people.reduce((sum, p) => sum + personPeriodDue(p, period), 0);
+@@ -1980,7 +1992,7 @@
+   <Rates {sheet} grades={gradeCodes} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+   <Grades {sheet} bind:grades={gradeRows} onmerged={async () => { people = await getJson<Person[]>(base); }} />
+   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
+-  <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
++  <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} claimsCount={periodClaimsCount} onsaved={(saved) => (periods = saved)} />
+ 
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{figure(formatCents(claimedTotal))}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{figure(formatCents(dueTotalAll))}</strong></p>
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index a7bad0ad..c244470d 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -71,6 +71,7 @@
+     periods,
+     fiscalStartMonth,
+     dueTotal,
++    claimsCount,
+     onsaved,
+   }: {
+     sheet: string;
+@@ -79,6 +80,8 @@
+     fiscalStartMonth: number;
+     /** A period's due-total as shown, in cents: the sum of the people's figures for it. */
+     dueTotal: (period: Period) => number;
++    /** How many claims belong to a period, VOID and DELETED claims left out. */
++    claimsCount: (period: Period) => number;
+     onsaved: (periods: Period[]) => void;
+   } = $props();
+ 
+@@ -424,6 +427,7 @@
+         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+         <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
+         Due <strong data-testid="period-due-total">{figure(formatCents(dueTotal(p)))}</strong>
++        Claims <span data-testid="period-claims-count">{claimsCount(p)}</span>
+         Cap <span data-testid="period-cap">{figure(p.cap ?? '')}</span>
+         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
+         {#if !p.closed || p.soft}
