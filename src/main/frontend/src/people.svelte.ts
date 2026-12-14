@@ -29,7 +29,11 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** The person's contact, trimmed and lower-cased (null for none); unique on the sheet. */
   contact: string | null;
   /** The person's aliases, sorted as names are compared (without regard to case). */
-  aliases: string[] };
+  aliases: string[];
+  /** Whether the name or an alias is already used on another sheet of the sheet's tree (its
+   *  ancestors and descendants): every save of them through the person form is then refused until
+   *  it renames them to a name that does not clash. */
+  clashing: boolean };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */

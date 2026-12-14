@@ -49,6 +49,8 @@ public final class QuickAddController {
                 boolean personAdded = personId == null;
                 if (!personAdded) {
                     PersonController.refuseIfRetired(c, sheet, personId, claim.date());
+                } else {
+                    PersonController.refuseIfUsedInTree(sheet, name);
                 }
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 Rollup.Snapshot afterPerson = before;

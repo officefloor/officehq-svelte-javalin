@@ -40,7 +40,9 @@ public final class TransferController {
     /**
      * POST /api/sheets/{id}/people/{personId}/transfer {to} -> {}. Refused (409, writing nothing) for
      * anyone but a steward, a retired person, this sheet's own id, an archived sheet, or a name, alias
-     * or contact already on the other sheet; (400) for a blank or unknown sheet id; (404) for a person
+     * or contact already on the other sheet (or a name or alias its tree uses, see
+     * PersonController.tree); (400) for a blank sheet id; a sheet id never loaded starts that sheet
+     * (as loading it would) when the transfer goes through; (404) for a person
      * not on the sheet. Writes PERSON_TRANSFERRED name=<name> to=<sheet> and this sheet's rollup lines,
      * then on the other sheet PERSON_TRANSFERRED name=<name> from=<sheet> and its rollup lines.
      */
@@ -69,10 +71,9 @@ public final class TransferController {
                 if (to.equals(sheet)) {
                     throw new ConflictResponse("the person is already on this sheet");
                 }
-                if (!sheetExists(c, to)) {
-                    throw new BadRequestResponse("no such sheet: " + to);
-                }
-                if (SheetController.isArchived(to)) {
+                // a sheet never loaded is started, as loading it would, when the transfer goes through
+                boolean newSheet = !sheetExists(c, to);
+                if (!newSheet && SheetController.isArchived(to)) {
                     throw new ConflictResponse("the other sheet is archived");
                 }
                 if (PersonController.namedOrAliased(c, to, p.name()) != null) {
@@ -83,6 +84,14 @@ public final class TransferController {
                         throw new ConflictResponse("the alias " + alias + " is already in use on the other sheet");
                     }
                 }
+                // nor a name or alias the other sheet's tree uses (this sheet aside: the person leaves it)
+                java.util.Set<String> treeKeys = PersonController.treeKeys(to, sheet);
+                for (String n : java.util.stream.Stream.concat(java.util.stream.Stream.of(p.name()),
+                        p.aliases().stream()).toList()) {
+                    if (treeKeys.contains(PersonController.key(n))) {
+                        throw new ConflictResponse("the name " + n + " is already in use on the other sheet's tree");
+                    }
+                }
                 if (p.contact() != null && contactUsed(c, to, p.contact())) {
                     throw new ConflictResponse("the contact " + p.contact() + " is already in use on the other sheet");
                 }
@@ -91,6 +100,15 @@ public final class TransferController {
                 Rollup.Snapshot beforeThere = Rollup.snapshot(c, to);
                 c.setAutoCommit(false);
                 try {
+                    if (newSheet) {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO sheet (id, created_by, today) VALUES (?, ?, ?)")) {
+                            ps.setString(1, to);
+                            ps.setString(2, user);
+                            ps.setDate(3, java.sql.Date.valueOf(java.time.LocalDate.now()));
+                            ps.executeUpdate();
+                        }
+                    }
                     move(c, sheet, to, personId);
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
