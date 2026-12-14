@@ -71,6 +71,7 @@
     periods,
     fiscalStartMonth,
     dueTotal,
+    claimsCount,
     onsaved,
   }: {
     sheet: string;
@@ -79,6 +80,8 @@
     fiscalStartMonth: number;
     /** A period's due-total as shown, in cents: the sum of the people's figures for it. */
     dueTotal: (period: Period) => number;
+    /** How many claims belong to a period, VOID and DELETED claims left out. */
+    claimsCount: (period: Period) => number;
     onsaved: (periods: Period[]) => void;
   } = $props();
 
@@ -424,6 +427,7 @@
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
         Due <strong data-testid="period-due-total">{figure(formatCents(dueTotal(p)))}</strong>
+        Claims <span data-testid="period-claims-count">{claimsCount(p)}</span>
         Cap <span data-testid="period-cap">{figure(p.cap ?? '')}</span>
         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
         {#if !p.closed || p.soft}

@@ -524,6 +524,18 @@
     return sum;
   }
 
+  /** How many claims belong to a period (due by a day in it), VOID and DELETED claims left out. */
+  function periodClaimsCount(period: Period): number {
+    let count = 0;
+    for (const p of people) {
+      for (const c of p.claims) {
+        if (c.status === 'VOID' || c.status === 'DELETED') continue;
+        if (c.dueBy >= period.from && c.dueBy <= period.to) count++;
+      }
+    }
+    return count;
+  }
+
   /** A period's due-total in cents: the sum of everyone's figures for it. */
   function periodDueTotal(period: Period): number {
     return people.reduce((sum, p) => sum + personPeriodDue(p, period), 0);
@@ -1980,7 +1992,7 @@
   <Rates {sheet} grades={gradeCodes} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
   <Grades {sheet} bind:grades={gradeRows} onmerged={async () => { people = await getJson<Person[]>(base); }} />
   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
-  <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+  <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} claimsCount={periodClaimsCount} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{figure(formatCents(claimedTotal))}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{figure(formatCents(dueTotalAll))}</strong></p>
