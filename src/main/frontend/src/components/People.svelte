@@ -11,7 +11,7 @@
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { refreshCrews } from '../crews.svelte';
-  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import PlanGenerate from './PlanGenerate.svelte';
@@ -520,6 +520,8 @@
   const dueTotal = $derived(sheetDueCents());
   /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
   const splitTotals = $derived(sheetSplit());
+  /** The sheet's due of OPEN and PENDING claims that count, by age: everyone's buckets added up, not trimmed. */
+  const agedTotals = $derived(sheetAged());
 
   /** Download everyone, retired people included, in list order, as the row shows them. */
   function exportPeople(): void {
@@ -876,6 +878,9 @@
     open total <strong data-testid="rollup-open-total">{fig(money(splitTotals.open))}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
     due <strong data-testid="rollup-overdue-total">{fig(money(overdueTotals.total))}</strong></p>
+  <p>Aged 0–30 days <strong data-testid="rollup-aged-0-30">{fig(money(agedTotals.d0to30))}</strong>,
+    31–60 days <strong data-testid="rollup-aged-31-60">{fig(money(agedTotals.d31to60))}</strong>,
+    61+ days <strong data-testid="rollup-aged-61">{fig(money(agedTotals.d61))}</strong></p>
   <p>Cut total <strong data-testid="rollup-cut-total">{fig(sheetCutTotal())}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>

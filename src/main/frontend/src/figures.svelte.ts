@@ -134,6 +134,15 @@ export function personAged(p: Person): { d0to30: number; d31to60: number; d61: n
   return aged;
 }
 
+/** The sheet's OPEN and PENDING claims that count, their dues in cents by age: everyone's age
+ *  buckets added up, not trimmed. */
+export function sheetAged(): { d0to30: number; d31to60: number; d61: number } {
+  return people.list.map(personAged).reduce(
+    (a, b) => ({ d0to30: a.d0to30 + b.d0to30, d31to60: a.d31to60 + b.d31to60, d61: a.d61 + b.d61 }),
+    { d0to30: 0, d31to60: 0, d61: 0 },
+  );
+}
+
 /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
 export function trimmedSum(figures: number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
