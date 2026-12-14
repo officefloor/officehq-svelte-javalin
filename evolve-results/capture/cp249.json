@@ -1,0 +1,64 @@
+{
+  "checkpoint": 249,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp249_policy-viewer",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba6e14d36e17c6e03b655dcdc328ee99ab8d885b",
+  "reset_sha": "",
+  "preagent_sha": "063faf94472c638c0f9d5c624fce09a99b864207",
+  "prev_sha": "063faf94472c638c0f9d5c624fce09a99b864207",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5019498,
+    "input_tokens": 28,
+    "output_tokens": 6326,
+    "cache_read_tokens": 441509,
+    "cache_creation_tokens": 35877,
+    "num_turns": 14,
+    "duration_ms": 186908,
+    "duration_api_ms": 75274,
+    "model": "claude-opus-5-5",
+    "session_id": "290d053a-f9f7-47b8-a652-e036f99f1764",
+    "stop_reason": "success",
+    "result_text": "I added a policy versions viewer, and all 4 tests in the spec pass under `bin/e2e`.\n\n**What you see:** a \"Policy versions\" section on the main screen with a Show button (`policy-show`). Pressing it reads the sheet's versions fresh from the server and lists them oldest first, one line each (`policy-line`), as `<version> <from or start> <key>=<value> <count>`, for example `3 2026-02-01 rounding=half-up 1`. If the request fails, a `policy-error` element appears instead.\n\n**How it works:**\n- A new endpoint, `GET /api/sheets/{id}/policy-versions`, is handled by `SettingsController.policyLines` and registered in `Application`. It builds each line from the existing `policy_version` table, so no data or schema changes were needed.\n- The count uses the same rule as each claim's displayed policy version: a claim belongs to the number of versions that hold from on or before its date. Claims dated before every version belong to version 0, which has no line.\n- The front end is a new `src/main/frontend/src/components/PolicyViewer.svelte`, placed after the audit viewer in `Home.svelte`.\n\n**Choices to confirm:**\n- **\"start\":** right now a setting change always gets a from-date (the one given, or the sheet's today), so every line shows a date. \"start\" only appears for a version stored with no from-date.\n- **Which claims count:** every claim on the sheet counts, including drafts and voided claims. The spec needs this: one of its expected counts includes a voided claim.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5019498,
+        "num_turns": 14,
+        "duration_ms": 186908,
+        "duration_api_ms": 75274,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp249.agent.jsonl",
+  "agent_diff_file": "cp249.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
