@@ -238,6 +238,14 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Valid in = valid(ctx, sheet);
+        insert(ctx, user, sheet, personId, in);
+    }
+
+    /**
+     * Adds a valid claim for a person, by every rule of the claim form (closed periods, retired
+     * people, corrections, references), writes CLAIM_ADDED and answers 201 with the claim.
+     */
+    static void insert(Context ctx, String user, String sheet, long personId, Valid in) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

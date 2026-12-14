@@ -45,6 +45,7 @@ final class SheetHistory {
             {"holiday", "sheet_id = ?"},
             {"sheet_tag", "sheet_id = ?"},
             {"void_reason", "sheet_id = ?"},
+            {"claim_template", "sheet_id = ?"},
     };
 
     /**

@@ -38,6 +38,7 @@
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
   import { voidReasons } from '../voidReasons.svelte';
+  import { templates, addClaimFromTemplate } from '../templates.svelte';
 
   let { sheet, personId, grades }: { sheet: string; personId: number; grades: GradeFrom[] } = $props();
 
@@ -367,6 +368,27 @@
     error = '';
   }
 
+  /** The template picked to add a claim from. */
+  let templateName = $state('');
+
+  /** Adds a DRAFT claim from the picked template; a refusal shows on the claim form's error. */
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    error = '';
+    if (!templates.list.some((t) => t.name === templateName)) {
+      error = 'Pick the template to add a claim from.';
+      return;
+    }
+    saving = true;
+    try {
+      await addClaimFromTemplate(sheet, personId, templateName);
+    } catch {
+      error = 'Could not add a claim from that template.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing
@@ -583,4 +605,18 @@
     </button>
     {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
   </form>
+  <div data-testid="claim-template">
+    <label>
+      From template
+      <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (error = '')}>
+        <option value="">Pick a template</option>
+        {#each templates.list as t (t.name)}
+          <option value={t.name}>{t.name}</option>
+        {/each}
+      </select>
+    </label>
+    <button type="button" data-testid="claim-template-add" disabled={saving} onclick={addFromTemplate}>
+      Add from template
+    </button>
+  </div>
 </div>
