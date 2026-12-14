@@ -110,6 +110,7 @@ public final class ClaimController {
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
                     PeriodController.refuseIfClosed(c, sheet, in.date());
+                    PersonController.refuseIfRetired(c, sheet, personId, in.date());
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -175,6 +176,7 @@ public final class ClaimController {
                     String person = personName(c, sheet, personId);
                     PeriodController.refuseIfClosed(c, sheet, oldDate);
                     PeriodController.refuseIfClosed(c, sheet, in.date());
+                    PersonController.refuseIfRetired(c, sheet, personId, in.date());
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim is no longer a draft");

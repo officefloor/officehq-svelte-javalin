@@ -7,7 +7,9 @@ export type Grade = 'A' | 'B' | 'C';
 /** `version` rises by one on every save; an edit names the version it loaded. */
 export type Person = { id: number; name: string; grade: Grade; version: number;
   /** How many statements the person has had; the last one's due-total and date (null with none). */
-  statementCount: number; statedTotal: string | null; statementDate: string | null };
+  statementCount: number; statedTotal: string | null; statementDate: string | null;
+  /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
+  retiredFrom: string | null };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -19,6 +21,12 @@ export class StaleEdit extends Error {
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
+
+/** Whether retired people are listed. Belongs to the screen: off when it is first opened, and left
+ *  as it is when a sheet is loaded. */
+export const peopleView = $state<{ showRetired: boolean }>({ showRetired: false });
+
+export const isRetired = (p: Person): boolean => p.retiredFrom !== null;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
@@ -47,6 +55,11 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
   const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {});
   replacePersonClaims(sheet, id, r.claims);
   replace(sheet, r.person);
+}
+
+/** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */
+export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after

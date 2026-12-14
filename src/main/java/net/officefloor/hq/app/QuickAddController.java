@@ -47,6 +47,9 @@ public final class QuickAddController {
                 PeriodController.refuseIfClosed(c, sheet, claim.date());
                 Long personId = personNamed(c, sheet, name);
                 boolean personAdded = personId == null;
+                if (!personAdded) {
+                    PersonController.refuseIfRetired(c, sheet, personId, claim.date());
+                }
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 Rollup.Snapshot afterPerson = before;
                 long claimId;

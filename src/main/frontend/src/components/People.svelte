@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, takeStatement, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -27,6 +27,28 @@
       personErrors[p.id] = 'Could not take that statement.';
     }
   }
+
+  /** The retire-from date typed on each row (blank: the sheet's today). */
+  let retireDates = $state<Record<number, string>>({});
+
+  async function retire(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    const date = (retireDates[p.id] ?? '').trim();
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      personErrors[p.id] = 'A retirement date is yyyy-mm-dd, or blank for the sheet\'s today.';
+      return;
+    }
+    try {
+      await retirePerson(sheet, p.id, date);
+      delete retireDates[p.id];
+    } catch {
+      personErrors[p.id] = 'Could not retire that person.';
+    }
+  }
+
+  /** The people listed: everyone, or only those not retired unless retired people are shown.
+   *  Totals always count everyone. */
+  const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   /**
@@ -91,15 +113,19 @@
 <section data-testid="people">
   <h3>People</h3>
   <QuickAdd {sheet} />
+  <label>
+    <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
+    Show retired
+  </label>
   {#if people.list.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
-        {#each people.list as p (p.id)}
+        {#each shownPeople as p (p.id)}
           <tr data-testid="person-row-{p.id}">
             <td data-testid="person-name">{p.name}</td>
             <td data-testid="person-grade">{p.grade}</td>
@@ -108,9 +134,18 @@
             <td data-testid="person-statement-count">{p.statementCount}</td>
             <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
+            <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
+            <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+              <input
+                data-testid="person-retire-date"
+                placeholder="yyyy-mm-dd"
+                bind:value={retireDates[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
             <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>
