@@ -82,6 +82,7 @@ public final class CloneController {
                 }
                 Audit.record("TOTALS sheet=" + to + " by=" + user + " claimed-total=" + now.claimedTotal()
                         + " due-total=" + now.dueTotal() + " overdue-total=" + now.overdueTotal());
+                Rollup.alerts(to, user, null, now);
             }
         }
         ctx.json(Map.of("from", sheet, "to", to));

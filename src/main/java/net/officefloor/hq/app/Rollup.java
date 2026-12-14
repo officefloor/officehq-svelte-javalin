@@ -35,8 +35,12 @@ public final class Rollup {
     record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
-    /** The sheet's figures: each person's in their list positions, and the totals. */
-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
+    /**
+     * The sheet's figures: each person's in their list positions, and the totals; with the sheet's
+     * alert threshold (null when off).
+     */
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
+            BigDecimal alertThreshold) {
     }
 
     /**
@@ -168,7 +172,8 @@ public final class Rollup {
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
                     personDue == null ? "n/a" : money(personDue), money(personOverdue)));
         }
-        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)));
+        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
+                SettingController.alertThreshold(c, sheet));
     }
 
     /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
@@ -205,6 +210,31 @@ public final class Rollup {
             Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
                     + " due-total=" + after.dueTotal() + " overdue-total=" + after.overdueTotal());
         }
+        alerts(sheet, user, before, after);
+    }
+
+    /**
+     * Appends an ALERT line, in list order, for each person whose due-total went from at or below
+     * the sheet's alert threshold (or no due-total) to above it; nothing while the threshold is off.
+     */
+    static void alerts(String sheet, String user, Snapshot before, Snapshot after) {
+        BigDecimal threshold = after.alertThreshold();
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before == null ? null : before.people().get(e.getKey());
+            if (above(now.dueTotal(), threshold) && (was == null || !above(was.dueTotal(), threshold))) {
+                Audit.record("ALERT sheet=" + sheet + " by=" + user + " name=" + now.name()
+                        + " due-total=" + now.dueTotal());
+            }
+        }
+    }
+
+    /** Whether a due-total (two decimals, or n/a) is above a threshold. */
+    private static boolean above(String dueTotal, BigDecimal threshold) {
+        return !"n/a".equals(dueTotal) && new BigDecimal(dueTotal).compareTo(threshold) > 0;
     }
 
     /** The grade in force on a date: the one with the latest from-date on or before it; null with none. */

@@ -5,9 +5,9 @@
 
   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', 'alert-threshold': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -30,6 +30,7 @@
     ...Object.fromEntries(GRADE_PROOF_THRESHOLD_KEYS.map((k) => [k, `Grade ${k.slice('proof-threshold-'.length)} proof threshold is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_PROOF_THRESHOLD_KEYS)[number], string>,
     'note-threshold': 'A note threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
     pot: 'A pot is an amount 0.00 or more with up to two decimals, or blank for none.',
+    'alert-threshold': 'An alert threshold is an amount 0.00 or more with up to two decimals, or blank for off.',
     parent: 'A parent is the id of a sheet, or blank for none.',
     ...Object.fromEntries(PERM_KEYS.map((k) => [k, `The roles for ${k.slice('perm-'.length)} are a comma separated list of clerk and steward, or blank for the standing rule.`])) as Record<(typeof PERM_KEYS)[number], string>,
   };
@@ -57,6 +58,7 @@
     'proof-threshold-C': '',
     'note-threshold': '',
     pot: '',
+    'alert-threshold': '',
     parent: '',
     'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
   };
@@ -72,7 +74,7 @@
     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
     inputs = next;
     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
   });
 
   function typed(key: SettingKey): void {
@@ -239,6 +241,12 @@
       <span data-testid="setting-pot-current">{current('pot') ?? ''}</span>
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={inputs.pot}
         oninput={() => typed('pot')} onkeydown={(e) => erasing(e, 'pot')} />
+    </label>
+    <label>
+      Alert threshold (a person whose due-total goes above it is alerted)
+      <span data-testid="setting-alert-threshold-current">{current('alert-threshold') ?? ''}</span>
+      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={inputs['alert-threshold']}
+        oninput={() => typed('alert-threshold')} onkeydown={(e) => erasing(e, 'alert-threshold')} />
     </label>
     <label>
       Parent sheet (its rates fill in where this sheet has none)

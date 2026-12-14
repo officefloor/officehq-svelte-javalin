@@ -74,6 +74,9 @@ import java.util.regex.Pattern;
  * while its note is empty (see ClaimController).
  * pot (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank means none.
  * Each member of a balanced pool is shown a cut of it (see pools.svelte.ts on the front end).
+ * alert-threshold (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank
+ * means off. After a change's rollup lines, each person whose due-total went from at or below it (or
+ * no due-total) to above it is written an ALERT line (see Rollup.alerts).
  * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
@@ -104,6 +107,8 @@ public final class SettingController {
     static final String CAP = "cap";
     /** The pot shared out among a balanced pool's members (not dated); blank means none. */
     static final String POT = "pot";
+    /** The due-total above which a person is alerted (not dated); blank means off. */
+    static final String ALERT_THRESHOLD = "alert-threshold";
     static final String GRACE_DAYS = "grace-days";
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     static final int DEFAULT_FISCAL_START_MONTH = 1;
@@ -166,6 +171,7 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
+            values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
             values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
             for (String action : PERM_ACTIONS) {
@@ -189,7 +195,8 @@ public final class SettingController {
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)) {
+                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
+                || ALERT_THRESHOLD.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {
@@ -428,6 +435,12 @@ public final class SettingController {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
             }
         }
+    }
+
+    /** The sheet's alert threshold; null when off. */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, ALERT_THRESHOLD);
+        return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
     /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
