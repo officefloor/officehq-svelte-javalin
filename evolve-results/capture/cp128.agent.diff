@@ -1,0 +1,297 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 1992b239..907689a1 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1023,76 +1023,7 @@ public final class PersonController {
+                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 c.setAutoCommit(false);
+                 try {
+-                    // claims: in the order they were added, each listed as the other's newest
+-                    List<Long> claimIds = new ArrayList<>();
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order")) {
+-                        ps.setString(1, sheet);
+-                        ps.setLong(2, fromId);
+-                        try (ResultSet rs = ps.executeQuery()) {
+-                            while (rs.next()) {
+-                                claimIds.add(rs.getLong(1));
+-                            }
+-                        }
+-                    }
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
+-                                    + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
+-                        for (long claimId : claimIds) {
+-                            ps.setLong(1, intoId);
+-                            ps.setLong(2, claimId);
+-                            ps.setString(3, sheet);
+-                            ps.executeUpdate();
+-                        }
+-                    }
+-                    // aliases move; the merged name is added as an alias once the person is gone
+-                    update(c, "UPDATE person_alias SET person_id = ? WHERE person_id = ?", intoId, fromId);
+-                    // the merged person's patrons become the other's
+-                    update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
+-                            + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
+-                            + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?) ORDER BY pp.position", intoId, fromId, intoId, intoId);
+-                    // anyone naming the merged person names the other instead
+-                    update(c, "INSERT INTO person_patron (person_id, patron_id, position) SELECT pp.person_id, ?, pp.position FROM person_patron pp"
+-                            + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
+-                            + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
+-                    update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);
+-                    // pool memberships: shares added where the other is already a member
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE pool_member m SET share = LEAST(100, share + (SELECT f.share FROM pool_member f"
+-                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?))"
+-                                    + " WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f"
+-                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?)")) {
+-                        ps.setLong(1, fromId);
+-                        ps.setString(2, sheet);
+-                        ps.setLong(3, intoId);
+-                        ps.setLong(4, fromId);
+-                        ps.executeUpdate();
+-                    }
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "DELETE FROM pool_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1"
+-                                    + " FROM pool_member o WHERE o.sheet_id = m.sheet_id AND o.pool_name = m.pool_name"
+-                                    + " AND o.person_id = ?)")) {
+-                        ps.setString(1, sheet);
+-                        ps.setLong(2, fromId);
+-                        ps.setLong(3, intoId);
+-                        ps.executeUpdate();
+-                    }
+-                    update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+-                    // dropped with the merged person
+-                    update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
+-                    update(c, "DELETE FROM person WHERE id = ?", fromId);
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)")) {
+-                        ps.setLong(1, intoId);
+-                        ps.setString(2, sheet);
+-                        ps.setString(3, from.name());
+-                        ps.executeUpdate();
+-                    }
++                    mergeRows(c, sheet, fromId, intoId, from.name());
+                     update(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
+                     c.commit();
+                 } catch (RuntimeException | SQLException e) {
+@@ -1109,6 +1040,92 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * Merges one person into another on the sheet within the caller's transaction, as {@link #merge}
++     * describes (the caller has made its checks and writes the audit lines): the merged person's claims
++     * (those on this sheet) move to the other, listed after theirs and losing any figure a statement
++     * bound; their name and aliases join the other's aliases; patrons and pool memberships follow; the
++     * rest is dropped with the merged person.
++     */
++    static void mergeRows(Connection c, String sheet, long fromId, long intoId, String fromName) throws SQLException {
++        // claims: in the order they were added, each listed as the other's newest
++        List<Long> claimIds = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, fromId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    claimIds.add(rs.getLong(1));
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
++                        + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
++            for (long claimId : claimIds) {
++                ps.setLong(1, intoId);
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++        }
++        // aliases move (one the other already has, as typed, is not repeated); the merged name is
++        // added as an alias once the person is gone
++        update(c, "DELETE FROM person_alias a WHERE a.person_id = ? AND EXISTS (SELECT 1 FROM person_alias o"
++                + " WHERE o.person_id = ? AND o.alias = a.alias)", fromId, intoId);
++        update(c, "UPDATE person_alias SET person_id = ? WHERE person_id = ?", intoId, fromId);
++        // the merged person's patrons become the other's
++        update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
++                + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
++                + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?) ORDER BY pp.position", intoId, fromId, intoId, intoId);
++        // anyone naming the merged person names the other instead
++        update(c, "INSERT INTO person_patron (person_id, patron_id, position) SELECT pp.person_id, ?, pp.position FROM person_patron pp"
++                + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
++                + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
++        update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);
++        // pool memberships: shares added where the other is already a member
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE pool_member m SET share = LEAST(100, share + (SELECT f.share FROM pool_member f"
++                        + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?))"
++                        + " WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f"
++                        + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?)")) {
++            ps.setLong(1, fromId);
++            ps.setString(2, sheet);
++            ps.setLong(3, intoId);
++            ps.setLong(4, fromId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM pool_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1"
++                        + " FROM pool_member o WHERE o.sheet_id = m.sheet_id AND o.pool_name = m.pool_name"
++                        + " AND o.person_id = ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, fromId);
++            ps.setLong(3, intoId);
++            ps.executeUpdate();
++        }
++        update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
++        // dropped with the merged person
++        update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
++        update(c, "DELETE FROM person WHERE id = ?", fromId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_alias (person_id, sheet_id, alias) SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS"
++                        + " (SELECT 1 FROM person_alias o WHERE o.person_id = ? AND o.alias = ?)")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.setString(3, fromName);
++            ps.setLong(4, intoId);
++            ps.setString(5, fromName);
++            ps.executeUpdate();
++        }
++    }
++
+     /** Runs an update whose parameters are all ids. */
+     private static void update(Connection c, String sql, long... ids) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(sql)) {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index fb5ad840..650219fe 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -40,12 +40,16 @@ public final class TransferController {
+ 
+     /**
+      * POST /api/sheets/{id}/people/{personId}/transfer {to} -> {}. Refused (409, writing nothing) for
+-     * anyone but a steward, a retired person, this sheet's own id, an archived sheet, or a name, alias
+-     * or contact already on the other sheet (or a name or alias its tree uses, see
+-     * PersonController.tree); (400) for a blank sheet id; a sheet id never loaded starts that sheet
++     * anyone but a steward, a retired person, this sheet's own id, an archived sheet, a contact already
++     * on the other sheet, or a name or alias its tree uses (see PersonController.tree). When the
++     * person's name or an alias is already on the other sheet (as names are compared), the person is
++     * merged on arrival into whoever holds it, exactly as PersonController.merge does (refused when
++     * those names are held by more than one person there, or the holder is retired; the contact is
++     * then not checked, being dropped with the merged person); (400) for a blank sheet id; a sheet id never loaded starts that sheet
+      * (as loading it would) when the transfer goes through; (404) for a person
+      * not on the sheet. Writes PERSON_TRANSFERRED name=<name> to=<sheet> and this sheet's rollup lines,
+-     * then on the other sheet PERSON_TRANSFERRED name=<name> from=<sheet> and its rollup lines.
++     * then on the other sheet PERSON_TRANSFERRED name=<name> from=<sheet>, PERSON_MERGED from=<name>
++     * into=<name> when merged, and its rollup lines.
+      */
+     public static void transfer(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+@@ -77,13 +81,23 @@ public final class TransferController {
+                 if (!newSheet && SheetController.isArchived(to)) {
+                     throw new ConflictResponse("the other sheet is archived");
+                 }
+-                if (PersonController.namedOrAliased(c, to, p.name()) != null) {
+-                    throw new ConflictResponse("the name " + p.name() + " is already in use on the other sheet");
+-                }
+-                for (String alias : p.aliases()) {
+-                    if (PersonController.namedOrAliased(c, to, alias) != null) {
+-                        throw new ConflictResponse("the alias " + alias + " is already in use on the other sheet");
++                // a name or alias already on the other sheet: the person is merged into whoever holds it
++                Long intoId = null;
++                for (String n : java.util.stream.Stream.concat(java.util.stream.Stream.of(p.name()),
++                        p.aliases().stream()).toList()) {
++                    Long holder = PersonController.namedOrAliased(c, to, n);
++                    if (holder == null) {
++                        continue;
++                    }
++                    if (intoId != null && !intoId.equals(holder)) {
++                        throw new ConflictResponse("the names of " + p.name()
++                                + " are in use by more than one person on the other sheet");
+                     }
++                    intoId = holder;
++                }
++                PersonController.Person into = intoId == null ? null : PersonController.find(c, to, intoId);
++                if (into != null && into.retiredFrom() != null) {
++                    throw new ConflictResponse("a retired person cannot be merged");
+                 }
+                 // nor a name or alias the other sheet's tree uses (this sheet aside: the person leaves it)
+                 java.util.Set<String> treeKeys = PersonController.treeKeys(to, sheet);
+@@ -93,7 +107,8 @@ public final class TransferController {
+                         throw new ConflictResponse("the name " + n + " is already in use on the other sheet's tree");
+                     }
+                 }
+-                if (p.contact() != null && contactUsed(c, to, p.contact())) {
++                // a merged person's contact is dropped with them
++                if (into == null && p.contact() != null && contactUsed(c, to, p.contact())) {
+                     throw new ConflictResponse("the contact " + p.contact() + " is already in use on the other sheet");
+                 }
+ 
+@@ -110,7 +125,11 @@ public final class TransferController {
+                             ps.executeUpdate();
+                         }
+                     }
+-                    move(c, sheet, to, personId);
++                    move(c, sheet, to, personId, into == null);
++                    if (into != null) {
++                        PersonController.mergeRows(c, to, personId, into.id(), p.name());
++                        update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into.id());
++                    }
+                     c.commit();
+                 } catch (RuntimeException | SQLException e) {
+                     c.rollback();
+@@ -123,6 +142,10 @@ public final class TransferController {
+                 Rollup.record(c, sheet, user, beforeHere);
+                 Audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + user
+                         + " name=" + p.name() + " from=" + sheet);
++                if (into != null) {
++                    Audit.record("PERSON_MERGED sheet=" + to + " by=" + user
++                            + " from=" + p.name() + " into=" + into.name());
++                }
+                 Rollup.record(c, to, user, beforeThere);
+             }
+         }
+@@ -130,7 +153,8 @@ public final class TransferController {
+     }
+ 
+     /** Moves the person, and what they carry, to the other sheet within the caller's transaction. */
+-    private static void move(Connection c, String sheet, String to, long personId) throws SQLException {
++    private static void move(Connection c, String sheet, String to, long personId, boolean movePerson)
++            throws SQLException {
+         // claims that had a number, in the order they were opened
+         List<Carried> numbered = new ArrayList<>();
+         List<String> tags = new ArrayList<>();
+@@ -225,6 +249,9 @@ public final class TransferController {
+             ps.setLong(2, personId);
+             ps.executeUpdate();
+         }
++        if (!movePerson) {
++            return; // merged on arrival: the row goes with the merge
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+             ps.setString(1, to);
+diff --git a/src/main/resources/db/migration/V63__person_alias_per_person.sql b/src/main/resources/db/migration/V63__person_alias_per_person.sql
+new file mode 100644
+index 00000000..7f2e1ea8
+--- /dev/null
++++ b/src/main/resources/db/migration/V63__person_alias_per_person.sql
+@@ -0,0 +1,7 @@
++-- A transfer that merges the arriving person into one of the sheet's people joins their aliases, so
++-- two aliases on the sheet may now be the same as names are compared (e.g. "Addie" and "addie" on
++-- the one person). The server still refuses an added alias already in use on the sheet; the store
++-- keeps a person's aliases unique as typed.
++DROP INDEX person_alias_sheet_key;
++CREATE INDEX person_alias_sheet_key ON person_alias (sheet_id, alias_key);
++CREATE UNIQUE INDEX person_alias_person_alias ON person_alias (person_id, alias);
