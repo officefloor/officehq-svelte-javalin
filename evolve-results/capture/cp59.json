@@ -1,0 +1,64 @@
+{
+  "checkpoint": 59,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp59_period-templates",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Periods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeriods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "09341b27fbfb56d585001272ec28105d784234f5",
+  "reset_sha": "",
+  "preagent_sha": "160c487d0169ded9c47aae861f029fe291bc7010",
+  "prev_sha": "160c487d0169ded9c47aae861f029fe291bc7010",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.383622,
+    "input_tokens": 16,
+    "output_tokens": 4336,
+    "cache_read_tokens": 209030,
+    "cache_creation_tokens": 31879,
+    "num_turns": 8,
+    "duration_ms": 105761,
+    "duration_api_ms": 43655,
+    "model": "claude-opus-5-5",
+    "session_id": "9f0d10a9-e250-49a9-ac7b-48408873bac8",
+    "stop_reason": "success",
+    "result_text": "Monthly period generation is in, and all 4 tests in `bin/e2e` pass.\n\nThe Periods panel now has a second form with a from-date, a to-date and a \"Generate monthly periods\" button. Pressing it creates one period per calendar month, from the first to the last day of that month, named `yyyy-mm`. Each new period is written to the audit file as `PERIOD_ADDED`, in the same format as adding a period by hand. A month is skipped, and the rest are still made, if its name is already taken on the sheet (ignoring case, as for manual periods) or its days overlap an existing period. The count of periods made then appears beside the button.\n\nA to-date before the from-date is refused with an error. The screen checks this first, and the server checks it again, so a refusal writes nothing. The old count disappears as soon as the button is pressed again, and the error disappears once a field is edited or the form is submitted again.\n\nThe changes:\n- **Server:** a new `POST /api/sheets/{id}/periods/generate` endpoint in `PeriodController.java`, registered in `Application.java`. The database didn't need any change.\n- **Client:** a `generatePeriods` function in `periods.svelte.ts` that adds the new periods to the list on screen.\n- **Screen:** the generate form in `Periods.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.383622,
+        "num_turns": 8,
+        "duration_ms": 105761,
+        "duration_api_ms": 43655,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp59.agent.jsonl",
+  "agent_diff_file": "cp59.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
