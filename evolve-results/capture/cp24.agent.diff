@@ -1,0 +1,268 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5c90316c..fc76cfd3 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,24 +1,51 @@
+ <script lang="ts">
+-  import { saveSetting, settings, validSetting } from '../settings.svelte';
++  import { DEFAULT_FLOOR, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+-  let clerkLimit = $state('');
++  // Each field starts at the value in force; saving writes only the fields typed into since.
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false });
+   let error = $state('');
+   let saving = $state(false);
+ 
++  const MESSAGES: Record<SettingKey, string> = {
++    'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
++    floor: 'A floor is an amount 0.00 or more with up to two decimals.',
++  };
++
++  /** Show the values in force (on load, and after each save). */
++  $effect(() => {
++    inputs = {
++      'clerk-limit': settings.values['clerk-limit'] ?? '',
++      floor: settings.values.floor ?? DEFAULT_FLOOR,
++    };
++    edited = { 'clerk-limit': false, floor: false };
++  });
++
++  function typed(key: SettingKey): void {
++    edited[key] = true;
++    error = '';
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return;
+     error = '';
+-    if (!validSetting('clerk-limit', clerkLimit)) {
+-      error = 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.';
++    const keys = (Object.keys(edited) as SettingKey[]).filter((k) => edited[k]);
++    const values = keys.map((k) => inputs[k].trim());
++    const bad = keys.find((k, i) => !validSetting(k, values[i]));
++    if (bad) {
++      error = MESSAGES[bad];
+       return;
+     }
+     saving = true;
+     try {
+-      await saveSetting(sheet, 'clerk-limit', clerkLimit.trim());
+-      clerkLimit = '';
++      for (const [i, k] of keys.entries()) {
++        await saveSetting(sheet, k, values[i]);
++        edited[k] = false;
++        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : '');
++      }
+     } catch {
+       error = 'Could not save the settings.';
+     } finally {
+@@ -34,7 +61,12 @@
+       Clerk limit
+       <span data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</span>
+       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit"
+-        bind:value={clerkLimit} oninput={() => (error = '')} />
++        bind:value={inputs['clerk-limit']} oninput={() => typed('clerk-limit')} />
++    </label>
++    <label>
++      Floor
++      <span data-testid="setting-floor-current">{settings.values.floor ?? DEFAULT_FLOOR}</span>
++      <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} />
+     </label>
+     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
+     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index c2680035..35f55be7 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -6,6 +6,7 @@
+ import { getJson, putJson } from './api/http';
+ import { cents, money, type Claim } from './claims.svelte';
+ import type { Grade } from './people.svelte';
++import { floorCents } from './settings.svelte';
+ 
+ /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
+ export type Rate = { grade: Grade; rate: string; from: string | null };
+@@ -51,12 +52,14 @@ export function dueCents(amountCents: number, grade: Grade, date: string): numbe
+ /**
+  * A claim's due: the figure fixed when it was settled, otherwise the figure its person's last
+  * statement bound it to, otherwise live at its grade's rate in force
+- * on the claim's date (also for a claim settled with no rate, which had no figure to fix).
++ * on the claim's date (also for a claim settled with no rate, which had no figure to fix), raised to
++ * the sheet's floor. A live due of n/a stays n/a.
+  */
+ export function claimDueCents(c: Claim, grade: Grade): number | null {
+   if (c.settledDue !== null) return cents(c.settledDue);
+   if (c.statedDue !== null) return cents(c.statedDue);
+-  return dueCents(cents(c.amount), grade, c.date);
++  const live = dueCents(cents(c.amount), grade, c.date);
++  return live === null ? null : Math.max(live, floorCents());
+ }
+ 
+ /** Due cents as shown: two decimals, or n/a. */
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 91a703f6..19b3194b 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -1,8 +1,9 @@
+ // The active sheet's settings, by key; a value is null when blank. Re-read from the store whenever a
+ // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
++// floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
+ import { getJson, putJson } from './api/http';
+ 
+-export const SETTING_KEYS = ['clerk-limit'] as const;
++export const SETTING_KEYS = ['clerk-limit', 'floor'] as const;
+ export type SettingKey = (typeof SETTING_KEYS)[number];
+ 
+ export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
+@@ -14,14 +15,20 @@ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}/settings`;
+ }
+ 
+-/** A setting's value as entered: blank, or for clerk-limit an amount 0.00 or more with up to two decimals. */
++/** The floor every sheet starts with. */
++export const DEFAULT_FLOOR = '1.00';
++
++/** The sheet's floor in cents. */
++export function floorCents(): number {
++  const [whole, frac = ''] = (settings.values.floor ?? DEFAULT_FLOOR).split('.');
++  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
++}
++
++/** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
+ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+-  if (t === '') return true;
+-  switch (key) {
+-    case 'clerk-limit':
+-      return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+-  }
++  if (t === '') return key === 'clerk-limit';
++  return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+ }
+ 
+ export async function loadSettings(sheet: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8c7c0628..252599bf 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -341,8 +341,8 @@ public final class ClaimController {
+ 
+     /**
+      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
+-     * one with the latest from-date on or before it) / 100, rounded half to even to cents; null when no
+-     * rate of the grade applies on that date.
++     * one with the latest from-date on or before it) / 100, rounded half to even to cents, and at
++     * least the sheet's floor; null when no rate of the grade applies on that date.
+      */
+     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
+             LocalDate date) throws SQLException {
+@@ -357,7 +357,9 @@ public final class ClaimController {
+                 if (!rs.next()) {
+                     return null;
+                 }
+-                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
++                return SettingController.floored(
++                        amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN),
++                        SettingController.floor(c, sheet));
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 9eb12651..3520b34f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -71,6 +71,7 @@ public final class Rollup {
+                 }
+             }
+         }
++        BigDecimal floor = SettingController.floor(c, sheet);
+         List<PersonRow> people = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+@@ -101,7 +102,8 @@ public final class Rollup {
+                     claimed.merge(personId, amount, BigDecimal::add);
+                     BigDecimal figure = settled != null ? settled
+                             : stated != null ? stated
+-                            : due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate());
++                            : SettingController.floored(
++                                    due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate()), floor);
+                     if (figure != null) {
+                         due.merge(personId, figure, BigDecimal::add);
+                     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 4ea2620a..c6f66d2d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -14,10 +14,14 @@ import java.util.regex.Pattern;
+ /**
+  * The sheet's settings, by key; each value may be blank. clerk-limit: the highest due a clerk may
+  * settle, an amount 0.00 or more with up to two decimals (kept with two); blank means no limit.
++ * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
++ * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
+  */
+ public final class SettingController {
+ 
+     static final String CLERK_LIMIT = "clerk-limit";
++    static final String FLOOR = "floor";
++    static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+     private SettingController() {
+@@ -36,6 +40,7 @@ public final class SettingController {
+         Map<String, String> settings = new LinkedHashMap<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
++            settings.put(FLOOR, floor(c, sheet).toPlainString());
+         }
+         ctx.json(settings);
+     }
+@@ -56,12 +61,19 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse("clerk-limit must be an amount 0.00 or more with up to two decimals, or blank");
+             }
++        } else if (FLOOR.equals(key)) {
++            if (AMOUNT.matcher(text).matches()) {
++                value = new BigDecimal(text).setScale(2).toPlainString();
++            } else {
++                throw new BadRequestResponse("floor must be an amount 0.00 or more with up to two decimals");
++            }
+         } else {
+             throw new BadRequestResponse("no such setting");
+         }
+         SheetController.today(sheet); // refuses an unknown sheet
+         try (Connection c = Database.dataSource().getConnection()) {
+             synchronized (Audit.class) {
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                                 + "VALUES (?, ?, ?)")) {
+@@ -72,6 +84,7 @@ public final class SettingController {
+                 }
+                 Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key
+                         + " value=" + (value == null ? "" : value));
++                Rollup.record(c, sheet, user, before);
+             }
+         }
+         ctx.json(new Setting(key, value));
+@@ -95,6 +108,17 @@ public final class SettingController {
+         return v == null ? null : new BigDecimal(v);
+     }
+ 
++    /** The sheet's floor: the least a claim's live due can be (1.00 until set). */
++    static BigDecimal floor(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, FLOOR);
++        return v == null ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
++    }
++
++    /** A live due raised to the floor; null (no rate) stays null. */
++    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
++        return due == null ? null : due.max(floor);
++    }
++
+     private static String sheetId(Context ctx) {
+         String id = ctx.pathParam("id").trim();
+         if (id.isEmpty()) {
