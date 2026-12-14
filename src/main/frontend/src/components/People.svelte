@@ -2281,6 +2281,8 @@
           <span>Settled <strong data-testid="person-settled-total">{figure(formatCents(settledTotal(person)))}</strong></span>
           <span>Score <strong data-testid="person-score">{score(person)}</strong></span>
           <span>Band <strong data-testid="person-band">{band(person)}</strong></span>
+          <span>Open claims <strong data-testid="person-claims-OPEN-count">{person.claims.filter((c) => c.status === 'OPEN').length}</strong></span>
+          <span>Settled claims <strong data-testid="person-claims-SETTLED-count">{person.claims.filter((c) => c.status === 'SETTLED').length}</strong></span>
           <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
           {#each periods as period (period.id)}
             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>
