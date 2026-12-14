@@ -1,0 +1,86 @@
+{
+  "checkpoint": 64,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp64_floor-after-late",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    24,
+    32,
+    43,
+    45,
+    49,
+    50,
+    51,
+    52,
+    53
+  ],
+  "replaced_tests": [
+    "cp24_floor.spec.ts::floor",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1",
+    "cp43_cap.spec.ts::cap scenario 2",
+    "cp45_bulk-settle.spec.ts::bulk settle scenario 2",
+    "cp49_paste-claims.spec.ts::paste claims scenario 3",
+    "cp50_deferred-claims.spec.ts::deferred claims scenario 3",
+    "cp51_proofs.spec.ts::proofs scenario 1",
+    "cp51_proofs.spec.ts::proofs scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 3",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 2",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 3"
+  ],
+  "request": {
+    "spec": "The order of the due steps changes: the late charge is now worked out on the rate figure alone,\nor on the figure a statement bound, and the floor is applied last: a claim's live due is the\ngreater of the floor in force on its date and its figure plus its late charge. A statement now\nbinds the rate figure, not the floored one. Settled figures stay frozen; a correction is unchanged\n(no floor, no charge).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe order of the due steps changes: the late charge is now worked out on the rate figure alone,\nor on the figure a statement bound, and the floor is applied last: a claim's live due is the\ngreater of the floor in force on its date and its figure plus its late charge. A statement now\nbinds the rate figure, not the floored one. Settled figures stay frozen; a correction is unchanged\n(no floor, no charge).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d6fd6343d3acc01d48b053ed4e5748e43faeb48c",
+  "reset_sha": "",
+  "preagent_sha": "b8f2fb1f89e32ddb3a41441f1b48902b8bea5328",
+  "prev_sha": "b8f2fb1f89e32ddb3a41441f1b48902b8bea5328",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5690518,
+    "input_tokens": 30,
+    "output_tokens": 6991,
+    "cache_read_tokens": 535199,
+    "cache_creation_tokens": 40259,
+    "num_turns": 16,
+    "duration_ms": 353618,
+    "duration_api_ms": 247461,
+    "model": "claude-opus-5-5",
+    "session_id": "746c4c6a-06e3-45d8-9590-7ad9609c7384",
+    "stop_reason": "success",
+    "result_text": "The floor is now applied last, and all 4 tests in `bin/e2e` pass.\n\nA claim's live due is the greater of two things: the floor in force on the claim's date, or its figure plus its late charge. The figure is the rate figure, or the figure a statement bound. The late charge is worked out on that figure alone. Settled figures stay frozen, and a correction still gets no floor and no charge.\n\n**Server:**\n- `SettingController.Late.withCharge` now takes the claim's amount, adds the late charge, then raises the result to the floor (corrections are skipped). I also added a small `Late.floored` helper for the one place that needs the floor without a charge.\n- `ClaimController.currentDue` no longer applies the floor; it returns the plain rate figure. That means a statement now binds the rate figure, not the floored one.\n- The rollup's own due calculation (`Rollup`) no longer floors before the charge either.\n- Every place that computes a due goes through the new order: rollup totals, period totals, statements, settle, re-settle and the status log. A claim settled from now on freezes the floored-after-charge figure.\n- In re-settle, the \"old due\" fallback now applies the floor explicitly, so it reads the same as before for a settled claim that has no stored figure.\n\n**Front end:** `claimDueCents` in `rates.svelte.ts` follows the same order: figure, plus late charge on that figure, then the floor (not for corrections).\n\nI also updated the doc comments to describe the new order. I made the last change to the `SettingController` header comment after the passing run and didn't rerun the tests; it's comment-only.\n\n**Not changed:**\n- No data migration. Statement figures already stored were saved under the old rule, so they already include the floor; they stay as they are until that person's next statement.\n- A behaviour that predates this change: if a settled claim is in a statement and later becomes live again, its bound figure already includes its charge and floor, so the charge would be added a second time.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5690518,
+        "num_turns": 16,
+        "duration_ms": 353618,
+        "duration_api_ms": 247461,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp64.agent.jsonl",
+  "agent_diff_file": "cp64.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
