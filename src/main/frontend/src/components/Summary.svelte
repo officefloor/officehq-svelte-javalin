@@ -1,11 +1,8 @@
 <script lang="ts">
   import { claims, money } from '../claims.svelte';
-  import { gradeNow, periodDueCents, personDueCents } from '../figures.svelte';
+  import { gradeNow, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
   import { periods } from '../periods.svelte';
-
-  /** Every status a claim is shown with; one no claim has counts 0. */
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   /** Per grade: the people not retired on it today, and their due-totals added up (n/a skipped). */
   const grades = $derived(
@@ -16,9 +13,7 @@
   );
 
   /** Per status: how many of the sheet's claims have it. */
-  const statuses = $derived(
-    STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length })),
-  );
+  const statuses = $derived(statusCounts());
 </script>
 
 <section data-testid="summary">

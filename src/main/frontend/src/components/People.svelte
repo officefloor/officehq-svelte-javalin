@@ -1,9 +1,9 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimSelection, bulkOpenClaims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
-  import { claimDueCents, dueText } from '../rates.svelte';
-  import { gradeNow, personDueCents } from '../figures.svelte';
+  import { claims, claimSelection, bulkOpenClaims, claimedCents, cents, counts, money } from '../claims.svelte';
+  import { dueText } from '../rates.svelte';
+  import { gradeNow, personDueCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
@@ -130,23 +130,9 @@
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   const personDue = personDueCents;
-  /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
-  const personOverdue = (p: Person): { count: number; total: number } => {
-    const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
-    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grades) ?? 0), 0);
-    return { count: list.length, total };
-  };
-  const overdueTotals = $derived(
-    people.list.reduce(
-      (acc, p) => {
-        const o = personOverdue(p);
-        return { count: acc.count + o.count, total: acc.total + o.total };
-      },
-      { count: 0, total: 0 },
-    ),
-  );
+  const overdueTotals = $derived(sheetOverdue());
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
-  const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+  const dueTotal = $derived(sheetDueCents());
 
   /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote
    *  or a line break. */

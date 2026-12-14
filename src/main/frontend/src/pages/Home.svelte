@@ -6,6 +6,7 @@
   import Roles from '../components/Roles.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
+  import Counters from '../components/Counters.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -105,6 +106,7 @@
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
       </form>
       {#key session.sheet}
+        <Counters />
         <Rates sheet={session.sheet} />
         <Periods sheet={session.sheet} />
         <Roles sheet={session.sheet} />

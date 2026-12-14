@@ -1,7 +1,7 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts } from './claims.svelte';
-import { gradeOn, type Grade, type Person } from './people.svelte';
+import { claims, claimsOf, cents, counts, overdue } from './claims.svelte';
+import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { type Period } from './periods.svelte';
 import { claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
@@ -43,4 +43,35 @@ export function periodDueCents(p: Period, people: Person[]): number {
     sum += claimDueCents(c, personGrades) ?? 0;
   }
   return sum;
+}
+
+/** A person's overdue claims that count, and the sum of their dues in cents (skipping n/a). */
+export function personOverdue(p: Person): { count: number; total: number } {
+  const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
+  const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grades) ?? 0), 0);
+  return { count: list.length, total };
+}
+
+/** The sheet's overdue claims and their dues in cents: everyone's added up. */
+export function sheetOverdue(): { count: number; total: number } {
+  return people.list.reduce(
+    (acc, p) => {
+      const o = personOverdue(p);
+      return { count: acc.count + o.count, total: acc.total + o.total };
+    },
+    { count: 0, total: 0 },
+  );
+}
+
+/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a. */
+export function sheetDueCents(): number {
+  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+}
+
+/** Every status a claim is shown with; one no claim has counts 0. */
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+
+/** Per status: how many of the sheet's claims have it. */
+export function statusCounts(): { status: (typeof STATUSES)[number]; count: number }[] {
+  return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }
