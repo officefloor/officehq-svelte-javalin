@@ -1262,26 +1262,52 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
 
-  /** The figures of the sheet's descendants added up (people count, due-total and overdue-total in cents). */
-  let descendants = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
-  /** The sheet's own figures (in cents), as of the as-of date while one is shown: consolidated with then. */
-  let own = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+  /** Figures of one or more sheets: people count, due-total and overdue-total in cents, due-totals per grade in cents, and claim counts per status. */
+  type TreeFigures = {
+    peopleCount: number;
+    dueTotal: number;
+    overdueTotal: number;
+    gradeDueTotals: Record<string, number>;
+    statusCounts: Record<string, number>;
+  };
+
+  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {} };
+
+  /** The figures of the sheet's descendants added up. */
+  let descendants = $state<TreeFigures>(NO_FIGURES);
+  /** The sheet's own figures, as of the as-of date while one is shown: consolidated with then. */
+  let own = $state<TreeFigures>(NO_FIGURES);
+
+  function centsByKey(values: Record<string, string> | undefined): Record<string, number> {
+    return Object.fromEntries(Object.entries(values ?? {}).map(([k, v]) => [k, cents(v)]));
+  }
 
   // the descendants' figures, re-read whenever the sheet is loaded
   $effect(() => {
     const url = `/api/sheets/${encodeURIComponent(sheet)}/descendants`;
     void session.user;
     void session.asOf;
-    descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
-    own = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
-    getJson<{ peopleCount: number; dueTotal: string; overdueTotal: string; ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string }>(url)
+    descendants = NO_FIGURES;
+    own = NO_FIGURES;
+    getJson<{
+      peopleCount: number; dueTotal: string; overdueTotal: string;
+      gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>;
+      ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
+      ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>;
+    }>(url)
       .then((loaded) => {
         if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
-          descendants = { peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal) };
-          own = { peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal) };
+          descendants = {
+            peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal),
+            gradeDueTotals: centsByKey(loaded.gradeDueTotals), statusCounts: loaded.statusCounts ?? {},
+          };
+          own = {
+            peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal),
+            gradeDueTotals: centsByKey(loaded.ownGradeDueTotals), statusCounts: loaded.ownStatusCounts ?? {},
+          };
         }
       })
-      .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
+      .catch(() => (descendants = NO_FIGURES));
   });
 
   /** The role the signed-in user acts in on the sheet (as it stood on the as-of date while one is shown); '' until read. */
@@ -1311,10 +1337,31 @@
       : { pending: '', review: '', overdue: '' },
   );
 
+  /** The sheet's own figures as it shows them now (or as of the as-of date while one is shown). */
+  const ownShown = $derived<TreeFigures>(session.asOf
+    ? own
+    : {
+        peopleCount: people.length,
+        dueTotal: dueTotalAll,
+        overdueTotal: overdueTotalAll,
+        gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
+        statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
+      });
+
   /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
-  const consolidated = $derived(session.asOf
-    ? { peopleCount: own.peopleCount + descendants.peopleCount, dueTotal: own.dueTotal + descendants.dueTotal, overdueTotal: own.overdueTotal + descendants.overdueTotal }
-    : { peopleCount: people.length + descendants.peopleCount, dueTotal: dueTotalAll + descendants.dueTotal, overdueTotal: overdueTotalAll + descendants.overdueTotal });
+  const consolidated = $derived({
+    peopleCount: ownShown.peopleCount + descendants.peopleCount,
+    dueTotal: ownShown.dueTotal + descendants.dueTotal,
+    overdueTotal: ownShown.overdueTotal + descendants.overdueTotal,
+    grades: GRADES.map((grade) => ({
+      grade,
+      dueTotal: (ownShown.gradeDueTotals[grade] ?? 0) + (descendants.gradeDueTotals[grade] ?? 0),
+    })),
+    statuses: STATUSES.map((status) => ({
+      status,
+      count: (ownShown.statusCounts[status] ?? 0) + (descendants.statusCounts[status] ?? 0),
+    })),
+  });
 
   // the ancestors' rates, re-read whenever the sheet or its parent changes
   $effect(() => {
@@ -1588,6 +1635,18 @@
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
     overdue <strong data-testid="consolidated-overdue-total">{figure(formatCents(consolidated.overdueTotal))}</strong>
+  </p>
+  <p data-testid="consolidated-grades">
+    Due by grade:
+    {#each consolidated.grades as g (g.grade)}
+      {g.grade} <strong data-testid="consolidated-grade-{g.grade}-due-total">{figure(formatCents(g.dueTotal))}</strong>{' '}
+    {/each}
+  </p>
+  <p data-testid="consolidated-statuses">
+    Claims by status:
+    {#each consolidated.statuses as s (s.status)}
+      {s.status} <strong data-testid="consolidated-status-{s.status}-count">{s.count}</strong>{' '}
+    {/each}
   </p>
   <h3>People</h3>
   <form data-testid="person-form" onsubmit={submit}>

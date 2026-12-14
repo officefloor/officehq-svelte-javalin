@@ -56,9 +56,11 @@ public final class SheetController {
         LocalDate asOf = AsOf.date();
         // the sheet's own figures, as of the date while one is shown
         Rollup.Snapshot own;
+        Breakdown ownBreakdown;
         try (Connection c = Database.dataSource().getConnection()) {
             ensure(c, id, user);
             own = Rollup.snapshot(c, id);
+            ownBreakdown = breakdown(c, id, own);
         }
         AsOf.live();
         List<String> sheets;
@@ -68,22 +70,93 @@ public final class SheetController {
         int people = 0;
         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        Breakdown tree = new Breakdown();
         for (String sheet : sheets) {
-            Rollup.Snapshot s = asOf == null ? liveSnapshot(sheet) : AsOf.readAsOf(sheet, asOf, () -> liveSnapshot(sheet));
+            SheetFigures f = asOf == null ? liveFigures(sheet) : AsOf.readAsOf(sheet, asOf, () -> liveFigures(sheet));
+            Rollup.Snapshot s = f.snapshot();
             people += s.people().size();
             due = due.add(s.dueTotal());
             overdue = overdue.add(s.overdueTotal());
+            tree.add(f.breakdown());
         }
-        ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
-                "overdueTotal", overdue.setScale(2).toPlainString(),
-                "ownPeopleCount", own.people().size(), "ownDueTotal", own.dueTotal().toPlainString(),
-                "ownOverdueTotal", own.overdueTotal().toPlainString()));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("peopleCount", people);
+        out.put("dueTotal", due.setScale(2).toPlainString());
+        out.put("overdueTotal", overdue.setScale(2).toPlainString());
+        out.put("gradeDueTotals", tree.gradeDueTotalsJson());
+        out.put("statusCounts", tree.statusCounts);
+        out.put("ownPeopleCount", own.people().size());
+        out.put("ownDueTotal", own.dueTotal().toPlainString());
+        out.put("ownOverdueTotal", own.overdueTotal().toPlainString());
+        out.put("ownGradeDueTotals", ownBreakdown.gradeDueTotalsJson());
+        out.put("ownStatusCounts", ownBreakdown.statusCounts);
+        ctx.json(out);
     }
 
-    /** A sheet's figures, read through the data source as this thread is served now. */
-    private static Rollup.Snapshot liveSnapshot(String sheet) throws SQLException {
+    /** The claim statuses, in the order the figures list them. */
+    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /** A sheet's figures with its breakdown by grade and by status. */
+    private record SheetFigures(Rollup.Snapshot snapshot, Breakdown breakdown) {
+    }
+
+    /**
+     * Per grade: the due-totals of the people on it on the sheet's today (retired people left out,
+     * n/a as no figure) added up; per status: the count of claims in it.
+     */
+    private static final class Breakdown {
+        final Map<String, java.math.BigDecimal> gradeDueTotals = new java.util.LinkedHashMap<>();
+        final Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
+
+        Breakdown() {
+            for (String g : SettingsController.GRADES) {
+                gradeDueTotals.put(g, java.math.BigDecimal.ZERO.setScale(2));
+            }
+            for (String s : STATUSES) {
+                statusCounts.put(s, 0);
+            }
+        }
+
+        void add(Breakdown other) {
+            other.gradeDueTotals.forEach((g, v) -> gradeDueTotals.merge(g, v, java.math.BigDecimal::add));
+            other.statusCounts.forEach((s, n) -> statusCounts.merge(s, n, Integer::sum));
+        }
+
+        Map<String, String> gradeDueTotalsJson() {
+            Map<String, String> out = new java.util.LinkedHashMap<>();
+            gradeDueTotals.forEach((g, v) -> out.put(g, v.setScale(2).toPlainString()));
+            return out;
+        }
+    }
+
+    /** The sheet's breakdown by grade and by status, from its snapshot. */
+    private static Breakdown breakdown(Connection c, String sheet, Rollup.Snapshot snapshot) throws SQLException {
+        Breakdown out = new Breakdown();
+        LocalDate today = today(c, sheet);
+        Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+        Map<Long, LocalDate> retired = PersonController.retiredBySheet(c, sheet);
+        for (Map.Entry<Long, Rollup.Figures> e : snapshot.people().entrySet()) {
+            if (retired.containsKey(e.getKey()) || e.getValue().dueTotal() == null) {
+                continue;
+            }
+            String grade = PersonGrades.on(grades.getOrDefault(e.getKey(), List.of()), today);
+            if (grade != null && out.gradeDueTotals.containsKey(grade)) {
+                out.gradeDueTotals.merge(grade, e.getValue().dueTotal(), java.math.BigDecimal::add);
+            }
+        }
+        for (List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
+            for (ClaimController.Claim claim : claims) {
+                out.statusCounts.computeIfPresent(claim.status(), (s, n) -> n + 1);
+            }
+        }
+        return out;
+    }
+
+    /** A sheet's figures and breakdown, read through the data source as this thread is served now. */
+    private static SheetFigures liveFigures(String sheet) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
-            return Rollup.snapshot(c, sheet);
+            Rollup.Snapshot s = Rollup.snapshot(c, sheet);
+            return new SheetFigures(s, breakdown(c, sheet, s));
         }
     }
 
