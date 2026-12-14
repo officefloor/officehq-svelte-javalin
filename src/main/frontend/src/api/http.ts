@@ -1,7 +1,16 @@
 // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
 // of a silent `if (res.ok)` that leaves the UI showing stale data.
+// The signed-in name travels with every request as X-User (sign-in is by name only).
+let user: string | null = null;
+
+export function setUser(name: string | null): void {
+  user = name;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  if (user) headers.set('X-User', user);
+  const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
   }

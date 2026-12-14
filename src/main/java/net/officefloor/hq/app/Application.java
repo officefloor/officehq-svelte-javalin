@@ -34,6 +34,8 @@ public class Application {
             config.routes.get("/actuator/health", Application::health);
 
             // REST endpoints.
+            config.routes.post("/api/signin", SessionController::signIn);
+            config.routes.get("/api/sheets/{id}", SheetController::load);
         }).start(port);
     }
 
