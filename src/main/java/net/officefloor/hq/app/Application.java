@@ -71,6 +71,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+            config.routes.get("/api/sheets/{id}/policy-versions", SettingsController::policyLines);
             config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
             config.routes.put("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.put("/api/sheets/{id}/roles", SettingsController::setRole);

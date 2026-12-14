@@ -3,6 +3,7 @@
   import { getJson, postJson, putJson, HttpError } from '../api/http';
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import PolicyViewer from '../components/PolicyViewer.svelte';
   import Activity from '../components/Activity.svelte';
   import SnapshotCompare from '../components/SnapshotCompare.svelte';
   import DuplicateClaims from '../components/DuplicateClaims.svelte';
@@ -304,6 +305,7 @@
       {/key}
       {#key session.sheet}
         <AuditViewer sheet={session.sheet} />
+        <PolicyViewer sheet={session.sheet} />
         <Activity sheet={session.sheet} />
         <SnapshotCompare sheet={session.sheet} />
       {/key}

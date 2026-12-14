@@ -1166,6 +1166,55 @@ public final class SettingsController {
         return cap(c, sheet, latestClaim != null ? latestClaim : SheetController.today(c, sheet));
     }
 
+    /**
+     * The policy versions, oldest first, one line each: its number, its from-date (start when it holds from
+     * always), the setting it changed with its value, and how many of the sheet's claims it is the policy
+     * version of (a claim's policy version: how many versions hold from on or before its date).
+     */
+    public static void policyLines(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            List<String[]> versions = new ArrayList<>();
+            List<LocalDate> froms = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Date from = rs.getDate(3);
+                        String value = rs.getString(4);
+                        versions.add(new String[] { String.valueOf(rs.getInt(1)),
+                                from == null ? "start" : from.toLocalDate().toString(),
+                                rs.getString(2) + "=" + (value == null ? "" : value) });
+                        froms.add(from == null ? null : from.toLocalDate());
+                    }
+                }
+            }
+            int[] counts = new int[versions.size() + 1];
+            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        LocalDate date = rs.getDate(1).toLocalDate();
+                        int on = 0;
+                        for (LocalDate from : froms) {
+                            if (from == null || !from.isAfter(date)) on++;
+                        }
+                        counts[on]++;
+                    }
+                }
+            }
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < versions.size(); i++) {
+                String[] v = versions.get(i);
+                out.add(v[0] + " " + v[1] + " " + v[2] + " " + counts[i + 1]);
+            }
+            ctx.json(out);
+        }
+    }
+
     /** The policy versions, in the order made. */
     static List<PolicyVersion> policyVersions(Connection c, String sheet) throws SQLException {
         List<PolicyVersion> out = new ArrayList<>();
