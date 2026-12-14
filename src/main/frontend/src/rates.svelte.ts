@@ -100,8 +100,9 @@ export function lateCents(c: Claim, figureCents: number): number {
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
  * figure its person's last statement bound it to (not while PENDING; n/a when it bound n/a), otherwise live at the rate in force on the
- * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
- * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a. A
+ * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix);
+ * an overdue claim's late charge on that figure goes on top, and the result is raised to the floor in
+ * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
  * correction (a negative amount) has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
@@ -111,11 +112,12 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
   else {
     const grade = gradeOn(grades, c.date);
-    const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
-    const amountCents = cents(c.amount);
-    figure = live === null ? null : amountCents < 0 ? live : Math.max(live, floorCents(c.date));
+    figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
   }
-  return figure === null ? null : figure + lateCents(c, figure);
+  if (figure === null) return null;
+  // the late charge on the figure alone, then the floor in force on the claim's date (not a correction)
+  const charged = figure + lateCents(c, figure);
+  return cents(c.amount) < 0 ? charged : Math.max(charged, floorCents(c.date));
 }
 
 /** Due cents as shown: two decimals, or n/a. */

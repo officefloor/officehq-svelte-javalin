@@ -129,12 +129,10 @@ public final class Rollup {
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
-                            : SettingController.floored(amount,
-                                    due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
-                                            SettingController.rounding(policy, rs.getDate(7).toLocalDate())),
-                                    late.dated().floor(rs.getDate(3).toLocalDate()));
+                            : due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
+                                    SettingController.rounding(policy, rs.getDate(7).toLocalDate()));
                     if (settled == null) {
-                        figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                        figure = late.withCharge(rs.getString(6), amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);

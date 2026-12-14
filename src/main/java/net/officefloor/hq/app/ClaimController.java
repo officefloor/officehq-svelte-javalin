@@ -453,7 +453,7 @@ public final class ClaimController {
             // claim is not bound: its live figure), otherwise the person's grade's rate in force on
             // the claim's date. The late charge the claim has gained by now is frozen in with it.
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
-                    : SettingController.late(c, sheet).withCharge(status, claim.date(), dueBy,
+                    : SettingController.late(c, sheet).withCharge(status, claim.amount(), claim.date(), dueBy,
                             statedDue != null && !"PENDING".equals(status) ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
@@ -699,8 +699,9 @@ public final class ClaimController {
                 BigDecimal oldDue = oldSettled != null ? oldSettled
                         : statedDue != null ? statedDue
                         : statedNa ? null
-                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate);
-                BigDecimal newDue = late.withCharge("OPEN", claim.date(), dueBy,
+                        : late.floored(claim.amount(), claim.date(),
+                                currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                BigDecimal newDue = late.withCharge("OPEN", claim.amount(), claim.date(), dueBy,
                         currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
                 String person = personName(c, sheet, personId);
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
@@ -1017,9 +1018,9 @@ public final class ClaimController {
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
      * one with the latest from-date on or before it, unless its to-date is before the date) / 100, rounded to cents by roundDate against the
-     * sheet's policy date (half up before it, half to even on or after), and at
-     * least the sheet's floor (a correction has no floor); null when no rate of the grade applies on
-     * that date.
+     * sheet's policy date (half up before it, half to even on or after) — the rate figure, before
+     * any late charge and the floor (see {@link SettingController.Late#withCharge}); null when no
+     * rate of the grade applies on that date.
      */
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date, LocalDate roundDate) throws SQLException {
@@ -1063,10 +1064,8 @@ public final class ClaimController {
                 if (ended || over) {
                     return ended && over ? BigDecimal.ONE : null; // the rate that would apply ended before the date
                 }
-                return SettingController.floored(amount,
-                        amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
-                                SettingController.rounding(SettingController.policyDate(c, sheet), roundDate)),
-                        SettingController.floor(c, sheet, date));
+                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
+                        SettingController.rounding(SettingController.policyDate(c, sheet), roundDate));
             }
         }
     }
@@ -1109,7 +1108,7 @@ public final class ClaimController {
         }
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal due = settledDue != null ? settledDue
-                : late.withCharge(status, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
+                : late.withCharge(status, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
                         : statedNa ? null
                         : currentDue(c, sheet, personId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(

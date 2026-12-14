@@ -31,7 +31,10 @@ import java.util.regex.Pattern;
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
  * boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded like the claim; a
- * boundary whose percent is 0.00 adds nothing. A settled claim keeps the figure frozen when settled.
+ * boundary whose percent is 0.00 adds nothing. Its figure is the rate figure alone, or the figure a
+ * statement bound (statements bind the rate figure, not the floored one); the floor applies last: a
+ * claim's live due is the greater of the floor in force on its date and its figure plus its late
+ * charge. A correction has neither. A settled claim keeps the figure frozen when settled.
  * policy-date: a date yyyy-mm-dd, or blank for the sheet's today. A claim dated before the policy
  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
@@ -477,9 +480,19 @@ public final class SettingController {
             return total;
         }
 
-        /** The figure with its late charge on top; null (no figure) stays null. */
-        BigDecimal withCharge(String status, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
-            return figure == null ? null : figure.add(charge(status, claimDate, dueBy, figure));
+        /**
+         * A claim's live due: the greater of the floor in force on its date and its figure (the rate
+         * figure, or the figure a statement bound) with its late charge on top, the charge worked out
+         * on that figure alone. A correction has no floor (and no charge); null (no figure) stays null.
+         */
+        BigDecimal withCharge(String status, BigDecimal amount, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+            return figure == null ? null
+                    : SettingController.floored(amount, figure.add(charge(status, claimDate, dueBy, figure)), dated.floor(claimDate));
+        }
+
+        /** A figure raised to the floor in force on the claim's date (no late charge); a correction has no floor. */
+        BigDecimal floored(BigDecimal amount, LocalDate claimDate, BigDecimal figure) {
+            return SettingController.floored(amount, figure, dated.floor(claimDate));
         }
     }
 
