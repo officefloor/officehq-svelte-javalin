@@ -77,29 +77,41 @@
     return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
   }
 
+  /** A person as the cuts read them: whether retired, and their holds. */
+  type PersonState = { id: number; retiredFrom: string | null; holds?: { from: string; to: string | null }[] };
+
+  /** What a set of cuts is worked out from: the pools, the people, the pot ('' when none) and the day taken as today. */
+  type CutBasis = { pools: Pool[]; people: PersonState[]; pot: string; today: string };
+
+  /** The pools, people and pot as they stood at the end of a period whose to-date is on or before today. */
+  type PeriodPools = { period: string; today: string; pot: string; pools: Pool[]; people: PersonState[] };
+
   /** Whether a member counts as retired: a retirement date is set, whatever the date (never a pool). */
-  function retired(m: Member): boolean {
+  function retiredIn(basis: CutBasis, m: Member): boolean {
     if (m.pool !== null) return false;
-    const p = people.find((x) => x.id === m.personId);
+    const p = basis.people.find((x) => x.id === m.personId);
     return p ? p.retiredFrom !== null : m.retired;
   }
 
-  /** Whether a member's dates include the sheet's today: one that does not is left out entirely. */
-  function inForce(m: Member): boolean {
-    const today = session.today ?? '';
+  function retired(m: Member): boolean {
+    return retiredIn(liveBasis, m);
+  }
+
+  /** Whether a member's dates include the day: one that does not is left out entirely. */
+  function inForce(m: Member, today: string): boolean {
     return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
   }
 
-  /** The members whose dates include the sheet's today. */
-  function current(pool: Pool): Member[] {
-    return pool.members.filter(inForce);
+  /** The members whose dates include the day. */
+  function current(pool: Pool, today: string): Member[] {
+    return pool.members.filter((m) => inForce(m, today));
   }
 
-  /** Whether a member is a person with a hold in force on the sheet's today (never a pool). */
-  function heldToday(m: Member): boolean {
+  /** Whether a member is a person with a hold in force on the day (never a pool). */
+  function heldOn(basis: CutBasis, m: Member): boolean {
     if (m.pool !== null) return false;
-    const p = people.find((x) => x.id === m.personId);
-    const today = session.today;
+    const p = basis.people.find((x) => x.id === m.personId);
+    const today = basis.today;
     return (p?.holds ?? []).some((h) => h.from <= today && (h.to === null || today <= h.to));
   }
 
@@ -113,15 +125,15 @@
     return Number(up ? whole + 1n : whole);
   }
 
-  /** A pool's total share in cents over its current members, a retired member's share as given. */
-  function totalCents(pool: Pool): number {
-    return current(pool).reduce((sum, m) => sum + cents(m.share), 0);
+  /** A pool's total share in cents over the members in force on the day, a retired member's share as given. */
+  function totalCents(pool: Pool, today: string = session.today ?? ''): number {
+    return current(pool, today).reduce((sum, m) => sum + cents(m.share), 0);
   }
 
   /** Each pool's cuts by member key (null: no cuts), each pool's pot being its cut in the pool above. */
-  const allCuts = $derived.by(() => {
+  function cutsOf(basis: CutBasis): Map<string, Map<string, number> | null> {
     const parent = new Map<string, Pool>();
-    for (const p of pools) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p);
+    for (const p of basis.pools) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p);
     const out = new Map<string, Map<string, number> | null>();
     const resolve = (pool: Pool, seen: Set<string>): Map<string, number> | null => {
       if (out.has(pool.name)) return out.get(pool.name) ?? null;
@@ -133,15 +145,19 @@
         const aboveCuts = resolve(above, seen);
         potCents = aboveCuts?.get(`pool-${pool.name}`) ?? null;
       } else {
-        potCents = pot.trim() === '' ? null : cents(pot);
+        potCents = basis.pot.trim() === '' ? null : cents(basis.pot);
       }
-      const result = potCents === null ? null : cuts(pool, potCents);
+      const result = potCents === null ? null : cuts(basis, pool, potCents);
       out.set(pool.name, result);
       return result;
     };
-    for (const p of pools) resolve(p, new Set());
+    for (const p of basis.pools) resolve(p, new Set());
     return out;
-  });
+  }
+
+  const liveBasis = $derived<CutBasis>({ pools, people, pot, today: session.today ?? '' });
+
+  const allCuts = $derived(cutsOf(liveBasis));
 
   /** Each person's cut total in cents: their cuts added up over every pool showing cuts. */
   const personCuts = $derived.by(() => {
@@ -161,6 +177,42 @@
     oncuts?.(personCuts);
   });
 
+  /** Every period ended by today, with the pools as they stood at its end. */
+  let history = $state<PeriodPools[]>([]);
+  let historyAsked = 0;
+
+  $effect(() => {
+    const at = `${url}/history`;
+    void reload;
+    void pools;
+    void people;
+    void pot;
+    void session.today;
+    void session.asOf;
+    const asked = ++historyAsked;
+    getJson<PeriodPools[]>(at)
+      .then((loaded) => {
+        if (asked === historyAsked) history = loaded;
+      })
+      .catch(() => {
+        if (asked === historyAsked) history = [];
+      });
+  });
+
+  /** Each ended period's cuts by pool name, worked out with its to-date as today. */
+  const historyCuts = $derived(
+    history.map((h) => ({
+      period: h.period,
+      cuts: cutsOf({ pools: h.pools, people: h.people, pot: h.pot, today: h.today }),
+    })),
+  );
+
+  /** A member's cut at the end of a period, as shown ('' when there was none). */
+  function cutThen(cutsThen: Map<string, Map<string, number> | null>, pool: Pool, m: Member): string {
+    const poolCuts = cutsThen.get(pool.name) ?? null;
+    return poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : '';
+  }
+
   /**
    * Each member's cut in cents, by member key, or null when the pool is unbalanced or its every
    * current member is retired: the pot times the share over the shares of the members with a cut,
@@ -170,12 +222,12 @@
    * non-zero it goes to the last member with a share; every cut 0 when no member has one). A member
    * whose dates do not include the sheet's today has no cut at all.
    */
-  function cuts(pool: Pool, potCents: number): Map<string, number> | null {
-    if (totalCents(pool) !== 10000) return null;
-    const members = current(pool);
-    if (members.every(retired)) return null;
+  function cuts(basis: CutBasis, pool: Pool, potCents: number): Map<string, number> | null {
+    if (totalCents(pool, basis.today) !== 10000) return null;
+    const members = current(pool, basis.today);
+    if (members.every((m) => retiredIn(basis, m))) return null;
     const out = new Map<string, number>();
-    const shareOf = (m: Member): number => (retired(m) || heldToday(m) ? 0 : cents(m.share));
+    const shareOf = (m: Member): number => (retiredIn(basis, m) || heldOn(basis, m) ? 0 : cents(m.share));
     const over = members.reduce((sum, m) => sum + shareOf(m), 0);
     let sum = 0;
     let smallest: Member | null = null;
@@ -308,6 +360,9 @@
               <strong data-testid="pool-share">{figure(m.share)}</strong>
               {#if m.from !== null || m.to !== null}<span>{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
               <span>Cut <strong data-testid="pool-cut">{figure(poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : '')}</strong></span>
+              {#each historyCuts as h (h.period)}
+                <span>{h.period} <strong data-testid={`pool-cut-${h.period}`}>{figure(cutThen(h.cuts, pool, m))}</strong></span>
+              {/each}
               {#if retired(m)}<em>(retired)</em>{/if}
             </li>
           {/each}

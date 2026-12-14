@@ -68,6 +68,66 @@ public final class Pools {
         }
     }
 
+    /** A person as the cuts need them at a past day: whether retired then, and their holds then. */
+    public record PersonThen(long id, String retiredFrom, List<PersonHolds.Hold> holds) {
+    }
+
+    /**
+     * The pools as they stood at the end of a period whose to-date is on or before the sheet's
+     * today: the pools, the people, and the pot as they were then, with the to-date as today.
+     */
+    public record PeriodPools(String period, String today, String pot, List<Pool> pools, List<PersonThen> people) {
+    }
+
+    /**
+     * For every period whose to-date is on or before the sheet's today (in from-date order), the
+     * pools, people and pot as they stood at the end of its to-date.
+     */
+    public static void history(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<String[]> periods = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                ps.setString(1, sheet);
+                ps.setObject(2, today);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        periods.add(new String[] {rs.getString(1), rs.getDate(2).toLocalDate().toString()});
+                    }
+                }
+            }
+        }
+        List<PeriodPools> out = new ArrayList<>();
+        for (String[] period : periods) {
+            LocalDate to = LocalDate.parse(period[1]);
+            out.add(AsOf.readAsOf(sheet, to, () -> {
+                try (Connection c = Database.dataSource().getConnection()) {
+                    BigDecimal pot = SettingsController.pot(c, sheet);
+                    Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
+                    List<PersonThen> people = new ArrayList<>();
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        ps.setString(1, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                java.sql.Date r = rs.getDate(2);
+                                people.add(new PersonThen(rs.getLong(1), r == null ? null : r.toLocalDate().toString(),
+                                        holds.getOrDefault(rs.getLong(1), List.of())));
+                            }
+                        }
+                    }
+                    return new PeriodPools(period[0], period[1], pot == null ? "" : pot.toPlainString(),
+                            of(c, sheet), people);
+                }
+            }));
+        }
+        ctx.json(out);
+    }
+
     /** Add a pool (trimmed); a blank name (400) or one already used (409) is refused. */
     public static void add(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
