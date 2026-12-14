@@ -1,7 +1,25 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
 
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
+const ALLOWED_FROM: Record<ClaimAction, ClaimStatus[]> = {
+  open: ['DRAFT'],
+  settle: ['OPEN'],
+  void: ['DRAFT', 'OPEN'],
+};
+
+export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+  return ALLOWED_FROM[action].includes(c.status);
+}
+
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
 export type ClaimInput = { amount: string; date: string; note: string };
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
@@ -31,7 +49,7 @@ export function claimsOf(personId: number): Claim[] {
 }
 
 export function claimedCents(personId: number): number {
-  return claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0);
+  return claimsOf(personId).reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
 
 export async function loadClaims(sheet: string): Promise<void> {
@@ -48,6 +66,13 @@ export async function addClaim(sheet: string, personId: number, input: ClaimInpu
 
 export async function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<void> {
   const c = await putJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

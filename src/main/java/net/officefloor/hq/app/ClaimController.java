@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -13,11 +14,14 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
  * A person's claims: an amount (required, a number with up to two decimals, 0.00 or more), a date
- * (blank takes the sheet's today) and a note (may be empty). Listed newest first.
+ * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
+ * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
+ * voided (VOID). SETTLED and VOID are final.
  */
 public final class ClaimController {
 
@@ -30,26 +34,35 @@ public final class ClaimController {
     }
 
     /** A claim as the client sees it: amount with two decimals, date yyyy-mm-dd. */
-    record Claim(long id, long personId, String amount, String date, String note) {
+    record Claim(long id, long personId, String amount, String date, String note, String status) {
     }
+
+    /** A status change: the action, the statuses it may start from, the status it ends in, its audit event. */
+    private record Transition(List<String> from, String to, String event) {
+    }
+
+    private static final Map<String, Transition> TRANSITIONS = Map.of(
+            "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
+            "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
+            "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
 
     private record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
-    /** GET /api/sheets/{id}/claims -> [{id, personId, amount, date, note}] newest first. */
+    /** GET /api/sheets/{id}/claims -> [{id, personId, amount, date, note, status}] newest first. */
     public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = sheetId(ctx);
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note FROM claim "
+                        "SELECT id, person_id, amount, claim_date, note, status FROM claim "
                                 + "WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6)));
                 }
             }
         }
@@ -82,7 +95,7 @@ public final class ClaimController {
                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in));
                 }
                 ctx.status(201).json(new Claim(id, personId, money(in.amount()),
-                        in.date().toString(), in.note()));
+                        in.date().toString(), in.note(), "DRAFT"));
             }
         }
     }
@@ -95,8 +108,9 @@ public final class ClaimController {
         Valid in = valid(ctx, sheet);
         try (Connection c = Database.dataSource().getConnection()) {
             long personId;
+            String status;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT person_id, status FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -104,6 +118,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("no such claim");
                     }
                     personId = rs.getLong(1);
+                    status = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -121,7 +136,58 @@ public final class ClaimController {
                     Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in));
                 }
             }
-            ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note()));
+            ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/{action} (open, settle, void) -> claim. A change its
+     * current status does not allow is refused (409) and writes nothing.
+     */
+    public static void changeStatus(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Transition t = TRANSITIONS.get(ctx.pathParam("action"));
+        if (t == null) {
+            throw new NotFoundResponse("no such action");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4));
+                        status = rs.getString(5);
+                    }
+                }
+                if (!t.from().contains(status)) {
+                    throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
+                }
+                String person = personName(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                    ps.setString(1, t.to());
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim's status has changed");
+                    }
+                }
+                Audit.record(claimLine(t.event(), sheet, user, person, claim));
+                ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
+                        claim.note(), t.to()));
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimedCents, cents, money } from '../claims.svelte';
+  import { claims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueCents, dueText } from '../rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
@@ -13,7 +13,7 @@
   let error = $state('');
   let saving = $state(false);
 
-  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
+  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   /** A person's due-total: their claimed times their grade's rate / 100, rounded; null with no rate. */
   const personDue = (p: Person): number | null => dueCents(claimedCents(p.id), p.grade);
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */

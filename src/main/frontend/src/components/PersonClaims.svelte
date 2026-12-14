@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { addClaim, updateClaim, claimsOf, validAmount, cents, type Claim } from '../claims.svelte';
+  import {
+    addClaim,
+    updateClaim,
+    changeClaimStatus,
+    actionAllowed,
+    claimsOf,
+    validAmount,
+    cents,
+    type Claim,
+    type ClaimAction,
+  } from '../claims.svelte';
   import { dueCents, dueText } from '../rates.svelte';
   import type { Grade } from '../people.svelte';
 
@@ -13,8 +23,30 @@
   let note = $state('');
   let error = $state('');
   let saving = $state(false);
+  /** The refused status change, per claim id; cleared by the next action on that claim. */
+  let claimErrors = $state<Record<number, string>>({});
+
+  const ACTIONS: { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
+
+  async function act(c: Claim, action: ClaimAction): Promise<void> {
+    delete claimErrors[c.id];
+    if (!actionAllowed(c, action)) {
+      claimErrors[c.id] = `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`;
+      return;
+    }
+    try {
+      await changeClaimStatus(sheet, c.id, action);
+    } catch {
+      claimErrors[c.id] = 'That status change was refused.';
+    }
+  }
 
   function openEditor(c: Claim): void {
+    delete claimErrors[c.id];
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -59,7 +91,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr>
+        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -68,6 +100,13 @@
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
             <td data-testid="claim-due">{dueText(dueCents(cents(c.amount), grade))}</td>
+            <td>
+              <span data-testid="claim-status">{c.status}</span>
+              {#each ACTIONS as a (a.action)}
+                <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
+              {/each}
+              {#if claimErrors[c.id]}<p data-testid="claim-error" role="alert">{claimErrors[c.id]}</p>{/if}
+            </td>
             <td>
               {#if editingId === c.id}
                 <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
