@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cb2c56ea..b6d0c568 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import SheetCompare from './SheetCompare.svelte';
+   import { getJson, HttpError, postJson, putJson } from '../api/http';
+   import { cents, dueCents, formatCents, figure } from '../money';
+   import { csvValue, downloadCsv } from '../csv';
+@@ -1864,6 +1865,7 @@
+     }}
+   />
+   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
++  <SheetCompare {sheet} grades={gradeSummary} />
+   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} />
+   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
+ 
+diff --git a/src/main/frontend/src/components/SheetCompare.svelte b/src/main/frontend/src/components/SheetCompare.svelte
+new file mode 100644
+index 00000000..4a1d8e60
+--- /dev/null
++++ b/src/main/frontend/src/components/SheetCompare.svelte
+@@ -0,0 +1,58 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { cents, formatCents } from '../money';
++
++  let {
++    sheet,
++    grades,
++  }: {
++    sheet: string;
++    /** This sheet's summary per grade: its due-total in cents. */
++    grades: { grade: string; dueTotal: number }[];
++  } = $props();
++
++  let other = $state('');
++  /** One line per grade of this sheet: `<grade> <this sheet's due-total> <the other sheet's>`. */
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let comparing = $state(false);
++
++  async function compare(): Promise<void> {
++    error = '';
++    lines = [];
++    const id = other.trim();
++    if (id === '') {
++      error = 'Enter a sheet id to compare with.';
++      return;
++    }
++    const mine = grades.map((g) => ({ grade: g.grade, dueTotal: g.dueTotal }));
++    comparing = true;
++    try {
++      const loaded = await getJson<{ exists: boolean; gradeDueTotals: Record<string, string> }>(
++        `/api/sheets/${encodeURIComponent(id)}/grade-totals`,
++      );
++      if (loaded.exists) {
++        lines = mine.map((g) => {
++          const theirs = loaded.gradeDueTotals[g.grade];
++          return `${g.grade} ${formatCents(g.dueTotal)} ${formatCents(theirs === undefined ? 0 : cents(theirs))}`;
++        });
++      }
++    } catch {
++      error = 'The sheets could not be compared.';
++    } finally {
++      comparing = false;
++    }
++  }
++</script>
++
++<section data-testid="compare-section">
++  <h4>Compare with another sheet</h4>
++  <label>Sheet id <input type="text" data-testid="compare-sheet" bind:value={other} oninput={() => (error = '')} /></label>
++  <button type="button" data-testid="compare" disabled={comparing} onclick={compare}>Compare</button>
++  {#if error}<p data-testid="compare-error" role="alert">{error}</p>{/if}
++  <ul data-testid="compare-list">
++    {#each lines as line, i (i)}
++      <li data-testid="compare-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c382f058..38a46cf6 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/clone", SheetClone::cloneSheet);
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
++            config.routes.get("/api/sheets/{id}/grade-totals", SheetController::gradeTotals);
+             config.routes.get("/api/sheets/{id}/search", SheetController::search);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index bfd57913..c07031f2 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -99,6 +99,26 @@ public final class SheetController {
+         ctx.json(out);
+     }
+ 
++    /**
++     * Another sheet's summary due-total per grade, for comparing this sheet with it: {@code exists} false
++     * (and no totals) when no sheet has that id; looking does not create it. While a sheet is shown as of
++     * a date, the other sheet is read as it stood at the end of that day. It reads; it records nothing.
++     */
++    public static void gradeTotals(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String id = sheetId(ctx);
++        LocalDate asOf = AsOf.date();
++        AsOf.live();
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (!exists(c, id)) {
++                ctx.json(Map.of("exists", false, "gradeDueTotals", Map.of()));
++                return;
++            }
++        }
++        SheetFigures f = asOf == null ? liveFigures(id) : AsOf.readAsOf(id, asOf, () -> liveFigures(id));
++        ctx.json(Map.of("exists", true, "gradeDueTotals", f.breakdown().gradeDueTotalsJson()));
++    }
++
+     /** The claim statuses, in the order the figures list them. */
+     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+ 
