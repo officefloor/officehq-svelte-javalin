@@ -77,6 +77,7 @@ public final class Rollup {
         }
         BigDecimal floor = SettingController.floor(c, sheet);
         SettingController.Late late = SettingController.late(c, sheet);
+        LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -104,7 +105,8 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new HashMap<>();
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, settled_due, stated_due, status FROM claim "
+                "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+                        + " FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -117,7 +119,8 @@ public final class Rollup {
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
                             : SettingController.floored(amount,
-                                    due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate()), floor);
+                                    due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
+                                            SettingController.rounding(policy, rs.getDate(7).toLocalDate())), floor);
                     if (settled == null) {
                         figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), figure);
                     }
@@ -201,10 +204,11 @@ public final class Rollup {
         return found == null ? null : found.rate();
     }
 
-    private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date) {
+    private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date,
+            RoundingMode mode) {
         BigDecimal rate = grade == null ? null : rateOn(rates, grade, date);
         return rate == null ? null
-                : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+                : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, mode);
     }
 
     private static String money(BigDecimal amount) {

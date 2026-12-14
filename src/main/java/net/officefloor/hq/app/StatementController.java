@@ -49,7 +49,8 @@ public final class StatementController {
                     boolean fixedFigure = false;
                     SettingController.Late late = SettingController.late(c, sheet);
                     try (PreparedStatement read = c.prepareStatement(
-                            "SELECT id, amount, claim_date, status, settled_due, stated_due FROM claim "
+                            "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
+                                    + " FROM claim "
                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
                             PreparedStatement bind = c.prepareStatement(
                                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
@@ -68,7 +69,7 @@ public final class StatementController {
                                     figure = settled != null ? settled
                                             : stated != null ? stated
                                             : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
-                                                    rs.getDate(3).toLocalDate());
+                                                    rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
                                     if (figure != null) {
                                         // the statement binds the figure; the late charge stays live
                                         sum = sum.add(settled != null ? figure
@@ -90,7 +91,7 @@ public final class StatementController {
                         }
                         bind.executeBatch();
                     }
-                    boolean rateToday = ClaimController.currentDue(c, sheet, personId, BigDecimal.ONE, today) != null;
+                    boolean rateToday = ClaimController.currentDue(c, sheet, personId, BigDecimal.ONE, today, today) != null;
                     dueTotal = !rateToday && !fixedFigure ? "n/a" : ClaimController.money(sum);
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, taken_by) "

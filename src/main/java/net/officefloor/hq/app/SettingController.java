@@ -23,6 +23,10 @@ import java.util.regex.Pattern;
  * at 14 and cannot be blank. An OPEN claim whose due-by is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains the late percent of its figure for every full 30 days it is overdue.
+ * policy-date: a date yyyy-mm-dd, or blank for the sheet's today. A claim dated before the policy
+ * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
+ * figures: the rate step and the late charge). A correction rounds by the date of the claim it
+ * corrects.
  */
 public final class SettingController {
 
@@ -33,6 +37,7 @@ public final class SettingController {
     static final int DEFAULT_TERMS = 14;
     static final String LATE_PCT = "late-pct";
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+    static final String POLICY_DATE = "policy-date";
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -55,6 +60,7 @@ public final class SettingController {
             settings.put(FLOOR, floor(c, sheet).toPlainString());
             settings.put(TERMS, String.valueOf(terms(c, sheet)));
             settings.put(LATE_PCT, latePct(c, sheet).toPlainString());
+            settings.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
         }
         ctx.json(settings);
     }
@@ -92,6 +98,16 @@ public final class SettingController {
                 value = new BigDecimal(text).setScale(2).toPlainString();
             } else {
                 throw new BadRequestResponse("late-pct must be a percent 0.00 or more with up to two decimals");
+            }
+        } else if (POLICY_DATE.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else {
+                LocalDate date = SheetController.parseDate(text);
+                if (date == null) {
+                    throw new BadRequestResponse("policy-date must be a date yyyy-mm-dd, or blank");
+                }
+                value = date.toString();
             }
         } else {
             throw new BadRequestResponse("no such setting");
@@ -152,12 +168,46 @@ public final class SettingController {
         return v == null ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
     }
 
-    /** What a claim's late charge is worked out from: the sheet's today, terms and late percent. */
-    record Late(LocalDate today, int terms, BigDecimal pct) {
+    /**
+     * How a claim rounds: half up when the date it rounds by (its own, or for a correction the date
+     * of the claim it corrects) is before the policy date, half to even on or after it.
+     */
+    static RoundingMode rounding(LocalDate policy, LocalDate roundDate) {
+        return policy != null && roundDate != null && roundDate.isBefore(policy) ? RoundingMode.HALF_UP
+                : RoundingMode.HALF_EVEN;
+    }
+
+    /** The sheet's policy date: the policy-date setting, or the sheet's today when it is blank. */
+    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, POLICY_DATE);
+        if (v != null) {
+            return LocalDate.parse(v);
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
+    /**
+     * The date a claim (unaliased, in a query on claim) rounds by: the date of the claim it corrects
+     * for a correction, its own date otherwise.
+     */
+    static final String ROUND_DATE = "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id "
+            + "AND k.person_id = claim.person_id AND k.claim_number = claim.corrects), claim.claim_date)";
+
+    /**
+     * What a claim's late charge is worked out from: the sheet's today, terms and late percent, and
+     * the policy date that decides its rounding.
+     */
+    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
 
         /**
          * The late charge on an OPEN claim's figure: the late percent of the figure for every full
-         * 30 days its due-by (date plus terms) is before today, rounded half to even to cents. Zero
+         * 30 days its due-by (date plus terms) is before today, rounded to cents by the claim's date
+         * against the policy date (a correction has no late charge, so its own date serves). Zero
          * when the claim is not OPEN, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
          */
@@ -168,7 +218,7 @@ public final class SettingController {
             long days = ChronoUnit.DAYS.between(claimDate.plusDays(terms), today);
             long periods = days > 0 ? days / 30 : 0;
             return figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+                    .divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate));
         }
 
         /** The figure with its late charge on top; null (no figure) stays null. */
@@ -188,7 +238,7 @@ public final class SettingController {
                 }
             }
         }
-        return new Late(today, terms(c, sheet), latePct(c, sheet));
+        return new Late(today, terms(c, sheet), latePct(c, sheet), policyDate(c, sheet));
     }
 
     /** A live due raised to the floor; null (no rate) stays null. A correction's due has no floor. */

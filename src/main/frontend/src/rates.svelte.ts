@@ -1,12 +1,13 @@
 // The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
 // no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
 // claim's due is its amount times its grade's rate in force on the claim's date (the latest
-// from-date on or before it), divided by 100, rounded half to even to two decimals; with no rate in
-// force on that date its due is n/a (null here).
+// from-date on or before it), divided by 100, rounded to two decimals by the sheet's policy date (half
+// up for a claim dated before it, half to even on or after; a correction rounds by the date of the
+// claim it corrects); with no rate in force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
-import { cents, dueBy, money, overdue, type Claim } from './claims.svelte';
+import { claims, cents, dueBy, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
-import { floorCents, latePctHundredths } from './settings.svelte';
+import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { session } from './session.svelte';
 
 /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
@@ -39,21 +40,30 @@ export function rateOn(grade: Grade, date: string): string | null {
   return found?.rate ?? null;
 }
 
-/** Cents times a grade's rate in force on a date, divided by 100, rounded half to even to whole cents; null with no rate. */
-export function dueCents(amountCents: number, grade: Grade, date: string): number | null {
+/** Cents times a grade's rate in force on a date, divided by 100, rounded to whole cents (half up
+ *  when halfUp, otherwise half to even); null with no rate. */
+export function dueCents(amountCents: number, grade: Grade, date: string, halfUp = false): number | null {
   const rate = rateOn(grade, date);
   if (rate === null) return null;
-  return halfEven(BigInt(amountCents) * BigInt(cents(rate))); // cents x hundredths of a percent
+  return round(BigInt(amountCents) * BigInt(cents(rate)), halfUp); // cents x hundredths of a percent
 }
 
-/** A product in ten-thousandths of a cent, rounded half to even to whole cents (symmetric about zero). */
-function halfEven(product: bigint): number {
+/** A product in ten-thousandths of a cent, rounded to whole cents, half up (away from zero) or half
+ *  to even (symmetric about zero). */
+function round(product: bigint, halfUp: boolean): number {
   const negative = product < 0n;
   const p = negative ? -product : product;
   let q = p / 10000n;
   const r = p % 10000n;
-  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) q += 1n;
   return Number(negative ? -q : q);
+}
+
+/** The date a claim rounds by: for a correction, the date of the claim it corrects; otherwise its own. */
+export function roundDate(c: Claim): string {
+  if (c.corrects === null) return c.date;
+  const corrected = claims.list.find((k) => k.personId === c.personId && k.number === c.corrects);
+  return corrected?.date ?? c.date;
 }
 
 /** Whole days from one yyyy-mm-dd date to a later one. */
@@ -63,13 +73,14 @@ function daysBetween(from: string, to: string): number {
 
 /**
  * An overdue claim's late charge on its figure: the sheet's late percent of the figure for every full
- * 30 days it is overdue (past its due-by, up to the sheet's today), rounded half to even to cents.
+ * 30 days it is overdue (past its due-by, up to the sheet's today), rounded to cents by the claim's
+ * date against the policy date.
  * Never bound by a statement; 0 for a claim that is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number): number {
   if (!overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  return halfEven(BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods));
+  return round(BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods), roundsHalfUp(c.date));
 }
 
 /**
@@ -85,7 +96,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.statedDue !== null) figure = cents(c.statedDue);
   else {
     const grade = gradeOn(grades, c.date);
-    const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date);
+    const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
     const amountCents = cents(c.amount);
     figure = live === null ? null : amountCents < 0 ? live : Math.max(live, floorCents());
   }

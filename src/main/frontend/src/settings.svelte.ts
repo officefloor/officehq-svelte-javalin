@@ -4,9 +4,12 @@
 // terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
 // late-pct: the percent of its figure an overdue claim gains for every full 30 days it is overdue, two
 // decimals; it starts at 0.00 and cannot be blank.
+// policy-date: yyyy-mm-dd, or blank for the sheet's today. A claim dated before it rounds half up, one
+// dated on or after it half to even; a correction rounds by the date of the claim it corrects.
 import { getJson, putJson } from './api/http';
+import { session } from './session.svelte';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -44,10 +47,29 @@ export function latePctHundredths(): number {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
+/** The sheet's policy date (yyyy-mm-dd): the policy-date setting, or the sheet's today when blank. */
+export function policyDate(): string | null {
+  return settings.values['policy-date'] ?? session.today;
+}
+
+/** Whether a claim rounding by this date rounds half up (dated before the policy date); otherwise half to even. */
+export function roundsHalfUp(roundDate: string): boolean {
+  const policy = policyDate();
+  return policy !== null && roundDate < policy;
+}
+
+/** A date as entered: yyyy-mm-dd and a real day. */
+function validDate(t: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+}
+
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
-  if (t === '') return key === 'clerk-limit';
+  if (t === '') return key === 'clerk-limit' || key === 'policy-date';
+  if (key === 'policy-date') return validDate(t);
   if (key === 'terms') return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }

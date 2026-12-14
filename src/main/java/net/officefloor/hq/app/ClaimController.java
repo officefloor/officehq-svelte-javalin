@@ -230,9 +230,10 @@ public final class ClaimController {
                 String openedBy;
                 boolean stated;
                 BigDecimal statedDue;
+                LocalDate roundDate;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
-                                + "corrects "
+                                + "corrects, " + SettingController.ROUND_DATE + " "
                                 + "FROM claim "
                                 + "WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, claimId);
@@ -249,6 +250,7 @@ public final class ClaimController {
                         openedBy = rs.getString(7);
                         stated = rs.getBoolean(8);
                         statedDue = rs.getBigDecimal(9);
+                        roundDate = rs.getDate(11).toLocalDate();
                     }
                 }
                 PeriodController.refuseIfClosed(c, sheet, claim.date());
@@ -271,7 +273,7 @@ public final class ClaimController {
                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
                         : SettingController.late(c, sheet).withCharge(status, claim.date(),
                                 statedDue != null ? statedDue
-                                        : currentDue(c, sheet, personId, claim.amount(), claim.date()));
+                                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
                 // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
                 // n/a is within any limit); a steward settles anything.
                 if ("SETTLED".equals(t.to()) && settledDue != null
@@ -402,12 +404,13 @@ public final class ClaimController {
 
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
-     * one with the latest from-date on or before it) / 100, rounded half to even to cents, and at
+     * one with the latest from-date on or before it) / 100, rounded to cents by roundDate against the
+     * sheet's policy date (half up before it, half to even on or after), and at
      * least the sheet's floor (a correction has no floor); null when no rate of the grade applies on
      * that date.
      */
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
-            LocalDate date) throws SQLException {
+            LocalDate date, LocalDate roundDate) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
                         + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " "
@@ -422,7 +425,8 @@ public final class ClaimController {
                     return null;
                 }
                 return SettingController.floored(amount,
-                        amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN),
+                        amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
+                                SettingController.rounding(SettingController.policyDate(c, sheet), roundDate)),
                         SettingController.floor(c, sheet));
             }
         }

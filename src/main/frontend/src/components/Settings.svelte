@@ -4,8 +4,8 @@
   let { sheet }: { sheet: string } = $props();
 
   // Each field starts at the value in force; saving writes only the fields typed into since.
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'late-pct': DEFAULT_LATE_PCT });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'late-pct': false });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '' });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'late-pct': false, 'policy-date': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -14,6 +14,7 @@
     floor: 'A floor is an amount 0.00 or more with up to two decimals.',
     terms: 'Terms are a whole number of days, 0 or more.',
     'late-pct': 'A late percent is a percent 0.00 or more with up to two decimals.',
+    'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
   };
 
   const DEFAULTS: Record<SettingKey, string> = {
@@ -21,6 +22,7 @@
     floor: DEFAULT_FLOOR,
     terms: DEFAULT_TERMS,
     'late-pct': DEFAULT_LATE_PCT,
+    'policy-date': '',
   };
 
   /** Show the values in force (on load, and after each save). */
@@ -30,8 +32,9 @@
       floor: settings.values.floor ?? DEFAULT_FLOOR,
       terms: settings.values.terms ?? DEFAULT_TERMS,
       'late-pct': settings.values['late-pct'] ?? DEFAULT_LATE_PCT,
+      'policy-date': settings.values['policy-date'] ?? '',
     };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'late-pct': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'late-pct': false, 'policy-date': false };
   });
 
   function typed(key: SettingKey): void {
@@ -94,6 +97,12 @@
       <span data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? DEFAULT_LATE_PCT}</span>
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={inputs['late-pct']}
         oninput={() => typed('late-pct')} onkeydown={(e) => erasing(e, 'late-pct')} />
+    </label>
+    <label>
+      Policy date (before it rounds half up, on or after half to even)
+      <span data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</span>
+      <input data-testid="setting-policy-date" placeholder="blank: the sheet's today" bind:value={inputs['policy-date']}
+        oninput={() => typed('policy-date')} onkeydown={(e) => erasing(e, 'policy-date')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}
