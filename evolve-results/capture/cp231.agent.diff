@@ -1,0 +1,36 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 14d6c009..3d350f3f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1093,6 +1093,23 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  /**
++   * Download the period figures as a CSV file: one line per person (list order, retired included)
++   * and period (in the order added), with each figure and carried figure as the person's row shows it.
++   */
++  async function exportPeriods(): Promise<void> {
++    await until(() => figuresReady);
++    const lines = ['person,period,figure,carried'];
++    const added = [...periods].sort((a, b) => a.id - b.id);
++    for (const p of people) {
++      for (const period of added) {
++        lines.push([p.name, period.name, formatCents(personPeriodDue(p, period)),
++          formatCents(personPeriodCarried(p, period))].map(csvValue).join(','));
++      }
++    }
++    downloadCsv(lines, `periods-${sheet}.csv`);
++  }
++
+   /**
+    * Download the person's statement as a CSV file: each claim of theirs bound by their last statement,
+    * oldest first, with the bound figure as the claim shows it.
+@@ -1971,6 +1988,7 @@
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
++  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
+ 
+   <div data-testid="bulk-people">
+     <label>Grade
