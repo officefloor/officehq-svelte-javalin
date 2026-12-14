@@ -7,6 +7,7 @@
 // A steward can lock a period, and unlock it; a locked period cannot be reopened.
 // A period may cap how many OPEN or PENDING claims each person has in it: opening one more is refused.
 import { getJson, postJson } from './api/http';
+import { loadOpenings } from './openings.svelte';
 
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
@@ -57,6 +58,19 @@ export async function generateFiscalYear(sheet: string, year: string): Promise<n
   if (periods.sheet === sheet) {
     const fresh = r.periods.filter((p) => !periods.list.some((x) => x.id === p.id));
     periods.list = [...periods.list, ...fresh].sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return r.made;
+}
+
+/** Rolls fiscal year FY<year> over (a steward only): generates the next fiscal year's periods as
+ *  generateFiscalYear does and carries each person's open figure at the old year's end into the new
+ *  year's first period as an opening balance; resolves to how many periods were made. */
+export async function rollover(sheet: string, year: string): Promise<number> {
+  const r = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/rollover`, { year });
+  if (periods.sheet === sheet) {
+    const fresh = r.periods.filter((p) => !periods.list.some((x) => x.id === p.id));
+    periods.list = [...periods.list, ...fresh].sort((a, b) => a.from.localeCompare(b.from));
+    await loadOpenings(sheet).catch(() => {});
   }
   return r.made;
 }

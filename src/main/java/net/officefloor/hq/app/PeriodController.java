@@ -250,6 +250,118 @@ public final class PeriodController {
         ctx.json(generateRanges(sheet, user, quarters));
     }
 
+    record RolloverInput(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover {year} -> {made, periods}. Rolls fiscal year FY<year>
+     * over: makes the next fiscal year's twelve periods exactly as generate-fy does, then for each
+     * person their open figure at the end of the old year's last period (the figures as shown now of
+     * their claims belonging to a period of the old year, OPEN or PENDING at that period's end and
+     * counting then, see countsAtEnd) is added to their carried figure for the new year's first period
+     * as an opening balance (OPENING_SET, for those with more than 0.00), then ROLLOVER fy=FY<year>
+     * periods=<made> is written. A period is of the fiscal year its from-date falls in. Refused (400)
+     * unless the year is four digits, (403) unless the user is a steward, (409) when the old year has
+     * no periods.
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        RolloverInput in = ctx.bodyAsClass(RolloverInput.class);
+        String text = in == null || in.year() == null ? "" : in.year().trim();
+        if (!YEAR.matcher(text).matches()) {
+            throw new BadRequestResponse("a fiscal year is a year yyyy");
+        }
+        SheetController.today(sheet); // refuses an unknown sheet
+        int year = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can roll the year over");
+                }
+                int startMonth = SettingController.fiscalStartMonth(c, sheet);
+                YearMonth oldFirst = YearMonth.of(year, startMonth);
+                LocalDate oldStart = oldFirst.atDay(1);
+                LocalDate oldEnd = oldFirst.plusMonths(11).atEndOfMonth();
+                LocalDate lastEnd = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT MAX(to_date) FROM period WHERE sheet_id = ? AND from_date BETWEEN ? AND ?")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldStart));
+                    ps.setDate(3, Date.valueOf(oldEnd));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getDate(1) != null) {
+                            lastEnd = rs.getDate(1).toLocalDate();
+                        }
+                    }
+                }
+                if (lastEnd == null) {
+                    throw new ConflictResponse("fiscal year FY" + year + " has no periods");
+                }
+                LocalDate end = lastEnd;
+                Generated result = Audit.allOrNothing(() -> {
+                    c.setAutoCommit(false);
+                    try {
+                        Map<Long, BigDecimal> open = figures(c, sheet, end,
+                                "EXISTS (SELECT 1 FROM period op WHERE op.sheet_id = claim.sheet_id"
+                                        + " AND op.from_date <= claim.due_by AND op.to_date >= claim.due_by"
+                                        + " AND op.from_date BETWEEN ? AND ?)", oldStart, oldEnd, true);
+                        YearMonth newFirst = oldFirst.plusYears(1);
+                        List<Range> months = new ArrayList<>();
+                        for (YearMonth m = newFirst; !m.isAfter(newFirst.plusMonths(11)); m = m.plusMonths(1)) {
+                            months.add(new Range(m.toString(), m.atDay(1), m.atEndOfMonth()));
+                        }
+                        Generated made = generateRanges(c, sheet, user, months);
+                        Long firstId = null;
+                        String firstName = null;
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "SELECT id, name FROM period WHERE sheet_id = ? AND from_date BETWEEN ? AND ?"
+                                        + " ORDER BY from_date LIMIT 1")) {
+                            ps.setString(1, sheet);
+                            ps.setDate(2, Date.valueOf(newFirst.atDay(1)));
+                            ps.setDate(3, Date.valueOf(newFirst.plusMonths(11).atEndOfMonth()));
+                            try (ResultSet rs = ps.executeQuery()) {
+                                if (rs.next()) {
+                                    firstId = rs.getLong(1);
+                                    firstName = rs.getString(2);
+                                }
+                            }
+                        }
+                        if (firstId != null) {
+                            try (PreparedStatement ps = c.prepareStatement(
+                                    "INSERT INTO opening_balance (sheet_id, person_id, period_id, amount) VALUES (?, ?, ?, ?)")) {
+                                for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
+                                    if (e.getValue().signum() <= 0) {
+                                        continue;
+                                    }
+                                    BigDecimal amount = e.getValue().setScale(2, java.math.RoundingMode.HALF_UP);
+                                    ps.setString(1, sheet);
+                                    ps.setLong(2, e.getKey());
+                                    ps.setLong(3, firstId);
+                                    ps.setBigDecimal(4, amount);
+                                    ps.executeUpdate();
+                                    Audit.record("OPENING_SET sheet=" + sheet + " by=" + user + " name="
+                                            + PersonController.find(c, sheet, e.getKey()).name() + " period=" + firstName
+                                            + " amount=" + ClaimController.money(amount));
+                                }
+                            }
+                        }
+                        Audit.record("ROLLOVER sheet=" + sheet + " by=" + user + " fy=FY" + year
+                                + " periods=" + made.made());
+                        c.commit();
+                        return made;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                });
+                ctx.json(result);
+            }
+        }
+    }
+
     /** A period to generate: its name and its first and last days. */
     private record Range(String name, LocalDate first, LocalDate last) {
     }
@@ -266,8 +378,16 @@ public final class PeriodController {
 
     /** Makes a period for each range in order, leaving out one whose name is taken or whose days overlap a period. */
     private static Generated generateRanges(String sheet, String user, List<Range> ranges) throws SQLException {
-        List<Period> made = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
+            return generateRanges(c, sheet, user, ranges);
+        }
+    }
+
+    /** As generateRanges, on a connection the caller holds. */
+    private static Generated generateRanges(Connection c, String sheet, String user, List<Range> ranges)
+            throws SQLException {
+        List<Period> made = new ArrayList<>();
+        {
             synchronized (Audit.class) {
                 for (Range r : ranges) {
                     String name = r.name();
