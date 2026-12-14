@@ -6,7 +6,7 @@
 // claim it corrects); with no rate in force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
 import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
-import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
+import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -43,10 +43,14 @@ export function rateOn(grade: Grade, date: string): string | null {
   return found?.rate ?? null;
 }
 
+/** A candidate rate taken to apply to a grade on every date (for a preview; nothing is saved). */
+export type RateOverride = { grade: Grade; rate: string };
+
 /** Cents times a grade's rate in force on a date, divided by 100, rounded to whole cents (half up
  *  when halfUp, otherwise half to even); null with no rate. */
-export function dueCents(amountCents: number, grade: Grade, date: string, halfUp = false): number | null {
-  const rate = rateOn(grade, date);
+export function dueCents(amountCents: number, grade: Grade, date: string, halfUp = false,
+  override: RateOverride | null = null): number | null {
+  const rate = override !== null && override.grade === grade ? override.rate : rateOn(grade, date);
   if (rate === null) return null;
   return round(BigInt(amountCents) * BigInt(cents(rate)), halfUp); // cents x hundredths of a percent
 }
@@ -105,19 +109,41 @@ export function lateCents(c: Claim, figureCents: number): number {
  * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
  * correction (a negative amount) has no floor and no late charge.
  */
-export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
+export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverride | null = null): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
   if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
   else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
   else {
     const grade = gradeOn(grades, c.date);
-    figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
+    figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override);
   }
   if (figure === null) return null;
   // the late charge on the figure alone, then the floor in force on the claim's date (not a correction)
   const charged = figure + lateCents(c, figure);
   return cents(c.amount) < 0 ? charged : Math.max(charged, floorCents(c.date));
+}
+
+/**
+ * A preview of a candidate rate for a grade on every date: of the OPEN and PENDING claims whose
+ * person has that grade on the claim's date, how many would show a different due, and the sum of
+ * new due minus current due in cents (n/a counts as 0). A claim bound by a statement keeps its figure.
+ */
+export function previewRate(grade: Grade, rate: string): { count: number; diffCents: number } {
+  const override: RateOverride = { grade, rate };
+  let count = 0;
+  let diffCents = 0;
+  for (const c of claims.list) {
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
+    const p = people.list.find((x) => x.id === c.personId);
+    if (p === undefined || gradeOn(p.grades, c.date) !== grade) continue;
+    const now = claimDueCents(c, p.grades);
+    const next = claimDueCents(c, p.grades, override);
+    if (now === next) continue;
+    count++;
+    diffCents += (next ?? 0) - (now ?? 0);
+  }
+  return { count, diffCents };
 }
 
 /** Due cents as shown: two decimals, or n/a. */
