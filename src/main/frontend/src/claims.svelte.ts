@@ -3,7 +3,7 @@ import { getJson, postJson, putJson } from './api/http';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-  /** Given when the claim is opened; null for a draft and once voided. */
+  /** Given when the claim is opened and kept once voided; null for a draft. */
   number: number | null;
   /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
   settledDue: string | null;

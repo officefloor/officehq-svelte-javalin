@@ -53,6 +53,10 @@
 
   function openEditor(c: Claim): void {
     delete claimErrors[c.id];
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be edited. To change it, void it and add a new one.`;
+      return;
+    }
     editingId = c.id;
     amount = c.amount;
     date = c.date;

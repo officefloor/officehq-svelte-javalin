@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
- * gaps, never reused); a draft has no number and voiding clears it. Opening records who opened it,
+ * gaps, never reused); a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
+ * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
  * and that user cannot settle it (four eyes). A claim dated inside a closed period cannot be added,
  * edited (from or to such a date), opened, settled or voided (409).
  */
@@ -159,8 +160,12 @@ public final class ClaimController {
                     oldDate = rs.getDate(8).toLocalDate();
                 }
             }
+            if (!"DRAFT".equals(status)) {
+                throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? "
+                            + "AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, in.amount());
                 ps.setDate(2, Date.valueOf(in.date()));
                 ps.setString(3, in.note());
@@ -172,7 +177,7 @@ public final class ClaimController {
                     PeriodController.refuseIfClosed(c, sheet, in.date());
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
-                        throw new NotFoundResponse("no such claim");
+                        throw new ConflictResponse("the claim is no longer a draft");
                     }
                     Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in, number));
                     Rollup.record(c, sheet, user, before);
@@ -236,7 +241,7 @@ public final class ClaimController {
                 String person = personName(c, sheet, personId);
                 // The number the audit line carries: a new one on opening, the one it had otherwise.
                 Integer auditNumber = number;
-                Integer newNumber = "VOID".equals(t.to()) ? null : number;
+                Integer newNumber = number; // a voided claim keeps its number (never reused)
                 // Settling fixes the due the claim has now: its statement's bound figure, otherwise
                 // the person's grade's rate in force on the claim's date.
                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
