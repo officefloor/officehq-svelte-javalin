@@ -90,13 +90,13 @@ public final class ClaimController {
      * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
      * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
-     * are receipts.
+     * are receipts. held is whether the claim itself is on hold (see hold).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held) {
     }
 
     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
@@ -251,7 +251,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -273,7 +273,7 @@ public final class ClaimController {
                             comments.getOrDefault(rs.getLong(1), List.of()),
                             (Integer) rs.getObject(24),
                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
-                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28)));
+                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29)));
                 }
             }
         }
@@ -1126,6 +1126,67 @@ public final class ClaimController {
                     }
                 }
                 Audit.record(claimLine("CLAIM_WAIVED", sheet, user, person, claim, number));
+                Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /** The statuses a claim may be held or released in. */
+    private static final List<String> HOLDABLE = List.of("OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/hold -> the claim. Toggles the hold on an OPEN or PENDING
+     * claim: an unheld one is held (CLAIM_HELD), a held one released (CLAIM_RELEASED), each a claim
+     * line, then any ROLLUP/TOTALS lines for what moved. While held, the claim leaves the live totals
+     * exactly as a claim dated within one of its person's holds (see {@link Rollup#HELD}): a figure a
+     * statement bound stays in. Refused (409, writing nothing) for a claim in any other status.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                boolean held;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, held "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                        held = rs.getBoolean(8);
+                    }
+                }
+                if (!HOLDABLE.contains(status)) {
+                    throw new ConflictResponse("only an OPEN or PENDING claim can be held or released");
+                }
+                String person = personName(c, sheet, personId);
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?")) {
+                    ps.setBoolean(1, !held);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    ps.setBoolean(5, held);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                Audit.record(claimLine(held ? "CLAIM_RELEASED" : "CLAIM_HELD", sheet, user, person, claim, number));
                 Rollup.record(c, sheet, user, before);
                 ctx.json(find(c, sheet, claimId));
             }

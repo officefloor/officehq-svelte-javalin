@@ -19,6 +19,7 @@
     lineText,
     remindClaim,
     waiveClaim,
+    holdClaim,
     claimTimeline,
     splitClaim,
     cents,
@@ -305,6 +306,20 @@
     }
   }
 
+  async function toggleHold(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be held or released.`;
+      return;
+    }
+    try {
+      await holdClaim(sheet, c.id);
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That hold was refused.';
+    }
+  }
+
   /** The timeline shown for a claim, per claim id (absent until its button is pressed). */
   let timelines = $state<Record<number, string[]>>({});
 
@@ -528,7 +543,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -576,6 +591,10 @@
             <td>
               <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span>
               <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
+            </td>
+            <td>
+              <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
             </td>
             <td data-testid="claim-ref">{c.ref ?? ''}</td>
             <td data-testid="claim-tags">{tagsText(c)}</td>

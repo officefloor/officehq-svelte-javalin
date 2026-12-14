@@ -475,13 +475,12 @@ public final class PeriodController {
     /**
      * The columns on claim (unaliased) a claim's counting toward a period is decided by: the status it
      * had at the end of the period's last day (the one parameter) as its status log records it (null
-     * when it was added after), whether it is deferred now, whether it is dated within one of its
-     * person's holds, and whether the sheet's today has reached its person's retirement date.
+     * when it was added after), whether it is deferred now, whether it is on hold (held itself or
+     * dated within one of its person's holds), and whether the sheet's today has reached its person's retirement date.
      */
     private static final String AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = claim.id"
             + " AND (l.on_date IS NULL OR l.on_date <= ?) ORDER BY l.id DESC LIMIT 1), " + ClaimController.DEFERRED
-            + ", EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)), " + Rollup.RETIRED_REACHED;
+            + ", " + Rollup.HELD + ", " + Rollup.RETIRED_REACHED;
 
     /**
      * Whether a claim counts toward a period by the status it had at the end of the period's last

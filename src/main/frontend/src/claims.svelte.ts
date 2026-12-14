@@ -64,7 +64,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether a steward waived its late charge: it bears none from then on, whatever its overdue state. */
   waived: boolean;
   /** How many of its proofs are photos; the rest are receipts. */
-  proofPhotos: number };
+  proofPhotos: number;
+  /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
+   *  total, exactly as one dated within one of its person's holds. */
+  held: boolean };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */
@@ -126,7 +129,7 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
- *  claim does not, nor does an OPEN claim dated within one of its person's holds, nor an OPEN or PENDING
+ *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
  *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
 export function counts(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
@@ -134,6 +137,7 @@ export function counts(c: Claim): boolean {
   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
   if (c.status !== 'OPEN' || deferred(c)) return false;
   if (c.stated) return true;
+  if (c.held) return false;
   return p === undefined || (!heldOn(p, c.date) && !retiredReached(p));
 }
 /** Whether the sheet's today has reached the person's retirement date (on or after it). */
@@ -162,11 +166,11 @@ export function countsAt(c: Claim, day: string): boolean {
   if ((status !== 'OPEN' && status !== 'PENDING') || deferred(c)) return false;
   if (c.stated || (c.status !== 'OPEN' && c.status !== 'PENDING')) return true;
   const p = people.list.find((x) => x.id === c.personId);
-  if (p === undefined) return true;
+  if (p === undefined) return !(status === 'OPEN' && c.status === 'OPEN' && c.held);
   // a retirement leaves out a claim that is OPEN or PENDING now (as the live rules say)
   if (retiredReached(p)) return false;
   // a hold leaves out only a claim that was OPEN then and is OPEN now (as the live rules say)
-  return !(status === 'OPEN' && c.status === 'OPEN' && heldOn(p, c.date));
+  return !(status === 'OPEN' && c.status === 'OPEN' && (c.held || heldOn(p, c.date)));
 }
 /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {
@@ -374,6 +378,14 @@ export async function remindClaim(sheet: string, id: number): Promise<void> {
 /** Waives an OPEN or PENDING claim's late charge (a steward only, once); the store answers with it as it is now. */
 export async function waiveClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/waive`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Hold an OPEN or PENDING claim, or release a held one. */
+export async function holdClaim(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/hold`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

@@ -52,16 +52,21 @@ public final class Rollup {
             + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
 
     /**
+     * The condition on claim (unaliased) for a claim on hold: held itself (see ClaimController.hold), or
+     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live total.
+     */
+    static final String HELD = "(claim.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id"
+            + " AND h.from_date <= claim.claim_date AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))";
+
+    /**
      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
      * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
-     * the OPEN claims dated within one of the person's holds that no statement binds, and the OPEN
+     * the OPEN claims on hold (see {@link #HELD}) that no statement binds, and the OPEN
      * and PENDING claims, unbound by a statement, of a person whose retirement date the sheet's today has reached.
      */
     static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
-            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT EXISTS "
-            + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))))))";
+            + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT " + HELD + "))))";
 
     private record PersonRow(long id, String name) {
     }
