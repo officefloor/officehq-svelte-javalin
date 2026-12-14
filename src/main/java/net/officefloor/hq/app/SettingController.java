@@ -31,8 +31,8 @@ import java.util.regex.Pattern;
  * not move it. An OPEN claim whose due-by (plus its grade's grace, see grace-A/B/C) is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
- * boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded like the claim; a
- * boundary whose percent is 0.00 adds nothing. Its figure is the rate figure alone, or the figure a
+ * boundary date (its due-by plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries
+ * before it (compounding), each rounded like the claim; a boundary whose percent is 0.00 adds nothing. Its figure is the rate figure alone, or the figure a
  * statement bound (statements bind the rate figure, not the floored one); the floor applies last: a
  * claim's live due is the greater of the floor in force on its date and its figure plus its late
  * charge. A correction has neither. A settled claim keeps the figure frozen when settled.
@@ -518,7 +518,7 @@ public final class SettingController {
         /**
          * The late charge on an OPEN (or PENDING) claim's figure: for every full 30 days its due-by is
          * before today, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days)
-         * of the figure, each rounded to cents by the claim's date
+         * of the figure plus the charges of the boundaries before it (compounding), each rounded to cents by the claim's date
          * against the policy date (a correction has no late charge, so its own date serves). Zero
          * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
@@ -536,7 +536,7 @@ public final class SettingController {
                 if (pct.signum() == 0) {
                     continue;
                 }
-                total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate)));
+                total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate)));
             }
             return total;
         }

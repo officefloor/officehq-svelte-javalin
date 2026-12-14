@@ -82,7 +82,7 @@ export function addDays(date: string, days: number): string {
 /**
  * An overdue claim's late charge on its figure: for every full 30 days it is overdue (past its due-by,
  * up to the sheet's today), the late percent in force on that boundary date (due-by plus 30, 60, 90 ...
- * days) of the figure, each rounded to cents by the claim's date against the policy date, added up.
+ * days) of the figure plus the charges of the boundaries before it (compounding), each rounded to cents by the claim's date against the policy date, added up.
  * Never bound by a statement; 0 for a claim that is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number): number {
@@ -92,7 +92,7 @@ export function lateCents(c: Claim, figureCents: number): number {
   let total = 0;
   for (let n = 1; n <= periods; n++) {
     const pct = latePctHundredths(addDays(due, 30 * n));
-    if (pct !== 0) total += round(BigInt(figureCents) * BigInt(pct), roundsHalfUp(c.date));
+    if (pct !== 0) total += round(BigInt(figureCents + total) * BigInt(pct), roundsHalfUp(c.date));
   }
   return total;
 }
