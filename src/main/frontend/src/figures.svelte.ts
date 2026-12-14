@@ -1,8 +1,8 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags } from './claims.svelte';
+import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
 import { gradeOn, people, type Grade, type Person } from './people.svelte';
-import { type Period } from './periods.svelte';
+import { periodOf, type Period } from './periods.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
 import { capCents } from './settings.svelte';
@@ -69,6 +69,20 @@ export function personPeriodDueCents(person: Person, p: Period): number {
   }
   return claimsOf(person.id)
     .filter((c) => p.from <= c.dueBy && c.dueBy <= p.to && countsAt(c, p.to))
+    .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
+}
+
+/** A person's carried figure for a period in cents: the figures as shown now of their claims that
+ *  count, belonging to a period (by due-by) ending before this one starts, that were still OPEN or
+ *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none). */
+export function personPeriodCarriedCents(person: Person, p: Period): number {
+  return claimsOf(person.id)
+    .filter((c) => {
+      const own = periodOf(c.dueBy);
+      if (own === null || own.to >= p.from) return false;
+      const status = statusAt(c, p.to);
+      return (status === 'OPEN' || status === 'PENDING') && countsAt(c, p.to);
+    })
     .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
 }
 
