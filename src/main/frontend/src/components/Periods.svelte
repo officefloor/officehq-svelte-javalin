@@ -250,6 +250,41 @@
     }
   }
 
+  let rolloverYear = $state('');
+  let rolloverError = $state('');
+  /** How many periods the last rollover made; null while one runs or before any. */
+  let rolloverMade = $state<number | null>(null);
+  let rollingOver = $state(false);
+
+  /**
+   * Roll a fiscal year over (a steward only): generate the next fiscal year's periods and carry each
+   * person's open figure at the old year's end into the new year's first period.
+   */
+  async function rollover(): Promise<void> {
+    if (rollingOver) return;
+    rolloverError = '';
+    rolloverMade = null;
+    const y = rolloverYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      rolloverError = 'A fiscal year is a four-digit year (YYYY).';
+      return;
+    }
+    rollingOver = true;
+    try {
+      const result = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/periods/rollover`,
+        { year: y },
+      );
+      onsaved(result.periods);
+      rolloverMade = result.made;
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: unknown } | null)?.title : undefined;
+      rolloverError = typeof title === 'string' && title ? title : 'The year could not be rolled over.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   let quarterYear = $state('');
 
   /** Generate the four calendar quarters of a year (yyyy-Q1 to yyyy-Q4), as the period form adds them. */
@@ -345,6 +380,12 @@
     <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuarters}>Generate quarters</button>
     {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </div>
+  <div data-testid="rollover-form">
+    <label>Roll over fiscal year <input data-testid="rollover-year" placeholder="YYYY" bind:value={rolloverYear} oninput={() => (rolloverError = '')} /></label>
+    <button type="button" data-testid="rollover" disabled={rollingOver} onclick={rollover}>Roll the year over</button>
+    {#if rolloverMade !== null}Made <span data-testid="rollover-made">{rolloverMade}</span>{/if}
+    {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
   </div>
   <div data-testid="opening-import-panel">
     <label>

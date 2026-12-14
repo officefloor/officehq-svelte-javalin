@@ -227,6 +227,124 @@ public final class PeriodController {
         });
     }
 
+    /** What a rollover reports: how many periods it made, and the sheet's periods after. */
+    public record RolledOver(int made, List<Period> periods) {
+    }
+
+    /**
+     * Roll a fiscal year over; only a steward may (403). The next fiscal year's twelve monthly periods
+     * are generated exactly as {@link #generateFiscalYear} does, and each person's open figure at the
+     * end of the old year's last period (the due of their claims that count which belong to a period
+     * of the old year and were OPEN or PENDING at that period's end) is added to their carried figure
+     * for the new year's first period as an opening balance. The old year is the four-digit year given
+     * (else 400) and must have periods (a period lying within its dates), else 409.
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        FiscalYearForm form = ctx.bodyAsClass(FiscalYearForm.class);
+        String yearText = form == null || form.year() == null ? "" : form.year().trim();
+        if (!yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("A fiscal year is a four-digit year (YYYY)");
+        }
+        int year = Integer.parseInt(yearText);
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can roll the year over");
+            }
+            int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+            YearMonth oldFirst = YearMonth.of(year, startMonth);
+            LocalDate oldStart = oldFirst.atDay(1);
+            LocalDate oldEnd = oldFirst.plusMonths(11).atEndOfMonth();
+            List<LocalDate[]> oldPeriods = new ArrayList<>();
+            for (Period p : periods(c, sheet)) {
+                LocalDate pf = LocalDate.parse(p.from());
+                LocalDate pt = LocalDate.parse(p.to());
+                if (!pf.isBefore(oldStart) && !pt.isAfter(oldEnd)) {
+                    oldPeriods.add(new LocalDate[] {pf, pt});
+                }
+            }
+            if (oldPeriods.isEmpty()) {
+                throw new ConflictResponse("FY" + year + " has no periods to roll over");
+            }
+            LocalDate lastEnd = oldPeriods.stream().map(p -> p[1]).max(LocalDate::compareTo).get();
+
+            // each person's open figure at the end of the old year's last period, worked out before generating
+            Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+            Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+            Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
+            Map<Long, LocalDate> retiredFrom = PersonController.retiredBySheet(c, sheet);
+            LocalDate today = SheetController.today(c, sheet);
+            Map<Long, BigDecimal> open = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long person = rs.getLong(1);
+                        BigDecimal total = BigDecimal.ZERO.setScale(2);
+                        for (ClaimController.Claim claim : claims.getOrDefault(person, List.of())) {
+                            LocalDate dueBy = LocalDate.parse(claim.dueBy());
+                            if (oldPeriods.stream().noneMatch(p -> !dueBy.isBefore(p[0]) && !dueBy.isAfter(p[1]))) {
+                                continue;
+                            }
+                            String then = claim.statusAsOf(lastEnd);
+                            if (!"OPEN".equals(then) && !"PENDING".equals(then)) {
+                                continue;
+                            }
+                            if (!claim.countsAt(lastEnd, holds.getOrDefault(person, List.of()),
+                                    PersonController.retiredOn(retiredFrom.get(person), today))) {
+                                continue;
+                            }
+                            BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(person, List.of()), claim);
+                            if (figure != null) {
+                                total = total.add(figure);
+                            }
+                        }
+                        open.put(person, total.setScale(2));
+                    }
+                }
+            }
+
+            YearMonth newFirst = oldFirst.plusYears(1);
+            int made = generateMonths(c, sheet, user, newFirst, newFirst.plusMonths(11));
+            LocalDate newStart = newFirst.atDay(1);
+            LocalDate newEnd = newFirst.plusMonths(11).atEndOfMonth();
+            Period first = null;
+            for (Period p : periods(c, sheet)) {
+                LocalDate pf = LocalDate.parse(p.from());
+                if (!pf.isBefore(newStart) && !LocalDate.parse(p.to()).isAfter(newEnd)) {
+                    first = p;
+                    break;
+                }
+            }
+            if (first == null) {
+                throw new ConflictResponse("FY" + (year + 1) + " has no period to carry the open figures into");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO opening_balance (sheet_id, person_id, period_id, amount) VALUES (?, ?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
+                    if (e.getValue().signum() == 0) {
+                        continue;
+                    }
+                    ps.setString(1, sheet);
+                    ps.setLong(2, e.getKey());
+                    ps.setLong(3, first.id());
+                    ps.setBigDecimal(4, e.getValue());
+                    ps.executeUpdate();
+                    Audit.change("OPENING_SET", sheet, user, "name=" + PersonController.person(c, sheet, e.getKey()).name(),
+                            "period=" + first.name(), "amount=" + e.getValue().toPlainString());
+                }
+            }
+            Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made);
+            ctx.json(new RolledOver(made, periods(c, sheet)));
+        });
+    }
+
     /**
      * Generate the four calendar quarters of a year as periods named yyyy-Q1 to yyyy-Q4, each as the
      * period form would add it: a quarter whose name is already a period, or whose days overlap one,
