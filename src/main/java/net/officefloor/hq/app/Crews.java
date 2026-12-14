@@ -33,7 +33,7 @@ public final class Crews {
     public record Member(long personId, String name) {
     }
 
-    public record Crew(String name, long leadId, String lead, List<Member> members) {
+    public record Crew(String name, Long leadId, String lead, List<Member> members) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -91,6 +91,7 @@ public final class Crews {
         long personId = form.personId();
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            boolean found = false;
             Long leadId = null;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT lead_id FROM crew WHERE sheet_id = ? AND name = ?")) {
@@ -98,15 +99,16 @@ public final class Crews {
                 ps.setString(2, crew);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        leadId = rs.getLong(1);
+                        found = true;
+                        leadId = rs.getObject(1, Long.class);
                     }
                 }
             }
-            if (leadId == null) {
+            if (!found) {
                 throw new NotFoundResponse("No such crew");
             }
             String name = personName(c, sheet, personId);
-            if (leadId == personId) {
+            if (leadId != null && leadId == personId) {
                 throw new ConflictResponse("The lead is already in the crew");
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -149,12 +151,10 @@ public final class Crews {
         execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, id);
     }
 
-    /** A person leaving the sheet leaves its crews; a crew they lead goes with its members. */
+    /** A person leaving the sheet leaves its crews; a crew they lead stays, with its members and no lead. */
     static void leave(Connection c, String sheet, long id) throws SQLException {
         execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, id);
-        execute(c, "DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.crew_name IN"
-                + " (SELECT name FROM crew WHERE sheet_id = ? AND lead_id = ?)", sheet, sheet, id);
-        execute(c, "DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", sheet, id);
+        execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, id);
     }
 
     private static void execute(Connection c, String sql, Object... args) throws SQLException {
@@ -195,13 +195,13 @@ public final class Crews {
     static List<Crew> of(Connection c, String sheet) throws SQLException {
         Map<String, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT w.name, w.lead_id, p.name FROM crew w JOIN person p ON p.id = w.lead_id"
+                "SELECT w.name, w.lead_id, COALESCE(p.name, '') FROM crew w LEFT JOIN person p ON p.id = w.lead_id"
                         + " WHERE w.sheet_id = ? ORDER BY w.seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     crews.put(rs.getString(1),
-                            new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
+                            new Crew(rs.getString(1), rs.getObject(2, Long.class), rs.getString(3), new ArrayList<>()));
                 }
             }
         }

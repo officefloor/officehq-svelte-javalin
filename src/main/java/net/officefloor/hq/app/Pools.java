@@ -325,18 +325,24 @@ public final class Pools {
 
     /**
      * A crew's pool: its lead then its members at equal shares, each 100.00 over their count
-     * rounded half to even to two decimals, the remainder going to the lead.
+     * rounded half to even to two decimals, the remainder going to the lead (with no lead, to the
+     * first member).
      */
     private static Pool crewPool(Connection c, String sheet, Crews.Crew crew) throws SQLException {
         List<Long> ids = new ArrayList<>();
         List<String> names = new ArrayList<>();
-        ids.add(crew.leadId());
-        names.add(crew.lead());
+        if (crew.leadId() != null) {
+            ids.add(crew.leadId());
+            names.add(crew.lead());
+        }
         for (Crews.Member m : crew.members()) {
             ids.add(m.personId());
             names.add(m.name());
         }
         int n = ids.size();
+        if (n == 0) {
+            return new Pool(crew.name(), new ArrayList<>(), "0.00", false, true);
+        }
         long whole = 10000 / n;
         long rest = 10000 % n;
         long each = 2 * rest > n || (2 * rest == n && whole % 2 == 1) ? whole + 1 : whole;

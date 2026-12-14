@@ -3,7 +3,8 @@
   import { formatCents, figure } from '../money';
 
   type Member = { personId: number; name: string };
-  type Crew = { name: string; leadId: number; lead: string; members: Member[] };
+  /** leadId is null once the lead has left the sheet (lead is then ''). */
+  type Crew = { name: string; leadId: number | null; lead: string; members: Member[] };
 
   let {
     sheet,
@@ -49,14 +50,16 @@
 
   /** A crew's due-total in cents: its lead's and members' due-totals added up, n/a skipped. */
   function crewDue(crew: Crew): number {
-    return [crew.leadId, ...crew.members.map((m) => m.personId)].reduce(
+    return [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)].reduce(
       (sum, id) => sum + (dueOf(id) ?? 0),
       0,
     );
   }
 
   $effect(() => {
-    ondues?.(crews.map((crew) => ({ leadId: crew.leadId, due: crewDue(crew) })));
+    ondues?.(
+      crews.flatMap((crew) => (crew.leadId === null ? [] : [{ leadId: crew.leadId, due: crewDue(crew) }])),
+    );
   });
 
   async function add(event: SubmitEvent): Promise<void> {

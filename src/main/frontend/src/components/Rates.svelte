@@ -75,6 +75,13 @@
     onsaved: (rates: Rate[]) => void;
   } = $props();
 
+  /** The first day of each month of the sheet's today's calendar year (YYYY-MM-01), or none without a today. */
+  const calendarMonths = $derived.by(() => {
+    const year = session.today?.slice(0, 4);
+    if (!year) return [];
+    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  });
+
   let grade = $state('A');
   let pct = $state('');
   let from = $state('');
@@ -230,6 +237,27 @@
       </li>
     {/each}
   </ul>
+  {#if calendarMonths.length > 0}
+    <table data-testid="rate-calendar">
+      <caption>Rate calendar {calendarMonths[0].slice(0, 4)} (in force on the 1st)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Grade</th>
+          {#each calendarMonths as m (m)}<th scope="col">{m.slice(5)}</th>{/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each grades as g (g)}
+          <tr>
+            <th scope="row">{g}</th>
+            {#each calendarMonths as m (m)}
+              <td data-testid="rate-month-{g}-{m}">{figure(rateInherited(rates, inherited, g, `${m}-01`) ?? 'n/a')}</td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
   <ul data-testid="rate-rows">
     {#each rates as r (`${r.grade}-${r.from ?? 'start'}`)}
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
