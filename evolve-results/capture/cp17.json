@@ -1,0 +1,64 @@
+{
+  "checkpoint": 17,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp17_periods",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "759a863f2098a33036a73f8cf401b11157db0783",
+  "reset_sha": "",
+  "preagent_sha": "f473db5656423b46112b5ce18cada3b4b158388b",
+  "prev_sha": "f473db5656423b46112b5ce18cada3b4b158388b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6150294,
+    "input_tokens": 22,
+    "output_tokens": 8397,
+    "cache_read_tokens": 362127,
+    "cache_creation_tokens": 46822,
+    "num_turns": 12,
+    "duration_ms": 119207,
+    "duration_api_ms": 76963,
+    "model": "claude-opus-5-5",
+    "session_id": "e6084182-4f5b-4d6e-81f2-513bfa390a2a",
+    "stop_reason": "success",
+    "result_text": "Periods are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What a person sees**\n- A new **Periods** section, with an add form (name, from, to) and a table listing each period's name, dates and due-total.\n- Each claim row now has a **Period** column. It shows the name of the period whose dates contain the claim's date, or stays blank if no period does.\n- A period's due-total adds up the due of the claims that count (open and settled) whose date falls inside it. A claim whose due is n/a is left out of the sum.\n\n**Stored data and server**\n- New migration `V14__period.sql` adds a `period` table. The database itself rejects a from-date after the to-date and a duplicate name on the same sheet.\n- New `PeriodController`, registered in `Application`, with `GET` and `POST /api/sheets/{id}/periods`. It refuses a missing name, a bad date, a from-date after the to-date, a name already used, or dates that overlap an existing period. The check and the insert run under the audit lock, so two users adding at once can't both get an overlapping period in.\n- A period that goes through writes `PERIOD_ADDED sheet=\u2026 by=\u2026 period=<name> from=<date> to=<date>`. A refused one writes nothing.\n\n**Front end**\n- New `periods.svelte.ts` (the shared state, plus the lookup of a claim's period) and `Periods.svelte` (the form and table).\n- Periods are re-read whenever a sheet is loaded.\n- A refused period shows the `period-form-error`, which clears as soon as the form is edited or submitted again.\n\n**Two choices the request didn't settle:**\n- **Name matching ignores case:** \"p1\" counts as the same name as \"P1\", the same rule people's names already follow.\n- **Deleted people:** a claim whose person can't be found is skipped in the period total.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6150294,
+        "num_turns": 12,
+        "duration_ms": 119207,
+        "duration_api_ms": 76963,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp17.agent.jsonl",
+  "agent_diff_file": "cp17.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
