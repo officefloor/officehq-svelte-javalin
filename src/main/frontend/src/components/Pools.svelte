@@ -1,6 +1,8 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
+  import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, periodCuts, loadPoolHistory, type Pool } from '../pools.svelte';
+  import { periods } from '../periods.svelte';
+  import { session } from '../session.svelte';
   import { people } from '../people.svelte';
   import { crews } from '../crews.svelte';
   import { downloadCsv } from '../csv';
@@ -18,6 +20,21 @@
   let tos = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
   let adding = $state<Record<string, boolean>>({});
+
+  // The periods whose to-date is on or before the sheet's today, each showing every member's cut as
+  // it stood at the end of the period.
+  const ended = $derived(
+    session.today === null ? [] : periods.list.filter((p) => p.to <= session.today!),
+  );
+  // The past to-dates (before the sheet's today) whose pools are read as they stood then.
+  const pastEnds = $derived(
+    [...new Set(ended.filter((p) => p.to !== session.today).map((p) => p.to))].sort().join(','),
+  );
+
+  $effect(() => {
+    const dates = pastEnds === '' ? [] : pastEnds.split(',');
+    loadPoolHistory(sheet, dates).catch(() => {});
+  });
 
   /** Download every pool's members: pools in the order added, members in the order added, a pool
    *  member as pool:<name>, the cut as shown (empty when none). */
@@ -117,6 +134,7 @@
     {#each pools.list as pool (pool.name)}
       {@const t = poolTotal(pool)}
       {@const cuts = poolCuts(pool)}
+      {@const history = periodCuts(pool, ended)}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
         Total share <span data-testid="pool-total-share">{fig(t.total)}</span>
@@ -130,6 +148,12 @@
                 <span>{m.from ?? '…'} – {m.to ?? '…'}</span>
               {/if}
               <span data-testid="pool-cut">{fig(cuts.get(memberKey(m)) ?? '')}</span>
+              {#each ended as period (period.id)}
+                <span title="Cut at the end of {period.name}">
+                  {period.name}:
+                  <span data-testid="pool-cut-{period.name}">{fig(history.get(period.name)?.get(memberKey(m)) ?? '')}</span>
+                </span>
+              {/each}
             </li>
           {/each}
         </ul>

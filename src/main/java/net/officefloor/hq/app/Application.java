@@ -78,6 +78,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/template", TemplateController::addClaim);
             config.routes.get("/api/sheets/{id}/templates", AsOfView.wrap(TemplateController::list));
             config.routes.get("/api/sheets/{id}/pools", AsOfView.wrap(PoolController::list));
+            config.routes.get("/api/sheets/{id}/pool-history", PoolController::history);
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
             config.routes.post("/api/sheets/{id}/pool-members", PoolController::addMember);
             config.routes.get("/api/sheets/{id}/crews", AsOfView.wrap(CrewController::list));

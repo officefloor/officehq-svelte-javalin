@@ -358,7 +358,7 @@ public final class PoolController {
             list.sort(java.util.Comparator.comparingLong(Member::position));
         }
         Map<String, List<Member>> crewPools = crewPools(c, sheet);
-        LocalDate today = members.isEmpty() ? null : SheetController.today(sheet);
+        LocalDate today = members.isEmpty() ? null : today(c, sheet);
         List<Pool> out = new ArrayList<>();
         for (Map.Entry<String, List<Member>> e : crewPools.entrySet()) {
             members.putIfAbsent(e.getKey(), e.getValue());
@@ -372,6 +372,95 @@ public final class PoolController {
             }
             out.add(new Pool(e.getKey(), e.getValue(), ClaimController.money(total), total.compareTo(HUNDRED) == 0,
                     crewPools.containsKey(e.getKey())));
+        }
+        return out;
+    }
+
+    /** The sheet's today as the connection sees it (a view's stands in for the sheet's); refused for no sheet. */
+    private static LocalDate today(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("no such sheet");
+                }
+                Date d = rs.getDate(1);
+                return d == null ? LocalDate.now() : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The most dates one history request may ask for. */
+    private static final int MAX_DATES = 400;
+
+    /**
+     * The sheet's pools as they stood at the end of a date, that date as its today: the pools and
+     * their members (a member's retired as it stood then), the pot (null when blank) and the people
+     * with a hold in force on the date.
+     */
+    record CutState(String on, List<Pool> pools, String pot, List<Long> held) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/pool-history?on=yyyy-mm-dd&on=... -> [{on, pools, pot, held}], one per
+     * date in the order asked (repeats left out), each worked out on the sheet as it stood at the end
+     * of that date ({@link SheetHistory#view}) by the same code that lists the pools live.
+     */
+    public static void history(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        java.util.LinkedHashSet<LocalDate> dates = new java.util.LinkedHashSet<>();
+        for (String text : ctx.queryParams("on")) {
+            LocalDate d = SheetController.parseDate(text);
+            if (d == null) {
+                throw new BadRequestResponse("each date is yyyy-mm-dd");
+            }
+            dates.add(d);
+        }
+        if (dates.size() > MAX_DATES) {
+            throw new BadRequestResponse("at most " + MAX_DATES + " dates");
+        }
+        List<CutState> out = new ArrayList<>();
+        try (Connection c = Database.live().getConnection()) {
+            for (LocalDate date : dates) {
+                String schema;
+                synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
+                    schema = SheetHistory.view(c, sheet, date);
+                }
+                if (schema == null) {
+                    throw new NotFoundResponse("no such sheet");
+                }
+                try (java.sql.Statement st = c.createStatement()) {
+                    st.execute("SET SCHEMA " + schema);
+                    try {
+                        out.add(new CutState(date.toString(), pools(c, sheet),
+                                SettingController.value(c, sheet, SettingController.POT), held(c, sheet, date)));
+                    } finally {
+                        st.execute("SET SCHEMA PUBLIC");
+                        synchronized (Audit.class) {
+                            SheetHistory.drop(c, schema);
+                        }
+                    }
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The ids of the sheet's people with a hold in force on the date. */
+    private static List<Long> held(Connection c, String sheet, LocalDate date) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
+                        + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR h.to_date >= ?)")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
         }
         return out;
     }

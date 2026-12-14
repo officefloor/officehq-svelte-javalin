@@ -16,9 +16,24 @@ export type PoolMember = {
   to: string | null;
 };
 
+/** What a pool's cuts are worked out from: the pools, the pot, the sheet's today, and which members
+ *  count as retired and as held. Live, it is the sheet as it stands (liveCutState); for a past date,
+ *  the sheet as it stood at the end of that date (historyState). */
+export type CutState = {
+  list: Pool[];
+  pot: string | null;
+  today: string | null;
+  retired: (m: PoolMember) => boolean;
+  held: (m: PoolMember) => boolean;
+};
+
+/** The sheet as it stands. */
+export function liveCutState(): CutState {
+  return { list: pools.list, pot: current('pot'), today: session.today, retired, held: heldToday };
+}
+
 /** Whether a membership's dates include the sheet's today (no dates: always). */
-export function inForce(m: PoolMember): boolean {
-  const today = session.today;
+export function inForce(m: PoolMember, today: string | null = session.today): boolean {
   if (today === null) return true;
   return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
 }
@@ -29,8 +44,8 @@ export function memberKey(m: PoolMember): string {
 }
 
 /** The pool a pool is a member of, or undefined when it is a member of none. */
-export function parentPool(name: string): Pool | undefined {
-  return pools.list.find((p) => p.members.some((m) => m.memberPool === name));
+export function parentPool(name: string, list: Pool[] = pools.list): Pool | undefined {
+  return list.find((p) => p.members.some((m) => m.memberPool === name));
 }
 /** A pool; crew is set for a crew's own pool, listed after the sheet's own pools, whose members are the
  *  crew's lead and members at equal shares (kept by the crew: none are added to it here). */
@@ -60,9 +75,9 @@ function retired(m: PoolMember): boolean {
 
 /** A pool's total share, a retired member's share counting as given and a member whose dates do not
  *  include the sheet's today left out; balanced at exactly 100.00. */
-export function poolTotal(pool: Pool): { total: string; balanced: boolean } {
+export function poolTotal(pool: Pool, today: string | null = session.today): { total: string; balanced: boolean } {
   const cents = pool.members
-    .filter(inForce)
+    .filter((m) => inForce(m, today))
     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
   return { total: (cents / 100).toFixed(2), balanced: cents === 10000 };
 }
@@ -96,16 +111,16 @@ function heldToday(m: PoolMember): boolean {
  *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
  *  in that pool as its pot. A member whose dates do not include the sheet's today is left out
  *  entirely: no cut shown at all. Empty for an unbalanced pool, or with no pot. */
-export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
+export function poolCuts(pool: Pool, depth = 0, state: CutState = liveCutState()): Map<string, string> {
   const out = new Map<string, string>();
-  const parent = depth < 10 ? parentPool(pool.name) : undefined;
-  const pot = parent ? poolCuts(parent, depth + 1).get(`pool-${pool.name}`) : current('pot');
-  if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
+  const parent = depth < 10 ? parentPool(pool.name, state.list) : undefined;
+  const pot = parent ? poolCuts(parent, depth + 1, state).get(`pool-${pool.name}`) : state.pot;
+  if (pot === null || pot === undefined || !poolTotal(pool, state.today).balanced) return out;
   const potCents = cents(pot);
   const raw = new Map<string, bigint>();
-  const present = pool.members.filter(inForce);
-  if (present.length > 0 && present.every(retired)) return out;
-  const cutting = present.filter((m) => !retired(m) && !heldToday(m));
+  const present = pool.members.filter((m) => inForce(m, state.today));
+  if (present.length > 0 && present.every(state.retired)) return out;
+  const cutting = present.filter((m) => !state.retired(m) && !state.held(m));
   for (const m of present) raw.set(memberKey(m), 0n);
   const shares = cutting.reduce((sum, m) => sum + cents(m.share), 0n);
   let sum = 0n;
@@ -125,6 +140,55 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
   const top = smallest ?? lastShared ?? cutting[cutting.length - 1] ?? null;
   if (top !== null) raw.set(memberKey(top), raw.get(memberKey(top))! + (potCents - sum));
   for (const [id, c] of raw) out.set(id, money(c));
+  return out;
+}
+
+/** The sheet's pools as they stood at the end of a past date (the server's view of it then): the pools
+ *  and their members (retired as it stood then), the pot, and the people held on that date. */
+export type PoolHistory = { on: string; pools: Pool[]; pot: string | null; held: number[] };
+
+/** The cut state of the sheet as it stood at the end of a past date, that date as its today. */
+export function historyState(h: PoolHistory): CutState {
+  return {
+    list: h.pools,
+    pot: h.pot,
+    today: h.on,
+    retired: (m) => m.memberPool === null && m.retired,
+    held: (m) => m.memberPool === null && m.personId !== null && h.held.includes(m.personId),
+  };
+}
+
+/** The pools as they stood at the end of each past date asked for, by date; key: the dates asked
+ *  for (sheet and dates), so a stale answer is dropped. */
+export const poolHistory = $state<{ key: string; byDate: Record<string, PoolHistory> }>({ key: '', byDate: {} });
+
+/** Reads the pools as they stood at the end of each date (yyyy-mm-dd), each a date before the sheet's
+ *  today; replaces what was read for the dates asked before. */
+export async function loadPoolHistory(sheet: string, dates: string[]): Promise<void> {
+  const key = `${sheet}|${dates.join(',')}`;
+  poolHistory.key = key;
+  poolHistory.byDate = {};
+  if (dates.length === 0) return;
+  const q = dates.map((d) => `on=${encodeURIComponent(d)}`).join('&');
+  const list = await getJson<PoolHistory[]>(`${base(sheet)}/pool-history?${q}`);
+  if (poolHistory.key === key) poolHistory.byDate = Object.fromEntries(list.map((h) => [h.on, h]));
+}
+
+/** A member's cut, by member key, at the end of each period whose to-date is on or before the
+ *  sheet's today — the pool, its members, the pot and the holds as they were then, with that day as
+ *  the sheet's today — by period name. A period ending on the sheet's today is worked out from the
+ *  sheet as it stands; one not yet read, or a pool that did not exist then, has no cuts. */
+export function periodCuts(pool: Pool, periods: { name: string; to: string }[]): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  for (const p of periods) {
+    if (session.today !== null && p.to === session.today) {
+      out.set(p.name, poolCuts(pool));
+      continue;
+    }
+    const h = poolHistory.byDate[p.to];
+    const then = h?.pools.find((x) => x.name === pool.name);
+    out.set(p.name, h && then ? poolCuts(then, 0, historyState(h)) : new Map());
+  }
   return out;
 }
 
