@@ -10,6 +10,7 @@
   import Summary from './Summary.svelte';
   import ClassicSummary from './ClassicSummary.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Grades from './Grades.svelte';
   import Pools from './Pools.svelte';
   import Crews from './Crews.svelte';
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
@@ -1899,6 +1900,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+  <Grades {sheet} />
   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
   <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 

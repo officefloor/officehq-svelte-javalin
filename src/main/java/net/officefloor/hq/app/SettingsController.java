@@ -951,7 +951,8 @@ public final class SettingsController {
     /** The grade a person added without one is given: the sheet's default grade, A when blank. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String set = defaultGradeSet(c, sheet);
-        return set.isEmpty() ? "A" : set;
+        // a retired default grade falls back to A
+        return set.isEmpty() || RetiredGrades.of(c, sheet).contains(set) ? "A" : set;
     }
 
     /** The sheet's proof kinds, in the order set (none: empty). */

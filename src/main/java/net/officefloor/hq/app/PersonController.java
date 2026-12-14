@@ -139,6 +139,7 @@ public final class PersonController {
 
     /** Add a validated person to the sheet, with its audit records; refused (409) when the name is in use. */
     static Person insert(Connection c, String sheet, String user, ValidForm form) throws SQLException {
+        RetiredGrades.refuseIfRetired(c, sheet, form.grade());
         requireUniqueName(c, sheet, form.name(), null);
         requireUniqueInTree(c, sheet, form.name());
         requireUniqueContact(c, sheet, form.contact(), null);
@@ -372,6 +373,10 @@ public final class PersonController {
     private static Person save(Connection c, String sheet, String user, Person current, ValidForm form)
             throws SQLException {
         long id = current.id();
+        // a retired grade cannot be chosen: only a save leaving it as it was, with no from-date
+        if (!(form.grade().equals(current.grade()) && form.gradeFrom() == null)) {
+            RetiredGrades.refuseIfRetired(c, sheet, form.grade());
+        }
         requireUniqueName(c, sheet, form.name(), id);
         requireUniqueContact(c, sheet, form.contact(), id);
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
