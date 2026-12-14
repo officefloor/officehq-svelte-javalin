@@ -27,6 +27,9 @@
     /** The proof kinds ("receipt,photo"; '' when blank: none), not dated: while set, a claim above the
      *  proof threshold needs a proof of each listed kind to be settled or approved. */
     proofKinds: string;
+    /** The default grade (A, B or C; '' when blank: A), not dated: the grade a person added by the
+     *  quick-add bar, or by an import line with a blank grade, is given. */
+    defaultGrade: string;
     /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
      *  previous reminder was at least this many days before the sheet's today escalates it. */
     escalateAfter: string;
@@ -128,7 +131,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -160,6 +163,8 @@
   let alertThresholdTyped = $state(false);
   let proofKinds = $state('');
   let proofKindsTyped = $state(false);
+  let defaultGrade = $state('');
+  let defaultGradeTyped = $state(false);
   let escalateAfter = $state('');
   let escalateAfterTyped = $state(false);
   let reviewSla = $state('');
@@ -239,6 +244,8 @@
         alertThresholdTyped = false;
         proofKinds = loaded.proofKinds ?? '';
         proofKindsTyped = false;
+        defaultGrade = loaded.defaultGrade ?? '';
+        defaultGradeTyped = false;
         escalateAfter = loaded.escalateAfter;
         escalateAfterTyped = false;
         reviewSla = loaded.reviewSla ?? '';
@@ -398,6 +405,11 @@
       settingsError = 'The proof kinds are a comma separated list of receipt and photo, or blank for none.';
       return;
     }
+    const defaultGradeValue = defaultGrade.trim();
+    if (defaultGradeTyped && defaultGradeValue !== '' && !['A', 'B', 'C'].includes(defaultGradeValue)) {
+      settingsError = 'A default grade is one of A, B or C, or blank for A.';
+      return;
+    }
     const escalateValue = escalateAfter.trim();
     if (escalateAfterTyped && escalateValue !== '' && !/^\d{1,4}$/.test(escalateValue)) {
       settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
@@ -472,6 +484,7 @@
         pot: potTyped ? potValue : null,
         alertThreshold: alertThresholdTyped ? alertValue : null,
         proofKinds: proofKindsTyped ? kindsValue : null,
+        defaultGrade: defaultGradeTyped ? defaultGradeValue : null,
         escalateAfter: escalateAfterTyped ? escalateValue : null,
         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
@@ -520,6 +533,8 @@
       alertThresholdTyped = false;
       proofKinds = settings.proofKinds ?? '';
       proofKindsTyped = false;
+      defaultGrade = settings.defaultGrade ?? '';
+      defaultGradeTyped = false;
       escalateAfter = settings.escalateAfter;
       escalateAfterTyped = false;
       reviewSla = settings.reviewSla ?? '';
@@ -795,6 +810,19 @@
       />
     </label>
     <label>
+      Default grade
+      <input
+        data-testid="setting-default-grade"
+        placeholder="A, B or C; blank: A"
+        bind:value={defaultGrade}
+        onfocus={() => (defaultGradeTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          defaultGradeTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Escalate after (days)
       <input
         data-testid="setting-escalate-after"
@@ -1035,6 +1063,7 @@
   <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
   <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
   <p>Proof kinds <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong></p>
+  <p>Default grade <strong data-testid="setting-default-grade-current">{settings.defaultGrade}</strong></p>
   <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>

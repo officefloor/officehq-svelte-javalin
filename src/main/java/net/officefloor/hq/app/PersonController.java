@@ -65,6 +65,11 @@ public final class PersonController {
         ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
             this(name, grade, gradeFrom, version, terms, contact, null);
         }
+
+        /** This form with another grade. */
+        ValidForm withGrade(String other) {
+            return new ValidForm(name, other, gradeFrom, version, terms, contact, tags, termsFrom);
+        }
     }
 
     /**
@@ -199,6 +204,8 @@ public final class PersonController {
         ImportForm body = ctx.bodyAsClass(ImportForm.class);
         String text = body == null || body.text() == null ? "" : body.text();
         List<ValidForm> checked = new ArrayList<>();
+        // which lines left the grade blank: a person they add takes the sheet's default grade
+        List<Boolean> gradeBlank = new ArrayList<>();
         int lineNo = 0;
         for (String line : text.split("\\r?\\n")) {
             lineNo++;
@@ -209,7 +216,9 @@ public final class PersonController {
             if (f.length < 2 || f.length > 4) {
                 throw new BadRequestResponse("Line " + lineNo + ": type name,grade,terms,contact");
             }
-            checked.add(validate(new PersonForm(f[0], f[1], null, null,
+            boolean blank = f[1].isBlank();
+            gradeBlank.add(blank);
+            checked.add(validate(new PersonForm(f[0], blank ? "A" : f[1], null, null,
                     f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null)));
         }
         if (checked.isEmpty()) {
@@ -232,11 +241,14 @@ public final class PersonController {
             Set<Long> matched = new java.util.HashSet<>();
             int added = 0;
             int updated = 0;
-            for (ValidForm form : checked) {
+            String defaultGrade = SettingsController.defaultGrade(c, sheet);
+            for (int i = 0; i < checked.size(); i++) {
+                ValidForm form = checked.get(i);
+                boolean blankGrade = gradeBlank.get(i);
                 Long id = idByName(c, sheet, form.name());
                 if (id == null) {
                     requireUniqueInTree(c, sheet, form.name());
-                    insert(c, sheet, user, form);
+                    insert(c, sheet, user, blankGrade ? form.withGrade(defaultGrade) : form);
                     added++;
                     continue;
                 }
@@ -248,7 +260,9 @@ public final class PersonController {
                 if (PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), "", current.aliases())) {
                     throw nameInUse();
                 }
-                ValidForm edit = new ValidForm(current.name(), form.grade(), null, current.version(),
+                // a blank grade keeps the person's grade as it is
+                ValidForm edit = new ValidForm(current.name(),
+                        blankGrade && current.grade() != null ? current.grade() : form.grade(), null, current.version(),
                         form.terms() != null ? form.terms() : current.terms(),
                         form.contact() != null ? form.contact() : current.contact());
                 if (save(c, sheet, user, current, edit) == null) {
@@ -267,24 +281,25 @@ public final class PersonController {
     /**
      * Quick-add: a DRAFT claim of the amount, dated the entry date while set (else the sheet's today) with an empty note, for the
      * named person (matched as names are compared: trimmed, without regard to case), who is added
-     * with grade A when not on the sheet. All of it is checked before anything is written, so a
+     * with the sheet's default grade (A when blank) when not on the sheet. All of it is checked before anything is written, so a
      * refusal leaves no new person and no audit record. Answers with the person as stored now.
      */
     public static void quickAdd(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         QuickAddForm body = ctx.bodyAsClass(QuickAddForm.class);
-        ValidForm form = validate(new PersonForm(body == null ? null : body.name(), "A", null, null, null, null));
+        ValidForm checked = validate(new PersonForm(body == null ? null : body.name(), "A", null, null, null, null));
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            // a person added here has the sheet's default grade (A when blank) and no own terms
+            ValidForm form = checked.withGrade(SettingsController.defaultGrade(c, sheet));
             ClaimController.Valid claim = ClaimController.validate(
                     new ClaimController.ClaimForm(body.amount(), null, ""), SettingsController.claimDefaultDate(c, sheet));
             Long found = idByName(c, sheet, form.name());
-            // a person added here has grade A and no own terms
             PeriodController.refuseIfClosed(c, sheet, found != null
                     ? ClaimController.dueByFor(c, sheet, found, claim.date())
                     : Holidays.businessDaysAfter(c, sheet, claim.date(),
-                            SettingsController.termsFor(c, sheet, "A", SheetController.today(c, sheet))));
+                            SettingsController.termsFor(c, sheet, form.grade(), SheetController.today(c, sheet))));
             // quick-add names no claim to correct, so a negative amount is refused
             ClaimController.refuseBadCorrection(c, sheet, null, claim);
             Long id = found;

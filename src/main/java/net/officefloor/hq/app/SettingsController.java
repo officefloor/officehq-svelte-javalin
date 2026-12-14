@@ -152,7 +152,8 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+            String defaultGrade) {
     }
 
     public record Role(String user, String role) {
@@ -165,7 +166,8 @@ public final class SettingsController {
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+            String defaultGrade) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -430,6 +432,11 @@ public final class SettingsController {
         // the proof kinds: a comma separated list of receipt and photo, each once; blank: none
         String kindsText = form == null || form.proofKinds() == null ? null : form.proofKinds().trim();
         String kinds = kindsText == null ? null : proofKindsValue(kindsText);
+        // the default grade: one of the grades, or blank (meaning A)
+        String defaultGradeText = form == null || form.defaultGrade() == null ? null : form.defaultGrade().trim();
+        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !GRADES.contains(defaultGradeText)) {
+            throw new BadRequestResponse("A default grade is one of A, B or C, or blank for A");
+        }
         String parentText = form == null || form.parent() == null ? null : form.parent().trim();
         if (parentText != null && parentText.equals(sheet)) {
             throw new BadRequestResponse("A sheet cannot be its own parent");
@@ -565,6 +572,14 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=proof-kinds", "value=" + kinds);
+            }
+            if (defaultGradeText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                    ps.setString(1, defaultGradeText.isEmpty() ? null : defaultGradeText);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=default-grade", "value=" + defaultGradeText);
             }
             if (fiscalStartMonth != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -788,6 +803,23 @@ public final class SettingsController {
             }
         }
         return String.join(",", kinds);
+    }
+
+    /** The sheet's default grade as set ("" when blank). */
+    static String defaultGradeSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null ? "" : v;
+            }
+        }
+    }
+
+    /** The grade a person added without one is given: the sheet's default grade, A when blank. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String set = defaultGradeSet(c, sheet);
+        return set.isEmpty() ? "A" : set;
     }
 
     /** The sheet's proof kinds, in the order set (none: empty). */
@@ -1051,7 +1083,7 @@ public final class SettingsController {
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
                 escalate == null ? "" : String.valueOf(escalate),
                 reviewSla == null ? "" : String.valueOf(reviewSla),
-                String.join(",", proofKinds(c, sheet)));
+                String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet));
     }
 
     private static String roundingName(RoundingMode mode) {
