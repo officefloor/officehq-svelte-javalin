@@ -303,14 +303,36 @@ public final class ClaimController {
      * refused and left as it is. claims are the claims opened, as they are now.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        Bulk b = bulk(ctx, TRANSITIONS.get("open"));
+        ctx.json(new BulkResult(b.done(), b.refused(), b.claims()));
+    }
+
+    record BulkSettleResult(int settled, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/settle {ids} -> {settled, refused, claims}. Settles each selected
+     * claim, in list order, by exactly the rules of settling one claim, by the signed-in user: a claim
+     * a clerk's settle leaves PENDING counts as settled; each that cannot be settled (or is not on the
+     * sheet) is refused and left as it is. claims are the claims changed, as they are now.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        Bulk b = bulk(ctx, TRANSITIONS.get("settle"));
+        ctx.json(new BulkSettleResult(b.done(), b.refused(), b.claims()));
+    }
+
+    private record Bulk(int done, int refused, List<Claim> claims) {
+    }
+
+    /** Applies a transition to each selected claim in list order; one that is refused is left as it is. */
+    private static Bulk bulk(Context ctx, Transition t) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         BulkInput in = ctx.bodyAsClass(BulkInput.class);
         java.util.Set<Long> selected = new java.util.LinkedHashSet<>(
                 in == null || in.ids() == null ? List.of() : in.ids());
         selected.remove(null);
-        Transition t = TRANSITIONS.get("open");
-        int opened = 0;
+        int done = 0;
         List<Claim> changed = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
@@ -329,14 +351,14 @@ public final class ClaimController {
                 for (long id : ordered) {
                     try {
                         changed.add(transition(c, sheet, user, id, t, null));
-                        opened++;
+                        done++;
                     } catch (io.javalin.http.HttpResponseException refused) {
                         // left as it is
                     }
                 }
             }
         }
-        ctx.json(new BulkResult(opened, selected.size() - opened, changed));
+        return new Bulk(done, selected.size() - done, changed);
     }
 
     /** Changes a claim's status, auditing it; a change that is not allowed is refused and writes nothing. */

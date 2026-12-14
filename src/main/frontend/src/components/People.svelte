@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimSelection, bulkOpenClaims, claimedCents, cents, counts, money } from '../claims.svelte';
+  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueText } from '../rates.svelte';
   import { gradeNow, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -121,6 +121,29 @@
       claimSelection.ids = [];
     } catch {
       bulkError = 'Could not open those claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
+  /** The last bulk settle's result; gone while a bulk settle runs. */
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+
+  async function bulkSettle(): Promise<void> {
+    if (bulkRunning) return;
+    settleResult = null;
+    settleError = '';
+    if (claimSelection.ids.length === 0) {
+      settleError = 'Select the claims to settle.';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      settleResult = await bulkSettleClaims(sheet, claimSelection.ids);
+      claimSelection.ids = [];
+    } catch {
+      settleError = 'Could not settle those claims.';
     } finally {
       bulkRunning = false;
     }
@@ -286,6 +309,12 @@
         refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+    <button type="button" data-testid="bulk-settle" disabled={bulkRunning} onclick={bulkSettle}>Settle selected claims</button>
+    {#if settleResult}
+      <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+        refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
+    {/if}
+    {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
   </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>

@@ -186,3 +186,16 @@ export async function bulkOpenClaims(sheet: string, ids: number[]): Promise<{ op
   }
   return { opened: r.opened, refused: r.refused };
 }
+
+/** Settle the given claims together: the store settles each it can, in list order, by the rules of
+ *  settling one claim (a claim left PENDING counts as settled), and refuses the rest. */
+export async function bulkSettleClaims(sheet: string, ids: number[]): Promise<{ settled: number; refused: number }> {
+  const r = await postJson<{ settled: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/settle`, { ids });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = c;
+    }
+  }
+  return { settled: r.settled, refused: r.refused };
+}
