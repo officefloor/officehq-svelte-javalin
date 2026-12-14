@@ -48,18 +48,22 @@ function personUncappedDueCents(p: Person): number | null {
   return sum;
 }
 
-/** A period's due-total in cents: fixed when it was closed; while open, the figures of the claims
- *  that count whose date falls in it (n/a skipped). */
-export function periodDueCents(p: Period, people: Person[]): number {
-  if (p.closed && p.closedTotal !== null) return cents(p.closedTotal);
-  const grades = new Map(people.map((x) => [x.id, x.grades]));
-  let sum = 0;
-  for (const c of claims.list) {
-    const personGrades = grades.get(c.personId);
-    if (!counts(c) || personGrades === undefined || c.date < p.from || c.date > p.to) continue;
-    sum += claimDueCents(c, personGrades) ?? 0;
+/** A person's due-total for a period in cents: fixed for everyone on the sheet when it was closed
+ *  (0 for a person added since); while open, the figures of their claims that count whose date
+ *  falls in it (n/a skipped). */
+export function personPeriodDueCents(person: Person, p: Period): number {
+  if (p.closed) {
+    const fixed = p.closedTotals[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
   }
-  return sum;
+  return claimsOf(person.id)
+    .filter((c) => counts(c) && p.from <= c.date && c.date <= p.to)
+    .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
+}
+
+/** A period's due-total in cents: the sum of the people's due-totals for it. */
+export function periodDueCents(p: Period, people: Person[]): number {
+  return people.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
 }
 
 /** A person's overdue claims that count, and the sum of their dues in cents (skipping n/a). */

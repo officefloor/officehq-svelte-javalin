@@ -14,7 +14,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The sheet's periods: each a name (required, stored trimmed, unique on the sheet without regard to
@@ -23,7 +25,8 @@ import java.util.List;
  * periods and claims it loads. A period can be closed: closing fixes its due-total at that moment
  * (later rate changes do not alter it), and no claim dated inside a closed period can be added,
  * edited, opened, settled or voided. A steward can reopen a closed period: its due-total is live
- * again and its claims can be changed again.
+ * again and its claims can be changed again. Closing also fixes each person's due-total for the
+ * period (the period's due-total is their sum); a person added later has 0.00 for it.
  */
 public final class PeriodController {
 
@@ -35,12 +38,14 @@ public final class PeriodController {
 
     /**
      * A period as the client sees it: dates are yyyy-mm-dd; closedTotal is the due-total fixed when
-     * it was closed (null while open).
+     * it was closed (null while open); closedTotals each person's due-total for it fixed then, by
+     * person id (empty while open).
      */
-    record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
+    record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> closedTotals) {
     }
 
-    /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal}] by from-date. */
+    /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
     public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = sheetId(ctx);
@@ -54,7 +59,23 @@ public final class PeriodController {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
-                            rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6))));
+                            rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6)),
+                            new LinkedHashMap<>()));
+                }
+            }
+            try (PreparedStatement totals = c.prepareStatement(
+                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
+                            + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+                totals.setString(1, sheet);
+                try (ResultSet rs = totals.executeQuery()) {
+                    while (rs.next()) {
+                        long periodId = rs.getLong(1);
+                        for (Period p : periods) {
+                            if (p.id() == periodId) {
+                                p.closedTotals().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -116,13 +137,14 @@ public final class PeriodController {
                         + " from=" + from + " to=" + to);
             }
         }
-        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null));
+        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
     }
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close -> period. Fixes the period's due-total as it
      * stands now: the figures of its OPEN and SETTLED claims (settled due, otherwise stated due,
-     * otherwise live at the grade's rate; n/a skipped). Refused (409) when already closed.
+     * otherwise live at the grade's rate; n/a skipped), and each person's share of it (every person
+     * on the sheet, 0.00 with none). Refused (409) when already closed.
      */
     public static void close(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -149,7 +171,20 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
-                BigDecimal total = dueTotal(c, sheet, from, to);
+                Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+                BigDecimal total = BigDecimal.ZERO.setScale(2);
+                Map<Long, String> shown = new LinkedHashMap<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                    for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                        total = total.add(e.getValue());
+                        shown.put(e.getKey(), ClaimController.money(e.getValue()));
+                        ps.setLong(1, periodId);
+                        ps.setLong(2, e.getKey());
+                        ps.setBigDecimal(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
                     ps.setBigDecimal(1, total);
@@ -160,7 +195,7 @@ public final class PeriodController {
                 Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
                         + " total=" + ClaimController.money(total));
                 ctx.json(new Period(periodId, name, from.toString(), to.toString(), true,
-                        ClaimController.money(total)));
+                        ClaimController.money(total), shown));
             }
         }
     }
@@ -199,21 +234,37 @@ public final class PeriodController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM period_person_total WHERE period_id = ?")) {
+                    ps.setLong(1, periodId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, periodId);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
-                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of()));
             }
         }
     }
 
-    /** The due-total of the claims that count dated from..to, as the screen works it out. */
-    private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to)
+    /**
+     * Each person's due-total of their claims that count dated from..to, as the screen works it out:
+     * every person on the sheet, by id in the order they were added (0.00 with none).
+     */
+    private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
-        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    totals.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
         SettingController.Late late = SettingController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
@@ -235,12 +286,12 @@ public final class PeriodController {
                         figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {
-                        total = total.add(figure);
+                        totals.merge(rs.getLong(1), figure, BigDecimal::add);
                     }
                 }
             }
         }
-        return total;
+        return totals;
     }
 
     /** Refused (409) when the date falls inside a closed period of the sheet. */

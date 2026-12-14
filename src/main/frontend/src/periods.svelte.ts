@@ -5,8 +5,11 @@
 // can reopen a closed period, making its due-total live again.
 import { getJson, postJson } from './api/http';
 
-/** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open). */
-export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
+/** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
+ *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
+ *  added since has none, and shows 0.00). */
+export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
+  closedTotals: Record<string, string> };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 
