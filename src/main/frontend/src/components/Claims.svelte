@@ -111,13 +111,13 @@
 
   /**
    * A claim's figure in cents: the figure fixed at settling, else the figure its statement bound it
-   * to (unless it is PENDING: a pending claim keeps its live figure), else its amount at the rate in
+   * to (a pending claim too), else its amount at the rate in
    * force on its date (null with no rate). The floor is not applied here: it is applied last, to the
    * figure plus its late charge ({@link claimDueNowCents}).
    */
   export function claimDueCents(claim: Claim, rate: string | null, rounding: Rounding): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
-    if (claim.stated && claim.status !== 'PENDING') return claim.statedDue === null ? null : cents(claim.statedDue);
+    if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
     if (rate === null) return null;
     return dueCents(cents(claim.amount), rate, rounding);
   }

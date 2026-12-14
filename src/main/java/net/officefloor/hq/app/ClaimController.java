@@ -238,9 +238,9 @@ public final class ClaimController {
             return status.equals("OPEN") || status.equals("PENDING");
         }
 
-        /** Whether a statement binds the claim: a pending claim is not bound while pending. */
+        /** Whether a statement binds the claim (a pending claim as much as any other that counts). */
         boolean bound() {
-            return stated && !status.equals("PENDING");
+            return stated;
         }
 
         /**
@@ -1354,8 +1354,8 @@ public final class ClaimController {
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
-            // rate applies. Approving fixes the pending claim's live figure (a pending claim is not bound by
-            // its statement)
+            // rate applies. Approving fixes the pending claim's figure (its statement's bound figure, as for any
+            // other claim)
             // a voided settled claim keeps its frozen figure, which leaves every total with it
             BigDecimal settledDue = to.equals("SETTLED") ? due(c, sheet, grades, current)
                     : voidSettled && current.settledDue() != null ? new BigDecimal(current.settledDue()) : null;
@@ -2373,8 +2373,8 @@ public final class ClaimController {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        // a pending claim is not bound by its statement: it keeps its live figure while pending
-        if (claim.stated() && !claim.status().equals("PENDING")) {
+        // a statement binds the claim to its figure (a pending claim too)
+        if (claim.bound()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         LocalDate date = LocalDate.parse(claim.date());
