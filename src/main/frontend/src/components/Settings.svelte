@@ -5,9 +5,9 @@
 
   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', cap: '' });
-  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', cap: '', 'proof-threshold': '' });
+  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false, 'proof-threshold': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -22,6 +22,7 @@
     'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
+    'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
   };
 
   const DEFAULTS: Record<SettingKey, string> = {
@@ -35,6 +36,7 @@
     'policy-date': '',
     'period-numbering-from': '',
     cap: '',
+    'proof-threshold': '',
   };
 
   /** What a field shows for a key: the value in force, or its starting text. */
@@ -47,8 +49,8 @@
     const next = {} as Record<SettingKey, string>;
     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
     inputs = next;
-    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false };
+    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false, 'proof-threshold': false };
   });
 
   function typed(key: SettingKey): void {
@@ -155,6 +157,14 @@
         oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
       <input data-testid="setting-cap-from" placeholder="from: the sheet's today" bind:value={froms.cap}
         oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
+    </label>
+    <label>
+      Proof threshold (above it, a claim needs a proof to be settled)
+      <span data-testid="setting-proof-threshold-current">{current('proof-threshold') ?? ''}</span>
+      <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="blank: none" bind:value={inputs['proof-threshold']}
+        oninput={() => typed('proof-threshold')} onkeydown={(e) => erasing(e, 'proof-threshold')} />
+      <input data-testid="setting-proof-threshold-from" placeholder="from: the sheet's today" bind:value={froms['proof-threshold']}
+        oninput={() => typed('proof-threshold')} onkeydown={(e) => erasing(e, 'proof-threshold')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}

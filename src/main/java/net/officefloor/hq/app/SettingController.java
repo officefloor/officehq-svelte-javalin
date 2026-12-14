@@ -47,6 +47,9 @@ import java.util.regex.Pattern;
  * late-pct 0.00, terms 14; the others none). A claim's floor, late percent and the terms that fix its
  * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
  * sheet's today. policy-date and period-numbering-from are not dated.
+ * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+ * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
+ * approved while its proofs count is 0 (see ClaimController).
  */
 public final class SettingController {
 
@@ -62,9 +65,10 @@ public final class SettingController {
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     static final String CAP = "cap";
+    static final String PROOF_THRESHOLD = "proof-threshold";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
-            LATE_PCT, CAP);
+            LATE_PCT, CAP, PROOF_THRESHOLD);
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -114,7 +118,7 @@ public final class SettingController {
         String key = in == null || in.key() == null ? "" : in.key().trim();
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
-        if (CLERK_LIMIT.equals(key) || CAP.equals(key)) {
+        if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {
@@ -245,6 +249,12 @@ public final class SettingController {
         /** The cap in force on a date; null with none. */
         BigDecimal cap(LocalDate date) {
             String v = on(CAP, date);
+            return v == null ? null : new BigDecimal(v).setScale(2);
+        }
+
+        /** The proof threshold in force on a date; null with none. */
+        BigDecimal proofThreshold(LocalDate date) {
+            String v = on(PROOF_THRESHOLD, date);
             return v == null ? null : new BigDecimal(v).setScale(2);
         }
 

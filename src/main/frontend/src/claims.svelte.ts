@@ -30,7 +30,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   log: ClaimLogLine[];
   /** The date an OPEN claim was deferred until (yyyy-mm-dd); null when it never was, or its status
    *  has changed since. It is deferred while that date is after the sheet's today (see deferred). */
-  deferredUntil: string | null };
+  deferredUntil: string | null;
+  /** Its proofs count, raised by one at a time while DRAFT, OPEN or PENDING. A claim whose due is
+   *  above the proof threshold in force on its date cannot be settled or approved while it is 0. */
+  proofs: number };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -166,6 +169,14 @@ export async function changeClaimStatus(sheet: string, id: number, action: Claim
 /** Defers an OPEN claim until a date after the sheet's today; the store answers with it as it is now. */
 export async function deferClaim(sheet: string, id: number, until: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Raises a claim's proofs count by one; the store answers with it as it is now. */
+export async function addClaimProof(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
