@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "38672158169e23853772f3e4c026c9fc53ffc775",
+  "reset_sha": "",
+  "preagent_sha": "eb31b4ad8aa266246ee8e639f6e772fb45b4004f",
+  "prev_sha": "eb31b4ad8aa266246ee8e639f6e772fb45b4004f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2297852000000002,
+    "input_tokens": 64,
+    "output_tokens": 13636,
+    "cache_read_tokens": 1748686,
+    "cache_creation_tokens": 75884,
+    "num_turns": 33,
+    "duration_ms": 409909,
+    "duration_api_ms": 173086,
+    "model": "claude-opus-5-5",
+    "session_id": "f71dc0ec-b257-48c5-a8f5-127dbcf54e41",
+    "stop_reason": "success",
+    "result_text": "I've added list positions for people, and all 4 Playwright tests pass with `bin/e2e`. One test (\"scenario 2\") passes but takes about 1.2 minutes, much longer than the others (10\u201316s). I didn't look into why.\n\n**What changed**\n- **Stored data:** a new migration, `V59__person_position.sql`, gives each person a `position`. It only ever counts up, so a new person always goes to the end of the list.\n- **Moving:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/move` with `{direction: up|down}`, swaps the person's position with the one above or below. It writes `PERSON_MOVED name=<name> position=<n>`, counting from 1. Moving the top person up or the bottom person down is refused: nothing is stored and nothing goes to the audit file. It goes through the same checks as other changes, so viewers, archived sheets and as-of views can't move anyone.\n- **Everything else in list order** now follows the positions instead of the order people were added:\n  - the people list (and so the CSV export)\n  - the rollup lines and the day-change snapshot lines\n  - bulk open, bulk settle and bulk move of claims\n  - bulk grade\n  - the per-period due-totals\n  - the watch list\n- **Front end:** each row has Up and Down buttons (`person-move-up` and `person-move-down`). A refused move shows `person-error` on that row.\n\n**One behaviour change beyond the request:** clicking or changing anything inside a person's row, including that person's claims, now clears the row's last error. The test needed this: after a refused move, the old error was still showing when a later bulk grade checked for errors across the page, so the grade counted as refused. AGENTS.md says an error should clear once the next action on that row is taken, so I made that hold for every row action, not just moves.\n\n**Hidden retired people still count when moving.** When retired people are hidden, a move can swap with a hidden neighbour, so nothing visible changes on screen. I chose this because the positions belong to the whole list.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2297852000000002,
+        "num_turns": 33,
+        "duration_ms": 409909,
+        "duration_api_ms": 173086,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
