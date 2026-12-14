@@ -5,9 +5,9 @@
 
   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -21,6 +21,7 @@
     'late-pct': 'A late percent is a percent 0.00 or more with up to two decimals.',
     'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
+    'entry-date': 'An entry date is a date yyyy-mm-dd, or blank for off.',
     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
@@ -38,6 +39,7 @@
     'late-pct': DEFAULT_LATE_PCT,
     'policy-date': '',
     'period-numbering-from': '',
+    'entry-date': '',
     'grace-days': '',
     cap: '',
     'proof-threshold': '',
@@ -56,7 +58,7 @@
     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
     inputs = next;
     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
   });
 
   function typed(key: SettingKey): void {
@@ -155,6 +157,12 @@
       <span data-testid="setting-period-numbering-from-current">{current('period-numbering-from') ?? ''}</span>
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={inputs['period-numbering-from']}
         oninput={() => typed('period-numbering-from')} onkeydown={(e) => erasing(e, 'period-numbering-from')} />
+    </label>
+    <label>
+      Entry date (while set, the date of a new claim left blank)
+      <span data-testid="setting-entry-date-current">{current('entry-date') ?? ''}</span>
+      <input data-testid="setting-entry-date" placeholder="blank: off" bind:value={inputs['entry-date']}
+        oninput={() => typed('entry-date')} onkeydown={(e) => erasing(e, 'entry-date')} />
     </label>
     <label>
       Grace days (an open period is closed once its to-date plus these days is before the sheet's today)

@@ -26,8 +26,9 @@ public final class RoleController {
     static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
     /** The roles the permission matrix may grant an action to: a viewer is never granted one. */
     static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
-    /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk). */
-    private static final Set<String> BULK = Set.of("claims/open", "claims/settle");
+    /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk,
+     *  PersonController.bulkGrade). */
+    private static final Set<String> BULK = Set.of("claims/open", "claims/settle", "people/grade");
 
     private RoleController() {
     }

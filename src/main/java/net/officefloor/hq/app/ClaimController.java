@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * A person's claims: an amount (required, a number with up to two decimals), a date
- * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
+ * (blank takes the sheet's entry date while it is set, else the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
  * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the sheet's next number (no
@@ -1197,7 +1197,13 @@ public final class ClaimController {
         String dateText = in == null || in.date() == null ? "" : in.date().trim();
         LocalDate date;
         if (dateText.isEmpty()) {
-            date = SheetController.today(sheet);
+            date = SheetController.today(sheet); // refuses an unknown sheet
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate entry = SettingController.entryDate(c, sheet);
+                if (entry != null) {
+                    date = entry;
+                }
+            }
         } else {
             date = SheetController.parseDate(dateText);
             if (date == null) {

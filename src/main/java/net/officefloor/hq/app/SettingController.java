@@ -39,6 +39,9 @@ import java.util.regex.Pattern;
  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
  * corrects.
+ * entry-date (not dated): a date yyyy-mm-dd, or blank for off. While it is set, it is the date a new
+ * claim takes when its date is blank, wherever the sheet's today would be taken: the claim form, the
+ * quick-add bar, a pasted line with a blank date and a correction (see ClaimController.valid).
  * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
  * is on or after it, a claim opened is numbered within its period (see ClaimController).
  * cap: the most a person's due-total can be, an amount 0.00 or more with up to two decimals (kept with
@@ -80,6 +83,7 @@ public final class SettingController {
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    static final String ENTRY_DATE = "entry-date";
     static final String CAP = "cap";
     static final String GRACE_DAYS = "grace-days";
     static final String PROOF_THRESHOLD = "proof-threshold";
@@ -131,6 +135,7 @@ public final class SettingController {
             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
+            values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
             }
@@ -194,7 +199,7 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("late-pct must be a percent 0.00 or more with up to two decimals");
             }
-        } else if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
+        } else if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key) || ENTRY_DATE.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else {
@@ -437,6 +442,12 @@ public final class SettingController {
     static RoundingMode rounding(LocalDate policy, LocalDate roundDate) {
         return policy != null && roundDate != null && roundDate.isBefore(policy) ? RoundingMode.HALF_UP
                 : RoundingMode.HALF_EVEN;
+    }
+
+    /** The sheet's entry date: the date a claim with a blank date takes; null when off. */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, ENTRY_DATE);
+        return v == null ? null : LocalDate.parse(v);
     }
 
     /** The sheet's policy date: the policy-date setting, or the sheet's today when it is blank. */

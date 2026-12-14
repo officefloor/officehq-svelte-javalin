@@ -288,6 +288,7 @@ public final class PersonController {
      * POST /api/sheets/{id}/people/grade {ids, grade, from} -> {graded, people}. Gives each listed
      * person, in list order, the grade from the date (blank: the sheet's today) exactly as the person
      * form would, keeping their name and terms: a PERSON_EDITED line and the rollup per person.
+     * A viewer's request, or one on an archived sheet, goes through with no one graded (0).
      * Refused (400/404), changing nothing, for no one selected, a bad grade or date, or a person not
      * on the sheet.
      */
@@ -311,6 +312,10 @@ public final class PersonController {
             }
         }
         LocalDate today = SheetController.today(sheet);
+        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
+            ctx.json(new BulkGradeResult(0, List.of())); // a viewer, or an archived sheet, changes nothing
+            return;
+        }
         List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(in.ids())); // list order: the order added
         List<Person> changed = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {

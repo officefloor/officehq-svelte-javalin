@@ -300,7 +300,7 @@
       return;
     }
     if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
-      error = 'A date is yyyy-mm-dd, or blank for the sheet\'s today.';
+      error = 'A date is yyyy-mm-dd, or blank for the entry date (else the sheet\'s today).';
       return;
     }
     saving = true;
