@@ -8,6 +8,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -15,8 +16,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's holidays: a list of dates. A claim's due-by, fixed when the claim is created, is moved
- * past them ({@link #nextWorkingDay}): the holidays on the sheet at that moment decide, and a holiday
+ * The sheet's holidays: a list of dates. A claim's due-by, fixed when the claim is created, counts
+ * business days past them, Saturdays and Sundays ({@link #businessDaysAfter}): the holidays on the sheet at that moment decide, and a holiday
  * added later leaves existing due-by dates as they are. A date already on the list is refused.
  */
 public final class HolidayController {
@@ -89,13 +90,24 @@ public final class HolidayController {
         return set;
     }
 
-    /** The date itself when it is not one of the sheet's holidays, otherwise the next day that is not. */
-    static LocalDate nextWorkingDay(Connection c, String sheet, LocalDate date) throws SQLException {
-        Set<LocalDate> holidays = holidays(c, sheet);
-        while (holidays.contains(date)) {
-            date = date.plusDays(1);
+    /**
+     * The days-th business day after a date: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday. 0 days is the date itself.
+     */
+    static LocalDate businessDaysAfter(LocalDate date, int days, Set<LocalDate> holidays) {
+        LocalDate d = date;
+        for (int left = days; left > 0;) {
+            d = d.plusDays(1);
+            if (isBusinessDay(d, holidays)) {
+                left--;
+            }
         }
-        return date;
+        return d;
+    }
+
+    private static boolean isBusinessDay(LocalDate date, Set<LocalDate> holidays) {
+        DayOfWeek dow = date.getDayOfWeek();
+        return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidays.contains(date);
     }
 
     private static String sheetId(Context ctx) {

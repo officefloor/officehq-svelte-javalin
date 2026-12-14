@@ -1,7 +1,7 @@
 // The active sheet's settings, by key; a value is null when blank. Re-read from the store whenever a
 // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
 // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
-// terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
+// terms: the business days (not Saturday, Sunday or a holiday) after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
 // terms-A, terms-B, terms-C: a grade's own terms, a whole number, or blank for the sheet's terms. A claim's
 // due-by is fixed by the server when the claim is created, from the person's own terms, else their grade's, else the sheet's.
 // late-pct: the percent of its figure an overdue claim gains for every full 30 days it is overdue, two

@@ -1,5 +1,5 @@
-// The active sheet's holidays: dates a claim's due-by, fixed when the claim is created, is moved
-// past (the server applies it). Re-read whenever a sheet is loaded.
+// The active sheet's holidays: dates a claim's due-by, fixed when the claim is created, skips
+// as it counts business days (the server applies it). Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 
 export type Holiday = { date: string };

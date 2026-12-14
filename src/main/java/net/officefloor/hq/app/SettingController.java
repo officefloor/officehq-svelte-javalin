@@ -23,10 +23,11 @@ import java.util.regex.Pattern;
  * settle, an amount 0.00 or more with up to two decimals (kept with two); blank means no limit.
  * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
  * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
- * terms: the number of days after a claim's date it is due by, a whole number 0 or more; it starts
+ * terms: the number of business days after a claim's date it is due by, a whole number 0 or more; it starts
  * at 14 and cannot be blank. terms-A, terms-B, terms-C: the terms of a grade, a whole number 0 or more,
- * or blank for the sheet's terms. A claim's due-by is fixed when it is created: its date plus the
- * terms of its person's grade in force on its date; later changes to the terms or the claim's date do
+ * or blank for the sheet's terms. A claim's due-by is fixed when it is created: the terms-th business
+ * day (not a Saturday, Sunday or holiday on the sheet) after its date, by the terms of its person's
+ * grade in force on its date; later changes to the terms or the claim's date do
  * not move it. An OPEN claim whose due-by is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
@@ -400,25 +401,27 @@ public final class SettingController {
     }
 
     /**
-     * The due-by a claim created now takes: its date plus the first of the person's own terms, the
-     * terms of its person's grade in force on that date (terms-<grade>, as in force on that date), or
-     * the sheet's terms in force on that date; when that falls on one of the sheet's holidays, the
-     * next day that is not one (HolidayController).
+     * The due-by a claim created now takes: the terms-th business day after its date, counting from
+     * the day after its date and skipping every Saturday, Sunday and holiday on the sheet now
+     * (HolidayController.businessDaysAfter). Its terms are the first of the person's own terms, the
+     * terms of its person's grade in force on that date (terms-<grade>), or the sheet's terms in force
+     * on that date. Terms 0 leave the claim's date itself.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.nextWorkingDay(c, sheet, termsDueBy(c, sheet, personId, date));
+        return HolidayController.businessDaysAfter(date, termsOf(c, sheet, personId, date),
+                HolidayController.holidays(c, sheet));
     }
 
-    /** The claim's date plus its terms, before it is moved past the sheet's holidays. */
-    private static LocalDate termsDueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+    /** The terms a claim of the person dated on the date is fixed with. */
+    private static int termsOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer personTerms = PersonController.terms(c, personId);
         if (personTerms != null) {
-            return date.plusDays(personTerms);
+            return personTerms;
         }
         String grade = PersonController.gradeOn(c, personId, date);
         Dated d = dated(c, sheet);
         String own = grade == null ? null : d.on(TERMS + "-" + grade, date);
-        return date.plusDays(own != null ? Integer.parseInt(own) : d.terms(date));
+        return own != null ? Integer.parseInt(own) : d.terms(date);
     }
 
     /** The sheet's grace days; null when off. */
