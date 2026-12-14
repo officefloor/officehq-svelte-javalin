@@ -1,0 +1,64 @@
+{
+  "checkpoint": 95,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp95_rate-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bbc9ce435bee1f3c926d9b93b27557164a0ee1d1",
+  "reset_sha": "",
+  "preagent_sha": "e1835ba9d796742f547dc5e7ddfbaa9dd89a4f85",
+  "prev_sha": "e1835ba9d796742f547dc5e7ddfbaa9dd89a4f85",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.43183160000000004,
+    "input_tokens": 22,
+    "output_tokens": 4489,
+    "cache_read_tokens": 343178,
+    "cache_creation_tokens": 34166,
+    "num_turns": 11,
+    "duration_ms": 151571,
+    "duration_api_ms": 52667,
+    "model": "claude-opus-5-5",
+    "session_id": "656c6092-7139-4d50-8644-8030aacc04b3",
+    "stop_reason": "success",
+    "result_text": "The rates panel now has a rate preview, and `bin/e2e` passes all 4 tests.\n\n**What it does:** you pick a grade, type a candidate rate and press Preview. It shows how many OPEN and PENDING claims would get a different due, and the sum of new due minus current due, with a minus sign when lower. It only looks at claims whose person had that grade on the claim's date. It saves nothing, writes nothing to the audit, and makes no server calls.\n\n**How it works:** the screen already works out every claim's due itself, so I built the preview there rather than adding an endpoint.\n- **`rates.svelte.ts`:** `dueCents` and `claimDueCents` take an optional candidate rate for one grade, used in place of its saved rates on every date. A new `previewRate` function compares each matching claim's due with and without that rate. Statement-bound claims keep their figure, settled ones are skipped, and floor and late charges apply as usual. A due of n/a counts as 0 in the sum.\n- **`Rates.svelte`:** adds the preview form. An invalid rate shows `rate-preview-error`, which clears when you change a field or press again. Each press clears the old result and shows the new one about 50 ms later, so two presses with the same answer can still be told apart.\n\nThe figures come from the data the screen already has loaded. To preview another user's recent changes, re-load the sheet first.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.43183160000000004,
+        "num_turns": 11,
+        "duration_ms": 151571,
+        "duration_api_ms": 52667,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp95.agent.jsonl",
+  "agent_diff_file": "cp95.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
