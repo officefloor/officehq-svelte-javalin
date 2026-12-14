@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import java.sql.Connection;
 import java.sql.Date;
@@ -17,7 +18,10 @@ import java.util.List;
  * sheet's today; the note may be absent) each add a DRAFT claim, in order, for the person of that
  * name (on the sheet, matched as the person form matches names: trimmed, without regard to case).
  * Every line is checked first with exactly the claim form's rules; when any line fails nothing is
- * stored and nothing is audited. Blank lines are skipped; a paste with no lines is refused.
+ * stored and nothing is audited. Blank lines are skipped; a paste with no lines is refused. A note
+ * (trimmed) ending in " #<reference>" gives the claim that reference, which is not part of the note;
+ * a reference already used on the sheet, or given twice in the paste (without regard to case),
+ * refuses the whole paste.
  */
 public final class PasteController {
 
@@ -58,13 +62,25 @@ public final class PasteController {
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 List<Line> lines = new ArrayList<>();
+                java.util.Set<String> refs = new java.util.HashSet<>();
                 for (String[] f : rows) {
                     String name = f[0].trim();
                     if (name.isEmpty()) {
                         throw new BadRequestResponse("each line needs a name");
                     }
+                    String note = f.length > 3 ? f[3].trim() : "";
+                    String ref = null;
+                    int hash = note.lastIndexOf(" #");
+                    if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                        ref = note.substring(hash + 2);
+                        note = note.substring(0, hash);
+                    }
                     ClaimController.Valid claim = ClaimController.valid(new ClaimController.ClaimInput(
-                            f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null), sheet);
+                            f[1], f.length > 2 ? f[2] : "", note, null, ref), sheet);
+                    ClaimController.refuseIfRefUsed(c, sheet, claim.ref(), null);
+                    if (claim.ref() != null && !refs.add(ClaimController.refKey(claim.ref()))) {
+                        throw new ConflictResponse("the reference " + claim.ref() + " is given twice in the paste");
+                    }
                     Long personId = personNamed(c, sheet, name);
                     if (personId == null) {
                         throw new BadRequestResponse("no person named " + name + " on the sheet");
@@ -98,7 +114,8 @@ public final class PasteController {
                 List<ClaimController.Claim> claims = new ArrayList<>();
                 for (int i = 0; i < lines.size(); i++) {
                     Line l = lines.get(i);
-                    Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null));
+                    Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null)
+                            + ClaimController.refField(l.claim()));
                     if (late.get(i)) {
                         Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, l.person(), l.claim(), null));
                     }
@@ -125,7 +142,7 @@ public final class PasteController {
     private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
             LocalDate dueBy) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -133,6 +150,8 @@ public final class PasteController {
             ps.setDate(4, Date.valueOf(claim.date()));
             ps.setString(5, claim.note());
             ps.setDate(6, Date.valueOf(dueBy));
+            ps.setString(7, claim.ref());
+            ps.setString(8, ClaimController.refKey(claim.ref()));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

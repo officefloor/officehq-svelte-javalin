@@ -43,7 +43,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether it was added while its due-by fell inside a soft-closed period (a late entry). */
   lateEntry: boolean;
   /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
-  reminded: string | null };
+  reminded: string | null;
+  /** Its external reference (unique on the sheet, without regard to case); null when it has none. */
+  ref: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -136,7 +138,7 @@ export function overdue(c: Claim): boolean {
   return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
 

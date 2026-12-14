@@ -43,6 +43,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let error = $state('');
   let saving = $state(false);
   /** The refused status change, per claim id; cleared by the next action on that claim. */
@@ -244,6 +245,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects ?? '';
+    ref = c.ref ?? '';
     error = '';
   }
 
@@ -289,7 +291,7 @@
       return;
     }
     try {
-      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number });
+      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '' });
       delete inlineAmounts[c.id];
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
@@ -323,6 +325,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     error = '';
   }
 
@@ -353,7 +356,7 @@
       return;
     }
     saving = true;
-    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number };
+    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim() };
     try {
       if (editingId === null) await addClaim(sheet, personId, input);
       else await updateClaim(sheet, editingId, input);
@@ -370,7 +373,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -407,6 +410,7 @@
               <span data-testid="claim-reminded">{c.reminded ?? ''}</span>
               <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
             </td>
+            <td data-testid="claim-ref">{c.ref ?? ''}</td>
             <td>
               <span data-testid="claim-status">{c.status}</span>
               {#each ACTIONS as a (a.action)}
@@ -501,6 +505,10 @@
     <label>
       Corrects
       <input data-testid="claim-form-corrects" placeholder="settled claim no." bind:value={corrects} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Reference
+      <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}
