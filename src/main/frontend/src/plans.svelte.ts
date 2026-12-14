@@ -12,7 +12,11 @@ export type Plan = { id: number; personId: number; amount: string; start: string
   /** Whether the plan is paused now. */
   paused: boolean;
   /** Its pauses: from the day paused to the day resumed (null while still paused). */
-  pauses: Pause[] };
+  pauses: Pause[];
+  /** Its amount changes, oldest first: the sheet's today each was made on and the new amount. */
+  changes: Change[] };
+
+export type Change = { on: string; amount: string };
 
 export type Pause = { from: string; until: string | null };
 
@@ -92,4 +96,9 @@ function replace(sheet: string, p: Plan): void {
 /** Pauses (true) or resumes (false) the plan from the sheet's today. */
 export async function setPlanPaused(sheet: string, planId: number, pause: boolean): Promise<void> {
   replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/${pause ? 'pause' : 'resume'}`, {}));
+}
+
+/** Changes the plan's amount from the sheet's today: claims generated from then on take it. */
+export async function setPlanAmount(sheet: string, planId: number, amount: string): Promise<void> {
+  replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount }));
 }

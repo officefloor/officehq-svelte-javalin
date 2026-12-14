@@ -115,6 +115,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", PlanController::changeAmount);
             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);

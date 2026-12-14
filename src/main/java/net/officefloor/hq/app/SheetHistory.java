@@ -60,6 +60,7 @@ final class SheetHistory {
             {"plan", "sheet_id = ?"},
             {"plan_claim", "sheet_id = ?"},
             {"plan_pause", "sheet_id = ?"},
+            {"plan_change", "sheet_id = ?"},
     };
 
     /**

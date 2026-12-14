@@ -31,7 +31,10 @@ import java.util.regex.Pattern;
  * last day, the dates before the start left out (PLAN_ADDED then ends day=&lt;day&gt; end=&lt;date&gt;
  * instead of every=). A plan can be paused and resumed (PLAN_PAUSED / PLAN_RESUMED name= start=), on
  * the sheet's today; pausing a paused plan or resuming a running one is refused. A plan date on or
- * after the day it was paused and before the day it was resumed is skipped, not postponed.
+ * after the day it was paused and before the day it was resumed is skipped, not postponed. A plan's
+ * amount can be changed (PLAN_CHANGED name= start= amount=), on the sheet's today, by the same rule
+ * as the amount it was added with: the new amount applies to the claims generated from then on,
+ * those already generated keep theirs. A plan lists its changes, oldest first.
  */
 public final class PlanController {
 
@@ -49,7 +52,7 @@ public final class PlanController {
      * (the other null), generated the claims it has made so far.
      */
     record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, boolean paused, List<Pause> pauses) {
+            int generated, boolean paused, List<Pause> pauses, List<Change> changes) {
 
         /** Whether the plan date falls in one of its pauses. */
         boolean skips(LocalDate d) {
@@ -65,6 +68,62 @@ public final class PlanController {
 
     /** A pause: from the day it was paused to the day it was resumed (null while still paused). */
     record Pause(String from, String until) {
+    }
+
+    /** A change of the plan's amount: the sheet's today it was made on, and the new amount. */
+    record Change(String on, String amount) {
+    }
+
+    record AmountInput(String amount) {
+    }
+
+    /** POST /api/sheets/{id}/plans/{planId}/amount {amount} -> plan. */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        AmountInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(AmountInput.class);
+        String amountText = in == null || in.amount() == null ? "" : in.amount().trim();
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("amount must be a number 0.00 or more with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
+                        .orElseThrow(() -> new NotFoundResponse("no such plan"));
+                String name = personName(c, sheet, plan.personId());
+                boolean auto = c.getAutoCommit();
+                c.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO plan_change (plan_id, sheet_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                        ps.setLong(1, planId);
+                        ps.setString(2, sheet);
+                        ps.setDate(3, Date.valueOf(today));
+                        ps.setBigDecimal(4, amount);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
+                        ps.setBigDecimal(1, amount);
+                        ps.setLong(2, planId);
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                    c.commit();
+                } catch (SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(auto);
+                }
+                Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + name + " start="
+                        + plan.start() + " amount=" + amount.toPlainString());
+            }
+            ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
+        }
     }
 
     /** POST /api/sheets/{id}/plans/{planId}/pause -> plan. */
@@ -283,6 +342,17 @@ public final class PlanController {
                 }
             }
         }
+        Map<Long, List<Change>> changes = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT plan_id, changed_on, amount FROM plan_change WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Change(
+                            rs.getDate(2).toLocalDate().toString(), rs.getBigDecimal(3).setScale(2).toPlainString()));
+                }
+            }
+        }
         List<Plan> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
@@ -295,7 +365,8 @@ public final class PlanController {
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
                             rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8),
                             pauses.getOrDefault(rs.getLong(1), List.of()).stream().anyMatch(x -> x.until() == null),
-                            pauses.getOrDefault(rs.getLong(1), List.of())));
+                            pauses.getOrDefault(rs.getLong(1), List.of()),
+                            changes.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
