@@ -17,7 +17,7 @@
   import Header from './Header.svelte';
   import PersonPlans, { type Plan } from './PersonPlans.svelte';
   import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
-  import { session, COLUMNS, type Column } from '../session.svelte';
+  import { session, COLUMNS, type Column, figureDay } from '../session.svelte';
 
   /** A hold: its from-date and to-date (YYYY-MM-DD, both inclusive; `to` null: open ended). */
   type Hold = { id: number; from: string; to: string | null };
@@ -97,7 +97,7 @@
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
   let policyDate = $state('');
   /** The cap in force on the sheet's today ('' when blank: none): a person's due-total is at most it. */
-  const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', session.today, ''));
+  const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', figureDay(), ''));
   /** The sheet's review SLA in days (null when blank: none; not dated). */
   const reviewSla = $derived(sheetSettings === null || (sheetSettings.reviewSla ?? '') === '' ? null : Number(sheetSettings.reviewSla));
 
@@ -112,7 +112,7 @@
 
   /** A person's name as the screen shows it: "<name> (<grade in force today>)", the plain name with no grade. */
   function shownName(person: Person): string {
-    const grade = gradeOn(person, session.today);
+    const grade = gradeOn(person, figureDay());
     return grade === null ? person.name : `${person.name} (${grade})`;
   }
 
@@ -124,9 +124,9 @@
 
   /** A claim's due now in cents, late charge included (null: n/a). */
   function claimDue(person: Person, c: Claim): number | null {
-    const rounding = roundingOf(c, policyDate, session.today,
+    const rounding = roundingOf(c, policyDate, figureDay(),
       (number) => person.claims.find((other) => other.number === number)?.date ?? null, roundingOn);
-    return claimDueNowCents(c, personRateOn(person, c.date, c.seq), floorOn(c.date), { today: session.today, latePctOn, grace: graceOf(person, c) }, rounding);
+    return claimDueNowCents(c, personRateOn(person, c.date, c.seq), floorOn(c.date), { today: figureDay(), latePctOn, grace: graceOf(person, c) }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -155,9 +155,9 @@
    */
   function countsLive(person: Person, claim: Claim): boolean {
     const bound = claim.stated;
-    const out = retiredOn(person, session.today);
+    const out = retiredOn(person, figureDay());
     // a deferred claim counts in no total until the sheet's today reaches its date
-    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && out);
+    return counts(claim) && !deferred(claim, figureDay()) && !(isOpen(claim) && !bound && out);
   }
 
   /** Whether the sheet's today has reached the person's retirement date. */
@@ -170,7 +170,7 @@
    * 30 days up to and including the sheet's today.
    */
   function active(person: Person): boolean {
-    const today = session.today;
+    const today = figureDay();
     if (!today) return false;
     const since = addDays(today, -29);
     return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
@@ -180,8 +180,8 @@
    * Whether the person's claim counts in claimed: as in a live total.
    */
   function countsClaimed(person: Person, claim: Claim): boolean {
-    const out = !claim.stated && isOpen(claim) && retiredOn(person, session.today);
-    return counts(claim) && !deferred(claim, session.today) && !out;
+    const out = !claim.stated && isOpen(claim) && retiredOn(person, figureDay());
+    return counts(claim) && !deferred(claim, figureDay()) && !out;
   }
 
   /** A person's claimed in cents: the amounts of the claims that count in claimed, leaving out corrections. */
@@ -202,7 +202,7 @@
    */
   function figuresTotal(person: Person): number | null {
     const counted = person.claims.filter((c) => countsLive(person, c));
-    const hasRateToday = personRateOn(person, session.today) !== null;
+    const hasRateToday = personRateOn(person, figureDay()) !== null;
     const held = shareParts.held[person.id];
     if (!hasRateToday && held === undefined && !counted.some((c) => claimDue(person, c) !== null)) return null;
     return counted.reduce(
@@ -365,7 +365,7 @@
 
   /** A person's overdue claims that count: OPEN, counting live, and due by before today. */
   function overdueClaims(person: Person): Claim[] {
-    return person.claims.filter((c) => countsLive(person, c) && overdue(c, session.today, graceOf(person, c)));
+    return person.claims.filter((c) => countsLive(person, c) && overdue(c, figureDay(), graceOf(person, c)));
   }
 
   /**
@@ -413,7 +413,7 @@
    * is from `min` to `max` days (max null: no upper bound). A claim with no figure adds nothing.
    */
   function agedTotal(person: Person, min: number, max: number | null): number {
-    const today = session.today;
+    const today = figureDay();
     if (!today) return 0;
     return person.claims
       .filter((c) => isOpen(c) && countsLive(person, c))
@@ -475,7 +475,7 @@
     const status = statusAsOf(claim, period.to);
     if (status === null) return false;
     const asOf: Claim = { ...claim, status };
-    return countsLive(person, asOf) && !deferred(claim, session.today);
+    return countsLive(person, asOf) && !deferred(claim, figureDay());
   }
 
   /**
@@ -528,7 +528,7 @@
   /** Per grade: the people on it today (retired people left out), how many are active, and their due-totals added up, skipping n/a. */
   const gradeSummary = $derived(
     GRADES.map((grade) => {
-      const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, session.today) === grade);
+      const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, figureDay()) === grade);
       return { grade, count: on.length, active: on.filter(active).length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
     }),
   );
@@ -588,7 +588,7 @@
 
   /** How many of the sheet's claims are review-late. */
   const reviewLateCount = $derived(
-    people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0),
+    people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, figureDay(), reviewSla)).length, 0),
   );
 
   /** The sheet's void reasons, in the order they were added. */
@@ -679,7 +679,7 @@
     delete rowErrors[person.id];
     delete patronErrors[person.id];
     inlineGrading = person.id;
-    const grade = inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A';
+    const grade = inlineGrades[person.id] ?? gradeOn(person, figureDay()) ?? 'A';
     try {
       const saved = await postJson<Person>(`${base}/${person.id}/grade`, { grade });
       people = people.map((p) => (p.id === saved.id ? saved : p));
@@ -808,7 +808,7 @@
   /** The reason of the person's flag while it is in force on the sheet's today, else ''. */
   function flagShown(personId: number): string {
     const f = flags[personId];
-    return f && session.today != null && session.today <= f.until ? f.reason : '';
+    return f && figureDay() != null && figureDay() <= f.until ? f.reason : '';
   }
 
   /** Flag the person with a reason until a date (a steward only). */
@@ -1005,7 +1005,7 @@
    * even; 0 with none.
    */
   function backing(person: Person): number {
-    const today = session.today;
+    const today = figureDay();
     if (!today) return 0;
     const since = addDays(today, -89);
     return patronShares(person).reduce((sum, { patron, share }) => {
@@ -1064,7 +1064,7 @@
     await until(() => figuresReady);
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of people) {
-      lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', showDue(dueTotal(p))].map(csvValue).join(','));
+      lines.push([p.name, gradeOn(p, figureDay()) ?? '', p.retiredFrom ?? '', showDue(dueTotal(p))].map(csvValue).join(','));
     }
     downloadCsv(lines, `people-${sheet}.csv`);
   }
@@ -1362,7 +1362,7 @@
 
   function sortKey(person: Person, by: string): string | number | null {
     if (by === 'name') return nameKey(person.name);
-    if (by === 'grade') return gradeOn(person, session.today);
+    if (by === 'grade') return gradeOn(person, figureDay());
     return dueTotal(person);
   }
 
@@ -1595,7 +1595,7 @@
   function openEditor(person: Person): void {
     editingId = person.id;
     formName = person.name;
-    formGrade = gradeOn(person, session.today) ?? 'A';
+    formGrade = gradeOn(person, figureDay()) ?? 'A';
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
     formTermsFrom = '';
@@ -1777,7 +1777,7 @@
         people = people.map((p) => (p.id === current.id ? current : p));
         if (editingId === current.id) {
           formName = current.name;
-          formGrade = gradeOn(current, session.today) ?? 'A';
+          formGrade = gradeOn(current, figureDay()) ?? 'A';
           formGradeFrom = '';
           formTerms = current.terms === null ? '' : String(current.terms);
           formTermsFrom = '';
@@ -2067,8 +2067,8 @@
           <span data-testid="person-origin" title="Transferred from">{person.origin ?? ''}</span>
           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
-          <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
-          <select data-testid="person-inline-grade" value={inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A'} onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value; delete rowErrors[person.id]; }}>
+          <span data-testid="person-grade">{gradeOn(person, figureDay()) ?? ''}</span>
+          <select data-testid="person-inline-grade" value={inlineGrades[person.id] ?? gradeOn(person, figureDay()) ?? 'A'} onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value; delete rowErrors[person.id]; }}>
             {#each GRADES as grade (grade)}<option value={grade}>{grade}</option>{/each}
           </select>
           <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id} onclick={() => saveInlineGrade(person)}>Save grade</button>
@@ -2196,7 +2196,7 @@
           <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
         </li>
       {/each}
     </ul>

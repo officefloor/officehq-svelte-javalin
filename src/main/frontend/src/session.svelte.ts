@@ -15,6 +15,9 @@ export type Locale = (typeof LOCALES)[number];
 // `sortBy` belongs to the screen too: it orders only what the people list shows.
 // `asOf` belongs to the screen too: while it is set (YYYY-MM-DD) the sheet is shown as it stood at
 // the end of that date, with it as the sheet's today, and every change is refused.
+// `preview` belongs to the signed-in user's screen too: while it is set (YYYY-MM-DD) every figure
+// on screen is worked out as if the sheet's today were that date, over the sheet's current records;
+// every change still uses the sheet's real today (`today`). Reset when someone signs in.
 // `locale` is the signed-in user's saved locale: under 'de' every figure on screen is shown as
 // 1.234,56; entries are still typed with a dot.
 // `hiddenColumns` belongs to the signed-in user's screen: the people-list columns switched off
@@ -31,6 +34,8 @@ export const session = $state<{
   /** How the people list is ordered on this screen; display only, list order is unchanged. */
   sortBy: 'added' | 'name' | 'grade' | 'due-total';
   asOf: string | null;
+  /** The date this screen previews the sheet as of; null when none. */
+  preview: string | null;
   /** The sheet whose people (with their claims and comments) are on screen; null while they load. */
   shown: string | null;
   /** The active sheet's parent sheet id ('' when none). */
@@ -45,7 +50,14 @@ export const session = $state<{
   showRetired: false,
   sortBy: 'added',
   asOf: null,
+  preview: null,
   shown: null,
   parent: '',
   hiddenColumns: [],
 });
+
+/** The day every figure on screen is worked out as of: the screen's preview date while one is set
+ *  (and the sheet is not shown as of a date), else the sheet's today. */
+export function figureDay(): string | null {
+  return session.preview !== null && session.asOf === null ? session.preview : session.today;
+}

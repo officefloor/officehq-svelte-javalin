@@ -48,6 +48,9 @@ public class Application {
             config.routes.before("/api/sheets/*", AsOf::before);
             config.routes.after("/api/sheets/*", AsOf::after);
             config.routes.after("/api/sheets/*", AsOf::afterChange);
+            // A screen previewing a date: its reads work out every figure as if that were the sheet's today.
+            config.routes.before("/api/sheets/*", Preview::before);
+            config.routes.after("/api/sheets/*", Preview::after);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);

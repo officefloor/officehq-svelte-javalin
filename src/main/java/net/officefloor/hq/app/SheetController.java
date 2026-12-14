@@ -369,6 +369,16 @@ public final class SheetController {
 
     /** The sheet's today: the date every date-dependent rule and default date uses. */
     public static LocalDate today(Connection c, String id) throws SQLException {
+        LocalDate preview = Preview.date();
+        if (preview != null && AsOf.view() == null) {
+            realToday(c, id); // an unknown sheet is still refused
+            return preview;
+        }
+        return realToday(c, id);
+    }
+
+    /** The sheet's stored today, whatever date the screen previews. */
+    static LocalDate realToday(Connection c, String id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
             ps.setString(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -421,7 +431,7 @@ public final class SheetController {
 
     private static Map<String, Object> view(Connection c, String id) throws SQLException {
         String parent = parent(c, id);
-        return Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id),
+        return Map.of("id", id, "today", realToday(c, id).toString(), "archived", isArchived(c, id),
                 "parent", parent == null ? "" : parent);
     }
 

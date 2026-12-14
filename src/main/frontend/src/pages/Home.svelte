@@ -25,6 +25,8 @@
   let cloning = $state(false);
   let asOfInput = $state('');
   let asOfError = $state('');
+  let previewInput = $state('');
+  let previewError = $state('');
   let localeInput = $state<Locale>('en');
   let localeError = $state('');
   let savingLocale = $state(false);
@@ -77,6 +79,23 @@
     }
   }
 
+  /** Preview the sheet on this screen as if its today were the typed date. */
+  function setPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    previewError = '';
+    const date = previewInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+      previewError = 'Type a date as YYYY-MM-DD.';
+      return;
+    }
+    session.preview = date;
+  }
+
+  function clearPreview(): void {
+    previewError = '';
+    session.preview = null;
+  }
+
   async function signIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     signinError = '';
@@ -87,6 +106,9 @@
       localeInput = res.locale;
       localeError = '';
       session.hiddenColumns = [];
+      session.preview = null;
+      previewInput = '';
+      previewError = '';
       session.sheet = null;
       session.shown = null;
     } catch {
@@ -253,6 +275,16 @@
         Shown as of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong>
         {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
       </form>
+      <form data-testid="preview-form" onsubmit={setPreview}>
+        <label>
+          Preview as if today were
+          <input data-testid="preview-date" placeholder="YYYY-MM-DD" bind:value={previewInput} oninput={() => (previewError = '')} />
+        </label>
+        <button type="submit" data-testid="preview-set">Preview</button>
+        <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
+        Previewing <strong data-testid="sheet-preview">{session.preview ?? ''}</strong>
+        {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
+      </form>
       <form data-testid="sheet-today-form" onsubmit={saveToday}>
         <label>
           Change today
@@ -265,7 +297,7 @@
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
       </form>
-      {#key session.asOf}
+      {#key `${session.asOf}|${session.preview}`}
         <People sheet={session.sheet} />
         <SheetNotes sheet={session.sheet} />
         <DuplicateClaims sheet={session.sheet} />

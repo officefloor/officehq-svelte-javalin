@@ -647,6 +647,22 @@ public final class PersonController {
                     History.bind(c, sheet, claim.id(), stated.counts(), stated.figure());
                 }
             }
+            if (asOf == null) {
+                // like the person's due-total now: their parts of others' shared claims added, the parts
+                // of their own claims shared with others taken off
+                Rollup.SharedParts parts = Rollup.sharedParts(c, sheet, today);
+                for (ClaimController.Claim claim : current.claims()) {
+                    BigDecimal given = parts.given().get(claim.id());
+                    if (given != null) {
+                        total = total.subtract(given);
+                    }
+                }
+                BigDecimal held = parts.held().get(id);
+                if (held != null) {
+                    total = total.add(held);
+                    figured = true;
+                }
+            }
             String gradeOnDay = PersonGrades.on(grades, day);
             boolean rateOnDay = gradeOnDay != null && (asOf == null
                     ? RateController.rateOn(c, sheet, gradeOnDay, today)

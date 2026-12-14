@@ -120,7 +120,7 @@
 <script lang="ts">
   import { getJson, putJson } from '../api/http';
   import { validRate, figure } from '../money';
-  import { session } from '../session.svelte';
+  import { session, figureDay } from '../session.svelte';
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
 
@@ -226,19 +226,19 @@
   /** Each dated setting's value in force on the sheet's today, as the panel shows it ('' for a key
    *  with no starting value and nothing recorded on or before today). */
   const current = $derived({
-    clerkLimit: settingOn(settings, 'clerk-limit', session.today, ''),
-    gradeLimit: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `clerk-limit-${g}`, session.today, '')])) as Record<string, string>,
-    floor: settingOn(settings, 'floor', session.today, '1.00'),
-    terms: settingOn(settings, 'terms', session.today, '14'),
-    latePct: settingOn(settings, 'late-pct', session.today, '0.00'),
-    cap: settingOn(settings, 'cap', session.today, ''),
-    proofThreshold: settingOn(settings, 'proof-threshold', session.today, ''),
-    noteThreshold: settingOn(settings, 'note-threshold', session.today, ''),
-    reviewThreshold: settingOn(settings, 'review-threshold', session.today, ''),
-    rounding: settingOn(settings, 'rounding', session.today, ''),
-    gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
-    gradeGrace: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `grace-${g}`, session.today, '')])) as Record<string, string>,
-    gradeThreshold: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `proof-threshold-${g}`, session.today, '')])) as Record<string, string>,
+    clerkLimit: settingOn(settings, 'clerk-limit', figureDay(), ''),
+    gradeLimit: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `clerk-limit-${g}`, figureDay(), '')])) as Record<string, string>,
+    floor: settingOn(settings, 'floor', figureDay(), '1.00'),
+    terms: settingOn(settings, 'terms', figureDay(), '14'),
+    latePct: settingOn(settings, 'late-pct', figureDay(), '0.00'),
+    cap: settingOn(settings, 'cap', figureDay(), ''),
+    proofThreshold: settingOn(settings, 'proof-threshold', figureDay(), ''),
+    noteThreshold: settingOn(settings, 'note-threshold', figureDay(), ''),
+    reviewThreshold: settingOn(settings, 'review-threshold', figureDay(), ''),
+    rounding: settingOn(settings, 'rounding', figureDay(), ''),
+    gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, figureDay(), '')])) as Record<string, string>,
+    gradeGrace: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `grace-${g}`, figureDay(), '')])) as Record<string, string>,
+    gradeThreshold: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `proof-threshold-${g}`, figureDay(), '')])) as Record<string, string>,
   });
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/settings`);

@@ -2,7 +2,7 @@
   import { getJson, postJson } from '../api/http';
   import { cents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
-  import { session } from '../session.svelte';
+  import { session, figureDay } from '../session.svelte';
   import { until } from '../ready.svelte';
 
   /** A member: a person (personId) or another pool (pool, its name), with its optional membership dates. */
@@ -129,7 +129,7 @@
   }
 
   /** A pool's total share in cents over the members in force on the day, a retired member's share as given. */
-  function totalCents(pool: Pool, today: string = session.today ?? ''): number {
+  function totalCents(pool: Pool, today: string = figureDay() ?? ''): number {
     return current(pool, today).reduce((sum, m) => sum + cents(m.share), 0);
   }
 
@@ -158,7 +158,7 @@
     return out;
   }
 
-  const liveBasis = $derived<CutBasis>({ pools, people, pot, today: session.today ?? '' });
+  const liveBasis = $derived<CutBasis>({ pools, people, pot, today: figureDay() ?? '' });
 
   const allCuts = $derived(cutsOf(liveBasis));
 
@@ -194,7 +194,8 @@
     void pools;
     void people;
     void pot;
-    void session.today;
+    void figureDay();
+    void session.preview;
     void session.asOf;
     const asked = ++historyAsked;
     getJson<PeriodPools[]>(at)

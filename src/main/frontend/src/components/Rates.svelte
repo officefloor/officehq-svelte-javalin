@@ -58,7 +58,7 @@
 <script lang="ts">
   import { HttpError, getJson, postJson, putJson } from '../api/http';
   import { validRate, figure } from '../money';
-  import { session } from '../session.svelte';
+  import { session, figureDay } from '../session.svelte';
 
   let {
     sheet,
@@ -77,7 +77,7 @@
 
   /** The first day of each month of the sheet's today's calendar year (YYYY-MM-01), or none without a today. */
   const calendarMonths = $derived.by(() => {
-    const year = session.today?.slice(0, 4);
+    const year = figureDay()?.slice(0, 4);
     if (!year) return [];
     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   });
@@ -233,7 +233,7 @@
   <ul data-testid="rates-list">
     {#each grades as g (g)}
       <li>
-        Grade {g}: <strong data-testid="rate-current-{g}">{figure(rateInherited(rates, inherited, g, session.today) ?? 'n/a')}</strong>
+        Grade {g}: <strong data-testid="rate-current-{g}">{figure(rateInherited(rates, inherited, g, figureDay()) ?? 'n/a')}</strong>
       </li>
     {/each}
   </ul>

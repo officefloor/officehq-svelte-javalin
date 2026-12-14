@@ -35,14 +35,19 @@ public final class Rollup {
             BigDecimal overdueTotal) {
     }
 
-    /** The sheet's figures as stored now. */
-    public static Snapshot snapshot(Connection c, String sheet) throws SQLException {
-        LocalDate today = SheetController.today(c, sheet);
-        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
-        Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
-        Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
-        Map<Long, LocalDate> retiredBySheet = PersonController.retiredBySheet(c, sheet);
-        // a shared claim's holders' parts of its due: added to each holder's due-total, taken off its own person's
+    /** Shared claims' parts of their due: by holder's person id (held) and by claim id (given away). */
+    record SharedParts(Map<Long, BigDecimal> held, Map<Long, BigDecimal> given) {
+    }
+
+    /** Every counting shared claim's parts of its due as the sheet stands on {@code today}. */
+    static SharedParts sharedParts(Connection c, String sheet, LocalDate today) throws SQLException {
+        return sharedParts(c, sheet, today, ClaimController.bySheet(c, sheet), PersonGrades.bySheet(c, sheet),
+                PersonHolds.bySheet(c, sheet), PersonController.retiredBySheet(c, sheet));
+    }
+
+    private static SharedParts sharedParts(Connection c, String sheet, LocalDate today,
+            Map<Long, List<ClaimController.Claim>> claims, Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet,
+            Map<Long, List<PersonHolds.Hold>> holdsBySheet, Map<Long, LocalDate> retiredBySheet) throws SQLException {
         Map<Long, BigDecimal> heldParts = new java.util.HashMap<>();
         Map<Long, BigDecimal> givenParts = new java.util.HashMap<>();
         Map<Long, List<ClaimShares.Share>> shares = ClaimShares.bySheet(c, sheet);
@@ -68,6 +73,20 @@ public final class Rollup {
                 }
             }
         }
+        return new SharedParts(heldParts, givenParts);
+    }
+
+    /** The sheet's figures as stored now. */
+    public static Snapshot snapshot(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
+        Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
+        Map<Long, LocalDate> retiredBySheet = PersonController.retiredBySheet(c, sheet);
+        // a shared claim's holders' parts of its due: added to each holder's due-total, taken off its own person's
+        SharedParts parts = sharedParts(c, sheet, today, claims, gradesBySheet, holdsBySheet, retiredBySheet);
+        Map<Long, BigDecimal> heldParts = parts.held();
+        Map<Long, BigDecimal> givenParts = parts.given();
         Map<Long, BigDecimal> cuts = Pools.personCuts(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
