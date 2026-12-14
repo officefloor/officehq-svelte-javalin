@@ -1,0 +1,13 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2010874a..f3b4457e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -583,7 +583,7 @@
+       <tbody>
+         {#each shownPeople as p (p.id)}
+           <!-- the next action taken on the row, its claims' included, clears the row's last error -->
+-          <tr data-testid="person-row-{p.id}" onclickcapture={() => delete personErrors[p.id]} onchangecapture={() => delete personErrors[p.id]}>
++          <tr data-testid="person-row-{p.id}" onclickcapture={() => delete personErrors[p.id]} oninputcapture={() => delete personErrors[p.id]}>
+             <td>
+               <input
+                 type="checkbox"
