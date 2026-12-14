@@ -1,0 +1,120 @@
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 00000000..b08745c0
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,34 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  /** One line per user and event: `<user> <EVENT> <count>`, sorted by user then event. */
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  async function show(): Promise<void> {
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      lines = await getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
++    } catch {
++      error = 'The activity could not be read.';
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section data-testid="activity">
++  <h4>Activity</h4>
++  <button type="button" data-testid="activity-show" disabled={showing} onclick={show}>Show activity</button>
++  {#if error}<p data-testid="activity-error" role="alert">{error}</p>{/if}
++  <ul data-testid="activity-list">
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index a7300691..7d0a0b31 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -3,6 +3,7 @@
+   import { getJson, postJson, putJson, HttpError } from '../api/http';
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import SheetNotes from '../components/SheetNotes.svelte';
+ 
+@@ -268,6 +269,7 @@
+       {/key}
+       {#key session.sheet}
+         <AuditViewer sheet={session.sheet} />
++        <Activity sheet={session.sheet} />
+       {/key}
+       {#key session.sheet}
+         <TreeSearch sheet={session.sheet} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ca3f9aed..20a67196 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -72,6 +72,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/delegations", Delegations::delegate);
+             config.routes.get("/api/sheets/{id}/holidays", Holidays::list);
+             config.routes.get("/api/sheets/{id}/audit", Audit::view);
++            config.routes.get("/api/sheets/{id}/activity", Audit::activity);
+             config.routes.post("/api/sheets/{id}/holidays", Holidays::add);
+             config.routes.get("/api/sheets/{id}/notes", SheetNotes::list);
+             config.routes.post("/api/sheets/{id}/notes", SheetNotes::add);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index e5ae0739..4e51a275 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -198,6 +198,43 @@ public final class Audit {
+         ctx.json(shown);
+     }
+ 
++    /**
++     * The sheet's activity: for every user and every event in the sheet's audit lines, one line
++     * {@code <user> <EVENT> <count>}, sorted by user then event. It reads the file; it records nothing.
++     */
++    public static void activity(Context ctx) {
++        SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : lines(sheet, "")) {
++            int space = line.indexOf(' ');
++            String event = space < 0 ? line : line.substring(0, space);
++            String user = value(line, "by=");
++            if (user == null) {
++                continue;
++            }
++            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(event, 1, Integer::sum);
++        }
++        List<String> shown = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> shown.add(user + " " + event + " " + n)));
++        ctx.json(shown);
++    }
++
++    /** The value of the line's first field {@code key} (running to the next field); null when it has none. */
++    private static String value(String line, String key) {
++        int at = line.indexOf(" " + key);
++        if (at < 0) {
++            return null;
++        }
++        int start = at + 1 + key.length();
++        java.util.regex.Matcher next = NEXT_FIELD.matcher(line);
++        int end = next.find(start) ? next.start() : line.length();
++        return line.substring(start, end);
++    }
++
+     /** Whether the line carries the field {@code key} whose value (running to the next field) is exactly the value. */
+     private static boolean field(String line, String key, String value) {
+         String k = " " + key;
