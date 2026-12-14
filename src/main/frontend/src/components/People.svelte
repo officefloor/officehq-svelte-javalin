@@ -896,6 +896,23 @@
     }
   }
 
+  /** Undo the last merge into the person; the sheet's people are read again. */
+  async function undoMerge(person: Person): Promise<void> {
+    if (merging === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    merging = person.id;
+    try {
+      await postJson(`${base}/${person.id}/merge-undo`, {});
+      people = await getJson<Person[]>(base);
+      poolsReload++;
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The merge could not be undone.';
+    } finally {
+      merging = null;
+    }
+  }
+
   /** The sheet id typed on each row to transfer the person to, by person id. */
   let transferTo = $state<Record<number, string>>({});
   let transferring = $state<number | null>(null);
@@ -2256,6 +2273,7 @@
             </select>
           </label>
           <button type="button" data-testid="person-merge" disabled={merging === person.id} onclick={() => mergePerson(person)}>Merge</button>
+          <button type="button" data-testid="person-merge-undo" disabled={merging === person.id} onclick={() => undoMerge(person)}>Undo merge</button>
           <label>
             Transfer to sheet
             <input type="text" data-testid="person-transfer-to" bind:value={transferTo[person.id]} oninput={() => delete rowErrors[person.id]} />

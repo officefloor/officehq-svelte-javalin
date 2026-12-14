@@ -20,7 +20,8 @@ import java.util.List;
  * naming them as patron names the other instead (no repeats); their pool memberships move to the
  * other (shares added where the other is already a member), and their figures for closed periods
  * add to the other's. Their statements join the other's ({@link #combineStatements}). Their holds,
- * watchers, grades and contact are dropped, and the person leaves the sheet.
+ * watchers, grades and contact are dropped, and the person leaves the sheet. The merge is recorded
+ * so that it can be undone ({@link MergeUndo}).
  */
 public final class PersonMerge {
 
@@ -62,6 +63,8 @@ public final class PersonMerge {
                 throw new HttpResponseException(422, "A retired person cannot be merged");
             }
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            List<Long> movedClaims = claimsOf(c, sheet, id);
+            String kept = MergeUndo.keep(c, sheet, id);
             moveClaims(c, sheet, id, intoId);
             movePatrons(c, sheet, id, intoId);
             movePools(c, sheet, id, intoId);
@@ -85,6 +88,7 @@ public final class PersonMerge {
                     ps.executeUpdate();
                 }
             }
+            MergeUndo.record(c, sheet, id, intoId, user, movedClaims, aliases, kept);
             Audit.change("PERSON_MERGED", sheet, user, "from=" + from.name(), "into=" + into.name());
             Rollup.audit(c, sheet, user, before);
             ctx.json(PersonController.person(c, sheet, intoId));
@@ -142,6 +146,21 @@ public final class PersonMerge {
 
     /** The claims, in the order they were listed (oldest first), become the other's newest; each keeps its binding. */
     private static void moveClaims(Connection c, String sheet, long id, long intoId) throws SQLException {
+        List<Long> claims = claimsOf(c, sheet, id);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET person_id = ?,"
+                        + " list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
+            for (long claim : claims) {
+                ps.setLong(1, intoId);
+                ps.setLong(2, claim);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** The person's claims, in the order they were listed (oldest first). */
+    private static List<Long> claimsOf(Connection c, String sheet, long id) throws SQLException {
         List<Long> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq")) {
@@ -153,16 +172,7 @@ public final class PersonMerge {
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?,"
-                        + " list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
-            for (long claim : claims) {
-                ps.setLong(1, intoId);
-                ps.setLong(2, claim);
-                ps.setString(3, sheet);
-                ps.executeUpdate();
-            }
-        }
+        return claims;
     }
 
     private static void movePatrons(Connection c, String sheet, long id, long intoId) throws SQLException {
@@ -207,7 +217,7 @@ public final class PersonMerge {
         execute(c, "DELETE FROM period_person_total WHERE person_id = ?" + ofSheet, id, sheet);
     }
 
-    private static void execute(Connection c, String sql, Object... args) throws SQLException {
+    static void execute(Connection c, String sql, Object... args) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < args.length; i++) {
                 ps.setObject(i + 1, args[i]);

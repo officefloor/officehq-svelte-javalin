@@ -139,6 +139,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge-undo", MergeUndo::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonTransfer::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", PersonTransfer::undo);
             config.routes.get("/api/sheets/{id}/plans", Plans::list);
