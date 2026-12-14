@@ -1,0 +1,34 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 701e7147..574532d9 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -379,6 +379,29 @@ public final class PeriodController {
+                 }
+             }
+             Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made);
++            // every period of the old year still open is soft-closed, in start-date order, as a soft close would
++            List<Object[]> stillOpen = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE"
++                            + " AND from_date >= ? AND to_date <= ? ORDER BY from_date, id FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(oldStart));
++                ps.setDate(3, Date.valueOf(oldEnd));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        stillOpen.add(new Object[] {rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
++                                rs.getDate(4).toLocalDate()});
++                    }
++                }
++            }
++            for (Object[] p : stillOpen) {
++                long pid = (Long) p[0];
++                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
++                    ps.setLong(1, pid);
++                    ps.executeUpdate();
++                }
++                fix(c, sheet, user, pid, (String) p[1], (LocalDate) p[2], (LocalDate) p[3], false, true);
++            }
+             ctx.json(new RolledOver(made, periods(c, sheet)));
+         });
+     }
