@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { cents, claims, counts, money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, closePeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
   import { claimDueCents } from '../rates.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -26,6 +26,23 @@
       rowErrors[p.id] = e instanceof HttpError && e.status === 409
         ? 'That period is already closed.'
         : 'Could not close that period.';
+    } finally {
+      closing[p.id] = false;
+    }
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    if (closing[p.id]) return;
+    rowErrors[p.id] = '';
+    closing[p.id] = true;
+    try {
+      await reopenPeriod(sheet, p.id);
+    } catch (e) {
+      rowErrors[p.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can reopen a period.'
+        : e instanceof HttpError && e.status === 409
+          ? 'That period is not closed.'
+          : 'Could not reopen that period.';
     } finally {
       closing[p.id] = false;
     }
@@ -101,6 +118,9 @@
                 Close
               </button>
             {/if}
+            <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>
+              Reopen
+            </button>
             {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
           </td>
         </tr>

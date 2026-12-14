@@ -1,7 +1,8 @@
 // The active sheet's periods, by from-date. Re-read from the store whenever a sheet is loaded. Each
 // has a name unique on the sheet and a from and to date, inclusive; no two overlap. A claim belongs
 // to the period whose dates contain its date, or to none. A closed period's due-total was fixed when
-// it was closed; no claim dated inside it can be added, edited, opened, settled or voided.
+// it was closed; no claim dated inside it can be added, edited, opened, settled or voided. A steward
+// can reopen a closed period, making its due-total live again.
 import { getJson, postJson } from './api/http';
 
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open). */
@@ -34,6 +35,14 @@ export async function addPeriod(sheet: string, name: string, from: string, to: s
 /** Closes a period, fixing its due-total as it stands now. */
 export async function closePeriod(sheet: string, id: number): Promise<void> {
   const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) periods.list[i] = p;
+}
+
+/** Reopens a closed period (a steward only): its due-total is live again. */
+export async function reopenPeriod(sheet: string, id: number): Promise<void> {
+  const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {});
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === p.id);
   if (i >= 0) periods.list[i] = p;

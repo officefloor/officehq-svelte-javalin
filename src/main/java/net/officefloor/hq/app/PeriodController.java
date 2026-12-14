@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -21,7 +22,8 @@ import java.util.List;
  * Which period a claim belongs to, and each open period's due-total, the screen works out from the
  * periods and claims it loads. A period can be closed: closing fixes its due-total at that moment
  * (later rate changes do not alter it), and no claim dated inside a closed period can be added,
- * edited, opened, settled or voided.
+ * edited, opened, settled or voided. A steward can reopen a closed period: its due-total is live
+ * again and its claims can be changed again.
  */
 public final class PeriodController {
 
@@ -159,6 +161,51 @@ public final class PeriodController {
                         + " total=" + ClaimController.money(total));
                 ctx.json(new Period(periodId, name, from.toString(), to.toString(), true,
                         ClaimController.money(total)));
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/reopen -> period. Makes a closed period's due-total
+     * live again (its fixed figure is dropped) and lets its claims be changed again. Refused (403)
+     * unless the user is a steward, (409) when the period is not closed.
+     */
+    public static void reopen(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                String name;
+                LocalDate from;
+                LocalDate to;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such period");
+                        }
+                        if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                            throw new ForbiddenResponse("only a steward can reopen a period");
+                        }
+                        if (!rs.getBoolean(4)) {
+                            throw new ConflictResponse("the period is not closed");
+                        }
+                        name = rs.getString(1);
+                        from = rs.getDate(2).toLocalDate();
+                        to = rs.getDate(3).toLocalDate();
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null));
             }
         }
     }
