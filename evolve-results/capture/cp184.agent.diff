@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index c3d82c2b..35900661 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -66,7 +66,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** How many of its proofs are photos; the rest are receipts. */
+   proofPhotos: number;
+   /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
+-   *  total, exactly as one dated within one of its person's holds. */
++   *  due total (its amount still counts toward claimed), exactly as one dated within one of its person's holds. */
+   held: boolean };
+ export type ClaimLine = { label: string; qty: number; unit: string };
+ 
+@@ -132,13 +132,23 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+  *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
+  *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
+ export function counts(c: Claim): boolean {
++  return countsIgnoringHolds(c) && (c.status !== 'OPEN' || c.stated || !onHold(c));
++}
++/** Whether an OPEN claim is on hold: held itself, or dated within one of its person's holds. */
++function onHold(c: Claim): boolean {
++  if (c.held) return true;
++  const p = people.list.find((x) => x.id === c.personId);
++  return p !== undefined && heldOn(p, c.date);
++}
++/** As `counts`, except that a hold does not leave a claim out: a held claim's amount still counts
++ *  toward claimed; only its due leaves the totals while held. */
++function countsIgnoringHolds(c: Claim): boolean {
+   if (c.status === 'SETTLED') return true;
+   const p = people.list.find((x) => x.id === c.personId);
+   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
+   if (c.status !== 'OPEN' || deferred(c)) return false;
+   if (c.stated) return true;
+-  if (c.held) return false;
+-  return p === undefined || (!heldOn(p, c.date) && !retiredReached(p));
++  return p === undefined || !retiredReached(p);
+ }
+ /** Whether the sheet's today has reached the person's retirement date (on or after it). */
+ function retiredReached(p: { retiredFrom: string | null }): boolean {
+@@ -260,9 +270,10 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
+-/** Whether a claim adds to claimed: it counts and is not a correction of another claim. */
++/** Whether a claim adds to claimed: it counts (a hold does not take it out of claimed) and is not a
++ *  correction of another claim. */
+ export function countsClaimed(c: Claim): boolean {
+-  return counts(c) && (c.corrects ?? '') === '';
++  return countsIgnoringHolds(c) && (c.corrects ?? '') === '';
+ }
+ 
+ /** A person's claimed: the amounts of their claims that count, leaving out corrections. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 299bfd90..49055988 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -53,7 +53,8 @@ public final class Rollup {
+ 
+     /**
+      * The condition on claim (unaliased) for a claim on hold: held itself (see ClaimController.hold), or
+-     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live total.
++     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live due
++     * total, though its amount still counts toward claimed (see {@link #COUNTS_CLAIMED}).
+      */
+     static final String HELD = "(claim.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id"
+             + " AND h.from_date <= claim.claim_date AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))";
+@@ -68,6 +69,15 @@ public final class Rollup {
+             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+             + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT " + HELD + "))))";
+ 
++    /**
++     * The condition on claim (unaliased) for the claims whose amounts count toward claimed: as
++     * {@link #COUNTS}, except that a hold does not leave a claim out (only its due leaves the totals
++     * while held).
++     */
++    static final String COUNTS_CLAIMED = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
++            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
++            + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
++
+     private record PersonRow(long id, String name) {
+     }
+ 
+@@ -119,8 +129,8 @@ public final class Rollup {
+         Map<Long, Boolean> fixed = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+-                        + ", due_by, stated, stated_na, corrects, added_seq, waived FROM claim "
+-                        + "WHERE sheet_id = ? AND " + COUNTS)) {
++                        + ", due_by, stated, stated_na, corrects, added_seq, waived, " + COUNTS + " FROM claim "
++                        + "WHERE sheet_id = ? AND " + COUNTS_CLAIMED)) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -132,6 +142,10 @@ public final class Rollup {
+                     if (rs.getString(11) == null) {
+                         claimed.merge(personId, amount, BigDecimal::add);
+                     }
++                    // a held claim counts toward claimed only; its due leaves every total while held
++                    if (!rs.getBoolean(14)) {
++                        continue;
++                    }
+                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
+                     boolean frozen = settled != null;
+                     BigDecimal figure = frozen ? settled
