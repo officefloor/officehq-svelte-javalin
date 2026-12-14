@@ -395,9 +395,15 @@ public final class PoolController {
         }
         for (CrewController.Crew crew : crews) {
             List<CrewController.Member> people = new ArrayList<>();
-            people.add(new CrewController.Member(crew.leadId(), crew.lead()));
+            if (crew.leadId() != null) { // none once the lead has left the sheet
+                people.add(new CrewController.Member(crew.leadId(), crew.lead()));
+            }
             people.addAll(crew.members());
             long n = people.size();
+            if (n == 0) {
+                out.put(crew.name(), new ArrayList<>());
+                continue;
+            }
             long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, java.math.RoundingMode.HALF_EVEN)
                     .longValueExact();
             long rest = 10000 - each * n;

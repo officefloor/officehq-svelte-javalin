@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The sheet's crews: each a name (trimmed, not blank, unique on the sheet) with a lead, a person of
+ * The sheet's crews: each a name (trimmed, not blank, unique on the sheet) with a lead (none once the lead is transferred away), a person of
  * the sheet, and members, people of the sheet other than the lead, each at most once. A crew's
  * due-total (its lead's and members' due-totals added up) is worked out on the screen from the
  * people's own figures (see crews.svelte.ts).
@@ -33,7 +33,7 @@ public final class CrewController {
     record Member(long personId, String name) {
     }
 
-    record Crew(String name, long leadId, String lead, List<Member> members) {
+    record Crew(String name, Long leadId, String lead, List<Member> members) {
     }
 
     /** GET /api/sheets/{id}/crews -> [{name, leadId, lead, members}] in the order added. */
@@ -99,7 +99,7 @@ public final class CrewController {
                 Crew crew = crews(c, sheet).stream().filter(w -> w.name().equals(crewName)).findFirst()
                         .orElseThrow(() -> new NotFoundResponse("no such crew"));
                 String person = personName(c, sheet, in.personId());
-                if (crew.leadId() == in.personId()) {
+                if (in.personId().equals(crew.leadId())) {
                     throw new ConflictResponse("the lead is not also a member of the crew");
                 }
                 if (crew.members().stream().anyMatch(m -> m.personId() == in.personId())) {
@@ -153,12 +153,13 @@ public final class CrewController {
     static List<Crew> crews(Connection c, String sheet) throws SQLException {
         Map<String, Crew> out = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT w.name, w.lead_id, p.name FROM crew w JOIN person p ON p.id = w.lead_id"
+                "SELECT w.name, w.lead_id, p.name FROM crew w LEFT JOIN person p ON p.id = w.lead_id"
                         + " WHERE w.sheet_id = ? ORDER BY w.position")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.put(rs.getString(1), new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
+                    out.put(rs.getString(1), new Crew(rs.getString(1), rs.getObject(2, Long.class),
+                            rs.getString(3) == null ? "" : rs.getString(3), new ArrayList<>()));
                 }
             }
         }

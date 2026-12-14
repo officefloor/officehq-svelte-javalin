@@ -6,7 +6,8 @@ import { personDueCents } from './figures.svelte';
 import { refreshPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
-export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
+/** leadId is null once the lead has left the sheet (lead is then blank). */
+export type Crew = { name: string; leadId: number | null; lead: string; members: CrewMember[] };
 
 export const crews = $state<{ sheet: string | null; list: Crew[] }>({ sheet: null, list: [] });
 
@@ -48,7 +49,7 @@ export async function addCrewMember(sheet: string, crew: string, personId: numbe
 }
 
 /** A person's name as the people list shows it now, else as the crew was read. */
-export function nameOf(personId: number, fallback: string): string {
+export function nameOf(personId: number | null, fallback: string): string {
   return people.list.find((p) => p.id === personId)?.name ?? fallback;
 }
 
@@ -56,6 +57,7 @@ export function nameOf(personId: number, fallback: string): string {
 export function crewDueCents(w: Crew): number {
   let sum = 0;
   for (const id of [w.leadId, ...w.members.map((m) => m.personId)]) {
+    if (id === null) continue;
     const p = people.list.find((x) => x.id === id);
     const due = p === undefined ? null : personDueCents(p);
     if (due !== null) sum += due;

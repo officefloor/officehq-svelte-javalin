@@ -68,6 +68,13 @@
     preview = null;
   }
 
+  /** The twelve months (yyyy-mm) of the calendar year of the sheet's today; none without a today. */
+  const months = $derived(
+    session.today === null
+      ? []
+      : Array.from({ length: 12 }, (_, i) => `${session.today!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
+  );
+
   /** Every rate, by grade, undated first, then by from-date. */
   const list = $derived(
     [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
@@ -119,6 +126,23 @@
         <tr>
           <td>{g}</td>
           <td data-testid="rate-current-{g}">{fig(rate ?? 'n/a')}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <table data-testid="rates-calendar">
+    <caption>Rate % on the first of each month</caption>
+    <thead>
+      <tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr>
+    </thead>
+    <tbody>
+      {#each GRADES as g (g)}
+        <tr>
+          <td>{g}</td>
+          {#each months as m (m)}
+            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? 'n/a')}</td>
+          {/each}
         </tr>
       {/each}
     </tbody>

@@ -168,7 +168,9 @@ public final class CloneController {
         rows(c, "pool_pool", "SELECT * FROM pool_pool WHERE sheet_id = ? ORDER BY position", sheet, toSheet, false);
         rows(c, "crew", "SELECT * FROM crew WHERE sheet_id = ? ORDER BY position", sheet, row -> {
             row.put("SHEET_ID", to);
-            row.put("LEAD_ID", people.get(((Number) row.get("LEAD_ID")).longValue()));
+            if (row.get("LEAD_ID") != null) { // none once the lead has left the sheet
+                row.put("LEAD_ID", people.get(((Number) row.get("LEAD_ID")).longValue()));
+            }
             return row;
         }, false);
         rows(c, "crew_member", "SELECT * FROM crew_member WHERE sheet_id = ? ORDER BY position", sheet, row -> {

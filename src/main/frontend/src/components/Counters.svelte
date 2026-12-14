@@ -28,7 +28,7 @@
     if (!user) return null;
     const mine = new Set(people.list.filter((p) => p.name.toLowerCase() === user
       || p.aliases.some((a) => a.toLowerCase() === user)).map((p) => p.id));
-    const led = crews.list.filter((w) => mine.has(w.leadId));
+    const led = crews.list.filter((w) => w.leadId !== null && mine.has(w.leadId));
     if (led.length === 0) return null;
     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
   });

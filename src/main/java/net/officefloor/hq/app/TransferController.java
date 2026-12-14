@@ -23,7 +23,7 @@ import java.util.Map;
  * a correction or split names its claim by the new number. Figures a statement bound are kept; the
  * statement count starts at 0 (when merged on arrival the statements join the receiving person's), and references, settle batches and editor locks are not carried. The
  * person leaves this sheet entirely: patron links (either way), pool memberships, watches, holds,
- * statements and closed-period figures are dropped. The rows move in place (their ids are kept), and
+ * statements and closed-period figures are dropped; a crew they led keeps its members with no lead. The rows move in place (their ids are kept), and
  * the person records the sheet they came from (origin_sheet).
  */
 public final class TransferController {
@@ -255,9 +255,8 @@ public final class TransferController {
         update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         update(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
         update(c, "DELETE FROM crew_member WHERE person_id = ?", personId);
-        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew w WHERE w.sheet_id = m.sheet_id"
-                + " AND w.name = m.crew_name AND w.lead_id = ?)", personId);
-        update(c, "DELETE FROM crew WHERE lead_id = ?", personId);
+        // a crew they led keeps its members, with no lead
+        update(c, "UPDATE crew SET lead_id = NULL WHERE lead_id = ?", personId);
         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
