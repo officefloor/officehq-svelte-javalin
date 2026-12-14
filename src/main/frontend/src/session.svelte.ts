@@ -3,7 +3,7 @@
 // today, never the real clock.
 import { getJson, postJson, setUser } from './api/http';
 import { loadPeople } from './people.svelte';
-import { loadClaims } from './claims.svelte';
+import { loadClaims, releaseLocks } from './claims.svelte';
 import { loadRates } from './rates.svelte';
 import { loadPeriods } from './periods.svelte';
 import { loadRoles } from './roles.svelte';
@@ -44,7 +44,9 @@ export async function loadSheet(id: string): Promise<void> {
 export async function setToday(today: string): Promise<void> {
   if (session.sheet === null) throw new Error('no sheet loaded');
   const res = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { today });
-  if (res.id === session.sheet) session.today = res.today;
+  if (res.id !== session.sheet) return;
+  if (res.today !== session.today) releaseLocks(res.id);
+  session.today = res.today;
 }
 
 /** A steward archives the active sheet: from then on every change to it is refused. */

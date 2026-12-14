@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     addClaim,
     updateClaim,
+    lockClaim,
+    unlockClaim,
     changeClaimStatus,
     reassignClaim,
     resettleClaim,
@@ -219,12 +222,8 @@
     }
   }
 
-  function openEditor(c: Claim): void {
-    delete claimErrors[c.id];
-    if (c.status !== 'DRAFT') {
-      claimErrors[c.id] = `A ${c.status} claim cannot be edited. To change it, void it and add a new one.`;
-      return;
-    }
+  /** Fill the form with a claim this user's editor holds. */
+  function fillEditor(c: Claim): void {
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -232,6 +231,42 @@
     corrects = c.corrects ?? '';
     error = '';
   }
+
+  /** The edit button: takes the claim's lock in the store, then opens its editor. Refused (an error
+   *  on the claim, no lock taken) when it cannot be edited or another user's editor holds it. */
+  async function openEditor(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be edited. To change it, void it and add a new one.`;
+      return;
+    }
+    try {
+      fillEditor(await lockClaim(sheet, c.id));
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That claim cannot be edited.';
+    }
+  }
+
+  /** The cancel button: closes the editor and releases the claim's lock. */
+  async function cancel(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    reset();
+    try {
+      await unlockClaim(sheet, c.id);
+    } catch {
+      claimErrors[c.id] = 'Could not release the claim.';
+    }
+  }
+
+  // The editor follows the store's lock: one this user holds is reopened when the sheet is re-read,
+  // and an editor whose lock has ended (a change of the sheet's today) closes.
+  $effect(() => {
+    const mine = list.find((c) => c.lockedBy !== null && c.lockedBy === session.user);
+    const current = untrack(() => editingId);
+    if (current !== null && !list.some((c) => c.id === current && c.lockedBy === session.user)) reset();
+    else if (current === null && mine !== undefined) untrack(() => fillEditor(mine));
+  });
 
   function reset(): void {
     editingId = null;
@@ -376,7 +411,7 @@
             </td>
             <td>
               {#if editingId === c.id}
-                <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+                <button type="button" data-testid="claim-cancel" onclick={() => cancel(c)}>Cancel</button>
               {:else}
                 <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
               {/if}

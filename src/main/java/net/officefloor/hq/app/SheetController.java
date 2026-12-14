@@ -90,6 +90,7 @@ public final class SheetController {
         if (date == null) {
             throw new BadRequestResponse("today must be a date yyyy-mm-dd");
         }
+        LocalDate was = today(id);
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
             ps.setDate(1, Date.valueOf(date));
@@ -101,6 +102,9 @@ public final class SheetController {
                 }
                 // Changing today has no audit line of its own: only the periods it closes (past their
                 // grace days) and the figures it moves.
+                if (!date.equals(was)) {
+                    ClaimController.releaseLocks(c, id); // a claim's lock lasts only while today stays
+                }
                 PeriodController.autoClose(c, id, user, date);
                 Rollup.record(c, id, user, before);
             }

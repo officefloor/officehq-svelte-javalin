@@ -35,7 +35,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  above the proof threshold in force on its date cannot be settled or approved while it is 0. */
   proofs: number;
   /** The number of the claim this one was split off; null for any other claim (the original included). */
-  splitFrom: string | null };
+  splitFrom: string | null;
+  /** The user whose open editor locks the claim for everyone else; null when none does. Released
+   *  by a save or a cancel of that editor, or a change of the sheet's today. */
+  lockedBy: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -175,6 +178,31 @@ export async function updateClaim(sheet: string, id: number, input: ClaimInput):
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
+}
+
+/** Opens a claim's editor in the store: locks the claim for every other user (refused when it
+ *  cannot be edited, or another user's editor holds it). */
+export async function lockClaim(sheet: string, id: number): Promise<Claim> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/lock`, {});
+  if (claims.sheet === sheet) {
+    claims.list = claims.list.map((x) =>
+      x.id === c.id ? c : x.personId === c.personId && x.lockedBy === c.lockedBy ? { ...x, lockedBy: null } : x);
+  }
+  return c;
+}
+
+/** Cancels a claim's editor: releases this user's lock on it. */
+export async function unlockClaim(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/unlock`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** A change of the sheet's today ends every claim's lock. */
+export function releaseLocks(sheet: string): void {
+  if (claims.sheet !== sheet) return;
+  for (const c of claims.list) c.lockedBy = null;
 }
 
 /** Replace a person's claims with the list the store now holds for them (newest first). */
