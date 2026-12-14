@@ -169,10 +169,43 @@ public final class PeriodController {
             throw new BadRequestResponse("to must be on or after from");
         }
         SheetController.today(sheet); // refuses an unknown sheet
+        ctx.json(generateMonths(sheet, user, YearMonth.from(from), YearMonth.from(to)));
+    }
+
+    record GenerateFiscalYearInput(String year) {
+    }
+
+    private static final java.util.regex.Pattern YEAR = java.util.regex.Pattern.compile("\\d{4}");
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-fy {year} -> {made, periods}. Makes the twelve monthly
+     * periods of fiscal year FY<year> (from the fiscal-start-month of that calendar year) exactly as
+     * generate does. Refused (400) unless the year is four digits.
+     */
+    public static void generateFiscalYear(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        GenerateFiscalYearInput in = ctx.bodyAsClass(GenerateFiscalYearInput.class);
+        String text = in == null || in.year() == null ? "" : in.year().trim();
+        if (!YEAR.matcher(text).matches()) {
+            throw new BadRequestResponse("a fiscal year is a year yyyy");
+        }
+        SheetController.today(sheet); // refuses an unknown sheet
+        int startMonth;
+        try (Connection c = Database.dataSource().getConnection()) {
+            startMonth = SettingController.fiscalStartMonth(c, sheet);
+        }
+        YearMonth first = YearMonth.of(Integer.parseInt(text), startMonth);
+        ctx.json(generateMonths(sheet, user, first, first.plusMonths(11)));
+    }
+
+    /** Makes one period per month from first to last (see generate). */
+    private static Generated generateMonths(String sheet, String user, YearMonth firstMonth, YearMonth lastMonth)
+            throws SQLException {
         List<Period> made = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
-                for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
                     String name = m.toString();
                     LocalDate first = m.atDay(1);
                     LocalDate last = m.atEndOfMonth();
@@ -209,7 +242,7 @@ public final class PeriodController {
                 }
             }
         }
-        ctx.json(new Generated(made.size(), made));
+        return new Generated(made.size(), made);
     }
 
     /**

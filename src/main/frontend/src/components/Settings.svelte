@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -24,6 +24,7 @@
     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
     'entry-date': 'An entry date is a date yyyy-mm-dd, or blank for off.',
     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
+    'fiscal-start-month': 'A fiscal year start month is a whole number 1 to 12.',
     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
     ...Object.fromEntries(GRADE_PROOF_THRESHOLD_KEYS.map((k) => [k, `Grade ${k.slice('proof-threshold-'.length)} proof threshold is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_PROOF_THRESHOLD_KEYS)[number], string>,
@@ -48,6 +49,7 @@
     'period-numbering-from': '',
     'entry-date': '',
     'grace-days': '',
+    'fiscal-start-month': DEFAULT_FISCAL_START_MONTH,
     cap: '',
     'proof-threshold': '',
     'proof-threshold-A': '',
@@ -70,7 +72,7 @@
     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
     inputs = next;
     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
   });
 
   function typed(key: SettingKey): void {
@@ -191,6 +193,12 @@
       <span data-testid="setting-grace-days-current">{current('grace-days') ?? ''}</span>
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={inputs['grace-days']}
         oninput={() => typed('grace-days')} onkeydown={(e) => erasing(e, 'grace-days')} />
+    </label>
+    <label>
+      Fiscal year start month (1 to 12)
+      <span data-testid="setting-fiscal-start-month-current">{current('fiscal-start-month') ?? DEFAULT_FISCAL_START_MONTH}</span>
+      <input data-testid="setting-fiscal-start-month" inputmode="numeric" bind:value={inputs['fiscal-start-month']}
+        oninput={() => typed('fiscal-start-month')} onkeydown={(e) => erasing(e, 'fiscal-start-month')} />
     </label>
     <label>
       Cap (the most a person's due-total can be)

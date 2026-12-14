@@ -2,8 +2,9 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
+  import { fiscalYearOf } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -98,6 +99,28 @@
     }
   }
 
+  let fyYear = $state('');
+
+  async function generateFy(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = fyYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Generating a fiscal year needs a year, yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateFiscalYear(sheet, y);
+    } catch {
+      genError = 'Could not generate that fiscal year.';
+    } finally {
+      generating = false;
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   const dueTotal = (p: Period): number => periodDueCents(p, people.list);
@@ -141,7 +164,7 @@
   <h3>Periods</h3>
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods.list as p (p.id)}
@@ -151,6 +174,7 @@
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{money(dueTotal(p))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
+          <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
@@ -199,5 +223,14 @@
     <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
     {#if generated !== null}<span>Made: <span data-testid="period-generated">{generated}</span></span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
+    <label>
+      Fiscal year
+      <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="yyyy" bind:value={fyYear}
+        oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
   </form>
 </section>

@@ -79,6 +79,9 @@ import java.util.regex.Pattern;
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
  * reassign and reopen by steward. The opener still cannot settle their own claim, the clerk limit and
  * proof threshold still apply, and approving or rejecting stays with stewards.
+ * fiscal-start-month (not dated): the month a fiscal year starts in, a whole number 1 to 12; it is 1
+ * unless set and cannot be blank. A fiscal year is named FY<yyyy> by the calendar year of its first day
+ * (see PeriodController.generateFiscalYear; the screen shows each period's fiscal year).
  * parent (not dated, and read live even while the sheet is shown as of a date): the id of a parent sheet, or blank for none. It must be a sheet that exists
  * (has been loaded), not the sheet itself, and not a sheet that has this sheet as an ancestor. A
  * grade with no rate in force on a date takes its parent's, up to three levels up (see
@@ -102,6 +105,8 @@ public final class SettingController {
     /** The pot shared out among a balanced pool's members (not dated); blank means none. */
     static final String POT = "pot";
     static final String GRACE_DAYS = "grace-days";
+    static final String FISCAL_START_MONTH = "fiscal-start-month";
+    static final int DEFAULT_FISCAL_START_MONTH = 1;
     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
     static final String PROOF_THRESHOLD = "proof-threshold";
@@ -161,6 +166,7 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
+            values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
@@ -211,6 +217,12 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("grace-days must be a whole number of days, 0 or more, or blank");
             }
+        } else if (FISCAL_START_MONTH.equals(key)) {
+            int month = DAYS.matcher(text).matches() && text.length() <= 2 ? Integer.parseInt(text) : 0;
+            if (month < 1 || month > 12) {
+                throw new BadRequestResponse("fiscal-start-month must be a whole number 1 to 12");
+            }
+            value = String.valueOf(month);
         } else if (GRADE_TERMS.contains(key) || GRADE_GRACE.contains(key)) {
             if (text.isEmpty()) {
                 value = null;
@@ -416,6 +428,12 @@ public final class SettingController {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
             }
         }
+    }
+
+    /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, FISCAL_START_MONTH);
+        return v == null ? DEFAULT_FISCAL_START_MONTH : Integer.parseInt(v);
     }
 
     /** A setting's value on the sheet; null when blank. */

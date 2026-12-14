@@ -25,6 +25,8 @@
 // one is set, else the sheet's.
 // note-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be opened while its note is empty (the server refuses it).
+// fiscal-start-month: the month (1 to 12) a fiscal year starts in; it is 1 unless set and cannot be blank. Not dated.
+// A fiscal year is named FY<yyyy> by the calendar year of its first day (see fiscalYearOf).
 // pot: two decimals; blank means none. Not dated. Each member of a balanced pool is shown a cut of it
 // (see pools.svelte.ts).
 // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
@@ -41,7 +43,7 @@ import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
-  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -171,6 +173,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
+  if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
   if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
@@ -217,4 +220,15 @@ export function graceDays(grade: string | null, date: string): number {
   if (grade === null) return 0;
   const v = valueOn(`grace-${grade}` as DatedKey, date);
   return v === null ? 0 : Number(v);
+}
+
+/** The month a fiscal year starts in, 1 to 12; 1 unless set. */
+export const DEFAULT_FISCAL_START_MONTH = '1';
+
+/** The name (FY<yyyy>, by the calendar year of its first day) of the fiscal year a date (yyyy-mm-dd) falls in. */
+export function fiscalYearOf(date: string): string {
+  const start = Number(settings.values['fiscal-start-month'] ?? DEFAULT_FISCAL_START_MONTH);
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return `FY${month >= start ? year : year - 1}`;
 }
