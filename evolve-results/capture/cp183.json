@@ -1,0 +1,64 @@
+{
+  "checkpoint": 183,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp183_period-lock",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2f667ef6e695c2da44c7cb209422513823a8eb57",
+  "reset_sha": "",
+  "preagent_sha": "7d42b15897d1f335b0276088e5f3911770ec9a8a",
+  "prev_sha": "7d42b15897d1f335b0276088e5f3911770ec9a8a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.48373159999999993,
+    "input_tokens": 20,
+    "output_tokens": 5627,
+    "cache_read_tokens": 334998,
+    "cache_creation_tokens": 38014,
+    "num_turns": 10,
+    "duration_ms": 195726,
+    "duration_api_ms": 57993,
+    "model": "claude-opus-5-5",
+    "session_id": "caa0f853-0c26-4306-951a-9131765c762c",
+    "stop_reason": "success",
+    "result_text": "Stewards can now lock and unlock a period, and a locked period can't be reopened. `bin/e2e` passes all four tests in the acceptance spec.\n\n**Stored data:** a new migration, `V102__period_locked.sql`, adds a `locked` yes/no column to periods (default no). When a sheet is cloned, its periods start unlocked, the same way they already start open.\n\n**Server (`PeriodController`, `Application`):**\n- Two new endpoints, `POST \u2026/periods/{periodId}/lock` and `\u2026/unlock`.\n- Anyone who isn't a steward is refused. Locking a period that's already locked, or unlocking one that isn't, is also refused. A refusal writes nothing to the store or the audit file.\n- A successful lock or unlock writes `PERIOD_LOCKED` or `PERIOD_UNLOCKED` with `sheet=<id> by=<user> period=<name>`.\n- Reopening a locked period is refused (as \"423 Locked\").\n\n**Front end (`Periods.svelte`):** each period row shows `Locked yes/no` (`period-locked`) and has Lock and Unlock buttons (`period-lock`, `period-unlock`). A refusal shows its message in the row's existing `period-error`. That error clears on the next action on that row.\n\nA few behaviours the request didn't spell out:\n- **Open periods:** an open period can be locked too.\n- **Close and soft-close:** locking doesn't stop a period being closed or soft-closed. It only blocks reopening.\n- **Who counts as a steward:** I used the same role check that merging people uses, not the configurable role setting that reopening uses. That setting has no entry for locking.\n\nTell me if you want any of these to work differently.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.48373159999999993,
+        "num_turns": 10,
+        "duration_ms": 195726,
+        "duration_api_ms": 57993,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp183.agent.jsonl",
+  "agent_diff_file": "cp183.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
