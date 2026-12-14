@@ -52,13 +52,13 @@ public final class PersonController {
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
-            List<String> aliases, boolean clashing) {
+            List<String> aliases, boolean clashing, String origin) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, patronIds, grades, holds, terms, contact, aliases, clash);
+                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin);
         }
     }
 
@@ -133,7 +133,7 @@ public final class PersonController {
             + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
             + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms, p.contact, "
             + "(SELECT LISTAGG(a.alias, CHAR(31)) WITHIN GROUP (ORDER BY a.alias_key, a.alias)"
-            + " FROM person_alias a WHERE a.person_id = p.id)";
+            + " FROM person_alias a WHERE a.person_id = p.id), p.origin_sheet";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -143,7 +143,8 @@ public final class PersonController {
                 retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
                 patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
-                rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false);
+                rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
+                rs.getString(16));
     }
 
     private static List<Hold> holds(String joined) {

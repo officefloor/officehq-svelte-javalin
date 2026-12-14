@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,7 +15,9 @@ import java.util.Locale;
  * The audit viewer: the sheet's lines of the audit file, read from the file as it holds them (it
  * keeps no record of its own), newest first. With a name it keeps only the lines about that
  * person, those carrying {@code name=<the name>} or {@code person=<the name>}, the name compared as
- * the store compares names (trimmed, without regard to case).
+ * the store compares names (trimmed, without regard to case). When that name is a person on the sheet
+ * who was transferred here, the lines about them from the sheet they came from follow, newest first,
+ * as that sheet's file holds them: those written up to their transfer here.
  */
 public final class AuditController {
 
@@ -19,7 +25,7 @@ public final class AuditController {
     }
 
     /** GET /api/sheets/{id}/audit?name=... -> [line] newest first. */
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
@@ -35,7 +41,47 @@ public final class AuditController {
             }
         }
         Collections.reverse(out);
+        if (!wanted.isEmpty()) {
+            String origin = originOf(id, wanted);
+            if (origin != null) {
+                out.addAll(fromOrigin(origin, id, wanted));
+            }
+        }
         ctx.json(out);
+    }
+
+    /** The sheet the person of this name on the sheet came from, or null when not transferred here. */
+    private static String originOf(String sheet, String wanted) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT origin_sheet FROM person"
+                        + " WHERE sheet_id = ? AND name_key = ? AND origin_sheet IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.setString(2, wanted);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The origin sheet's lines about the person, newest first, up to (and with) the last line
+     * recording their transfer to this sheet.
+     */
+    private static List<String> fromOrigin(String origin, String sheet, String wanted) {
+        String sheetField = " sheet=" + origin + " ";
+        List<String> lines = new ArrayList<>();
+        int transferAt = -1;
+        for (String line : Audit.lines()) {
+            if (line.contains(sheetField) && about(line, wanted)) {
+                lines.add(line);
+                if (line.startsWith("PERSON_TRANSFERRED ") && carries(line, " to=" + sheet)) {
+                    transferAt = lines.size();
+                }
+            }
+        }
+        List<String> out = new ArrayList<>(transferAt < 0 ? lines : lines.subList(0, transferAt));
+        Collections.reverse(out);
+        return out;
     }
 
     /** Whether a line carries name=<wanted> or person=<wanted> (wanted is trimmed, lower case). */

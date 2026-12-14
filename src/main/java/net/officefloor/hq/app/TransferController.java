@@ -23,7 +23,8 @@ import java.util.Map;
  * a correction or split names its claim by the new number. Figures a statement bound are lost, the
  * statement count starts at 0, and references, settle batches and editor locks are not carried. The
  * person leaves this sheet entirely: patron links (either way), pool memberships, watches, holds,
- * statements and closed-period figures are dropped. The rows move in place (their ids are kept).
+ * statements and closed-period figures are dropped. The rows move in place (their ids are kept), and
+ * the person records the sheet they came from (origin_sheet).
  */
 public final class TransferController {
 
@@ -224,10 +225,11 @@ public final class TransferController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE person SET sheet_id = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
             ps.setString(1, to);
-            ps.setLong(2, personId);
-            ps.setString(3, sheet);
+            ps.setString(2, sheet);
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
             if (ps.executeUpdate() == 0) {
                 throw new NotFoundResponse("no such person");
             }

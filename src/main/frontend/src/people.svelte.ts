@@ -33,7 +33,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** Whether the name or an alias is already used on another sheet of the sheet's tree (its
    *  ancestors and descendants): every save of them through the person form is then refused until
    *  it renames them to a name that does not clash. */
-  clashing: boolean };
+  clashing: boolean;
+  /** The sheet the person was transferred from (null when never transferred). */
+  origin: string | null };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
