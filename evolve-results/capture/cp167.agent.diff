@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 4b94ae7e..4e80faad 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -6,6 +6,7 @@
+   import { people } from '../people.svelte';
+   import { descendants } from '../consolidated.svelte';
+   import { session } from '../session.svelte';
++  import { crews, crewDueCents } from '../crews.svelte';
+ 
+   /** Everyone on the sheet, retired people included. */
+   const peopleCount = $derived(people.list.length);
+@@ -20,6 +21,17 @@
+     return people.list.find((p) => p.name.toLowerCase() === user
+       || p.aliases.some((a) => a.toLowerCase() === user)) ?? null;
+   });
++  /** The due-totals of the crews led by a person with the signed-in user's name (by name or alias),
++   *  added up; null when no such person leads a crew. */
++  const myCrewDue = $derived.by(() => {
++    const user = session.user?.trim().toLowerCase();
++    if (!user) return null;
++    const mine = new Set(people.list.filter((p) => p.name.toLowerCase() === user
++      || p.aliases.some((a) => a.toLowerCase() === user)).map((p) => p.id));
++    const led = crews.list.filter((w) => mine.has(w.leadId));
++    if (led.length === 0) return null;
++    return led.reduce((sum, w) => sum + crewDueCents(w), 0);
++  });
+   /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them, added
+    *  up; while the screen is shown as of a date, every sheet as it stood at the end of that date. */
+   const consolidatedPeople = $derived(peopleCount + descendants.people);
+@@ -36,6 +48,7 @@
+   <span>Overdue <strong data-testid="header-overdue-total">{fig(money(overdueTotal))}</strong></span>
+   <span>My due <strong data-testid="my-due-total">{fig(me ? dueText(personDueCents(me)) : '')}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{fig(me ? money(personOverdue(me).total) : '')}</strong></span>
++  <span>My crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</strong></span>
+ </header>
+ <p data-testid="consolidated-figures">
+   With its descendants:
