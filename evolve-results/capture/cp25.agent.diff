@@ -1,0 +1,274 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index afd6febd..63fa36a2 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -1,6 +1,8 @@
+ // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
+ import { getJson, postJson, putJson } from './api/http';
+ import { people } from './people.svelte';
++import { session } from './session.svelte';
++import { termsDays } from './settings.svelte';
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+@@ -33,6 +35,17 @@ export function counts(c: Claim): boolean {
+   if (c.status === 'SETTLED') return true;
+   return c.status === 'OPEN' && !people.list.some((p) => p.id === c.personId && p.held);
+ }
++/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
++export function dueBy(c: Claim): string {
++  const d = new Date(`${c.date}T00:00:00Z`);
++  d.setUTCDate(d.getUTCDate() + termsDays());
++  return d.toISOString().slice(0, 10);
++}
++
++/** Overdue: OPEN with its due-by before the sheet's today. */
++export function overdue(c: Claim): boolean {
++  return c.status === 'OPEN' && session.today !== null && dueBy(c) < session.today;
++}
+ export type ClaimInput = { amount: string; date: string; note: string };
+ 
+ export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6c8383ba..1809e71f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
++  import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
+   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -73,6 +73,21 @@
+     if (noRateToday && !counted.some((c) => (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null)) return null;
+     return sum;
+   };
++  /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
++  const personOverdue = (p: Person): { count: number; total: number } => {
++    const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
++    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grade) ?? 0), 0);
++    return { count: list.length, total };
++  };
++  const overdueTotals = $derived(
++    people.list.reduce(
++      (acc, p) => {
++        const o = personOverdue(p);
++        return { count: acc.count + o.count, total: acc.total + o.total };
++      },
++      { count: 0, total: 0 },
++    ),
++  );
+   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+ 
+@@ -131,7 +146,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -140,6 +155,8 @@
+             <td data-testid="person-grade">{p.grade}</td>
+             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
+             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
++            <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
++            <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
+             <td data-testid="person-statement-count">{p.statementCount}</td>
+             <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
+             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
+@@ -167,6 +184,8 @@
+   {/if}
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
++  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
++    due <strong data-testid="rollup-overdue-total">{money(overdueTotals.total)}</strong></p>
+ 
+   <form data-testid="person-form" onsubmit={submit}>
+     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index db07bf1f..94e41231 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -5,6 +5,8 @@
+     changeClaimStatus,
+     actionAllowed,
+     claimsOf,
++    dueBy,
++    overdue,
+     validAmount,
+     cents,
+     type Claim,
+@@ -104,7 +106,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
++        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -115,6 +117,8 @@
+             <td data-testid="claim-note">{c.note}</td>
+             <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+             <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
++            <td data-testid="claim-due-by">{dueBy(c)}</td>
++            <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
+             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+             <td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index fc76cfd3..03a866de 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,17 +1,18 @@
+ <script lang="ts">
+-  import { DEFAULT_FLOOR, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
++  import { DEFAULT_FLOOR, DEFAULT_TERMS, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+   // Each field starts at the value in force; saving writes only the fields typed into since.
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+   const MESSAGES: Record<SettingKey, string> = {
+     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
+     floor: 'A floor is an amount 0.00 or more with up to two decimals.',
++    terms: 'Terms are a whole number of days, 0 or more.',
+   };
+ 
+   /** Show the values in force (on load, and after each save). */
+@@ -19,8 +20,9 @@
+     inputs = {
+       'clerk-limit': settings.values['clerk-limit'] ?? '',
+       floor: settings.values.floor ?? DEFAULT_FLOOR,
++      terms: settings.values.terms ?? DEFAULT_TERMS,
+     };
+-    edited = { 'clerk-limit': false, floor: false };
++    edited = { 'clerk-limit': false, floor: false, terms: false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -44,7 +46,7 @@
+       for (const [i, k] of keys.entries()) {
+         await saveSetting(sheet, k, values[i]);
+         edited[k] = false;
+-        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : '');
++        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : k === 'terms' ? DEFAULT_TERMS : '');
+       }
+     } catch {
+       error = 'Could not save the settings.';
+@@ -68,6 +70,11 @@
+       <span data-testid="setting-floor-current">{settings.values.floor ?? DEFAULT_FLOOR}</span>
+       <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} />
+     </label>
++    <label>
++      Terms (days)
++      <span data-testid="setting-terms-current">{settings.values.terms ?? DEFAULT_TERMS}</span>
++      <input data-testid="setting-terms" inputmode="numeric" bind:value={inputs.terms} oninput={() => typed('terms')} />
++    </label>
+     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
+     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 19b3194b..077776db 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -1,9 +1,10 @@
+ // The active sheet's settings, by key; a value is null when blank. Re-read from the store whenever a
+ // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
+ // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
++// terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
+ import { getJson, putJson } from './api/http';
+ 
+-export const SETTING_KEYS = ['clerk-limit', 'floor'] as const;
++export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms'] as const;
+ export type SettingKey = (typeof SETTING_KEYS)[number];
+ 
+ export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
+@@ -24,10 +25,19 @@ export function floorCents(): number {
+   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+ }
+ 
++/** The terms every sheet starts with. */
++export const DEFAULT_TERMS = '14';
++
++/** The sheet's terms in days. */
++export function termsDays(): number {
++  return Number(settings.values.terms ?? DEFAULT_TERMS);
++}
++
+ /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
+ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+   if (t === '') return key === 'clerk-limit';
++  if (key === 'terms') return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index c6f66d2d..bd2dcd62 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -16,12 +16,17 @@ import java.util.regex.Pattern;
+  * settle, an amount 0.00 or more with up to two decimals (kept with two); blank means no limit.
+  * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
+  * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
++ * terms: the number of days after a claim's date it is due by, a whole number 0 or more; it starts
++ * at 14 and cannot be blank. An OPEN claim whose due-by is before the sheet's today is overdue.
+  */
+ public final class SettingController {
+ 
+     static final String CLERK_LIMIT = "clerk-limit";
+     static final String FLOOR = "floor";
+     static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
++    static final String TERMS = "terms";
++    static final int DEFAULT_TERMS = 14;
++    private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+     private SettingController() {
+@@ -41,6 +46,7 @@ public final class SettingController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
+             settings.put(FLOOR, floor(c, sheet).toPlainString());
++            settings.put(TERMS, String.valueOf(terms(c, sheet)));
+         }
+         ctx.json(settings);
+     }
+@@ -67,6 +73,12 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse("floor must be an amount 0.00 or more with up to two decimals");
+             }
++        } else if (TERMS.equals(key)) {
++            if (DAYS.matcher(text).matches()) {
++                value = String.valueOf(Integer.parseInt(text));
++            } else {
++                throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
++            }
+         } else {
+             throw new BadRequestResponse("no such setting");
+         }
+@@ -114,6 +126,12 @@ public final class SettingController {
+         return v == null ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+     }
+ 
++    /** The sheet's terms: the days after a claim's date it is due by (14 until set). */
++    static int terms(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, TERMS);
++        return v == null ? DEFAULT_TERMS : Integer.parseInt(v);
++    }
++
+     /** A live due raised to the floor; null (no rate) stays null. */
+     static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+         return due == null ? null : due.max(floor);

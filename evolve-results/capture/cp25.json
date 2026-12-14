@@ -1,0 +1,64 @@
+{
+  "checkpoint": 25,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp25_due-by-and-overdue",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b6de6ddf4c40af7f856042cd6d87551df46851b0",
+  "reset_sha": "",
+  "preagent_sha": "4c48c5c3a266b7de227b82312722a77a7be62886",
+  "prev_sha": "4c48c5c3a266b7de227b82312722a77a7be62886",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7738031999999999,
+    "input_tokens": 34,
+    "output_tokens": 7106,
+    "cache_read_tokens": 723216,
+    "cache_creation_tokens": 60863,
+    "num_turns": 18,
+    "duration_ms": 145790,
+    "duration_api_ms": 78676,
+    "model": "claude-opus-5-5",
+    "session_id": "4d278a0e-d05a-41f0-8606-42a0f041757c",
+    "stop_reason": "success",
+    "result_text": "Terms, due-by and overdue are in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What you'll see**\n- **Settings:** a new \"Terms (days)\" field. It starts at 14 and accepts a whole number of days, 0 or more. It can't be blank, and anything else shows the settings error and saves nothing. Saving writes `SETTING_CHANGED \u2026 key=terms value=<days>` to the audit file.\n- **Each claim:** two new columns, due-by (its date plus the terms) and overdue yes/no. A claim is overdue when it is OPEN and its due-by is before the sheet's today.\n- **Each person:** an overdue count and an overdue total.\n- **The sheet:** an overdue count and an overdue total next to the due total.\n\n**Choices I made where the request left room**\n- **Who counts:** the overdue count and total use only the claims that already count toward the due figures. So a held person's OPEN claims are neither counted nor summed. The tests expect this: a held person shows 0.\n- **Claims with no due (n/a):** an overdue claim whose due is n/a still adds to the count but adds nothing to the total.\n- **Audit:** the overdue figures add no fields to the ROLLUP or TOTALS audit lines, and changing the terms writes no ROLLUP line.\n\n**Where the changes are**\n- **Server:** `SettingController.java` handles the new setting. No database migration was needed, because settings are already stored by key.\n- **Front end:** due-by and overdue are worked out in the browser in `claims.svelte.ts`, from the terms in `settings.svelte.ts`. They are shown in `PersonClaims.svelte` and `People.svelte`, and the new field is in `Settings.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7738031999999999,
+        "num_turns": 18,
+        "duration_ms": 145790,
+        "duration_api_ms": 78676,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp25.agent.jsonl",
+  "agent_diff_file": "cp25.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
