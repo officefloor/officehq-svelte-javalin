@@ -50,6 +50,11 @@ import java.util.regex.Pattern;
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
  * approved while its proofs count is 0 (see ClaimController).
+ * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
+ * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
+ * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
+ * reassign and reopen by steward. The opener still cannot settle their own claim, the clerk limit and
+ * proof threshold still apply, and approving or rejecting stays with stewards.
  */
 public final class SettingController {
 
@@ -66,6 +71,17 @@ public final class SettingController {
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     static final String CAP = "cap";
     static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The permission matrix's actions; each has the undated key perm-<action>. */
+    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    /** The roles each action allows while its perm-<action> setting is blank. */
+    private static final Map<String, List<String>> STANDING_PERMS = Map.of(
+            "open", List.of(RoleController.CLERK, RoleController.STEWARD),
+            "settle", List.of(RoleController.CLERK, RoleController.STEWARD),
+            "void", List.of(RoleController.CLERK, RoleController.STEWARD),
+            "close", List.of(RoleController.CLERK, RoleController.STEWARD),
+            "reassign", List.of(RoleController.STEWARD),
+            "reopen", List.of(RoleController.STEWARD));
+    static final String PERM_PREFIX = "perm-";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
             LATE_PCT, CAP, PROOF_THRESHOLD);
@@ -101,6 +117,9 @@ public final class SettingController {
         try (Connection c = Database.dataSource().getConnection()) {
             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+            for (String action : PERM_ACTIONS) {
+                values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
+            }
             Dated all = dated(c, sheet);
             for (String key : DATED) {
                 dated.put(key, all.of(key).entrySet().stream()
@@ -161,6 +180,20 @@ public final class SettingController {
                     throw new BadRequestResponse(key + " must be a date yyyy-mm-dd, or blank");
                 }
                 value = date.toString();
+            }
+        } else if (key.startsWith(PERM_PREFIX) && PERM_ACTIONS.contains(key.substring(PERM_PREFIX.length()))) {
+            if (text.isEmpty()) {
+                value = null;
+            } else {
+                java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+                for (String part : text.split(",", -1)) {
+                    String role = part.trim();
+                    if (!RoleController.ROLES.contains(role)) {
+                        throw new BadRequestResponse(key + " must be a comma separated list of clerk and steward, or blank");
+                    }
+                    roles.add(role);
+                }
+                value = String.join(",", roles);
             }
         } else {
             throw new BadRequestResponse("no such setting");
@@ -300,6 +333,16 @@ public final class SettingController {
                 return rs.next() ? rs.getString(1) : null;
             }
         }
+    }
+
+    /**
+     * Whether a user may take an action of the permission matrix on the sheet: their role is among
+     * the roles its perm-<action> setting lists, or (blank) those of the standing rule.
+     */
+    static boolean permitted(Connection c, String sheet, String user, String action) throws SQLException {
+        String v = value(c, sheet, PERM_PREFIX + action);
+        List<String> roles = v == null ? STANDING_PERMS.get(action) : List.of(v.split(","));
+        return roles.contains(RoleController.roleOf(c, sheet, user));
     }
 
     /** The clerk limit in force on the sheet's today; null when there is none. */

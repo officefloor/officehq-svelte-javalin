@@ -19,7 +19,7 @@ public final class RoleController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    static final Set<String> ROLES = Set.of(CLERK, STEWARD);
 
     private RoleController() {
     }

@@ -423,6 +423,10 @@ public final class ClaimController {
             if (!t.from().contains(status)) {
                 throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
             }
+            if (SettingController.PERM_ACTIONS.contains(t.action())
+                    && !SettingController.permitted(c, sheet, user, t.action())) {
+                throw new ConflictResponse("your role cannot " + t.action() + " a claim");
+            }
             if ("settle".equals(t.action()) && deferred) {
                 throw new ConflictResponse("a deferred claim cannot be settled until the date it is deferred until");
             }
@@ -725,10 +729,10 @@ public final class ClaimController {
     private static final List<String> REASSIGNABLE = List.of("DRAFT", "OPEN", "PENDING");
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} -> claim. A steward moves a DRAFT,
+     * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} -> claim. A user whose role may reassign (perm-reassign; standing rule: a steward) moves a DRAFT,
      * OPEN or PENDING claim to another person on the sheet. It keeps its number and date, loses any
      * figure a statement bound it to (live again until its new person's next statement) and is listed
-     * as its new person's newest claim. Refused (409, writing nothing) for anyone but a steward, a
+     * as its new person's newest claim. Refused (409, writing nothing) for a role not allowed to reassign, a
      * SETTLED or VOID claim, the same person, a person retired before the claim's date, or a claim
      * dated in a closed period. Writes CLAIM_REASSIGNED (the claim line with the new person, then
      * from=<old name> to=<new name>) and the ROLLUP/TOTALS lines that follow.
@@ -764,8 +768,8 @@ public final class ClaimController {
                         number = rs.getString(6);
                     }
                 }
-                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
-                    throw new ConflictResponse("only a steward can move a claim to another person");
+                if (!SettingController.permitted(c, sheet, user, "reassign")) {
+                    throw new ConflictResponse("your role cannot move a claim to another person");
                 }
                 if (!REASSIGNABLE.contains(status)) {
                     throw new ConflictResponse("a " + status + " claim cannot be moved");

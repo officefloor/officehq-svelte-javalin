@@ -23,7 +23,21 @@ import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
-  'period-numbering-from', 'cap', 'proof-threshold'] as const;
+  'period-numbering-from', 'cap', 'proof-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'perm-reopen'] as const;
+/** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+ *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+ *  The server enforces it. Not dated. */
+export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen'] as const;
+export type PermKey = (typeof PERM_KEYS)[number];
+function isPerm(key: SettingKey): boolean {
+  return (PERM_KEYS as readonly string[]).includes(key);
+}
+/** The standing rule each action keeps while its entry is blank. */
+export const STANDING_PERMS: Record<PermKey, string> = {
+  'perm-open': 'clerk,steward', 'perm-settle': 'clerk,steward', 'perm-void': 'clerk,steward',
+  'perm-reassign': 'steward', 'perm-close': 'clerk,steward', 'perm-reopen': 'steward',
+};
 /** The per-grade terms keys. */
 export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;
 function isGradeTerms(key: SettingKey): boolean {
@@ -126,6 +140,7 @@ function validDate(t: string): boolean {
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
+  if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'policy-date' || key === 'period-numbering-from' || isGradeTerms(key);
   if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
   if (key === 'terms' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);

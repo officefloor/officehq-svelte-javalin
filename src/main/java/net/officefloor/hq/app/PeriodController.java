@@ -144,7 +144,8 @@ public final class PeriodController {
      * POST /api/sheets/{id}/periods/{periodId}/close -> period. Fixes the period's due-total as it
      * stands now: the figures of its claims that were OPEN, PENDING or SETTLED at the end of its last day (settled due, otherwise stated due,
      * otherwise live at the grade's rate; n/a skipped), and each person's share of it (every person
-     * on the sheet, 0.00 with none). Refused (409) when already closed.
+     * on the sheet, 0.00 with none). Refused (403) unless the user's role may close (perm-close;
+     * standing rule: clerk and steward), (409) when already closed.
      */
     public static void close(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -162,6 +163,9 @@ public final class PeriodController {
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
                             throw new NotFoundResponse("no such period");
+                        }
+                        if (!SettingController.permitted(c, sheet, user, "close")) {
+                            throw new ForbiddenResponse("your role cannot close a period");
                         }
                         if (rs.getBoolean(4)) {
                             throw new ConflictResponse("the period is already closed");
@@ -203,7 +207,7 @@ public final class PeriodController {
     /**
      * POST /api/sheets/{id}/periods/{periodId}/reopen -> period. Makes a closed period's due-total
      * live again (its fixed figure is dropped) and lets its claims be changed again. Refused (403)
-     * unless the user is a steward, (409) when the period is not closed.
+     * unless the user's role may reopen (perm-reopen; standing rule: a steward), (409) when the period is not closed.
      */
     public static void reopen(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -222,8 +226,8 @@ public final class PeriodController {
                         if (!rs.next()) {
                             throw new NotFoundResponse("no such period");
                         }
-                        if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
-                            throw new ForbiddenResponse("only a steward can reopen a period");
+                        if (!SettingController.permitted(c, sheet, user, "reopen")) {
+                            throw new ForbiddenResponse("your role cannot reopen a period");
                         }
                         if (!rs.getBoolean(4)) {
                             throw new ConflictResponse("the period is not closed");
@@ -263,16 +267,16 @@ public final class PeriodController {
 
     /**
      * Whether a claim counts toward a period by the status it had at the end of the period's last
-     * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN then and dated
+     * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN then, OPEN now and dated
      * within one of its person's holds that no statement binds, as the live rules say.
      */
-    private static boolean countsAtEnd(String status, boolean deferred, boolean held, boolean stated) {
+    private static boolean countsAtEnd(String status, String now, boolean deferred, boolean held, boolean stated) {
         if (status == null || deferred) {
             return false;
         }
         return switch (status) {
             case "SETTLED", "PENDING" -> true;
-            case "OPEN" -> stated || !held;
+            case "OPEN" -> stated || !held || !"OPEN".equals(now);
             default -> false;
         };
     }
@@ -304,7 +308,7 @@ public final class PeriodController {
             ps.setDate(4, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (!countsAtEnd(rs.getString(11), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9))) {
+                    if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9))) {
                         continue;
                     }
                     BigDecimal settled = rs.getBigDecimal(4);

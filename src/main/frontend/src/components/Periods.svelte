@@ -23,7 +23,9 @@
     try {
       await closePeriod(sheet, p.id);
     } catch (e) {
-      rowErrors[p.id] = e instanceof HttpError && e.status === 409
+      rowErrors[p.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role cannot close a period.'
+        : e instanceof HttpError && e.status === 409
         ? 'That period is already closed.'
         : 'Could not close that period.';
     } finally {
@@ -39,7 +41,7 @@
       await reopenPeriod(sheet, p.id);
     } catch (e) {
       rowErrors[p.id] = e instanceof HttpError && e.status === 403
-        ? 'Only a steward can reopen a period.'
+        ? 'Your role cannot reopen a period.'
         : e instanceof HttpError && e.status === 409
           ? 'That period is not closed.'
           : 'Could not reopen that period.';
