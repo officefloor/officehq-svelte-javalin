@@ -1,0 +1,219 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 6f29d53f..b8ec9285 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -300,7 +300,7 @@
+       return;
+     }
+     if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+-      error = 'A date is yyyy-mm-dd, or blank for the sheet\'s today.';
++      error = 'A date is yyyy-mm-dd, or blank for the entry date (else the sheet\'s today).';
+       return;
+     }
+     saving = true;
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 900d7ac7..5b9847ed 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -5,9 +5,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -21,6 +21,7 @@
+     'late-pct': 'A late percent is a percent 0.00 or more with up to two decimals.',
+     'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
+     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
++    'entry-date': 'An entry date is a date yyyy-mm-dd, or blank for off.',
+     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
+     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
+     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+@@ -38,6 +39,7 @@
+     'late-pct': DEFAULT_LATE_PCT,
+     'policy-date': '',
+     'period-numbering-from': '',
++    'entry-date': '',
+     'grace-days': '',
+     cap: '',
+     'proof-threshold': '',
+@@ -56,7 +58,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -156,6 +158,12 @@
+       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={inputs['period-numbering-from']}
+         oninput={() => typed('period-numbering-from')} onkeydown={(e) => erasing(e, 'period-numbering-from')} />
+     </label>
++    <label>
++      Entry date (while set, the date of a new claim left blank)
++      <span data-testid="setting-entry-date-current">{current('entry-date') ?? ''}</span>
++      <input data-testid="setting-entry-date" placeholder="blank: off" bind:value={inputs['entry-date']}
++        oninput={() => typed('entry-date')} onkeydown={(e) => erasing(e, 'entry-date')} />
++    </label>
+     <label>
+       Grace days (an open period is closed once its to-date plus these days is before the sheet's today)
+       <span data-testid="setting-grace-days-current">{current('grace-days') ?? ''}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 3f685152..1bb9ccf5 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -10,6 +10,8 @@
+ // dated on or after it half to even; a correction rounds by the date of the claim it corrects.
+ // period-numbering-from: yyyy-mm-dd, or blank for off. While it is a date and the sheet's today is on or
+ // after it, a claim opened is numbered within its period (<period name>-<n>, or X-<n> in no period).
++// entry-date: yyyy-mm-dd, or blank for off. While it is set, a new claim with a blank date takes it in
++// place of the sheet's today (the claim form, the quick-add bar, a pasted line, a correction). Not dated.
+ // grace-days: a whole number, or blank for off. When the sheet's today is changed, the server closes every
+ // open period whose to-date plus the grace days is before the new today. Not dated.
+ // cap: the most a person's due-total can be, two decimals; blank means no cap.
+@@ -27,7 +29,7 @@ import { getJson, putJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
+-  'period-numbering-from', 'grace-days', 'cap', 'proof-threshold', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -145,8 +147,8 @@ function validDate(t: string): boolean {
+ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'grace-days' || isGradeTerms(key);
+-  if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key);
++  if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2455ba06..6e42821d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
+ 
+ /**
+  * A person's claims: an amount (required, a number with up to two decimals), a date
+- * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
++ * (blank takes the sheet's entry date while it is set, else the sheet's today) and a note (may be empty). Listed newest first. A claim has a
+  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
+  * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
+  * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the sheet's next number (no
+@@ -1197,7 +1197,13 @@ public final class ClaimController {
+         String dateText = in == null || in.date() == null ? "" : in.date().trim();
+         LocalDate date;
+         if (dateText.isEmpty()) {
+-            date = SheetController.today(sheet);
++            date = SheetController.today(sheet); // refuses an unknown sheet
++            try (Connection c = Database.dataSource().getConnection()) {
++                LocalDate entry = SettingController.entryDate(c, sheet);
++                if (entry != null) {
++                    date = entry;
++                }
++            }
+         } else {
+             date = SheetController.parseDate(dateText);
+             if (date == null) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 26b987f4..ec021e4c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -288,6 +288,7 @@ public final class PersonController {
+      * POST /api/sheets/{id}/people/grade {ids, grade, from} -> {graded, people}. Gives each listed
+      * person, in list order, the grade from the date (blank: the sheet's today) exactly as the person
+      * form would, keeping their name and terms: a PERSON_EDITED line and the rollup per person.
++     * A viewer's request, or one on an archived sheet, goes through with no one graded (0).
+      * Refused (400/404), changing nothing, for no one selected, a bad grade or date, or a person not
+      * on the sheet.
+      */
+@@ -311,6 +312,10 @@ public final class PersonController {
+             }
+         }
+         LocalDate today = SheetController.today(sheet);
++        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
++            ctx.json(new BulkGradeResult(0, List.of())); // a viewer, or an archived sheet, changes nothing
++            return;
++        }
+         List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(in.ids())); // list order: the order added
+         List<Person> changed = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index a7d22408..8f9eb00e 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -26,8 +26,9 @@ public final class RoleController {
+     static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+     /** The roles the permission matrix may grant an action to: a viewer is never granted one. */
+     static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
+-    /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk). */
+-    private static final Set<String> BULK = Set.of("claims/open", "claims/settle");
++    /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk,
++     *  PersonController.bulkGrade). */
++    private static final Set<String> BULK = Set.of("claims/open", "claims/settle", "people/grade");
+ 
+     private RoleController() {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 34b9e9ea..ce59e68b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -39,6 +39,9 @@ import java.util.regex.Pattern;
+  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
+  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
+  * corrects.
++ * entry-date (not dated): a date yyyy-mm-dd, or blank for off. While it is set, it is the date a new
++ * claim takes when its date is blank, wherever the sheet's today would be taken: the claim form, the
++ * quick-add bar, a pasted line with a blank date and a correction (see ClaimController.valid).
+  * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
+  * is on or after it, a claim opened is numbered within its period (see ClaimController).
+  * cap: the most a person's due-total can be, an amount 0.00 or more with up to two decimals (kept with
+@@ -80,6 +83,7 @@ public final class SettingController {
+     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+     static final String POLICY_DATE = "policy-date";
+     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
++    static final String ENTRY_DATE = "entry-date";
+     static final String CAP = "cap";
+     static final String GRACE_DAYS = "grace-days";
+     static final String PROOF_THRESHOLD = "proof-threshold";
+@@ -131,6 +135,7 @@ public final class SettingController {
+             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
+             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
++            values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
+             for (String action : PERM_ACTIONS) {
+                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
+             }
+@@ -194,7 +199,7 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse("late-pct must be a percent 0.00 or more with up to two decimals");
+             }
+-        } else if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
++        } else if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key) || ENTRY_DATE.equals(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+             } else {
+@@ -439,6 +444,12 @@ public final class SettingController {
+                 : RoundingMode.HALF_EVEN;
+     }
+ 
++    /** The sheet's entry date: the date a claim with a blank date takes; null when off. */
++    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, ENTRY_DATE);
++        return v == null ? null : LocalDate.parse(v);
++    }
++
+     /** The sheet's policy date: the policy-date setting, or the sheet's today when it is blank. */
+     static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+         String v = value(c, sheet, POLICY_DATE);
