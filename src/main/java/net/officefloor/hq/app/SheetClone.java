@@ -79,6 +79,7 @@ public final class SheetClone {
             case "CREATED_AT" -> now;
             case "LAST_CLAIM_NUMBER" -> 0;
             case "ARCHIVED" -> false;
+            case "CLONED_FROM" -> sheet;
             default -> v;
         });
         AsOf.started(c, to);

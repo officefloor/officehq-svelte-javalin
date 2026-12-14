@@ -331,6 +331,40 @@ public final class SheetController {
         return out;
     }
 
+    /** The sheet the sheet was cloned from, or null when it is not a clone. */
+    static String clonedFrom(Connection c, String id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheets a grade's rate is looked for on when the sheet has none of its own in force, nearest
+     * first: its ancestors (see {@link #ancestors}); then, for a clone, the sheet it was cloned from,
+     * that sheet's ancestors, its own source, and so on. A sheet is listed once.
+     */
+    static List<String> rateSources(Connection c, String id) throws SQLException {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(id));
+        for (String at = id; at != null; at = clonedFrom(c, at)) {
+            if (!at.equals(id)) {
+                if (!seen.add(at)) {
+                    break;
+                }
+                out.add(at);
+            }
+            for (String ancestor : ancestors(c, at)) {
+                if (seen.add(ancestor)) {
+                    out.add(ancestor);
+                }
+            }
+        }
+        return out;
+    }
+
     /** Whether naming {@code candidate} as the sheet's parent would make the sheet its own ancestor. */
     static boolean wouldCycle(Connection c, String id, String candidate) throws SQLException {
         Set<String> seen = new HashSet<>();

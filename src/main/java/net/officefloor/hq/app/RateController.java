@@ -350,7 +350,7 @@ public final class RateController {
             SheetController.ensure(c, sheet, user);
             List<List<Rate>> out = new ArrayList<>();
             LocalDate asOf = AsOf.date();
-            for (String ancestor : SheetController.ancestors(c, sheet)) {
+            for (String ancestor : SheetController.rateSources(c, sheet)) {
                 out.add(asOf != null ? History.ratesStood(c, ancestor, asOf)
                         : rates(c, "PUBLIC.grade_rate", ancestor));
             }
@@ -391,7 +391,7 @@ public final class RateController {
             // shown as of a date: the ancestors' rates as they stood at its end
             return History.inheritedRateOn(c, sheet, grade, date, asOf, claimSeq);
         }
-        for (String ancestor : SheetController.ancestors(c, sheet)) {
+        for (String ancestor : SheetController.rateSources(c, sheet)) {
             BigDecimal inherited = ownRateOn(c, "PUBLIC.grade_rate", ancestor, grade, date, claimSeq);
             if (inherited != null) {
                 return inherited;

@@ -167,7 +167,7 @@ final class History {
      */
     static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf,
             Long claimSeq) throws SQLException {
-        for (String ancestor : SheetController.ancestors(c, sheet)) {
+        for (String ancestor : SheetController.rateSources(c, sheet)) {
             BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf, claimSeq);
             if (inherited != null) {
                 return inherited;
