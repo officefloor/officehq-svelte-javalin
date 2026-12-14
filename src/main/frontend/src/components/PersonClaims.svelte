@@ -6,6 +6,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    redateClaim,
     addClaimProof,
     splitClaim,
     cents,
@@ -112,6 +113,29 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That deferral was refused.';
+    }
+  }
+
+  /** The new date typed for each claim, by claim id. */
+  let redates = $state<Record<number, string>>({});
+
+  async function redate(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const to = (redates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      claimErrors[c.id] = 'Give the new date of the claim, yyyy-mm-dd.';
+      return;
+    }
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be re-dated.`;
+      return;
+    }
+    try {
+      await redateClaim(sheet, c.id, to);
+      delete redates[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That re-date was refused.';
     }
   }
 
@@ -307,6 +331,14 @@
                 oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+              <input
+                data-testid="claim-date-new"
+                placeholder="new date yyyy-mm-dd"
+                aria-label="New date"
+                value={redates[c.id] ?? ''}
+                oninput={(e) => { redates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
               <input
                 data-testid="claim-split-amount"
                 placeholder="split off"

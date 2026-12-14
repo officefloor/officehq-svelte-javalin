@@ -629,6 +629,115 @@ public final class ClaimController {
         }
     }
 
+    record RedateInput(String date) {
+    }
+
+    /** The statuses a claim may be re-dated in. */
+    private static final List<String> REDATABLE = List.of("OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/redate {date: yyyy-mm-dd} -> the claim. A steward moves
+     * an OPEN or PENDING claim to a new date. Its due-by stays as it was fixed, and a figure bound by
+     * a statement stays bound; its period follows the new date. While period numbering is on and the
+     * new date is in another period (or the no-period sequence) than the old, the claim receives the
+     * next number of the new one's sequence; its old number is never handed out again.
+     * CLAIM_REDATED is audited (with the new date and number), ending old=<old date> new=<new date>.
+     * Refused (writing nothing) for a date that is not one (400), anyone but a steward, a claim that
+     * is not OPEN or PENDING, a claim dated inside a closed period or a new date inside one, or a new
+     * date after its person's retirement (409).
+     */
+    public static void redate(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        RedateInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateInput.class);
+        LocalDate newDate = SheetController.parseDate(in == null ? null : in.date());
+        if (newDate == null) {
+            throw new BadRequestResponse("the new date must be a date yyyy-mm-dd");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                    }
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can re-date a claim");
+                }
+                if (!REDATABLE.contains(status)) {
+                    throw new ConflictResponse("a " + status + " claim cannot be re-dated");
+                }
+                LocalDate oldDate = claim.date();
+                PeriodController.refuseIfClosed(c, sheet, oldDate);
+                PeriodController.refuseIfClosed(c, sheet, newDate);
+                PersonController.refuseIfRetired(c, sheet, personId, newDate);
+                String person = personName(c, sheet, personId);
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                String newNumber = number;
+                c.setAutoCommit(false);
+                try {
+                    if (SettingController.periodNumbering(c, sheet)
+                            && !java.util.Objects.equals(periodIdOn(c, sheet, oldDate), periodIdOn(c, sheet, newDate))) {
+                        newNumber = nextNumber(c, sheet, newDate);
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? "
+                                    + "AND status = ? AND claim_date = ?")) {
+                        ps.setDate(1, Date.valueOf(newDate));
+                        ps.setString(2, newNumber);
+                        ps.setLong(3, claimId);
+                        ps.setString(4, sheet);
+                        ps.setString(5, status);
+                        ps.setDate(6, Date.valueOf(oldDate));
+                        if (ps.executeUpdate() == 0) {
+                            throw new ConflictResponse("the claim has changed");
+                        }
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Valid moved = new Valid(claim.amount(), newDate, claim.note(), claim.corrects());
+                Audit.record(claimLine("CLAIM_REDATED", sheet, user, person, moved, newNumber)
+                        + " old=" + oldDate + " new=" + newDate);
+                Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /** The id of the period a date falls in, or null when it is in none. */
+    private static Long periodIdOn(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
     /** The statuses a claim may gain a proof in. */
     private static final List<String> PROVABLE = List.of("DRAFT", "OPEN", "PENDING");
 

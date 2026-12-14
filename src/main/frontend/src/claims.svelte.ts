@@ -200,6 +200,14 @@ export async function deferClaim(sheet: string, id: number, until: string): Prom
   if (i >= 0) claims.list[i] = c;
 }
 
+/** Re-dates an OPEN or PENDING claim (a steward only); the store answers with it as it is now. */
+export async function redateClaim(sheet: string, id: number, date: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
 /** Raises a claim's proofs count by one; the store answers with it as it is now. */
 export async function addClaimProof(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
