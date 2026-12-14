@@ -4,6 +4,7 @@
 // period's due-total was fixed when it was closed; no claim due by a date inside it can be added, edited, opened, settled or voided. A steward
 // can reopen a closed period, making its due-total live again. A soft-closed period's figures are
 // fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
+// A steward can lock a period, and unlock it; a locked period cannot be reopened.
 // A period may cap how many OPEN or PENDING claims each person has in it: opening one more is refused.
 import { getJson, postJson } from './api/http';
 
@@ -12,7 +13,8 @@ import { getJson, postJson } from './api/http';
  *  added since has none, and shows 0.00); `closedCarried` each person's carried figure for it fixed then,
  *  by person id, the same way. */
 export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
-  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string> };
+  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string>;
+  locked: boolean };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 
@@ -78,6 +80,14 @@ export async function softClosePeriod(sheet: string, id: number): Promise<void> 
 /** Reopens a closed or soft-closed period (a steward only): its due-total is live again. */
 export async function reopenPeriod(sheet: string, id: number): Promise<void> {
   const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) periods.list[i] = p;
+}
+
+/** Locks (or, with `lock` false, unlocks) a period (a steward only); a locked period cannot be reopened. */
+export async function setPeriodLocked(sheet: string, id: number, lock: boolean): Promise<void> {
+  const p = await postJson<Period>(`${base(sheet)}/${id}/${lock ? 'lock' : 'unlock'}`, {});
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === p.id);
   if (i >= 0) periods.list[i] = p;

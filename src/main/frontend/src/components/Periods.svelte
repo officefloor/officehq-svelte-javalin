@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -63,8 +63,25 @@
       rowErrors[p.id] = e instanceof HttpError && e.status === 403
         ? 'Your role cannot reopen a period.'
         : e instanceof HttpError && e.status === 409
-          ? 'That period is not closed.'
+          ? (p.locked ? 'That period is locked.' : 'That period is not closed.')
           : 'Could not reopen that period.';
+    } finally {
+      closing[p.id] = false;
+    }
+  }
+
+  async function setLocked(p: Period, lock: boolean): Promise<void> {
+    if (closing[p.id]) return;
+    rowErrors[p.id] = '';
+    closing[p.id] = true;
+    try {
+      await setPeriodLocked(sheet, p.id, lock);
+    } catch (e) {
+      rowErrors[p.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can lock or unlock a period.'
+        : e instanceof HttpError && e.status === 409
+          ? (lock ? 'That period is already locked.' : 'That period is not locked.')
+          : lock ? 'Could not lock that period.' : 'Could not unlock that period.';
     } finally {
       closing[p.id] = false;
     }
@@ -172,7 +189,7 @@
   <h3>Periods</h3>
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Cap</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Cap</th><th>Locked</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods.list as p (p.id)}
@@ -184,6 +201,7 @@
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
@@ -195,6 +213,12 @@
             </button>
             <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>
               Reopen
+            </button>
+            <button type="button" data-testid="period-lock" disabled={closing[p.id]} onclick={() => setLocked(p, true)}>
+              Lock
+            </button>
+            <button type="button" data-testid="period-unlock" disabled={closing[p.id]} onclick={() => setLocked(p, false)}>
+              Unlock
             </button>
             {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
           </td>
