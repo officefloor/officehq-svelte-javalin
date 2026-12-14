@@ -35,6 +35,13 @@ public final class Rollup {
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
     }
 
+    /**
+     * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN and
+     * SETTLED ones, except the OPEN claims of a person on hold.
+     */
+    static final String COUNTS = "(status = 'SETTLED' OR (status = 'OPEN' AND NOT EXISTS "
+            + "(SELECT 1 FROM person h WHERE h.id = claim.person_id AND h.held)))";
+
     private record RateRow(String grade, BigDecimal rate, LocalDate from) {
     }
 
@@ -83,7 +90,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
-                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+                        + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

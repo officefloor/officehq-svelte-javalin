@@ -169,7 +169,7 @@ public final class PeriodController {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
-                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED') AND claim_date BETWEEN ? AND ?")) {
+                        + "WHERE sheet_id = ? AND " + Rollup.COUNTS + " AND claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));

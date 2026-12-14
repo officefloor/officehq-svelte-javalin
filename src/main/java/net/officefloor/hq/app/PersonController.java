@@ -34,7 +34,7 @@ public final class PersonController {
      * last one's due-total and the sheet's today when it was taken (null with none).
      */
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
-            String statementDate, String retiredFrom) {
+            String statementDate, String retiredFrom, boolean held) {
     }
 
     record RetireInput(String date) {
@@ -45,14 +45,14 @@ public final class PersonController {
             + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
             + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
             + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
-            + "p.retired_from";
+            + "p.retired_from, p.held";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
         java.sql.Date retired = rs.getDate(8);
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
     }
 
     /** The body of a refused edit of a person someone else saved since it was loaded. */
@@ -102,7 +102,7 @@ public final class PersonController {
                         + " name=" + in.name() + " grade=" + in.grade());
                 Rollup.record(c, sheet, user, before);
             }
-            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null, null));
+            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null, null, false));
         }
     }
 
@@ -179,6 +179,37 @@ public final class PersonController {
                 }
                 Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user
                         + " name=" + p.name() + " from=" + date);
+            }
+            ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold -> person. Toggles the person's hold: puts them on
+     * hold when they are not, and takes them off it when they are. While held, their OPEN claims
+     * count in no live total; their SETTLED claims still count.
+     */
+    public static void toggleHold(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET held = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            synchronized (Audit.class) {
+                Person p = find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                boolean held = !p.held();
+                ps.setBoolean(1, held);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+                Audit.record((held ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user
+                        + " name=" + p.name());
+                Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, personId));
         }

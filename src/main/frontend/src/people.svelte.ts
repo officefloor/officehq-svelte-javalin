@@ -9,7 +9,9 @@ export type Person = { id: number; name: string; grade: Grade; version: number;
   /** How many statements the person has had; the last one's due-total and date (null with none). */
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
-  retiredFrom: string | null };
+  retiredFrom: string | null;
+  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  held: boolean };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -60,6 +62,11 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
 /** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */
 export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
+}
+
+/** Put the person on hold, or take them off it when they are held. */
+export async function toggleHold(sheet: string, id: number): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, {}));
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after

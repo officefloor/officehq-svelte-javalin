@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -25,6 +25,15 @@
       await takeStatement(sheet, p.id);
     } catch {
       personErrors[p.id] = 'Could not take that statement.';
+    }
+  }
+
+  async function hold(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await toggleHold(sheet, p.id);
+    } catch {
+      personErrors[p.id] = p.held ? 'Could not release that person.' : 'Could not hold that person.';
     }
   }
 
@@ -122,7 +131,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -136,6 +145,7 @@
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+            <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
@@ -146,6 +156,7 @@
                 oninput={() => delete personErrors[p.id]}
               />
               <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+              <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
             <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>

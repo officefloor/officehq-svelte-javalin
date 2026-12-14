@@ -1,5 +1,6 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
+import { people } from './people.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -26,9 +27,11 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
   return ALLOWED_FROM[action].includes(c.status);
 }
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total; a held person's
+ *  OPEN claims do not. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  if (c.status === 'SETTLED') return true;
+  return c.status === 'OPEN' && !people.list.some((p) => p.id === c.personId && p.held);
 }
 export type ClaimInput = { amount: string; date: string; note: string };
 
