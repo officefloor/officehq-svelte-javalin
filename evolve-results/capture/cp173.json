@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b021d9039ba177450c46fd0786d0d5db18bac555",
+  "reset_sha": "",
+  "preagent_sha": "576d2329af33d62bc29354ac905b100cd8d3837b",
+  "prev_sha": "576d2329af33d62bc29354ac905b100cd8d3837b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1441972,
+    "input_tokens": 58,
+    "output_tokens": 15114,
+    "cache_read_tokens": 1510786,
+    "cache_creation_tokens": 67441,
+    "num_turns": 29,
+    "duration_ms": 291423,
+    "duration_api_ms": 168957,
+    "model": "claude-opus-5-5",
+    "session_id": "585f05f5-ce4c-497d-ba68-74637fa85bea",
+    "stop_reason": "success",
+    "result_text": "Opening balances can now be pasted, and three of the four acceptance tests pass. \"opening balances scenario 2\" still fails, and I couldn't run it with a shifted clock to prove the cause, because faketime isn't installed here. From the audit log, the cause is today's date, not this change.\n\n**Why scenario 2 fails:** the test expects the claim at spec line 796 to be numbered `FY2026-3` but sees `FY2026-2`. The test creates a parent sheet that it never sets a today for, so that sheet's today is the real date, 2026-12-15. The parent's claim gets a due date in 2027 and is numbered `FY2027-1`, which puts it in a different fiscal year's sequence. The test assumes it lands in FY2026, which only holds when the real date is earlier in the year. The test was probably written then. Claim numbering is code this change doesn't touch, and the opening-balance steps in that scenario go through: its paste returns 1 and writes the expected `OPENING_SET` line. I haven't changed the test or the numbering; it should pass once the parent sheet gets a fixed today.\n\n**What a person sees:** a \"Paste opening balances\" box on the People panel (`ImportOpenings.svelte`). It shows how many lines went through, or an error.\n\n**How the paste behaves:**\n- Each line is `name,period,amount`. The name can be a person's name or alias, and the period must be one on the sheet; both match regardless of case. The amount must have exactly two decimals and be 0.00 or more.\n- Blank lines are skipped, and an empty paste is refused.\n- Every line is checked before anything is saved. If any line is wrong, nothing is stored or written to the audit file.\n- Each accepted line writes `OPENING_SET sheet=\u2026 by=\u2026 name=<stored name> period=<period> amount=<amount>`, in paste order. \"benny\" is recorded as `name=Ben`.\n\n**How it affects the carried figure:**\n- For an open period, the person's carried figure on screen is their opening balance plus what is carried from their claims.\n- When a period is closed or soft-closed, the opening balance is fixed into that period's carried figure along with everything else.\n- A balance added to a period that is already closed is saved but doesn't change the figure shown until the period is reopened or closed again. In the first test, Ada's closed P2 stays at 5.50 after 9.00 more is pasted.\n\n**Where the changes are:**\n- **Stored data:** a new table in `V82__opening_balance.sql`.\n- **Server:** a new `OpeningController.java` handles listing and pasting, and `PeriodController.java` adds openings to the carried figure when a period is closed. I also added the table to the as-of view, so viewing a past date includes openings.\n- **Two choices of mine:** merging two people moves the merged person's openings to the person they're merged into. Transferring a person to another sheet drops them, since periods belong to their sheet.\n- **Front end:** a new `openings.svelte.ts` store, loaded with the sheet, and the carried figure in `figures.svelte.ts` now includes openings.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1441972,
+        "num_turns": 29,
+        "duration_ms": 291423,
+        "duration_api_ms": 168957,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
