@@ -1,0 +1,318 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 320a2ad7..3083cb27 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -120,6 +120,28 @@
+       && addDays(claim.reviewDay, sla) < today;
+   }
+ 
++  /** The sheet's today on which a claim last went to PENDING, by its status log; null if never. */
++  export function pendingDay(claim: Claim): string | null {
++    let day: string | null = null;
++    for (const line of claim.log ?? []) {
++      if (!line.startsWith('PENDING ')) continue;
++      const at = line.lastIndexOf(' on ');
++      const date = at < 0 ? '' : line.slice(at + 4, at + 14);
++      if (date !== '' && (day === null || date > day)) day = date;
++    }
++    return day;
++  }
++
++  /**
++   * A PENDING claim is pending-late when its pending day plus the sheet's pending SLA (whole days;
++   * null: none, never late) is before the sheet's today.
++   */
++  export function pendingLate(claim: Claim, today: string | null, sla: number | null): boolean {
++    if (claim.status !== 'PENDING' || sla === null || today === null) return false;
++    const day = pendingDay(claim);
++    return day !== null && addDays(day, sla) < today;
++  }
++
+   /**
+    * A claim's figure in cents: the figure fixed at settling, else the figure its statement bound it
+    * to (a pending claim too), else its amount at the rate in
+@@ -217,6 +239,7 @@
+     latePctOn,
+     graceFor,
+     reviewSla,
++    pendingSla = null,
+     today,
+     policyDate,
+     roundingOn,
+@@ -249,6 +272,8 @@
+     graceFor: (claim: Claim) => number;
+     /** The sheet's review SLA in days (null: none): a REVIEW claim past it shows review-late. */
+     reviewSla: number | null;
++    /** The sheet's pending SLA in days (null: none): a PENDING claim past it shows pending-late. */
++    pendingSla?: number | null;
+     /** The sheet's today (YYYY-MM-DD). */
+     today: string | null;
+     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
+@@ -1157,6 +1182,7 @@
+         oninput={(e) => { reviewUsers[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+       <button type="button" data-testid="claim-review-assign" disabled={changing === claim.id} onclick={() => assignReview(claim)}>Assign review</button>
+       <span>Review late <span data-testid="claim-review-late">{reviewLate(claim, today, reviewSla) ? 'yes' : 'no'}</span></span>
++      <span>Pending late <span data-testid="claim-pending-late">{pendingLate(claim, today, pendingSla) ? 'yes' : 'no'}</span></span>
+       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
+       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
+       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 05f561d3..14d6c009 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import { cents, dueCents, formatCents, figure } from '../money';
+   import { csvValue, downloadCsv } from '../csv';
+   import { until } from '../ready.svelte';
+-  import Claims, { type ClaimShare, addDays, claimDueNowCents, counts, deferred, isOpen, overdue, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
++  import Claims, { type ClaimShare, addDays, claimDueNowCents, counts, deferred, isOpen, overdue, pendingLate, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+   import Rates, { rateInherited, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
+   import Summary from './Summary.svelte';
+@@ -103,6 +103,7 @@
+   const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', figureDay(), ''));
+   /** The sheet's review SLA in days (null when blank: none; not dated). */
+   const reviewSla = $derived(sheetSettings === null || (sheetSettings.reviewSla ?? '') === '' ? null : Number(sheetSettings.reviewSla));
++  const pendingSla = $derived(sheetSettings === null || (sheetSettings.pendingSla ?? '') === '' ? null : Number(sheetSettings.pendingSla));
+ 
+   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
+   function gradeOn(person: Person, date: string | null): string | null {
+@@ -589,6 +590,10 @@
+     ),
+   );
+ 
++  /** How many of the sheet's claims are pending-late. */
++  const pendingLateCount = $derived(
++    people.reduce((sum, p) => sum + p.claims.filter((c) => pendingLate(c, figureDay(), pendingSla)).length, 0),
++  );
+   /** How many of the sheet's claims are review-late. */
+   const reviewLateCount = $derived(
+     people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, figureDay(), reviewSla)).length, 0),
+@@ -1956,7 +1961,7 @@
+   />
+   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
+   <SheetCompare {sheet} grades={gradeSummary} />
+-  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} />
++  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} pendingLate={pendingLateCount} />
+   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
+ 
+   <label>
+@@ -2199,7 +2204,7 @@
+           <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
+           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
+           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
+-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
++          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {pendingSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
+         </li>
+       {/each}
+     </ul>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index a0f5b454..ab4db141 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -46,6 +46,9 @@
+     /** The maximum of open claims per person (a whole number; '' when blank: none), not dated: opening
+      *  a claim is refused while its person already has that many OPEN or PENDING claims. */
+     maxOpen: string;
++    /** The pending SLA (whole days; '' when blank: none), not dated: a PENDING claim whose pending day
++     *  (the sheet's today on which it last went to PENDING) plus these is before the sheet's today is late. */
++    pendingSla: string;
+     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
+      *  from the first of that month in calendar year yyyy for twelve months. */
+     fiscalStartMonth: number;
+@@ -144,7 +147,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', maxOpen: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', maxOpen: '', pendingSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -190,6 +193,8 @@
+   let reviewSlaTyped = $state(false);
+   let maxOpen = $state('');
+   let maxOpenTyped = $state(false);
++  let pendingSla = $state('');
++  let pendingSlaTyped = $state(false);
+   let fiscalStartMonth = $state('');
+   let fiscalStartMonthTyped = $state(false);
+   let parent = $state('');
+@@ -283,6 +288,8 @@
+         reviewSlaTyped = false;
+         maxOpen = loaded.maxOpen ?? '';
+         maxOpenTyped = false;
++        pendingSla = loaded.pendingSla ?? '';
++        pendingSlaTyped = false;
+         fiscalStartMonth = String(loaded.fiscalStartMonth);
+         fiscalStartMonthTyped = false;
+         parent = loaded.parent;
+@@ -485,6 +492,11 @@
+       settingsError = 'A maximum of open claims is a whole number, 0 or more, or blank for none.';
+       return;
+     }
++    const pendingSlaValue = pendingSla.trim();
++    if (pendingSlaTyped && pendingSlaValue !== '' && !/^\d{1,4}$/.test(pendingSlaValue)) {
++      settingsError = 'A pending SLA is a whole number of days, 0 or more, or blank for none.';
++      return;
++    }
+     const fiscalValue = fiscalStartMonth.trim();
+     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
+       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
+@@ -557,6 +569,7 @@
+         scoreLog: scoreLogTyped ? scoreLogValue : null,
+         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
+         maxOpen: maxOpenTyped ? maxOpenValue : null,
++        pendingSla: pendingSlaTyped ? pendingSlaValue : null,
+         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
+         parent: parentTyped ? parent.trim() : null,
+         gradeTerms: gradeValues,
+@@ -620,6 +633,8 @@
+       reviewSlaTyped = false;
+       maxOpen = settings.maxOpen ?? '';
+       maxOpenTyped = false;
++      pendingSla = settings.pendingSla ?? '';
++      pendingSlaTyped = false;
+       fiscalStartMonth = String(settings.fiscalStartMonth);
+       fiscalStartMonthTyped = false;
+       parent = settings.parent;
+@@ -1008,6 +1023,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Pending SLA (days)
++      <input
++        data-testid="setting-pending-sla"
++        placeholder="blank: none"
++        bind:value={pendingSla}
++        onfocus={() => (pendingSlaTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          pendingSlaTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Fiscal year start month
+       <input
+@@ -1234,6 +1262,7 @@
+   <p>Score log <strong data-testid="setting-score-log-current">{settings.scoreLog}</strong></p>
+   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
+   <p>Max open claims per person <strong data-testid="setting-max-open-current">{settings.maxOpen}</strong></p>
++  <p>Pending SLA <strong data-testid="setting-pending-sla-current">{settings.pendingSla}</strong></p>
+   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index ac5e28a9..2d46e0e9 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -7,6 +7,7 @@
+     statuses,
+     voids,
+     reviewLate,
++    pendingLate,
+   }: {
+     /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
+     grades: { grade: string; count: number; active: number; dueTotal: number }[];
+@@ -18,6 +19,8 @@
+     voids: { reason: string; count: number }[];
+     /** How many REVIEW claims are past the sheet's review SLA. */
+     reviewLate: number;
++    /** How many PENDING claims are past the sheet's pending SLA. */
++    pendingLate: number;
+   } = $props();
+ </script>
+ 
+@@ -60,6 +63,7 @@
+     </tbody>
+   </table>
+   <p>Review late <span data-testid="summary-review-late-count">{reviewLate}</span></p>
++  <p>Pending late <span data-testid="summary-pending-late-count">{pendingLate}</span></p>
+   {#if voids.length > 0}
+     <table>
+       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index a2533942..bfd7dc43 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -61,6 +61,8 @@ import java.util.regex.Pattern;
+  * day (the sheet's today on which it went to REVIEW) plus the SLA is before the sheet's today is late.
+  * And the maximum of open claims per person (a whole number, or blank: none; not dated, max-open):
+  * opening a claim is refused while its person already has that many OPEN or PENDING claims.
++ * And the pending SLA (whole days, or blank: none; not dated, pending-sla): a PENDING claim whose pending
++ * day (the sheet's today on which it last went to PENDING) plus the SLA is before the sheet's today is late.
+  */
+ public final class SettingsController {
+ 
+@@ -167,7 +169,7 @@ public final class SettingsController {
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
+             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
+-            String maxOpen) {
++            String maxOpen, String pendingSla) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -182,7 +184,7 @@ public final class SettingsController {
+             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
+             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
+-            String maxOpen) {
++            String maxOpen, String pendingSla) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -330,6 +332,11 @@ public final class SettingsController {
+             throw new BadRequestResponse("A maximum of open claims is a whole number, 0 or more, or blank for none");
+         }
+         Integer maxOpen = maxOpenText == null || maxOpenText.isEmpty() ? null : Integer.valueOf(maxOpenText);
++        String pendingSlaText = form == null || form.pendingSla() == null ? null : form.pendingSla().trim();
++        if (pendingSlaText != null && !pendingSlaText.isEmpty() && !TERMS.matcher(pendingSlaText).matches()) {
++            throw new BadRequestResponse("A pending SLA is a whole number of days, 0 or more, or blank for none");
++        }
++        Integer pendingSla = pendingSlaText == null || pendingSlaText.isEmpty() ? null : Integer.valueOf(pendingSlaText);
+         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
+         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
+             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
+@@ -641,6 +648,11 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=max-open",
+                         "value=" + (maxOpen == null ? "" : String.valueOf(maxOpen)));
+             }
++            if (pendingSlaText != null) {
++                saveWhole(c, sheet, "pending_sla", pendingSla);
++                Audit.change("SETTING_CHANGED", sheet, user, "key=pending-sla",
++                        "value=" + (pendingSla == null ? "" : String.valueOf(pendingSla)));
++            }
+             if (potText != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                     ps.setBigDecimal(1, pot);
+@@ -1215,6 +1227,7 @@ public final class SettingsController {
+         Integer scoreHigh = whole(c, sheet, "score_high");
+         Integer reviewSla = reviewSla(c, sheet);
+         Integer maxOpen = maxOpen(c, sheet);
++        Integer pendingSla = whole(c, sheet, "pending_sla");
+         BigDecimal pot = pot(c, sheet);
+         BigDecimal alertThreshold = alertThreshold(c, sheet);
+         String parent = SheetController.parent(c, sheet);
+@@ -1260,7 +1273,8 @@ public final class SettingsController {
+                 String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
+                 scoreMid == null ? "" : String.valueOf(scoreMid),
+                 scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "",
+-                maxOpen == null ? "" : String.valueOf(maxOpen));
++                maxOpen == null ? "" : String.valueOf(maxOpen),
++                pendingSla == null ? "" : String.valueOf(pendingSla));
+     }
+ 
+     private static String roundingName(RoundingMode mode) {
+diff --git a/src/main/resources/db/migration/V120__pending_sla.sql b/src/main/resources/db/migration/V120__pending_sla.sql
+new file mode 100644
+index 00000000..a366be97
+--- /dev/null
++++ b/src/main/resources/db/migration/V120__pending_sla.sql
+@@ -0,0 +1,4 @@
++-- The sheet's pending SLA in days (not dated; pending-sla; blank: none). A PENDING claim whose pending
++-- day (the sheet's today on which it last went to PENDING) plus the SLA is before the sheet's today is
++-- pending-late.
++ALTER TABLE sheet ADD COLUMN pending_sla INT;
