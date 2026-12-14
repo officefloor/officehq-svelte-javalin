@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SheetCompare from './SheetCompare.svelte';
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
@@ -1864,6 +1865,7 @@
     }}
   />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
+  <SheetCompare {sheet} grades={gradeSummary} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} />
   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
 

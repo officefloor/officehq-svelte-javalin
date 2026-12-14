@@ -99,6 +99,26 @@ public final class SheetController {
         ctx.json(out);
     }
 
+    /**
+     * Another sheet's summary due-total per grade, for comparing this sheet with it: {@code exists} false
+     * (and no totals) when no sheet has that id; looking does not create it. While a sheet is shown as of
+     * a date, the other sheet is read as it stood at the end of that day. It reads; it records nothing.
+     */
+    public static void gradeTotals(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String id = sheetId(ctx);
+        LocalDate asOf = AsOf.date();
+        AsOf.live();
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!exists(c, id)) {
+                ctx.json(Map.of("exists", false, "gradeDueTotals", Map.of()));
+                return;
+            }
+        }
+        SheetFigures f = asOf == null ? liveFigures(id) : AsOf.readAsOf(id, asOf, () -> liveFigures(id));
+        ctx.json(Map.of("exists", true, "gradeDueTotals", f.breakdown().gradeDueTotalsJson()));
+    }
+
     /** The claim statuses, in the order the figures list them. */
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
