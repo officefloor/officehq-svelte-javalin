@@ -470,7 +470,7 @@
         err instanceof HttpError && err.status === 403 && action === 'review'
           ? 'Only a steward may review a claim.'
           : err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
-          ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
+          ? 'Only a steward or the person\'s approver may approve or reject a pending claim, and its opener may not approve it.'
           : err instanceof HttpError && err.status === 400 && action === 'reject'
           ? 'Give a reason to reject the claim.'
           : err instanceof HttpError && err.status === 400 && action === 'void'

@@ -682,6 +682,29 @@
     }
   }
 
+  /** The sheet's approvers by person id: the user who may approve or reject the person's pending claims. */
+  let approvers = $state<Record<number, string>>({});
+  let approving = $state<number | null>(null);
+  /** The approver form's user name, per person id. */
+  let approverInputs = $state<Record<number, string>>({});
+
+  /** Set (or, blank, clear) the person's approver. */
+  async function setApprover(person: Person): Promise<void> {
+    if (approving === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    approving = person.id;
+    try {
+      approvers = await postJson<typeof approvers>(`${base}/${person.id}/approver`, {
+        user: approverInputs[person.id] ?? '',
+      });
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The approver could not be set.';
+    } finally {
+      approving = null;
+    }
+  }
+
   /** The sheet's flags by person id: a flag is in force while the sheet's today is on or before its until date. */
   let flags = $state<Record<number, { reason: string; until: string }>>({});
   let flagging = $state<number | null>(null);
@@ -1321,6 +1344,10 @@
     peopleLoaded = false;
     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
     const flagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/flags`;
+    const approversUrl = `/api/sheets/${encodeURIComponent(sheet)}/approvers`;
+    getJson<Record<number, string>>(approversUrl).then((loaded) => {
+      if (url === base) approvers = loaded;
+    }).catch(() => (approvers = {}));
     void session.user;
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
@@ -1898,6 +1925,12 @@
             <input data-testid="person-flag-until" placeholder="YYYY-MM-DD" bind:value={flagUntils[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-flag" disabled={flagging === person.id} onclick={() => flagPerson(person)}>Flag</button>
+          <span>Approver <strong data-testid="person-approver">{approvers[person.id] ?? ''}</strong></span>
+          <label>
+            Approver
+            <input data-testid="person-approver-input" bind:value={approverInputs[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-approver-save" disabled={approving === person.id} onclick={() => setApprover(person)}>Set approver</button>
           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
           {#if shows('patrons')}<span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>{/if}

@@ -121,6 +121,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
             config.routes.get("/api/sheets/{id}/flags", PersonFlags::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/flag", PersonFlags::flag);
+            config.routes.get("/api/sheets/{id}/approvers", PersonApprovers::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/approver", PersonApprovers::set);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);

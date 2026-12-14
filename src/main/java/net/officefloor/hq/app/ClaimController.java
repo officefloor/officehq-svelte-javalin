@@ -1401,8 +1401,10 @@ public final class ClaimController {
             if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
                 throw new ForbiddenResponse("Your role may not " + permission + " a claim");
             }
-            // only a steward approves or rejects a pending claim, and its opener may not approve it
-            if ((action == Action.APPROVE || action == Action.REJECT) && !steward) {
+            // only a steward, or the person's approver, approves or rejects a pending claim, and its
+            // opener may not approve it
+            if ((action == Action.APPROVE || action == Action.REJECT) && !steward
+                    && !PersonApprovers.isApprover(c, sheet, user, current.personId())) {
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
             }
             // only a steward reviews a claim held for review
