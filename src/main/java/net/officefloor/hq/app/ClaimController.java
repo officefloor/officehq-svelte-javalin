@@ -326,7 +326,8 @@ public final class ClaimController {
                 throw new ConflictResponse("the claim is being edited by " + lockedBy);
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL "
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL, "
+                            + "edited_by = ? "
                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
                 ps.setBigDecimal(1, in.amount());
                 ps.setDate(2, Date.valueOf(in.date()));
@@ -335,9 +336,10 @@ public final class ClaimController {
                 ps.setString(5, in.ref());
                 ps.setString(6, refKey(in.ref()));
                 ps.setString(7, tagsText(in.tags()));
-                ps.setLong(8, claimId);
-                ps.setString(9, sheet);
-                ps.setString(10, user);
+                ps.setString(8, user);
+                ps.setLong(9, claimId);
+                ps.setString(10, sheet);
+                ps.setString(11, user);
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
                     // its period is its due-by's, which an edit leaves as it is
@@ -548,10 +550,11 @@ public final class ClaimController {
             boolean deferred;
             int proofs;
             BigDecimal frozen;
+            String editedBy;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
                             + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na, " + DEFERRED + ", proofs, "
-                            + "settled_due "
+                            + "settled_due, edited_by "
                             + "FROM claim "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -574,6 +577,7 @@ public final class ClaimController {
                     deferred = rs.getBoolean(14);
                     proofs = rs.getInt(15);
                     frozen = rs.getBigDecimal(16);
+                    editedBy = rs.getString(17);
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, dueBy);
@@ -589,6 +593,10 @@ public final class ClaimController {
             }
             if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
                 throw new ConflictResponse("the user who opened a claim cannot "
+                        + ("approve".equals(t.action()) ? "approve" : "settle") + " it");
+            }
+            if ("SETTLED".equals(t.to()) && user.equals(editedBy)) {
+                throw new ConflictResponse("the user who last edited a claim cannot "
                         + ("approve".equals(t.action()) ? "approve" : "settle") + " it");
             }
             boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user));
