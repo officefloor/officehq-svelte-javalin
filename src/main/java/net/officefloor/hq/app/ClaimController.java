@@ -1072,6 +1072,59 @@ public final class ClaimController {
             throw new BadRequestResponse("the new date must be a date yyyy-mm-dd");
         }
         try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(redateOne(c, sheet, user, claimId, newDate));
+        }
+    }
+
+    record BulkRedateInput(List<Long> ids, String date) {
+    }
+
+    record BulkRedateResult(int redated, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/redate {ids, date} -> {redated, refused, claims}. Re-dates each
+     * selected claim, in list order, by exactly the rules of re-dating one claim, each writing its
+     * CLAIM_REDATED (and rollup) lines; each that cannot be re-dated (or is not on the sheet) is refused
+     * and left as it is. A date that is not one is refused (400). claims are the claims re-dated, as
+     * they are now.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkRedateInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkRedateInput.class);
+        java.util.Set<Long> selected = new java.util.LinkedHashSet<>(
+                in == null || in.ids() == null ? List.of() : in.ids());
+        selected.remove(null);
+        LocalDate newDate = SheetController.parseDate(in == null ? null : in.date());
+        if (newDate == null) {
+            throw new BadRequestResponse("the new date must be a date yyyy-mm-dd");
+        }
+        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
+            ctx.json(new BulkRedateResult(0, selected.size(), List.of()));
+            return;
+        }
+        int done = 0;
+        List<Claim> redated = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                for (long id : listOrder(c, sheet, selected)) {
+                    try {
+                        redated.add(redateOne(c, sheet, user, id, newDate));
+                        done++;
+                    } catch (io.javalin.http.HttpResponseException refused) {
+                        // left as it is
+                    }
+                }
+            }
+        }
+        ctx.json(new BulkRedateResult(done, selected.size() - done, redated));
+    }
+
+    /** Re-dates one claim, auditing it; a re-date that is not allowed is refused and writes nothing. */
+    private static Claim redateOne(Connection c, String sheet, String user, long claimId, LocalDate newDate)
+            throws SQLException {
+        {
             synchronized (Audit.class) {
                 long personId;
                 Valid claim;
@@ -1132,7 +1185,7 @@ public final class ClaimController {
                 Audit.record(claimLine("CLAIM_REDATED", sheet, user, person, moved, newNumber)
                         + " old=" + oldDate + " new=" + newDate);
                 Rollup.record(c, sheet, user, before);
-                ctx.json(find(c, sheet, claimId));
+                return find(c, sheet, claimId);
             }
         }
     }

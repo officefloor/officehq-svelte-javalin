@@ -2,7 +2,7 @@
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
-  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, periodOf } from '../periods.svelte';
@@ -327,6 +327,35 @@
       claimSelection.ids = [];
     } catch {
       reassignError = 'Could not move those claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
+  /** The bulk re-date form, and its last result; gone while a bulk re-date runs. */
+  let redateTo = $state('');
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+
+  async function bulkRedate(): Promise<void> {
+    if (bulkRunning) return;
+    redateResult = null;
+    redateError = '';
+    if (claimSelection.ids.length === 0) {
+      redateError = 'Select the claims to re-date.';
+      return;
+    }
+    const to = redateTo.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      redateError = 'Give the new date of the claims, yyyy-mm-dd.';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      redateResult = await bulkRedateClaims(sheet, claimSelection.ids, to);
+      claimSelection.ids = [];
+    } catch {
+      redateError = 'Could not re-date those claims.';
     } finally {
       bulkRunning = false;
     }
@@ -704,6 +733,13 @@
         refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
     {/if}
     {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
+    <input data-testid="bulk-redate-date" aria-label="Re-date selected claims to" placeholder="re-date to yyyy-mm-dd" bind:value={redateTo} oninput={() => (redateError = '')} />
+    <button type="button" data-testid="bulk-redate" disabled={bulkRunning} onclick={bulkRedate}>Re-date selected claims</button>
+    {#if redateResult}
+      <span>Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
+        refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
+    {/if}
+    {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
   </div>
   <div data-testid="bulk-people">
     <select data-testid="bulk-grade" bind:value={bulkGrade} onchange={() => (bulkGradeError = '')}>

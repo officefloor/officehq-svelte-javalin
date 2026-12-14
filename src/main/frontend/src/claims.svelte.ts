@@ -441,6 +441,19 @@ export async function bulkReassignClaims(sheet: string, ids: number[], personId:
   return { reassigned: r.reassigned, refused: r.refused };
 }
 
+/** Re-date the given claims together: the store re-dates each it can, in list order, by the rules
+ *  of re-dating one claim, and refuses the rest. */
+export async function bulkRedateClaims(sheet: string, ids: number[], date: string): Promise<{ redated: number; refused: number }> {
+  const r = await postJson<{ redated: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/redate`, { ids, date });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = c;
+    }
+  }
+  return { redated: r.redated, refused: r.refused };
+}
+
 /** Paste lines of name,amount,date,note: a DRAFT claim per line, in order, for the named person on
  *  the sheet. All or nothing: a refused line stores nothing. Resolves to how many were added. */
 /** Pastes claims; onAdded receives the count in the same update that lists the new claims, so the
