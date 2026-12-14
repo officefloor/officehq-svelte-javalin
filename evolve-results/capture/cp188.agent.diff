@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index cae109ab..13371367 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -6,7 +6,9 @@
+ // claim it corrects); with no rate in force on that date its due is n/a (null here).
+ // A sheet may name a parent (the parent setting): a grade with no rate in force on a date on this sheet
+ // takes the parent's rate for that grade and date, then the parent's parent, up to three levels up
+-// (`inherited`, nearest first, re-read with the sheet and whenever the parent setting is saved).
++// and, for a sheet that was cloned, then the rate of the sheet it was cloned from (and so on up that
++// sheet's parents and source) (`inherited`, nearest first, re-read with the sheet and whenever the
++// parent setting is saved).
+ // A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
+ // claims added after it was saved (a claim's `added` greater than the rate's `after`); a claim
+ // added before it uses the newest older version of that grade and from-date that applies to it (or,
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 8e22c246..27ed8fab 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -91,11 +91,12 @@ public final class CloneController {
+     /** Copies the sheet's rows to the new sheet within the caller's transaction. */
+     private static void copy(Connection c, String sheet, String to, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO sheet (id, created_by, today, last_claim_number, archived, last_settle_batch) "
+-                        + "SELECT ?, ?, today, 0, FALSE, last_settle_batch FROM sheet WHERE id = ?")) {
++                "INSERT INTO sheet (id, created_by, today, last_claim_number, archived, last_settle_batch, cloned_from) "
++                        + "SELECT ?, ?, today, 0, FALSE, last_settle_batch, ? FROM sheet WHERE id = ?")) {
+             ps.setString(1, to);
+             ps.setString(2, user);
+             ps.setString(3, sheet);
++            ps.setString(4, sheet);
+             ps.executeUpdate();
+         }
+         UnaryOperator<Map<String, Object>> toSheet = row -> {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 2cdc60c3..c0d2e013 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
+  * rate in force on a date on the sheet, the parent's rate for that grade and date is used, then the
+  * parent's parent, up to three levels up ({@link Chain}). The parent links are read as they stand
+  * now, even while the sheet is shown as of a date; the ancestors' rates then are those each stood
+- * with at the end of that date (see SheetHistory).
++ * with at the end of that date (see SheetHistory). When a grade has no rate in force on a date on
++ * the sheet nor on its parents, a sheet that was cloned takes the rate of the sheet it was cloned
++ * from, then that sheet's parents and source, and so on ({@link #rateSources}).
+  */
+ public final class RateController {
+ 
+@@ -375,7 +377,7 @@ public final class RateController {
+     static Chain chain(Connection c, String sheet) throws SQLException {
+         List<List<Row>> levels = new ArrayList<>();
+         levels.add(allRows(c, null, sheet));
+-        for (String ancestor : ancestors(c, sheet, LEVELS)) {
++        for (String ancestor : rateSources(c, sheet)) {
+             levels.add(ancestorRows(c, ancestor));
+         }
+         return new Chain(levels);
+@@ -431,6 +433,43 @@ public final class RateController {
+         return out;
+     }
+ 
++    /**
++     * The sheets whose rates a grade with no rate of the sheet's own takes, nearest first: its
++     * ancestors (up to {@link #LEVELS} up), then, for a sheet that was cloned, the sheet it was cloned
++     * from and that sheet's own such sheets (its ancestors, then its source, and so on); all read live,
++     * a repeat left out.
++     */
++    static List<String> rateSources(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>();
++        HashSet<String> seen = new HashSet<>();
++        seen.add(sheet);
++        String at = sheet;
++        while (at != null) {
++            for (String a : ancestors(c, at, LEVELS)) {
++                if (seen.add(a)) {
++                    out.add(a);
++                }
++            }
++            String source = clonedFrom(c, at);
++            if (source == null || !seen.add(source)) {
++                break;
++            }
++            out.add(source);
++            at = source;
++        }
++        return out;
++    }
++
++    /** The sheet a sheet was cloned from (live); null for one that was not cloned. */
++    static String clonedFrom(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
+     /** The sheet's parent as it stands now (live, even while shown as of a date); null with none. */
+     static String parentOf(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -470,15 +509,16 @@ public final class RateController {
+     }
+ 
+     /**
+-     * GET /api/sheets/{id}/rates/inherited -> [[{grade, rate, from, to}]]: the rates of each ancestor
+-     * sheet, nearest first (up to three levels up); empty with no parent.
++     * GET /api/sheets/{id}/rates/inherited -> [[{grade, rate, from, to}]]: the rates of each sheet
++     * the sheet takes rates from, nearest first ({@link #rateSources}): its ancestors (up to three
++     * levels up), then the sheet it was cloned from and so on; empty with neither.
+      */
+     public static void inherited(Context ctx) throws SQLException {
+         SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<List<Rate>> out = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+-            for (String ancestor : ancestors(c, sheet, LEVELS)) {
++            for (String ancestor : rateSources(c, sheet)) {
+                 out.add(toRates(ancestorRows(c, ancestor)));
+             }
+         }
+diff --git a/src/main/resources/db/migration/V92__sheet_cloned_from.sql b/src/main/resources/db/migration/V92__sheet_cloned_from.sql
+new file mode 100644
+index 00000000..e452843a
+--- /dev/null
++++ b/src/main/resources/db/migration/V92__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a clone was made from (null for a sheet that was not cloned). A grade with no rate in
++-- force on a date on the sheet nor on its parents takes the rate of the sheet it was cloned from.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
