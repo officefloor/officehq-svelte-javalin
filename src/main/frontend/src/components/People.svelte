@@ -3,6 +3,7 @@
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueCents, dueText } from '../rates.svelte';
+  import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -14,8 +15,12 @@
   let saving = $state(false);
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
-  /** A person's due-total: their claimed times their grade's rate / 100, rounded; null with no rate. */
-  const personDue = (p: Person): number | null => dueCents(claimedCents(p.id), p.grade);
+  /**
+   * A person's due-total: their claimed times their grade's rate in force on the sheet's today / 100,
+   * rounded; null with no rate in force.
+   */
+  const personDue = (p: Person): number | null =>
+    session.today === null ? null : dueCents(claimedCents(p.id), p.grade, session.today);
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
 

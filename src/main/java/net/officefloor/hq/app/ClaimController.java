@@ -192,8 +192,9 @@ public final class ClaimController {
                 // The number the audit line carries: a new one on opening, the one it had otherwise.
                 Integer auditNumber = number;
                 Integer newNumber = "VOID".equals(t.to()) ? null : number;
-                // Settling fixes the due at the person's grade's current rate.
-                BigDecimal settledDue = "SETTLED".equals(t.to()) ? currentDue(c, sheet, personId, claim.amount()) : null;
+                // Settling fixes the due at the person's grade's rate in force on the claim's date.
+                BigDecimal settledDue = "SETTLED".equals(t.to())
+                        ? currentDue(c, sheet, personId, claim.amount(), claim.date()) : null;
                 c.setAutoCommit(false);
                 try {
                     if ("OPEN".equals(t.to())) {
@@ -267,16 +268,19 @@ public final class ClaimController {
     }
 
     /**
-     * A claim amount's due now: times its person's grade's rate / 100, rounded half up to cents;
-     * null when the grade has no rate.
+     * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
+     * one with the latest from-date on or before it) / 100, rounded half up to cents; null when no
+     * rate of the grade applies on that date.
      */
-    private static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount)
-            throws SQLException {
+    private static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
+            LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade "
-                        + "WHERE p.id = ? AND p.sheet_id = ?")) {
+                        + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
+                        + "ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;

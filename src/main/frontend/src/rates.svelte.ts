@@ -1,11 +1,14 @@
-// The active sheet's rate for each grade, a percent with two decimals. Re-read from the store
-// whenever a sheet is loaded. A claim's due is its amount times its grade's rate, divided by 100,
-// rounded half up to two decimals; a grade with no rate makes its due n/a (null here).
+// The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
+// no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
+// claim's due is its amount times its grade's rate in force on the claim's date (the latest
+// from-date on or before it), divided by 100, rounded half up to two decimals; with no rate in
+// force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
 import { cents, money, type Claim } from './claims.svelte';
 import type { Grade } from './people.svelte';
 
-export type Rate = { grade: Grade; rate: string };
+/** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
+export type Rate = { grade: Grade; rate: string; from: string | null };
 
 export const rates = $state<{ sheet: string | null; list: Rate[] }>({ sheet: null, list: [] });
 
@@ -18,25 +21,37 @@ export function validRate(text: string): boolean {
   return /^\d{1,5}(\.\d{1,2})?$/.test(text.trim());
 }
 
-export function rateOf(grade: Grade): string | null {
-  return rates.list.find((r) => r.grade === grade)?.rate ?? null;
+/** A grade's rates, undated first, then by from-date. */
+export function ratesOf(grade: Grade): Rate[] {
+  return rates.list
+    .filter((r) => r.grade === grade)
+    .sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
 }
 
-/** Cents times a grade's rate, divided by 100, rounded half up to whole cents; null with no rate. */
-export function dueCents(amountCents: number, grade: Grade): number | null {
-  const rate = rateOf(grade);
+/** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it; null with none. */
+export function rateOn(grade: Grade, date: string): string | null {
+  let found: Rate | null = null;
+  for (const r of ratesOf(grade)) {
+    if (r.from === null || r.from <= date) found = r;
+  }
+  return found?.rate ?? null;
+}
+
+/** Cents times a grade's rate in force on a date, divided by 100, rounded half up to whole cents; null with no rate. */
+export function dueCents(amountCents: number, grade: Grade, date: string): number | null {
+  const rate = rateOn(grade, date);
   if (rate === null) return null;
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
   return Number((product + 5000n) / 10000n);
 }
 
 /**
- * A claim's due: the figure fixed when it was settled, otherwise live at its grade's current rate
- * (also for a claim settled while its grade had no rate, which had no figure to fix).
+ * A claim's due: the figure fixed when it was settled, otherwise live at its grade's rate in force
+ * on the claim's date (also for a claim settled with no rate, which had no figure to fix).
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
-  return dueCents(cents(c.amount), grade);
+  return dueCents(cents(c.amount), grade, c.date);
 }
 
 /** Due cents as shown: two decimals, or n/a. */
@@ -51,10 +66,11 @@ export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet === sheet) rates.list = list;
 }
 
-export async function setRate(sheet: string, grade: Grade, rate: string): Promise<void> {
-  const r = await putJson<Rate>(base(sheet), { grade, rate });
+/** Sets a grade's rate from a date (blank: from the beginning of time), replacing one with that from-date. */
+export async function setRate(sheet: string, grade: Grade, rate: string, from: string): Promise<void> {
+  const r = await putJson<Rate>(base(sheet), { grade, rate, from });
   if (rates.sheet !== sheet) return;
-  const i = rates.list.findIndex((x) => x.grade === r.grade);
+  const i = rates.list.findIndex((x) => x.grade === r.grade && x.from === r.from);
   if (i >= 0) rates.list[i] = r;
   else rates.list.push(r);
 }
