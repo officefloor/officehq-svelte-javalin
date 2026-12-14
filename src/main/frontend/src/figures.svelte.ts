@@ -73,20 +73,21 @@ export function personOverdue(p: Person): { count: number; total: number } {
   return { count: list.length, total };
 }
 
-/** The sheet's overdue claims and their dues in cents: everyone's added up. */
-export function sheetOverdue(): { count: number; total: number } {
-  return people.list.reduce(
-    (acc, p) => {
-      const o = personOverdue(p);
-      return { count: acc.count + o.count, total: acc.total + o.total };
-    },
-    { count: 0, total: 0 },
-  );
+/** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+export function trimmedSum(figures: number[]): number {
+  const sum = figures.reduce((a, b) => a + b, 0);
+  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }
 
-/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a. */
+/** The sheet's overdue claims, and their dues in cents: everyone's overdue-total added up, trimmed. */
+export function sheetOverdue(): { count: number; total: number } {
+  const each = people.list.map(personOverdue);
+  return { count: each.reduce((n, o) => n + o.count, 0), total: trimmedSum(each.map((o) => o.total)) };
+}
+
+/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a, trimmed. */
 export function sheetDueCents(): number {
-  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+  return trimmedSum(people.list.map(personDueCents).filter((d): d is number => d !== null));
 }
 
 /** Every status a claim is shown with; one no claim has counts 0. */

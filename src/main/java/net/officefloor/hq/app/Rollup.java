@@ -159,8 +159,8 @@ public final class Rollup {
         }
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO;
-        BigDecimal dueTotal = BigDecimal.ZERO;
-        BigDecimal overdueTotal = BigDecimal.ZERO;
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
         for (PersonRow p : people) {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
             boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
@@ -168,14 +168,25 @@ public final class Rollup {
                     : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {
-                dueTotal = dueTotal.add(personDue);
+                dues.add(personDue);
             }
             BigDecimal personOverdue = overdue.getOrDefault(p.id(), BigDecimal.ZERO);
-            overdueTotal = overdueTotal.add(personOverdue);
+            overdues.add(personOverdue);
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
                     personDue == null ? "n/a" : money(personDue), money(personOverdue)));
         }
-        return new Snapshot(figures, money(claimedTotal), money(dueTotal), money(overdueTotal));
+        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)));
+    }
+
+    /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (figures.size() < 3) {
+            return sum;
+        }
+        BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
+        BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
+        return sum.subtract(max).subtract(min);
     }
 
     /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
