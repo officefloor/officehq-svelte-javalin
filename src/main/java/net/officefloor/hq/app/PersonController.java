@@ -1112,14 +1112,69 @@ public final class PersonController {
             if (from == null) {
                 from = SheetController.today(c, sheet);
             }
-            if (to != null && to.isBefore(from)) {
-                throw new HttpResponseException(422, "A hold's to-date is not before its from-date");
-            }
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            PersonHolds.record(c, sheet, id, from, to);
-            Audit.change("PERSON_HELD", sheet, user, "name=" + current.name(), "from=" + from);
-            Rollup.audit(c, sheet, user, before);
+            checkHoldDates(from, to);
+            hold(c, sheet, user, current, from, to);
             ctx.json(person(c, sheet, id));
+        });
+    }
+
+    /** Refused (422) for a hold whose to-date is before its from-date. */
+    private static void checkHoldDates(LocalDate from, LocalDate to) {
+        if (to != null && to.isBefore(from)) {
+            throw new HttpResponseException(422, "A hold's to-date is not before its from-date");
+        }
+    }
+
+    /** Hold the person from a date to a date (null: open ended), with its PERSON_HELD and rollup records. */
+    private static void hold(Connection c, String sheet, String user, Person current, LocalDate from, LocalDate to)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        PersonHolds.record(c, sheet, current.id(), from, to);
+        Audit.change("PERSON_HELD", sheet, user, "name=" + current.name(), "from=" + from);
+        Rollup.audit(c, sheet, user, before);
+    }
+
+    /** The bulk hold form: the selected people and the hold's from-date (blank: the sheet's today) and to-date (blank: open ended). */
+    public record BulkHoldForm(List<Long> personIds, String from, String to) {
+    }
+
+    /** How many people a bulk hold held. */
+    public record BulkHoldResult(int held) {
+    }
+
+    /**
+     * Hold the selected people together: each, in list order, is held exactly as the row's hold
+     * does, with the same PERSON_HELD and rollup records. Refused (400) for a date not YYYY-MM-DD,
+     * (422) for a to-date before the from-date, (404) for a person not on the sheet; a refusal
+     * changes nothing. A viewer's goes through with nothing done.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkHoldForm form = ctx.bodyAsClass(BulkHoldForm.class);
+        List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
+        LocalDate typedFrom = holdDate(form == null ? null : form.from(), "from");
+        LocalDate to = holdDate(form == null ? null : form.to(), "to");
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.asOfOf(ctx) != null) {
+                ctx.json(new BulkHoldResult(0));
+                return;
+            }
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            LocalDate from = typedFrom == null ? SheetController.today(c, sheet) : typedFrom;
+            checkHoldDates(from, to);
+            List<Person> chosen = people(c, sheet).stream().filter(p -> ids.contains(p.id())).toList();
+            // every one is checked before any is held, so a refusal writes nothing
+            if (chosen.size() != ids.stream().distinct().count()) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            for (Person current : chosen) {
+                hold(c, sheet, user, current, from, to);
+            }
+            ctx.json(new BulkHoldResult(chosen.size()));
         });
     }
 

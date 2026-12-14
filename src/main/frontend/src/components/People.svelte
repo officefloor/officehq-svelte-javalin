@@ -1138,6 +1138,7 @@
   function selectPerson(id: number, selected: boolean): void {
     bulkGradeError = '';
     bulkRetireError = '';
+    bulkHoldError = '';
     delete rowErrors[id];
     if (selected) selectedPeople[id] = true;
     else delete selectedPeople[id];
@@ -1191,6 +1192,38 @@
         : 'The people could not be retired.';
     } finally {
       bulkRetiring = false;
+    }
+  }
+
+  /** The from-date (blank: the sheet's today) and to-date (blank: open ended) of a bulk hold. */
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHolding = $state(false);
+  /** How many the last bulk hold held; null while one runs or before any. */
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+
+  /** Hold every selected person from the from-date to the to-date, in list order, as the row's hold would. */
+  async function bulkHold(): Promise<void> {
+    if (bulkHolding) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    bulkHolding = true;
+    try {
+      const personIds = shownPeople.map((p) => p.id).filter((id) => selectedPeople[id]);
+      const result = await postJson<{ held: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-hold`,
+        { personIds, from: bulkHoldFrom.trim(), to: bulkHoldTo.trim() });
+      people = await getJson<Person[]>(base);
+      selectedPeople = {};
+      bulkHeld = result.held;
+    } catch (err) {
+      bulkHoldError = err instanceof HttpError && err.status === 400
+        ? 'Type the hold dates as YYYY-MM-DD.'
+        : err instanceof HttpError && err.status === 422
+          ? "A hold's to-date cannot be before its from-date."
+          : 'The people could not be held.';
+    } finally {
+      bulkHolding = false;
     }
   }
 
@@ -2010,6 +2043,15 @@
     <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={bulkRetire}>Retire selected</button>
     {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
     {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+    <label>Hold from
+      <input data-testid="bulk-hold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <label>to
+      <input data-testid="bulk-hold-to" placeholder="YYYY-MM-DD (blank: open ended)" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-hold" disabled={bulkHolding} onclick={bulkHold}>Hold selected</button>
+    {#if bulkHeld !== null}<span>Held <strong data-testid="bulk-held">{bulkHeld}</strong></span>{/if}
+    {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
   </div>
 
   <div data-testid="bulk-claims">
