@@ -7,6 +7,8 @@
     resettleClaim,
     deferClaim,
     addClaimProof,
+    splitClaim,
+    cents,
     deferred,
     reassignable,
     actionAllowed,
@@ -110,6 +112,37 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That deferral was refused.';
+    }
+  }
+
+  /** The amount typed to split off each claim, by claim id. */
+  let splitAmounts = $state<Record<number, string>>({});
+
+  async function split(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const part = (splitAmounts[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(part)) {
+      claimErrors[c.id] = 'Give the amount to split off, a number with up to two decimals.';
+      return;
+    }
+    if (c.status !== 'OPEN') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be split.`;
+      return;
+    }
+    if (deferred(c)) {
+      claimErrors[c.id] = 'A deferred claim cannot be split.';
+      return;
+    }
+    if (cents(part) <= 0 || cents(part) >= cents(c.amount)) {
+      claimErrors[c.id] = 'The amount split off must be more than 0.00 and less than the claim\'s amount.';
+      return;
+    }
+    try {
+      await splitClaim(sheet, c.id, part);
+      delete splitAmounts[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That split was refused.';
     }
   }
 
@@ -229,7 +262,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -255,6 +288,7 @@
             <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
             <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+            <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-proofs">{c.proofs}</span>
@@ -273,6 +307,15 @@
                 oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+              <input
+                data-testid="claim-split-amount"
+                placeholder="split off"
+                aria-label="Amount to split off"
+                inputmode="decimal"
+                value={splitAmounts[c.id] ?? ''}
+                oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
               <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
               <input
                 data-testid="claim-reject-reason"

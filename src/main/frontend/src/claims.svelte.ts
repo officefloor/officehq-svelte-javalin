@@ -33,7 +33,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   deferredUntil: string | null;
   /** Its proofs count, raised by one at a time while DRAFT, OPEN or PENDING. A claim whose due is
    *  above the proof threshold in force on its date cannot be settled or approved while it is 0. */
-  proofs: number };
+  proofs: number;
+  /** The number of the claim this one was split off; null for any other claim (the original included). */
+  splitFrom: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -212,6 +214,16 @@ export async function resettleClaim(sheet: string, id: number): Promise<void> {
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
+}
+
+/** Splits an amount off an OPEN claim: the store answers with the original as it is now (keeping
+ *  the rest, no longer stated) and the new OPEN claim, which is listed as its person's newest. */
+export async function splitClaim(sheet: string, id: number, amount: string): Promise<void> {
+  const r = await postJson<{ original: Claim; split: Claim }>(`${sheetBase(sheet)}/claims/${id}/split`, { amount });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === r.original.id);
+  if (i >= 0) claims.list[i] = r.original;
+  addLoadedClaim(sheet, r.split);
 }
 
 /** Moves a claim to another person: the store answers with it as it is now, listed as its new
