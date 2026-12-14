@@ -7,7 +7,7 @@ import { loadClaims, releaseLocks } from './claims.svelte';
 import { loadRates } from './rates.svelte';
 import { loadPeriods } from './periods.svelte';
 import { loadOpenings } from './openings.svelte';
-import { loadRoles } from './roles.svelte';
+import { loadRoles, loadMyRole } from './roles.svelte';
 import { loadDelegations } from './delegations.svelte';
 import { loadHolidays } from './holidays.svelte';
 import { loadSettings } from './settings.svelte';
@@ -86,6 +86,8 @@ export async function setToday(today: string): Promise<void> {
   if (res.id !== session.sheet) return;
   if (res.today !== session.today) releaseLocks(res.id);
   session.today = res.today;
+  // a delegation may start or end with the new today
+  await loadMyRole(res.id).catch(() => {});
 }
 
 /** A steward archives the active sheet: from then on every change to it is refused. */

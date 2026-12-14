@@ -230,3 +230,13 @@ export function classicPeriodDueCents(p: Period, list: Person[]): number {
 export function classicSheetDueCents(): number {
   return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
 }
+
+/** The steward's dashboard over the sheet: how many claims are PENDING, how many are REVIEW, and how
+ *  many overdue claims count. */
+export function stewardDashboard(): { pending: number; review: number; overdue: number } {
+  return {
+    pending: claims.list.filter((c) => c.status === 'PENDING').length,
+    review: claims.list.filter((c) => c.status === 'REVIEW').length,
+    overdue: sheetOverdue().count,
+  };
+}

@@ -16,6 +16,7 @@
   import Summary from '../components/Summary.svelte';
   import ClassicSummary from '../components/ClassicSummary.svelte';
   import Counters from '../components/Counters.svelte';
+  import StewardDashboard from '../components/StewardDashboard.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
@@ -219,6 +220,7 @@
       </form>
       {#key session.sheet}
         <Counters />
+        <StewardDashboard />
         <Rates sheet={session.sheet} />
         <Periods sheet={session.sheet} />
         <Roles sheet={session.sheet} />

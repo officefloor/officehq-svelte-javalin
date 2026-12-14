@@ -115,6 +115,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/inherited", AsOfView.wrap(RateController::inherited));
             config.routes.get("/api/sheets/{id}/roles", AsOfView.wrap(RoleController::list));
             config.routes.put("/api/sheets/{id}/roles", RoleController::set);
+            config.routes.get("/api/sheets/{id}/roles/mine", AsOfView.wrap(RoleController::mine));
             config.routes.get("/api/sheets/{id}/delegations", AsOfView.wrap(DelegationController::list));
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
             config.routes.get("/api/sheets/{id}/settings", AsOfView.wrap(SettingController::list));

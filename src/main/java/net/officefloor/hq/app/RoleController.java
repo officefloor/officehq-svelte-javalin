@@ -58,6 +58,18 @@ public final class RoleController {
         ctx.json(roles);
     }
 
+    /**
+     * GET /api/sheets/{id}/roles/mine -> {user, role}: the role the signed-in user acts in on the sheet
+     * ({@link #roleOf}); under an as-of date, the role they acted in then.
+     */
+    public static void mine(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(new Role(user, roleOf(c, sheet, user)));
+        }
+    }
+
     /** PUT /api/sheets/{id}/roles {user, role} -> {user, role}: assigns a user name its role. */
     public static void set(Context ctx) throws SQLException {
         String by = SessionController.user(ctx);
