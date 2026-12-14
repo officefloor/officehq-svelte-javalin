@@ -646,7 +646,7 @@ public final class PersonController {
         ClaimController.Claim then = new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(),
                 claim.date(), claim.note(), status.status(), claim.number(), settledDue, claim.openedBy(),
                 binding.stated(), binding.statedDue(), claim.corrects(), claim.dueBy(), claim.log(),
-                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom()).withSeq(claim.seq());
+                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom()).withSeq(claim.seq()).withHeld(claim.held());
         if (!then.countsLive(holds, retired)) {
             return new Stated(false, null, null);
         }

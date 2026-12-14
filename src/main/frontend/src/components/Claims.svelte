@@ -43,6 +43,8 @@
     voidReason?: string | null;
     /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
     waived?: boolean;
+    /** Whether the claim is held: while OPEN or PENDING and not bound by a statement it counts in no live total. */
+    held?: boolean;
     /** The sheet's today on which the claim last went to REVIEW (YYYY-MM-DD); null (or absent) when never. */
     reviewDay?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
@@ -577,6 +579,23 @@
     }
   }
 
+  /** Hold an OPEN or PENDING claim, or release it when held. */
+  async function hold(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/hold`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 409
+          ? 'Only an OPEN or PENDING claim can be held or released.'
+          : 'The claim could not be held or released.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -979,6 +998,8 @@
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
       <span>Waived <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span></span>
       <button type="button" data-testid="claim-waive" disabled={changing === claim.id} onclick={() => waive(claim)}>Waive late charge</button>
+      <span>Held <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span></span>
+      <button type="button" data-testid="claim-hold" disabled={changing === claim.id} onclick={() => hold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <span>Deferred <span data-testid="claim-deferred">{shownDeferred(claim, today) ? 'yes' : 'no'}</span></span>
