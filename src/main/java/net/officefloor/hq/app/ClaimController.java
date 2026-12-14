@@ -68,7 +68,7 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry) {
+            String lockedBy, boolean lateEntry, String reminded) {
     }
 
     /**
@@ -156,7 +156,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -172,7 +172,8 @@ public final class ClaimController {
                             rs.getString(12), rs.getDate(13).toLocalDate().toString(),
                             logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14),
                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
-                            rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19)));
+                            rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
+                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString()));
                 }
             }
         }
@@ -718,6 +719,69 @@ public final class ClaimController {
                 }
                 Audit.record(claimLine("CLAIM_DEFERRED", sheet, user, person, claim, number) + " until=" + until);
                 Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /** The statuses a claim may be reminded in. */
+    private static final List<String> REMINDABLE = List.of("OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/remind -> the claim. Writes a reminder for an OPEN or PENDING
+     * claim: REMIND is audited (a claim line) and the claim's reminded date becomes the sheet's today.
+     * Refused (409, writing nothing) for a claim in any other status, or one already reminded on the
+     * sheet's today.
+     */
+    public static void remind(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                LocalDate reminded;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, reminded_on "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                        reminded = rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate();
+                    }
+                }
+                if (!REMINDABLE.contains(status)) {
+                    throw new ConflictResponse("only an OPEN or PENDING claim can be reminded");
+                }
+                if (today.equals(reminded)) {
+                    throw new ConflictResponse("the claim was already reminded today");
+                }
+                String person = personName(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ? "
+                                + "AND (reminded_on IS NULL OR reminded_on <> ?)")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    ps.setDate(5, Date.valueOf(today));
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                Audit.record(claimLine("REMIND", sheet, user, person, claim, number));
                 ctx.json(find(c, sheet, claimId));
             }
         }

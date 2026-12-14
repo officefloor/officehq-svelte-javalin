@@ -70,6 +70,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));

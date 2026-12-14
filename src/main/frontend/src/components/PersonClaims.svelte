@@ -11,6 +11,7 @@
     deferClaim,
     redateClaim,
     addClaimProof,
+    remindClaim,
     splitClaim,
     cents,
     deferred,
@@ -187,6 +188,20 @@
     }
   }
 
+  async function remind(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be reminded.`;
+      return;
+    }
+    try {
+      await remindClaim(sheet, c.id);
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That reminder was refused.';
+    }
+  }
+
   /** The reason typed for rejecting a pending claim, per claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
@@ -321,7 +336,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -353,6 +368,10 @@
             <td>
               <span data-testid="claim-proofs">{c.proofs}</span>
               <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
+            </td>
+            <td>
+              <span data-testid="claim-reminded">{c.reminded ?? ''}</span>
+              <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
             </td>
             <td>
               <span data-testid="claim-status">{c.status}</span>

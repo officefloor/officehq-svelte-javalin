@@ -40,7 +40,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  by a save or a cancel of that editor, or a change of the sheet's today. */
   lockedBy: string | null;
   /** Whether it was added while its due-by fell inside a soft-closed period (a late entry). */
-  lateEntry: boolean };
+  lateEntry: boolean;
+  /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
+  reminded: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -239,6 +241,14 @@ export async function deferClaim(sheet: string, id: number, until: string): Prom
 /** Re-dates an OPEN or PENDING claim (a steward only); the store answers with it as it is now. */
 export async function redateClaim(sheet: string, id: number, date: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Reminds an OPEN or PENDING claim (once per sheet-today); the store answers with it as it is now. */
+export async function remindClaim(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
