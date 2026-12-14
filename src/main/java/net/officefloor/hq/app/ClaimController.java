@@ -107,12 +107,14 @@ public final class ClaimController {
                 long id;
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
+                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
                         id = keys.getLong(1);
                     }
                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
+                    Rollup.record(c, sheet, user, before);
                 }
                 ctx.status(201).json(new Claim(id, personId, money(in.amount()),
                         in.date().toString(), in.note(), "DRAFT", null, null, null, false, null));
@@ -161,10 +163,12 @@ public final class ClaimController {
                 ps.setString(5, sheet);
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
+                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("no such claim");
                     }
                     Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in, number));
+                    Rollup.record(c, sheet, user, before);
                 }
             }
             ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status, number,
@@ -230,6 +234,7 @@ public final class ClaimController {
                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
                         : statedDue != null ? statedDue
                         : currentDue(c, sheet, personId, claim.amount(), claim.date());
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {
                     if ("OPEN".equals(t.to())) {
@@ -262,6 +267,7 @@ public final class ClaimController {
                     line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
                 }
                 Audit.record(line);
+                Rollup.record(c, sheet, user, before);
                 ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
                         claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
                         moneyOrNull(statedDue)));

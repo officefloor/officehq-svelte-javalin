@@ -88,6 +88,7 @@ public final class RateController {
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -114,6 +115,7 @@ public final class RateController {
                 }
                 Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(rate)
                         + (from == null ? "" : " from=" + from));
+                Rollup.record(c, sheet, user, before);
             }
         }
         ctx.json(new Rate(grade, pct(rate), from == null ? null : from.toString()));

@@ -1,0 +1,165 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
+ * claimed-total and due-total. A change takes a {@link #snapshot} before it writes and hands it to
+ * {@link #record} after its own audit lines, which appends a ROLLUP line per person whose figures
+ * moved (people in the order they were added; a new person counts as moved) and, when the sheet's
+ * totals moved, a TOTALS line. Call both inside {@code synchronized (Audit.class)}.
+ */
+public final class Rollup {
+
+    private Rollup() {
+    }
+
+    /** A person's figures: claimed with two decimals, due-total with two decimals or n/a. */
+    record Figures(String name, String claimed, String dueTotal) {
+    }
+
+    /** The sheet's figures: each person's by id in the order they were added, and the totals. */
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+    }
+
+    private record RateRow(String grade, BigDecimal rate, LocalDate from) {
+    }
+
+    private record PersonRow(long id, String name, String grade) {
+    }
+
+    /** The sheet's figures as they stand in the store now. */
+    static Snapshot snapshot(Connection c, String sheet) throws SQLException {
+        LocalDate today = null;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    today = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        List<RateRow> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
+                            from == null ? null : from.toLocalDate()));
+                }
+            }
+        }
+        List<PersonRow> people = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    people.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                }
+            }
+        }
+        Map<Long, BigDecimal> claimed = new HashMap<>();
+        Map<Long, BigDecimal> due = new HashMap<>();
+        Map<Long, Boolean> fixed = new HashMap<>();
+        Map<Long, String> gradeOf = new HashMap<>();
+        for (PersonRow p : people) {
+            gradeOf.put(p.id(), p.grade());
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
+                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long personId = rs.getLong(1);
+                    BigDecimal amount = rs.getBigDecimal(2);
+                    BigDecimal settled = rs.getBigDecimal(4);
+                    BigDecimal stated = rs.getBigDecimal(5);
+                    claimed.merge(personId, amount, BigDecimal::add);
+                    BigDecimal figure = settled != null ? settled
+                            : stated != null ? stated
+                            : due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate());
+                    if (figure != null) {
+                        due.merge(personId, figure, BigDecimal::add);
+                    }
+                    if (settled != null || stated != null) {
+                        fixed.put(personId, true);
+                    }
+                }
+            }
+        }
+        Map<Long, Figures> figures = new LinkedHashMap<>();
+        BigDecimal claimedTotal = BigDecimal.ZERO;
+        BigDecimal dueTotal = BigDecimal.ZERO;
+        for (PersonRow p : people) {
+            BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
+            boolean rateToday = today != null && rateOn(rates, p.grade(), today) != null;
+            BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
+                    : due.getOrDefault(p.id(), BigDecimal.ZERO);
+            claimedTotal = claimedTotal.add(personClaimed);
+            if (personDue != null) {
+                dueTotal = dueTotal.add(personDue);
+            }
+            figures.put(p.id(), new Figures(p.name(), money(personClaimed),
+                    personDue == null ? "n/a" : money(personDue)));
+        }
+        return new Snapshot(figures, money(claimedTotal), money(dueTotal));
+    }
+
+    /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
+    static void record(Connection c, String sheet, String user, Snapshot before) throws SQLException {
+        Snapshot after = snapshot(c, sheet);
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            if (was == null || !Objects.equals(was.claimed(), now.claimed())
+                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
+                Audit.record("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
+                        + " claimed=" + now.claimed() + " due-total=" + now.dueTotal());
+            }
+        }
+        if (!before.claimedTotal().equals(after.claimedTotal()) || !before.dueTotal().equals(after.dueTotal())) {
+            Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
+                    + " due-total=" + after.dueTotal());
+        }
+    }
+
+    private static BigDecimal rateOn(List<RateRow> rates, String grade, LocalDate date) {
+        RateRow found = null;
+        for (RateRow r : rates) {
+            if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
+                continue;
+            }
+            if (found == null || (r.from() != null && (found.from() == null || r.from().isAfter(found.from())))) {
+                found = r;
+            }
+        }
+        return found == null ? null : found.rate();
+    }
+
+    private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date) {
+        BigDecimal rate = grade == null ? null : rateOn(rates, grade, date);
+        return rate == null ? null
+                : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+    }
+
+    private static String money(BigDecimal amount) {
+        return amount.setScale(2).toPlainString();
+    }
+}

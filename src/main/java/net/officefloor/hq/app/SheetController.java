@@ -48,7 +48,7 @@ public final class SheetController {
 
     /** POST /api/sheets/{id}/today {today: yyyy-mm-dd} -> {id, today}. */
     public static void setToday(Context ctx) throws SQLException {
-        SessionController.user(ctx);
+        String user = SessionController.user(ctx);
         String id = sheetId(ctx);
         TodayChange body = ctx.bodyAsClass(TodayChange.class);
         LocalDate date = parseDate(body == null ? null : body.today());
@@ -59,8 +59,13 @@ public final class SheetController {
                 PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
             ps.setDate(1, Date.valueOf(date));
             ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new BadRequestResponse("no such sheet");
+            synchronized (Audit.class) {
+                Rollup.Snapshot before = Rollup.snapshot(c, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new BadRequestResponse("no such sheet");
+                }
+                // Changing today has no audit line of its own; only the figures it moves.
+                Rollup.record(c, id, user, before);
             }
         }
         ctx.json(Map.of("id", id, "today", date.toString()));

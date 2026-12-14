@@ -40,6 +40,7 @@ public final class StatementController {
                 if (person == null) {
                     throw new NotFoundResponse("no such person");
                 }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 String dueTotal;
                 int counted = 0;
@@ -100,6 +101,7 @@ public final class StatementController {
                 }
                 Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + person.name()
                         + " due-total=" + dueTotal + " claims=" + counted);
+                Rollup.record(c, sheet, user, before);
                 ctx.json(new Result(PersonController.find(c, sheet, personId),
                         ClaimController.claimsOf(c, sheet, personId)));
             }

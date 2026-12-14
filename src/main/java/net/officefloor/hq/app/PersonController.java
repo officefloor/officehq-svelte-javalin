@@ -84,6 +84,7 @@ public final class PersonController {
             ps.setString(3, in.grade());
             long id;
             synchronized (Audit.class) {
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -91,6 +92,7 @@ public final class PersonController {
                 }
                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
+                Rollup.record(c, sheet, user, before);
             }
             ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null));
         }
@@ -120,6 +122,7 @@ public final class PersonController {
             ps.setString(4, sheet);
             ps.setInt(5, version);
             synchronized (Audit.class) {
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 if (executeUnique(ps) == 0) {
                     Person current = find(c, sheet, personId);
                     if (current == null) {
@@ -130,6 +133,7 @@ public final class PersonController {
                 }
                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
+                Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, personId));
         }
