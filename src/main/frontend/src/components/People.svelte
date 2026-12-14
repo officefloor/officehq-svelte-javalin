@@ -1,8 +1,9 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
-  import { dueText } from '../rates.svelte';
+  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+  import { addDays, claimDueCents, dueText } from '../rates.svelte';
+  import { session } from '../session.svelte';
   import { periods } from '../periods.svelte';
   import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -73,12 +74,20 @@
       .map((id) => people.list.find((x) => x.id === id)?.name)
       .filter((n): n is string => n !== undefined)
       .sort(byName);
-  /** A person's backing: their patrons' due-totals added up, skipping n/a (0 with no patrons). */
-  const backing = (p: Person): number =>
-    p.patronIds.reduce((sum, id) => {
+  /** A person's backing: the figures of their patrons' SETTLED claims dated within the 90 days up to
+   *  and including the sheet's today, each at its frozen figure, added up (0 with none). */
+  const backing = (p: Person): number => {
+    const today = session.today;
+    if (today === null) return 0;
+    const from = addDays(today, -89);
+    return p.patronIds.reduce((sum, id) => {
       const patron = people.list.find((x) => x.id === id);
-      return sum + (patron ? (personDue(patron) ?? 0) : 0);
+      if (!patron) return sum;
+      return claimsOf(patron.id)
+        .filter((c) => c.status === 'SETTLED' && from <= c.date && c.date <= today)
+        .reduce((s, c) => s + (claimDueCents(c, patron.grades) ?? 0), sum);
     }, 0);
+  };
 
   async function patron(p: Person): Promise<void> {
     delete patronErrors[p.id];
