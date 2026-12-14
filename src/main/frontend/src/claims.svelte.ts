@@ -1,6 +1,6 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
-import { people, heldOn, gradeOn } from './people.svelte';
+import { people, gradeOn } from './people.svelte';
 import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -65,8 +65,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   waived: boolean;
   /** How many of its proofs are photos; the rest are receipts. */
   proofPhotos: number;
-  /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
-   *  due total (its amount still counts toward claimed), exactly as one dated within one of its person's holds. */
+  /** Whether the claim itself is on hold. A held claim still counts in every total. */
   held: boolean };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
@@ -129,20 +128,10 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
- *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
- *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
+ *  claim does not, nor does an OPEN or PENDING claim of a person whose retirement date the sheet's
+ *  today has reached, unless a statement binds it. A hold (on the claim or its person) leaves nothing
+ *  out of any total: it acts only on pool cuts. */
 export function counts(c: Claim): boolean {
-  return countsIgnoringHolds(c) && (c.status !== 'OPEN' || c.stated || !onHold(c));
-}
-/** Whether an OPEN claim is on hold: held itself, or dated within one of its person's holds. */
-function onHold(c: Claim): boolean {
-  if (c.held) return true;
-  const p = people.list.find((x) => x.id === c.personId);
-  return p !== undefined && heldOn(p, c.date);
-}
-/** As `counts`, except that a hold does not leave a claim out: a held claim's amount still counts
- *  toward claimed; only its due leaves the totals while held. */
-function countsIgnoringHolds(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
   const p = people.list.find((x) => x.id === c.personId);
   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
@@ -166,21 +155,17 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 }
 
 /** Whether a claim counts toward a period ending on `day`: by the status it had at the end of that
- *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN then, is OPEN now and is dated
- *  within one of its person's holds with no statement binding it, or when it was OPEN or PENDING then, is
+ *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN or PENDING then, is
  *  OPEN or PENDING now, no statement binds it and the sheet's today has reached its person's retirement
- *  date, as the live rules say. */
+ *  date, as the live rules say. A hold leaves nothing out. */
 export function countsAt(c: Claim, day: string): boolean {
   const status = statusAt(c, day);
   if (status === 'SETTLED') return !deferred(c);
   if ((status !== 'OPEN' && status !== 'PENDING') || deferred(c)) return false;
   if (c.stated || (c.status !== 'OPEN' && c.status !== 'PENDING')) return true;
   const p = people.list.find((x) => x.id === c.personId);
-  if (p === undefined) return !(status === 'OPEN' && c.status === 'OPEN' && c.held);
   // a retirement leaves out a claim that is OPEN or PENDING now (as the live rules say)
-  if (retiredReached(p)) return false;
-  // a hold leaves out only a claim that was OPEN then and is OPEN now (as the live rules say)
-  return !(status === 'OPEN' && c.status === 'OPEN' && (c.held || heldOn(p, c.date)));
+  return p === undefined || !retiredReached(p);
 }
 /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {
@@ -270,10 +255,9 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether a claim adds to claimed: it counts (a hold does not take it out of claimed) and is not a
- *  correction of another claim. */
+/** Whether a claim adds to claimed: it counts and is not a correction of another claim. */
 export function countsClaimed(c: Claim): boolean {
-  return countsIgnoringHolds(c) && (c.corrects ?? '') === '';
+  return counts(c) && (c.corrects ?? '') === '';
 }
 
 /** A person's claimed: the amounts of their claims that count, leaving out corrections. */

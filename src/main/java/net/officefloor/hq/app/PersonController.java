@@ -982,9 +982,9 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/hold {from, to} -> person. Adds a hold to the person
      * from a date (blank takes the sheet's today) to an optional to-date (blank: no end), both
-     * inclusive; refused (400) for a bad date or a to-date before the from-date. Only the person's
-     * OPEN claims dated within a hold, and not bound by a statement, are left out of the live
-     * totals. A hold ends on its to-date: there is no release.
+     * inclusive; refused (400) for a bad date or a to-date before the from-date. A held person's
+     * claims still count in every total; a hold in force only takes them out of the pool cuts (see
+     * PoolController). A hold ends on its to-date: there is no release.
      */
     public static void hold(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);

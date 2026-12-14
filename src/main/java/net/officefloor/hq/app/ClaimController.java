@@ -1198,9 +1198,8 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/hold -> the claim. Toggles the hold on an OPEN or PENDING
      * claim: an unheld one is held (CLAIM_HELD), a held one released (CLAIM_RELEASED), each a claim
-     * line, then any ROLLUP/TOTALS lines for what moved. While held, the claim leaves the live totals
-     * exactly as a claim dated within one of its person's holds (see {@link Rollup#HELD}): a figure a
-     * statement bound stays in. Refused (409, writing nothing) for a claim in any other status.
+     * line, then any ROLLUP/TOTALS lines for what moved. A held claim still counts in every total
+     * (see {@link Rollup#COUNTS}). Refused (409, writing nothing) for a claim in any other status.
      */
     public static void hold(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);

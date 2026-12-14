@@ -20,8 +20,7 @@ import java.util.Map;
 
 /**
  * A person's statement: records their due-total at that moment and binds each of their claims that
- * counts (see {@link Rollup#COUNTS}: an OPEN claim dated within one of the person's holds counts only
- * while a statement already binds it) to the figure it shows then, late charge (and floor) included, so
+ * counts (see {@link Rollup#COUNTS}; a hold leaves nothing out) to the figure it shows then, late charge (and floor) included, so
  * while bound its late charge no longer follows the sheet's today; a claim already bound keeps its
  * bound figure. Their other claims are unbound (live again).
  */
