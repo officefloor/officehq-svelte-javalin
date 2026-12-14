@@ -778,7 +778,7 @@ public final class ClaimController {
                 return SettingController.floored(amount,
                         amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
                                 SettingController.rounding(SettingController.policyDate(c, sheet), roundDate)),
-                        SettingController.floor(c, sheet));
+                        SettingController.floor(c, sheet, date));
             }
         }
     }

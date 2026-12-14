@@ -82,9 +82,8 @@ public final class Rollup {
                 }
             }
         }
-        BigDecimal floor = SettingController.floor(c, sheet);
-        BigDecimal cap = SettingController.cap(c, sheet);
         SettingController.Late late = SettingController.late(c, sheet);
+        BigDecimal cap = late.dated().cap(today);
         LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -131,7 +130,8 @@ public final class Rollup {
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : SettingController.floored(amount,
                                     due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
-                                            SettingController.rounding(policy, rs.getDate(7).toLocalDate())), floor);
+                                            SettingController.rounding(policy, rs.getDate(7).toLocalDate())),
+                                    late.dated().floor(rs.getDate(3).toLocalDate()));
                     if (settled == null) {
                         figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }

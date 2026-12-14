@@ -11,6 +11,12 @@
 // period-numbering-from: yyyy-mm-dd, or blank for off. While it is a date and the sheet's today is on or
 // after it, a claim opened is numbered within its period (<period name>-<n>, or X-<n> in no period).
 // cap: the most a person's due-total can be, two decimals; blank means no cap.
+// The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
+// (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
+// from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
+// 0.00, terms 14; the others none). A claim's floor and late percent are those in force on its date; the
+// cap and the clerk limit those in force on the sheet's today. policy-date and period-numbering-from are
+// not dated.
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -22,11 +28,45 @@ function isGradeTerms(key: SettingKey): boolean {
   return (GRADE_TERMS_KEYS as readonly string[]).includes(key);
 }
 export type SettingKey = (typeof SETTING_KEYS)[number];
+/** The dated keys: each value is recorded from a from-date. */
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+export type DatedKey = (typeof DATED_KEYS)[number];
+export function isDated(key: SettingKey): key is DatedKey {
+  return (DATED_KEYS as readonly string[]).includes(key);
+}
+type DatedValue = { from: string; value: string | null };
 
-export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
+/** values: the undated keys' values; dated: each dated key's recorded values, oldest from-date first. */
+export const settings = $state<{
+  sheet: string | null;
+  values: Partial<Record<SettingKey, string | null>>;
+  dated: Partial<Record<DatedKey, DatedValue[]>>;
+}>({
   sheet: null,
   values: {},
+  dated: {},
 });
+
+/** The starting value of a dated key, in force before every from-date; null for a key with none. */
+const STARTING: Record<DatedKey, string | null> = {
+  'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'late-pct': '0.00', cap: null,
+};
+
+/** A dated key's value in force on a date: the latest from-date on or before it, else its starting value. */
+export function valueOn(key: DatedKey, date: string | null): string | null {
+  let found: DatedValue | null = null;
+  if (date !== null) {
+    for (const d of settings.dated[key] ?? []) {
+      if (d.from <= date && (found === null || d.from > found.from)) found = d;
+    }
+  }
+  return found === null ? STARTING[key] : found.value;
+}
+
+/** A setting's value as it stands on the sheet's today (null when blank, or a dated key with none). */
+export function current(key: SettingKey): string | null {
+  return isDated(key) ? valueOn(key, session.today) : (settings.values[key] ?? null);
+}
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/settings`;
@@ -35,15 +75,15 @@ function base(sheet: string): string {
 /** The floor every sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
 
-/** The sheet's floor in cents. */
-export function floorCents(): number {
-  const [whole, frac = ''] = (settings.values.floor ?? DEFAULT_FLOOR).split('.');
+/** The floor in force on a claim's date, in cents. */
+export function floorCents(date: string): number {
+  const [whole, frac = ''] = (valueOn('floor', date) ?? DEFAULT_FLOOR).split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
-/** The sheet's cap in cents; null when there is none. */
+/** The cap in force on the sheet's today in cents; null when there is none. */
 export function capCents(): number | null {
-  const v = settings.values.cap;
+  const v = valueOn('cap', session.today);
   if (v === null || v === undefined) return null;
   const [whole, frac = ''] = v.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
@@ -56,9 +96,9 @@ export const DEFAULT_TERMS = '14';
 /** The late percent every sheet starts with. */
 export const DEFAULT_LATE_PCT = '0.00';
 
-/** The sheet's late percent in hundredths of a percent. */
-export function latePctHundredths(): number {
-  const [whole, frac = ''] = (settings.values['late-pct'] ?? DEFAULT_LATE_PCT).split('.');
+/** The late percent in force on a claim's date, in hundredths of a percent. */
+export function latePctHundredths(date: string): number {
+  const [whole, frac = ''] = (valueOn('late-pct', date) ?? DEFAULT_LATE_PCT).split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
@@ -89,15 +129,36 @@ export function validSetting(key: SettingKey, text: string): boolean {
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
+type Loaded = { values: Partial<Record<SettingKey, string | null>>; dated: Partial<Record<DatedKey, DatedValue[]>> };
+
 export async function loadSettings(sheet: string): Promise<void> {
   settings.sheet = sheet;
   settings.values = {};
-  const values = await getJson<Record<SettingKey, string | null>>(base(sheet));
-  if (settings.sheet === sheet) settings.values = values;
+  settings.dated = {};
+  const s = await getJson<Loaded>(base(sheet));
+  if (settings.sheet === sheet) {
+    settings.values = s.values;
+    settings.dated = s.dated;
+  }
 }
 
-/** Sets a setting (blank clears it). */
-export async function saveSetting(sheet: string, key: SettingKey, value: string): Promise<void> {
-  const s = await putJson<{ key: SettingKey; value: string | null }>(base(sheet), { key, value });
-  if (settings.sheet === sheet) settings.values[s.key] = s.value;
+/** Sets a setting (blank clears it); a dated one from a from-date (blank: the sheet's today),
+ *  replacing the value recorded with that from-date. */
+export async function saveSetting(sheet: string, key: SettingKey, value: string, from: string): Promise<void> {
+  const s = await putJson<{ key: SettingKey; value: string | null; from: string | null }>(base(sheet), { key, value, from });
+  if (settings.sheet !== sheet) return;
+  if (isDated(s.key) && s.from !== null) {
+    const list = (settings.dated[s.key] ?? []).filter((d) => d.from !== s.from);
+    list.push({ from: s.from, value: s.value });
+    list.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    settings.dated[s.key] = list;
+  } else {
+    settings.values[s.key] = s.value;
+  }
+}
+
+/** A from-date as entered: blank (the sheet's today) or yyyy-mm-dd and a real day. */
+export function validFrom(text: string): boolean {
+  const t = text.trim();
+  return t === '' || validDate(t);
 }

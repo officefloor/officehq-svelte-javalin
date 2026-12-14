@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
+  import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
-  // Each field starts at the value in force; saving writes only the fields typed into since.
+  // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+  // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
   let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', cap: '' });
+  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' });
   let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false });
   let error = $state('');
   let saving = $state(false);
@@ -35,20 +37,17 @@
     cap: '',
   };
 
-  /** Show the values in force (on load, and after each save). */
+  /** What a field shows for a key: the value in force, or its starting text. */
+  function shownValue(key: SettingKey): string {
+    return current(key) ?? DEFAULTS[key];
+  }
+
+  /** Show the values in force (on load, after each save, and when the sheet's today moves). */
   $effect(() => {
-    inputs = {
-      'clerk-limit': settings.values['clerk-limit'] ?? '',
-      floor: settings.values.floor ?? DEFAULT_FLOOR,
-      terms: settings.values.terms ?? DEFAULT_TERMS,
-      'terms-A': settings.values['terms-A'] ?? '',
-      'terms-B': settings.values['terms-B'] ?? '',
-      'terms-C': settings.values['terms-C'] ?? '',
-      'late-pct': settings.values['late-pct'] ?? DEFAULT_LATE_PCT,
-      'policy-date': settings.values['policy-date'] ?? '',
-      'period-numbering-from': settings.values['period-numbering-from'] ?? '',
-      cap: settings.values.cap ?? '',
-    };
+    const next = {} as Record<SettingKey, string>;
+    for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+    inputs = next;
+    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
     edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false };
   });
 
@@ -68,17 +67,23 @@
     error = '';
     const keys = (Object.keys(edited) as SettingKey[]).filter((k) => edited[k]);
     const values = keys.map((k) => inputs[k].trim());
+    const fromOf = (k: SettingKey): string => (isDated(k) ? froms[k].trim() : '');
     const bad = keys.find((k, i) => !validSetting(k, values[i]));
     if (bad) {
       error = MESSAGES[bad];
       return;
     }
+    if (keys.some((k) => !validFrom(fromOf(k)))) {
+      error = 'A from-date is a date yyyy-mm-dd, or blank for the sheet\'s today.';
+      return;
+    }
     saving = true;
     try {
       for (const [i, k] of keys.entries()) {
-        await saveSetting(sheet, k, values[i]);
+        await saveSetting(sheet, k, values[i], fromOf(k));
         edited[k] = false;
-        inputs[k] = settings.values[k] ?? DEFAULTS[k];
+        inputs[k] = shownValue(k);
+        if (isDated(k)) froms[k] = '';
       }
     } catch {
       error = 'Could not save the settings.';
@@ -93,50 +98,62 @@
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit
-      <span data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</span>
+      <span data-testid="setting-clerk-limit-current">{current('clerk-limit') ?? ''}</span>
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit"
         bind:value={inputs['clerk-limit']} oninput={() => typed('clerk-limit')} onkeydown={(e) => erasing(e, 'clerk-limit')} />
+      <input data-testid="setting-clerk-limit-from" placeholder="from: the sheet's today" bind:value={froms['clerk-limit']}
+        oninput={() => typed('clerk-limit')} onkeydown={(e) => erasing(e, 'clerk-limit')} />
     </label>
     <label>
       Floor
-      <span data-testid="setting-floor-current">{settings.values.floor ?? DEFAULT_FLOOR}</span>
+      <span data-testid="setting-floor-current">{current('floor') ?? ''}</span>
       <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} onkeydown={(e) => erasing(e, 'floor')} />
+      <input data-testid="setting-floor-from" placeholder="from: the sheet's today" bind:value={froms.floor}
+        oninput={() => typed('floor')} onkeydown={(e) => erasing(e, 'floor')} />
     </label>
     <label>
       Terms (days)
-      <span data-testid="setting-terms-current">{settings.values.terms ?? DEFAULT_TERMS}</span>
+      <span data-testid="setting-terms-current">{current('terms') ?? ''}</span>
       <input data-testid="setting-terms" inputmode="numeric" bind:value={inputs.terms} oninput={() => typed('terms')} onkeydown={(e) => erasing(e, 'terms')} />
+      <input data-testid="setting-terms-from" placeholder="from: the sheet's today" bind:value={froms.terms}
+        oninput={() => typed('terms')} onkeydown={(e) => erasing(e, 'terms')} />
     </label>
     {#each GRADE_TERMS_KEYS as key (key)}
       <label>
         Grade {key.slice('terms-'.length)} terms (days)
-        <span data-testid="setting-{key}-current">{settings.values[key] ?? ''}</span>
+        <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
         <input data-testid="setting-{key}" inputmode="numeric" placeholder="blank: the sheet's terms"
           bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
+        <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
+          oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
       </label>
     {/each}
     <label>
       Late percent (per 30 days overdue)
-      <span data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? DEFAULT_LATE_PCT}</span>
+      <span data-testid="setting-late-pct-current">{current('late-pct') ?? ''}</span>
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={inputs['late-pct']}
+        oninput={() => typed('late-pct')} onkeydown={(e) => erasing(e, 'late-pct')} />
+      <input data-testid="setting-late-pct-from" placeholder="from: the sheet's today" bind:value={froms['late-pct']}
         oninput={() => typed('late-pct')} onkeydown={(e) => erasing(e, 'late-pct')} />
     </label>
     <label>
       Policy date (before it rounds half up, on or after half to even)
-      <span data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</span>
+      <span data-testid="setting-policy-date-current">{current('policy-date') ?? ''}</span>
       <input data-testid="setting-policy-date" placeholder="blank: the sheet's today" bind:value={inputs['policy-date']}
         oninput={() => typed('policy-date')} onkeydown={(e) => erasing(e, 'policy-date')} />
     </label>
     <label>
       Period numbering from (from then, claims opened are numbered within their period)
-      <span data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</span>
+      <span data-testid="setting-period-numbering-from-current">{current('period-numbering-from') ?? ''}</span>
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={inputs['period-numbering-from']}
         oninput={() => typed('period-numbering-from')} onkeydown={(e) => erasing(e, 'period-numbering-from')} />
     </label>
     <label>
       Cap (the most a person's due-total can be)
-      <span data-testid="setting-cap-current">{settings.values.cap ?? ''}</span>
+      <span data-testid="setting-cap-current">{current('cap') ?? ''}</span>
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: no cap" bind:value={inputs.cap}
+        oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
+      <input data-testid="setting-cap-from" placeholder="from: the sheet's today" bind:value={froms.cap}
         oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>

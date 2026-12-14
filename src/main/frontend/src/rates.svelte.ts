@@ -75,7 +75,7 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * An overdue claim's late charge on its figure: the sheet's late percent of the figure for every full
+ * An overdue claim's late charge on its figure: the late percent in force on the claim's date of the figure for every full
  * 30 days it is overdue (past its due-by, up to the sheet's today), rounded to cents by the claim's
  * date against the policy date.
  * Never bound by a statement; 0 for a claim that is not overdue.
@@ -83,7 +83,7 @@ function daysBetween(from: string, to: string): number {
 export function lateCents(c: Claim, figureCents: number): number {
   if (!overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  return round(BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods), roundsHalfUp(c.date));
+  return round(BigInt(figureCents) * BigInt(latePctHundredths(c.date)) * BigInt(periods), roundsHalfUp(c.date));
 }
 
 /**
@@ -102,7 +102,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
     const grade = gradeOn(grades, c.date);
     const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
     const amountCents = cents(c.amount);
-    figure = live === null ? null : amountCents < 0 ? live : Math.max(live, floorCents());
+    figure = live === null ? null : amountCents < 0 ? live : Math.max(live, floorCents(c.date));
   }
   return figure === null ? null : figure + lateCents(c, figure);
 }
