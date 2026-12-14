@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4870d2732df14aeefd966438435e2dd09438bcdd",
+  "reset_sha": "",
+  "preagent_sha": "ff64ed9121d1372e6f16956c7c78370cff15e4db",
+  "prev_sha": "ff64ed9121d1372e6f16956c7c78370cff15e4db",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8532084000000001,
+    "input_tokens": 38,
+    "output_tokens": 8464,
+    "cache_read_tokens": 941522,
+    "cache_creation_tokens": 61934,
+    "num_turns": 20,
+    "duration_ms": 409730,
+    "duration_api_ms": 98303,
+    "model": "claude-opus-5-5",
+    "session_id": "41c9da58-4045-4be9-bdd6-0a7776c8f62a",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a SETTLED claim within 7 days of its settlement. All four tests in `bin/e2e` passed on two runs in a row.\n\n**What happens on a void** (in `ClaimController.transition`):\n- **Who and when:** only a steward can void a SETTLED claim, and only within 7 days of its settlement by the sheet's today. The settlement date is the newest SETTLED line in the claim's status log, so a re-settle starts the 7 days again. Anyone else, a later day, or a claim in a closed period is refused with an error on the claim and nothing is written.\n- **The claim:** it keeps its number and its settled figure. That figure still shows as the claim's due, but a VOID claim counts in no total, so it drops out of the person's figures, the rollup and the period totals.\n- **The audit line:** `CLAIM_VOIDED` ends with `reversed=<settled figure>` (`n/a` if there was none). Voiding a DRAFT, OPEN or PENDING claim writes the same line as before, without `reversed=`.\n\n**Front end:** the Void button now also works on SETTLED claims. The server makes the steward and 7-day checks, and the screen shows its refusal as the claim's error.\n\n**Separate fix:** the first run failed in scenario 3 at a paste step before any voiding. The paste form showed the new rows a moment before the \"added\" count. The test helper could see the rows, read the still-empty count and get 0. I changed `pasteClaims` in `claims.svelte.ts` and `PasteClaims.svelte` so the count is set in the same update that adds the rows.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8532084000000001,
+        "num_turns": 20,
+        "duration_ms": 409730,
+        "duration_api_ms": 98303,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
