@@ -20,8 +20,8 @@ import java.util.Map;
  * their claims with their status, dates, notes, tags, frozen (settled) figures, logs and comments.
  * Each claim that had a number receives the other sheet's next number, in the order the claims were
  * opened (the sheet's today on each claim's first OPEN log line, then the order they were added);
- * a correction or split names its claim by the new number. Figures a statement bound are lost, the
- * statement count starts at 0, and references, settle batches and editor locks are not carried. The
+ * a correction or split names its claim by the new number. Figures a statement bound are kept; the
+ * statement count starts at 0 (when merged on arrival the statements join the receiving person's), and references, settle batches and editor locks are not carried. The
  * person leaves this sheet entirely: patron links (either way), pool memberships, watches, holds,
  * statements and closed-period figures are dropped. The rows move in place (their ids are kept), and
  * the person records the sheet they came from (origin_sheet).
@@ -218,7 +218,7 @@ public final class TransferController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE,"
+                "UPDATE claim SET sheet_id = ?,"
                         + " ref = NULL, ref_key = NULL, settle_batch = NULL, locked_by = NULL"
                         + " WHERE sheet_id = ? AND person_id = ?")) {
             ps.setString(1, to);
@@ -257,7 +257,9 @@ public final class TransferController {
         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
-        update(c, "DELETE FROM statement WHERE person_id = ?", personId);
+        if (movePerson) {
+            update(c, "DELETE FROM statement WHERE person_id = ?", personId);
+        } // merged on arrival: the statements go with the merge
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", personId);
         try (PreparedStatement ps = c.prepareStatement("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?")) {
             ps.setString(1, to);

@@ -132,8 +132,8 @@ public final class PersonController {
     private static final String PERSON_COLUMNS = "p.id, p.name, "
             + gradeOn("p.id", "(SELECT sh.today FROM sheet sh WHERE sh.id = p.sheet_id)") + ", p.version, "
             + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-            + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
-            + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
+            + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY COALESCE(s.list_order, s.id) DESC LIMIT 1), "
+            + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY COALESCE(s.list_order, s.id) DESC LIMIT 1), "
             + "p.retired_from, EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.position)"
             + " FROM person_patron pp WHERE pp.person_id = p.id), "
@@ -992,11 +992,13 @@ public final class PersonController {
      * POST /api/sheets/{id}/people/{personId}/merge {intoId} -> the person merged into. A steward
      * merges the person into another on the sheet: the merged person's claims move to the other
      * (numbers and dates kept, listed after the other's claims in the order they were added, each
-     * losing any figure a statement bound); the merged name and aliases become the other's aliases;
+     * keeping any figure a statement bound); the merged person's statements join the other's (the
+     * count is the sum; the other's last statement stays theirs, or, having none, becomes the merged
+     * person's); the merged name and aliases become the other's aliases;
      * the merged person's patrons are added to the other's (never the other themselves, no repeats);
      * anyone naming the merged person as patron names the other instead (no repeats, never
      * themselves); the merged person's pool memberships move to the other (shares added, at most
-     * 100.00, when the other is already a member). Their statements, holds, watchers, grades, period
+     * 100.00, when the other is already a member). Their holds, watchers, grades, period
      * figures and contact are dropped with them. Refused (409, writing nothing) for anyone but a
      * steward, the same person, or either of them retired; (404) for a person not on the sheet.
      * Writes PERSON_MERGED from=<name> into=<name> and the ROLLUP/TOTALS lines that follow.
@@ -1050,8 +1052,8 @@ public final class PersonController {
     /**
      * Merges one person into another on the sheet within the caller's transaction, as {@link #merge}
      * describes (the caller has made its checks and writes the audit lines): the merged person's claims
-     * (those on this sheet) move to the other, listed after theirs and losing any figure a statement
-     * bound; their name and aliases join the other's aliases; patrons and pool memberships follow; the
+     * (those on this sheet) move to the other, listed after theirs and keeping any figure a statement
+     * bound; their statements join the other's, before the other's own; their name and aliases join the other's aliases; patrons and pool memberships follow; the
      * rest is dropped with the merged person.
      */
     static void mergeRows(Connection c, String sheet, long fromId, long intoId, String fromName) throws SQLException {
@@ -1068,7 +1070,7 @@ public final class PersonController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
+                "UPDATE claim SET person_id = ?, "
                         + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
             for (long claimId : claimIds) {
                 ps.setLong(1, intoId);
@@ -1113,8 +1115,30 @@ public final class PersonController {
             ps.executeUpdate();
         }
         update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        // statements move, placed before the other's own (in their order), so the other's last
+        // statement stays theirs, or becomes the merged person's when they had none
+        long offset = 0;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT (SELECT MAX(COALESCE(f.list_order, f.id)) FROM statement f WHERE f.person_id = ?)"
+                        + " - (SELECT MIN(COALESCE(o.list_order, o.id)) FROM statement o WHERE o.person_id = ?) + 1")) {
+            ps.setLong(1, fromId);
+            ps.setLong(2, intoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    offset = Math.max(0, rs.getLong(1)); // 0 (null) when either has none
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET list_order = COALESCE(list_order, id) - ?, person_id = ?, sheet_id = ?"
+                        + " WHERE person_id = ?")) {
+            ps.setLong(1, offset);
+            ps.setLong(2, intoId);
+            ps.setString(3, sheet);
+            ps.setLong(4, fromId);
+            ps.executeUpdate();
+        }
         // dropped with the merged person
-        update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);

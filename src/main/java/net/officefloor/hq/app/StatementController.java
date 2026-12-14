@@ -253,7 +253,7 @@ public final class StatementController {
                 String dueTotal;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
-                                + "ORDER BY id DESC LIMIT 1")) {
+                                + "ORDER BY COALESCE(list_order, id) DESC LIMIT 1")) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     try (ResultSet rs = ps.executeQuery()) {
