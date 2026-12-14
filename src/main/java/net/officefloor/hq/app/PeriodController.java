@@ -484,7 +484,7 @@ public final class PeriodController {
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
                     if (settled == null) {
-                        figure = late.withCharge(rs.getString(6), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                        figure = late.withCharge(rs.getString(6), rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {
                         totals.merge(rs.getLong(1), figure, BigDecimal::add);

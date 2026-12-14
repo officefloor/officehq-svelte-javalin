@@ -1,6 +1,7 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
-import { people, heldOn } from './people.svelte';
+import { people, heldOn, gradeOn } from './people.svelte';
+import { graceDays } from './settings.svelte';
 import { session } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -121,9 +122,18 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Overdue: OPEN (not deferred) or PENDING with its due-by before the sheet's today. */
+/** The date a claim's lateness counts from: its due-by plus the grace days of its person's grade in
+ *  force on the claim's date (by the grace in force on that date); its due-by with none. */
+export function lateFrom(c: Claim): string {
+  const p = people.list.find((x) => x.id === c.personId);
+  const days = p === undefined ? 0 : graceDays(gradeOn(p.grades, c.date), c.date);
+  if (days === 0) return dueBy(c);
+  return new Date(Date.parse(`${dueBy(c)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Overdue: OPEN (not deferred) or PENDING with its due-by (plus its grade's grace) before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return isOpen(c) && !deferred(c) && session.today !== null && dueBy(c) < session.today;
+  return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };

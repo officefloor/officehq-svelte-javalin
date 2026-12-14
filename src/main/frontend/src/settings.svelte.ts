@@ -14,6 +14,9 @@
 // place of the sheet's today (the claim form, the quick-add bar, a pasted line, a correction). Not dated.
 // grace-days: a whole number, or blank for off. When the sheet's today is changed, the server closes every
 // open period whose to-date plus the grace days is before the new today. Not dated.
+// grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
+// person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
+// the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
 // cap: the most a person's due-total can be, two decimals; blank means no cap.
 // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
@@ -28,7 +31,7 @@
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
   'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
@@ -49,9 +52,14 @@ export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;
 function isGradeTerms(key: SettingKey): boolean {
   return (GRADE_TERMS_KEYS as readonly string[]).includes(key);
 }
+/** The per-grade grace keys (dated): a grade's grace days past a claim's due-by, or blank for none. */
+export const GRADE_GRACE_KEYS = ['grace-A', 'grace-B', 'grace-C'] as const;
+function isGradeGrace(key: SettingKey): boolean {
+  return (GRADE_GRACE_KEYS as readonly string[]).includes(key);
+}
 export type SettingKey = (typeof SETTING_KEYS)[number];
 /** The dated keys: each value is recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 export function isDated(key: SettingKey): key is DatedKey {
   return (DATED_KEYS as readonly string[]).includes(key);
@@ -71,7 +79,7 @@ export const settings = $state<{
 
 /** The starting value of a dated key, in force before every from-date; null for a key with none. */
 const STARTING: Record<DatedKey, string | null> = {
-  'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'late-pct': '0.00', cap: null,
+  'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'grace-A': null, 'grace-B': null, 'grace-C': null, 'late-pct': '0.00', cap: null,
   'proof-threshold': null, 'note-threshold': null,
 };
 
@@ -147,9 +155,9 @@ function validDate(t: string): boolean {
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key);
+  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
-  if (key === 'terms' || key === 'grace-days' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
+  if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
@@ -185,4 +193,11 @@ export async function saveSetting(sheet: string, key: SettingKey, value: string,
 export function validFrom(text: string): boolean {
   const t = text.trim();
   return t === '' || validDate(t);
+}
+
+/** The grace days of a grade in force on a date; 0 with none. */
+export function graceDays(grade: string | null, date: string): number {
+  if (grade === null) return 0;
+  const v = valueOn(`grace-${grade}` as DatedKey, date);
+  return v === null ? 0 : Number(v);
 }

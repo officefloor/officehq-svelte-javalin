@@ -540,7 +540,7 @@ public final class ClaimController {
                 if (claim.note() == null || claim.note().isBlank()) {
                     BigDecimal threshold = SettingController.dated(c, sheet).noteThreshold(claim.date());
                     if (threshold != null) {
-                        BigDecimal due = SettingController.late(c, sheet).withCharge(status, claim.amount(),
+                        BigDecimal due = SettingController.late(c, sheet).withCharge(status, personId, claim.amount(),
                                 claim.date(), dueBy, statedDue != null ? statedDue
                                         : boundNa(status, stated, statedNa) ? null
                                         : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
@@ -561,7 +561,7 @@ public final class ClaimController {
             // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
             BigDecimal settledDue = voidSettled ? frozen
                     : !"SETTLED".equals(t.to()) ? null
-                    : SettingController.late(c, sheet).withCharge(status, claim.amount(), claim.date(), dueBy,
+                    : SettingController.late(c, sheet).withCharge(status, personId, claim.amount(), claim.date(), dueBy,
                             statedDue != null && !"PENDING".equals(status) ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
@@ -1006,7 +1006,7 @@ public final class ClaimController {
                         : statedNa ? null
                         : late.floored(claim.amount(), claim.date(),
                                 currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
-                BigDecimal newDue = late.withCharge("OPEN", claim.amount(), claim.date(), dueBy,
+                BigDecimal newDue = late.withCharge("OPEN", personId, claim.amount(), claim.date(), dueBy,
                         currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
                 String person = personName(c, sheet, personId);
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
@@ -1424,7 +1424,7 @@ public final class ClaimController {
         }
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal due = settledDue != null ? settledDue
-                : late.withCharge(status, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
+                : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
                         : statedNa ? null
                         : currentDue(c, sheet, personId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(

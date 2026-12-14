@@ -203,7 +203,7 @@ public final class StatementController {
                         if (figure != null) {
                             // the statement binds the figure; the late charge stays live
                             sum = sum.add(settled != null ? figure
-                                    : late.withCharge(status, rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
+                                    : late.withCharge(status, personId, rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
                             // a figure fixed, or worked out under a grade other than
                             // the one in force today, or under a rate in force on a
                             // date up to today, keeps the due-total a figure

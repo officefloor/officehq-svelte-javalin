@@ -5,7 +5,7 @@
 // up for a claim dated before it, half to even on or after; a correction rounds by the date of the
 // claim it corrects); with no rate in force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
-import { claims, cents, dueBy, money, overdue, type Claim } from './claims.svelte';
+import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { session } from './session.svelte';
@@ -87,7 +87,7 @@ export function addDays(date: string, days: number): string {
  */
 export function lateCents(c: Claim, figureCents: number): number {
   if (!overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
-  const due = dueBy(c);
+  const due = lateFrom(c); // the due-by plus its grade's grace
   const periods = Math.floor(daysBetween(due, session.today) / 30);
   let total = 0;
   for (let n = 1; n <= periods; n++) {

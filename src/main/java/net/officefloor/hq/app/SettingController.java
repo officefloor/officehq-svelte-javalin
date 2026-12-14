@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * or blank for the sheet's terms. A claim's due-by is fixed when it is created: the terms-th business
  * day (not a Saturday, Sunday or holiday on the sheet) after its date, by the terms of its person's
  * grade in force on its date; later changes to the terms or the claim's date do
- * not move it. An OPEN claim whose due-by is before the sheet's today is overdue.
+ * not move it. An OPEN claim whose due-by (plus its grade's grace, see grace-A/B/C) is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
  * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
  * boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded like the claim; a
@@ -59,6 +59,10 @@ import java.util.regex.Pattern;
  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
  * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
  * PeriodController.autoClose).
+ * grace-A, grace-B, grace-C (dated): a grade's grace days, a whole number 0 or more; blank means none.
+ * A claim whose person's grade in force on the claim's date has a grace in force on that date is
+ * overdue only when its due-by plus the grace days is before the sheet's today, and its late charge's
+ * 30-day boundaries are counted from its due-by plus the grace (see Late.lateFrom). Its due-by is unchanged.
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
  * approved while its proofs count is 0 (see ClaimController).
@@ -87,6 +91,8 @@ public final class SettingController {
     static final String ENTRY_DATE = "entry-date";
     static final String CAP = "cap";
     static final String GRACE_DAYS = "grace-days";
+    /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
+    static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
     static final String PROOF_THRESHOLD = "proof-threshold";
     static final String NOTE_THRESHOLD = "note-threshold";
     /** The permission matrix's actions; each has the undated key perm-<action>. */
@@ -102,7 +108,7 @@ public final class SettingController {
     static final String PERM_PREFIX = "perm-";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
-            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
+            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -186,7 +192,7 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("grace-days must be a whole number of days, 0 or more, or blank");
             }
-        } else if (GRADE_TERMS.contains(key)) {
+        } else if (GRADE_TERMS.contains(key) || GRADE_GRACE.contains(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (DAYS.matcher(text).matches()) {
@@ -484,7 +490,30 @@ public final class SettingController {
      * What a claim's late charge is worked out from: the sheet's today and late percent, and the
      * policy date that decides its rounding. (A claim's due-by is its own, fixed when created.)
      */
-    record Late(LocalDate today, Dated dated, LocalDate policy) {
+    record Late(LocalDate today, Dated dated, LocalDate policy, Map<Long, NavigableMap<LocalDate, String>> grades) {
+
+        /** The person's grade in force on a date (an undated grade is kept from LocalDate.MIN); null with none. */
+        String gradeOn(long personId, LocalDate date) {
+            NavigableMap<LocalDate, String> g = grades.get(personId);
+            Map.Entry<LocalDate, String> e = g == null || date == null ? null : g.floorEntry(date);
+            return e == null ? null : e.getValue();
+        }
+
+        /**
+         * The date a claim's lateness counts from: its due-by plus the grace days of its person's grade
+         * in force on the claim's date, by the grace in force on that date; its due-by with none.
+         */
+        LocalDate lateFrom(long personId, LocalDate claimDate, LocalDate dueBy) {
+            String grade = gradeOn(personId, claimDate);
+            String grace = grade == null ? null : dated.on("grace-" + grade, claimDate);
+            return grace == null ? dueBy : dueBy.plusDays(Integer.parseInt(grace));
+        }
+
+        /** Whether an OPEN or PENDING claim is overdue: the date its lateness counts from is before today. */
+        boolean overdue(String status, long personId, LocalDate claimDate, LocalDate dueBy) {
+            return today != null && ("OPEN".equals(status) || "PENDING".equals(status))
+                    && lateFrom(personId, claimDate, dueBy).isBefore(today);
+        }
 
         /**
          * The late charge on an OPEN (or PENDING) claim's figure: for every full 30 days its due-by is
@@ -494,7 +523,8 @@ public final class SettingController {
          * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
          */
-        BigDecimal charge(String status, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+        BigDecimal charge(String status, long personId, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+            dueBy = lateFrom(personId, claimDate, dueBy);
             if (figure == null || today == null || !("OPEN".equals(status) || "PENDING".equals(status)) || figure.signum() < 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
@@ -516,9 +546,9 @@ public final class SettingController {
          * figure, or the figure a statement bound) with its late charge on top, the charge worked out
          * on that figure alone. A correction has no floor (and no charge); null (no figure) stays null.
          */
-        BigDecimal withCharge(String status, BigDecimal amount, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+        BigDecimal withCharge(String status, long personId, BigDecimal amount, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
             return figure == null ? null
-                    : SettingController.floored(amount, figure.add(charge(status, claimDate, dueBy, figure)), dated.floor(claimDate));
+                    : SettingController.floored(amount, figure.add(charge(status, personId, claimDate, dueBy, figure)), dated.floor(claimDate));
         }
 
         /** A figure raised to the floor in force on the claim's date (no late charge); a correction has no floor. */
@@ -538,7 +568,20 @@ public final class SettingController {
                 }
             }
         }
-        return new Late(today, dated(c, sheet), policyDate(c, sheet));
+        Map<Long, NavigableMap<LocalDate, String>> grades = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.person_id, g.from_date, g.grade FROM person_grade g JOIN person p ON p.id = g.person_id"
+                        + " WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date from = rs.getDate(2);
+                    grades.computeIfAbsent(rs.getLong(1), k -> new TreeMap<>())
+                            .put(from == null ? LocalDate.MIN : from.toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return new Late(today, dated(c, sheet), policyDate(c, sheet), grades);
     }
 
     /** A live due raised to the floor; null (no rate) stays null. A correction's due has no floor. */

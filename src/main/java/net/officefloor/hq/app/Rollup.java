@@ -142,14 +142,12 @@ public final class Rollup {
                             : due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
                                     SettingController.rounding(policy, rs.getDate(7).toLocalDate()));
                     if (settled == null) {
-                        figure = late.withCharge(rs.getString(6), amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                        figure = late.withCharge(rs.getString(6), personId, amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
-                        // overdue: OPEN or PENDING with its due-by before the sheet's today
-                        String status = rs.getString(6);
-                        if (today != null && ("OPEN".equals(status) || "PENDING".equals(status))
-                                && rs.getDate(8).toLocalDate().isBefore(today)) {
+                        // overdue: OPEN or PENDING with its due-by (plus its grade's grace) before the sheet's today
+                        if (late.overdue(rs.getString(6), personId, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate())) {
                             overdue.merge(personId, figure, BigDecimal::add);
                         }
                     }
