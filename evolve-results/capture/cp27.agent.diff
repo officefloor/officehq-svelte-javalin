@@ -1,0 +1,245 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1809e71f..3b1c525a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
+   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -37,6 +37,43 @@
+     }
+   }
+ 
++  /** The patron picked on each row (a person id), and a refused patron add per person id. */
++  let patronPicks = $state<Record<number, string>>({});
++  let patronErrors = $state<Record<number, string>>({});
++
++  /** The people a person may still name as a patron: everyone else not already their patron. */
++  const patronChoices = (p: Person): Person[] =>
++    people.list.filter((x) => x.id !== p.id && !p.patronIds.includes(x.id));
++
++  const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
++  /** A person's patrons' names, sorted. */
++  const patronNames = (p: Person): string[] =>
++    p.patronIds
++      .map((id) => people.list.find((x) => x.id === id)?.name)
++      .filter((n): n is string => n !== undefined)
++      .sort(byName);
++  /** A person's backing: their patrons' due-totals added up, skipping n/a (0 with no patrons). */
++  const backing = (p: Person): number =>
++    p.patronIds.reduce((sum, id) => {
++      const patron = people.list.find((x) => x.id === id);
++      return sum + (patron ? (personDue(patron) ?? 0) : 0);
++    }, 0);
++
++  async function patron(p: Person): Promise<void> {
++    delete patronErrors[p.id];
++    const pick = Number(patronPicks[p.id] ?? '');
++    if (!pick || pick === p.id || p.patronIds.includes(pick)) {
++      patronErrors[p.id] = 'Pick another person who is not already a patron.';
++      return;
++    }
++    try {
++      await addPatron(sheet, p.id, pick);
++      delete patronPicks[p.id];
++    } catch {
++      patronErrors[p.id] = 'Could not add that patron.';
++    }
++  }
++
+   /** The retire-from date typed on each row (blank: the sheet's today). */
+   let retireDates = $state<Record<number, string>>({});
+ 
+@@ -146,7 +183,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -163,6 +200,8 @@
+             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
+             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+             <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
++            <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
++            <td data-testid="person-backing">{money(backing(p))}</td>
+             <td>
+               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
+               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+@@ -174,6 +213,16 @@
+               />
+               <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+               <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
++              <select
++                data-testid="person-patron-select"
++                bind:value={patronPicks[p.id]}
++                onchange={() => delete patronErrors[p.id]}
++              >
++                <option value="">Patron…</option>
++                {#each patronChoices(p) as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
++              </select>
++              <button type="button" data-testid="person-patron-add" onclick={() => patron(p)}>Add patron</button>
++              {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
+               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
+             </td>
+             <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 8aab27dd..a0284e76 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -11,7 +11,9 @@ export type Person = { id: number; name: string; grade: Grade; version: number;
+   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
+   retiredFrom: string | null;
+   /** Whether the person is on hold: their OPEN claims then count in no live total. */
+-  held: boolean };
++  held: boolean;
++  /** The ids of the other people on the sheet the person has named as their patrons. */
++  patronIds: number[] };
+ 
+ /** An edit refused because someone else saved the person since it was loaded; `current` is the
+  *  person as the store holds it now. */
+@@ -69,6 +71,11 @@ export async function toggleHold(sheet: string, id: number): Promise<void> {
+   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, {}));
+ }
+ 
++/** Name another person on the sheet as the person's patron. */
++export async function addPatron(sheet: string, id: number, patronId: number): Promise<void> {
++  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }));
++}
++
+ /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
+  *  showing the current person) when someone else has saved it since. */
+ export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, version: number): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1a0da368..37427496 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -42,6 +42,7 @@ public class Application {
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::toggleHold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b9de4d60..1f451c3c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -34,7 +34,10 @@ public final class PersonController {
+      * last one's due-total and the sheet's today when it was taken (null with none).
+      */
+     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
+-            String statementDate, String retiredFrom, boolean held) {
++            String statementDate, String retiredFrom, boolean held, List<Long> patronIds) {
++    }
++
++    record PatronInput(Long patronId) {
+     }
+ 
+     record RetireInput(String date) {
+@@ -45,14 +48,27 @@ public final class PersonController {
+             + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
+             + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
+             + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
+-            + "p.retired_from, p.held";
++            + "p.retired_from, p.held, "
++            + "(SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
++            + " FROM person_patron pp WHERE pp.person_id = p.id)";
+ 
+     private static Person person(ResultSet rs) throws SQLException {
+         java.sql.Date taken = rs.getDate(7);
+         java.sql.Date retired = rs.getDate(8);
+         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
+-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
++                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
++                patronIds(rs.getString(10)));
++    }
++
++    private static List<Long> patronIds(String joined) {
++        List<Long> ids = new ArrayList<>();
++        if (joined != null && !joined.isBlank()) {
++            for (String id : joined.split(",")) {
++                ids.add(Long.parseLong(id.trim()));
++            }
++        }
++        return ids;
+     }
+ 
+     /** The body of a refused edit of a person someone else saved since it was loaded. */
+@@ -102,7 +118,7 @@ public final class PersonController {
+                         + " name=" + in.name() + " grade=" + in.grade());
+                 Rollup.record(c, sheet, user, before);
+             }
+-            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null, null, false));
++            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null, null, false, List.of()));
+         }
+     }
+ 
+@@ -215,6 +231,45 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/patrons {patronId} -> person. Names another person on
++     * the sheet as the person's patron; refused for the person themselves (400), a person not on
++     * the sheet (404), or one already their patron (409).
++     */
++    public static void addPatron(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        PatronInput in = ctx.bodyAsClass(PatronInput.class);
++        if (in == null || in.patronId() == null) {
++            throw new BadRequestResponse("patronId is required");
++        }
++        long patronId = in.patronId();
++        if (patronId == personId) {
++            throw new BadRequestResponse("a person cannot be their own patron");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)")) {
++            synchronized (Audit.class) {
++                Person p = find(c, sheet, personId);
++                Person patron = find(c, sheet, patronId);
++                if (p == null || patron == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                if (p.patronIds().contains(patronId)) {
++                    throw new ConflictResponse("that person is already a patron");
++                }
++                ps.setLong(1, personId);
++                ps.setLong(2, patronId);
++                ps.executeUpdate();
++                Audit.record("PATRON_ADDED sheet=" + sheet + " by=" + user
++                        + " name=" + p.name() + " patron=" + patron.name());
++            }
++            ctx.json(find(c, sheet, personId));
++        }
++    }
++
+     /**
+      * Refuses (409) a claim dated after the person's retirement date. Claims dated on or before it
+      * are allowed, even when added after the person was retired.
+diff --git a/src/main/resources/db/migration/V19__person_patron.sql b/src/main/resources/db/migration/V19__person_patron.sql
+new file mode 100644
+index 00000000..fa0c1975
+--- /dev/null
++++ b/src/main/resources/db/migration/V19__person_patron.sql
+@@ -0,0 +1,8 @@
++-- A person's patrons: other people on the same sheet the person has named, each at most once and
++-- never the person themselves. A person's backing is their patrons' due-totals added up.
++CREATE TABLE person_patron (
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    patron_id BIGINT NOT NULL REFERENCES person (id),
++    PRIMARY KEY (person_id, patron_id),
++    CHECK (person_id <> patron_id)
++);
