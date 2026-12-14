@@ -5,7 +5,7 @@
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods } from '../periods.svelte';
-  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
+  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -315,7 +315,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -339,6 +339,9 @@
             <td data-testid="person-excess">{money(personExcessCents(p))}</td>
             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
             <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
+            <td data-testid="person-aged-0-30">{money(personAged(p).d0to30)}</td>
+            <td data-testid="person-aged-31-60">{money(personAged(p).d31to60)}</td>
+            <td data-testid="person-aged-61">{money(personAged(p).d61)}</td>
             <td data-testid="person-statement-count">{p.statementCount}</td>
             <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>

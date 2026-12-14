@@ -84,6 +84,28 @@ export function personOverdue(p: Person): { count: number; total: number } {
   return { count: list.length, total };
 }
 
+/** Whole days from one yyyy-mm-dd date to another (negative when `to` is before `from`). */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** A person's OPEN and PENDING claims that count, their dues in cents (skipping n/a) split by the
+ *  claim's age on the sheet's today: 0 to 30 days (a claim dated after today included), 31 to 60, and 61 or more. */
+export function personAged(p: Person): { d0to30: number; d31to60: number; d61: number } {
+  const aged = { d0to30: 0, d31to60: 0, d61: 0 };
+  const today = session.today;
+  for (const c of claimsOf(p.id)) {
+    if ((c.status !== 'OPEN' && c.status !== 'PENDING') || !counts(c)) continue;
+    const due = claimDueCents(c, p.grades);
+    if (due === null) continue;
+    const age = today === null ? 0 : daysBetween(c.date, today);
+    if (age <= 30) aged.d0to30 += due;
+    else if (age <= 60) aged.d31to60 += due;
+    else aged.d61 += due;
+  }
+  return aged;
+}
+
 /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
 export function trimmedSum(figures: number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
