@@ -1417,7 +1417,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} -> claim. A user whose role may reassign (perm-reassign; standing rule: a steward) moves a DRAFT,
-     * OPEN or PENDING claim to another person on the sheet. It keeps its number and date, loses any
+     * OPEN or PENDING claim to another person on the sheet. It keeps its date and, if numbered, takes the next
+     * number in the sequence it would be numbered in (see nextNumber; its old number is never reused), loses any
      * figure a statement bound it to (live again until its new person's next statement) and is listed
      * as its new person's newest claim. Refused (409, writing nothing) for a role not allowed to reassign, a
      * SETTLED or VOID claim, the same person, a person retired before the claim's date, or a claim
@@ -1509,8 +1510,9 @@ public final class ClaimController {
             Valid claim;
             String status;
             String number;
+            LocalDate dueBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
+                    "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, due_by "
                             + "FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -1523,6 +1525,8 @@ public final class ClaimController {
                             rs.getString(7));
                     status = rs.getString(5);
                     number = rs.getString(6);
+                    Date due = rs.getDate(8);
+                    dueBy = due == null ? claim.date() : due.toLocalDate();
                 }
             }
             if (!SettingController.permitted(c, sheet, user, "reassign")) {
@@ -1539,20 +1543,36 @@ public final class ClaimController {
             refuseIfDueInClosed(c, sheet, claimId);
             PersonController.refuseIfRetired(c, sheet, toId, claim.date());
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
-                            + "list_order = NEXT VALUE FOR claim_list_order "
-                            + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
-                ps.setLong(1, toId);
-                ps.setLong(2, claimId);
-                ps.setString(3, sheet);
-                ps.setString(4, status);
-                ps.setLong(5, fromId);
-                if (ps.executeUpdate() == 0) {
-                    throw new ConflictResponse("the claim has changed");
+            // a numbered claim takes the next number in its sequence; its old number is never reused
+            String newNumber = number;
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                if (number != null) {
+                    newNumber = nextNumber(c, sheet, dueBy);
                 }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
+                                + "claim_number = ?, list_order = NEXT VALUE FOR claim_list_order "
+                                + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
+                    ps.setLong(1, toId);
+                    ps.setString(2, newNumber);
+                    ps.setLong(3, claimId);
+                    ps.setString(4, sheet);
+                    ps.setString(5, status);
+                    ps.setLong(6, fromId);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(auto);
             }
-            Audit.record(claimLine("CLAIM_REASSIGNED", sheet, user, to, claim, number)
+            Audit.record(claimLine("CLAIM_REASSIGNED", sheet, user, to, claim, newNumber)
                     + " from=" + from + " to=" + to);
             Rollup.record(c, sheet, user, before);
             return find(c, sheet, claimId);
