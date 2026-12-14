@@ -89,13 +89,14 @@ public final class ClaimController {
      * sequence number it took when it was added: a forward-only rate applies to it only when saved
      * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
-     * (see waive): it bears none from then on.
+     * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
+     * are receipts.
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos) {
     }
 
     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
@@ -250,7 +251,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -272,7 +273,7 @@ public final class ClaimController {
                             comments.getOrDefault(rs.getLong(1), List.of()),
                             (Integer) rs.getObject(24),
                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
-                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27)));
+                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28)));
                 }
             }
         }
@@ -723,13 +724,14 @@ public final class ClaimController {
             LocalDate dueBy;
             boolean deferred;
             int proofs;
+            int proofPhotos;
             BigDecimal frozen;
             String editedBy;
             boolean waived;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
                             + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na, " + DEFERRED + ", proofs, "
-                            + "settled_due, edited_by, waived "
+                            + "settled_due, edited_by, waived, proof_photos "
                             + "FROM claim "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -754,6 +756,7 @@ public final class ClaimController {
                     frozen = rs.getBigDecimal(16);
                     editedBy = rs.getString(17);
                     waived = rs.getBoolean(18);
+                    proofPhotos = rs.getInt(19);
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, dueBy);
@@ -841,12 +844,21 @@ public final class ClaimController {
                             boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
             // A claim whose due is above the proof threshold in force on its date needs a proof to be
-            // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
-            if ("SETTLED".equals(t.to()) && settledDue != null && proofs == 0) {
-                BigDecimal threshold = SettingController.dated(c, sheet)
-                        .proofThreshold(PersonController.gradeOn(c, personId, claim.date()), claim.date());
-                if (threshold != null && settledDue.compareTo(threshold) > 0) {
-                    throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof first");
+            // settled or approved, and one of each of the sheet's proof kinds while they are set (a due of
+            // n/a is above no threshold); this comes before the clerk limit.
+            if ("SETTLED".equals(t.to()) && settledDue != null) {
+                List<String> kinds = SettingController.proofKinds(c, sheet);
+                boolean lacking = proofs == 0
+                        || (kinds.contains("receipt") && proofs - proofPhotos == 0)
+                        || (kinds.contains("photo") && proofPhotos == 0);
+                if (lacking) {
+                    BigDecimal threshold = SettingController.dated(c, sheet)
+                            .proofThreshold(PersonController.gradeOn(c, personId, claim.date()), claim.date());
+                    if (threshold != null && settledDue.compareTo(threshold) > 0) {
+                        throw new ConflictResponse(proofs == 0
+                                ? "a claim whose due is above the proof threshold needs a proof first"
+                                : "a claim whose due is above the proof threshold needs a proof of each kind " + String.join(",", kinds));
+                    }
                 }
             }
             // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
@@ -1487,18 +1499,28 @@ public final class ClaimController {
         }
     }
 
+    /** The body of an added proof: its kind, receipt or photo (blank for a receipt, not audited). */
+    record ProofInput(String kind) {
+    }
+
     /** The statuses a claim may gain a proof in. */
     private static final List<String> PROVABLE = List.of("DRAFT", "OPEN", "PENDING");
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/proof -> the claim. Raises the claim's proofs count by one;
-     * CLAIM_PROOF_ADDED is audited, ending proofs=<count>. Refused (409, writing nothing) for a SETTLED
+     * Its kind is receipt or photo (receipt when none
+     * is given). CLAIM_PROOF_ADDED is audited, ending proofs=<count>, then kind=<kind> when one was given. Refused (409, writing nothing) for a SETTLED
      * or VOID claim, or a claim due by a date inside a closed period.
      */
     public static void addProof(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ProofInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(ProofInput.class);
+        String kind = in == null || in.kind() == null || in.kind().isBlank() ? null : in.kind().trim();
+        if (kind != null && !SettingController.KINDS.contains(kind)) {
+            throw new BadRequestResponse("a proof's kind must be receipt or photo");
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 long personId;
@@ -1529,16 +1551,19 @@ public final class ClaimController {
                 refuseIfDueInClosed(c, sheet, claimId);
                 String person = personName(c, sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? AND proofs = ?")) {
-                    ps.setLong(1, claimId);
-                    ps.setString(2, sheet);
-                    ps.setString(3, status);
-                    ps.setInt(4, proofs);
+                        "UPDATE claim SET proofs = proofs + 1, proof_photos = proof_photos + ? "
+                                + "WHERE id = ? AND sheet_id = ? AND status = ? AND proofs = ?")) {
+                    ps.setInt(1, "photo".equals(kind) ? 1 : 0);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    ps.setInt(5, proofs);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim has changed");
                     }
                 }
-                Audit.record(claimLine("CLAIM_PROOF_ADDED", sheet, user, person, claim, number) + " proofs=" + (proofs + 1));
+                Audit.record(claimLine("CLAIM_PROOF_ADDED", sheet, user, person, claim, number) + " proofs=" + (proofs + 1)
+                        + (kind == null ? "" : " kind=" + kind));
                 ctx.json(find(c, sheet, claimId));
             }
         }

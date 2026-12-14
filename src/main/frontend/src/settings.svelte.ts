@@ -37,6 +37,8 @@
 // (see pools.svelte.ts).
 // alert-threshold: two decimals; blank means off. Not dated. After a change, the server writes an ALERT
 // for each person whose due-total crosses above it.
+// proof-kinds: a comma separated list of receipt and photo; blank means none. Not dated. While set, a claim
+// whose due is above the proof threshold needs a proof of each listed kind to be settled or approved (the server refuses it).
 // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
 // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
 // sheet never loaded, and a sheet that has this sheet as an ancestor.
@@ -53,11 +55,15 @@ import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
  *  The server enforces it. Not dated. */
+/** The kinds a proof may be; a proof added with none chosen is a receipt. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
+
 export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen'] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
 function isPerm(key: SettingKey): boolean {
@@ -190,6 +196,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
+  if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
   if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);

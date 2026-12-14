@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
+  import { PROOF_KINDS, type ProofKind } from '../settings.svelte';
   import { untrack } from 'svelte';
   import {
     addClaim,
@@ -254,6 +255,9 @@
     }
   }
 
+  /** The kind chosen for each claim's next proof; none chosen ('') adds a receipt. */
+  let proofKinds = $state<Record<number, ProofKind | ''>>({});
+
   async function addProof(c: Claim): Promise<void> {
     delete claimErrors[c.id];
     if (c.status === 'SETTLED' || c.status === 'VOID' || c.status === 'DELETED') {
@@ -261,7 +265,8 @@
       return;
     }
     try {
-      await addClaimProof(sheet, c.id);
+      await addClaimProof(sheet, c.id, proofKinds[c.id] ?? '');
+      delete proofKinds[c.id];
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That proof was refused.';
@@ -555,6 +560,13 @@
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-proofs">{c.proofs}</span>
+              (receipt <span data-testid="claim-proofs-receipt">{c.proofs - c.proofPhotos}</span>,
+              photo <span data-testid="claim-proofs-photo">{c.proofPhotos}</span>)
+              <select data-testid="claim-proof-kind" aria-label="Proof kind" value={proofKinds[c.id] ?? ''}
+                onchange={(e) => { proofKinds[c.id] = e.currentTarget.value as ProofKind | ''; delete claimErrors[c.id]; }}>
+                <option value="">kind: receipt</option>
+                {#each PROOF_KINDS as kind (kind)}<option value={kind}>{kind}</option>{/each}
+              </select>
               <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
             </td>
             <td>

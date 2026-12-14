@@ -77,6 +77,9 @@ import java.util.regex.Pattern;
  * proof-threshold-A, proof-threshold-B, proof-threshold-C (dated): a grade's proof threshold, an amount
  * like proof-threshold; blank means none. For a claim, the threshold in force is that of its person's
  * grade in force on the claim's date, by the value in force on that date, when one is set; else the sheet's.
+ * proof-kinds (not dated): the proof kinds a claim above the proof threshold must each have at least one
+ * proof of before it can be settled or approved, a comma separated list of receipt and photo (kept
+ * trimmed, without repeats, in the order given); blank means none (any one proof will do).
  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
  * while its note is empty (see ClaimController).
@@ -135,6 +138,10 @@ public final class SettingController {
     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
     static final String PROOF_THRESHOLD = "proof-threshold";
     static final String NOTE_THRESHOLD = "note-threshold";
+    /** The proof kinds a claim above the proof threshold needs one of each of (not dated); blank means none. */
+    static final String PROOF_KINDS = "proof-kinds";
+    /** The kinds a proof may be. */
+    static final List<String> KINDS = List.of("receipt", "photo");
     /** The review threshold (dated): above it, a claim opened goes to REVIEW; blank means none. */
     static final String REVIEW_THRESHOLD = "review-threshold";
     /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
@@ -195,6 +202,7 @@ public final class SettingController {
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
+            values.put(PROOF_KINDS, value(c, sheet, PROOF_KINDS));
             values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
             for (String action : PERM_ACTIONS) {
@@ -290,6 +298,20 @@ public final class SettingController {
                     roles.add(role);
                 }
                 value = String.join(",", roles);
+            }
+        } else if (PROOF_KINDS.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else {
+                java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+                for (String part : text.split(",", -1)) {
+                    String kind = part.trim();
+                    if (!KINDS.contains(kind)) {
+                        throw new BadRequestResponse("proof-kinds must be a comma separated list of receipt and photo, or blank");
+                    }
+                    kinds.add(kind);
+                }
+                value = String.join(",", kinds);
             }
         } else if (ROUNDING.equals(key)) {
             if (text.isEmpty()) {
@@ -487,6 +509,12 @@ public final class SettingController {
     }
 
     /** A setting's value on the sheet; null when blank. */
+    /** The proof kinds a claim above the proof threshold needs one of each of; empty with none. */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, PROOF_KINDS);
+        return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+    }
+
     static String value(Connection c, String sheet, String key) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?")) {

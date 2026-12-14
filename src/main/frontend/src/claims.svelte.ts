@@ -1,7 +1,7 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
 import { people, heldOn, gradeOn } from './people.svelte';
-import { graceDays, reviewSla } from './settings.svelte';
+import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
 import { session } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -62,7 +62,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Its review day: the sheet's today when it last went to REVIEW (yyyy-mm-dd); null when it never did. */
   reviewOn: string | null;
   /** Whether a steward waived its late charge: it bears none from then on, whatever its overdue state. */
-  waived: boolean };
+  waived: boolean;
+  /** How many of its proofs are photos; the rest are receipts. */
+  proofPhotos: number };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */
@@ -398,9 +400,10 @@ export async function addClaimLine(sheet: string, id: number, line: { label: str
   if (i >= 0) claims.list[i] = c;
 }
 
-/** Raises a claim's proofs count by one; the store answers with it as it is now. */
-export async function addClaimProof(sheet: string, id: number): Promise<void> {
-  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
+/** Raises a claim's proofs count by one, with a proof of a kind (none chosen: a receipt, and the
+ *  audit names no kind); the store answers with it as it is now. */
+export async function addClaimProof(sheet: string, id: number, kind: ProofKind | ''): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, kind === '' ? {} : { kind });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
