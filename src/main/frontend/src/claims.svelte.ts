@@ -533,6 +533,19 @@ export async function bulkRedateClaims(sheet: string, ids: number[], date: strin
   return { redated: r.redated, refused: r.refused };
 }
 
+/** Void the given claims together with a reason (from the sheet's void reasons, '' for none): the
+ *  store voids each it can, in list order, by the rules of voiding one claim, and refuses the rest. */
+export async function bulkVoidClaims(sheet: string, ids: number[], reason: string): Promise<{ voided: number; refused: number }> {
+  const r = await postJson<{ voided: number; refused: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/void`, { ids, reason });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = c;
+    }
+  }
+  return { voided: r.voided, refused: r.refused };
+}
+
 /** Paste lines of name,amount,date,note: an OPEN claim per line, in order, for the named person on
  *  the sheet (a line matching one of their DRAFTs by date and note edits and opens it instead). All or
  *  nothing: a refused line stores nothing. */

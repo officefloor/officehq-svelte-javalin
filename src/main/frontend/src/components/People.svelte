@@ -4,9 +4,10 @@
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
-  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
+  import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { refreshCrews } from '../crews.svelte';
@@ -390,6 +391,32 @@
       claimSelection.ids = [];
     } catch {
       redateError = 'Could not re-date those claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
+  /** The bulk void form (its reason, while the sheet has void reasons), and its last result; gone while a bulk void runs. */
+  let voidReason = $state('');
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+
+  async function bulkVoid(): Promise<void> {
+    if (bulkRunning) return;
+    voidResult = null;
+    voidError = '';
+    if (claimSelection.ids.length === 0) {
+      voidError = 'Select the claims to void.';
+      return;
+    }
+    const reason = voidReasons.list.some((r) => r.reason === voidReason) ? voidReason : '';
+    bulkRunning = true;
+    try {
+      voidResult = await bulkVoidClaims(sheet, claimSelection.ids, reason);
+      claimSelection.ids = [];
+      voidReason = '';
+    } catch {
+      voidError = 'Could not void those claims.';
     } finally {
       bulkRunning = false;
     }
@@ -818,6 +845,18 @@
         refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
     {/if}
     {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
+    {#if voidReasons.list.length > 0}
+      <select data-testid="bulk-void-reason" aria-label="Void selected claims with reason" bind:value={voidReason} onchange={() => (voidError = '')}>
+        <option value="">void reason…</option>
+        {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkRunning} onclick={bulkVoid}>Void selected claims</button>
+    {#if voidResult}
+      <span>Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
+        refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong></span>
+    {/if}
+    {#if voidError}<p data-testid="bulk-void-error" role="alert">{voidError}</p>{/if}
   </div>
   <div data-testid="bulk-people">
     <select data-testid="bulk-grade" bind:value={bulkGrade} onchange={() => (bulkGradeError = '')}>

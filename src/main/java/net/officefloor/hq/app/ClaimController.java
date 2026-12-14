@@ -530,7 +530,8 @@ public final class ClaimController {
         }
     }
 
-    record BulkInput(List<Long> ids) {
+    /** reason: the void reason chosen for a bulk void; ignored by the other bulk actions. */
+    record BulkInput(List<Long> ids, String reason) {
     }
 
     record BulkResult(int opened, int refused, List<Claim> claims) {
@@ -605,6 +606,20 @@ public final class ClaimController {
     private record Bulk(int done, int refused, List<Claim> claims) {
     }
 
+    record BulkVoidResult(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/void {ids, reason} -> {voided, refused, claims}. Voids each selected
+     * claim, in list order, by exactly the rules of voiding one claim with that reason (each writing its
+     * CLAIM_VOIDED and rollup lines); each that cannot be voided (or is not on the sheet) is refused and
+     * left as it is. claims are the claims voided, as they are now.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        Bulk b = bulk(ctx, TRANSITIONS.get("void"));
+        ctx.json(new BulkVoidResult(b.done(), b.refused(), b.claims()));
+    }
+
     /** Applies a transition to each selected claim in list order; one that is refused is left as it is. */
     /** The number of the sheet's last settle batch; null when there has been none. */
     static Integer lastSettleBatch(Connection c, String sheet) throws SQLException {
@@ -636,6 +651,7 @@ public final class ClaimController {
         java.util.Set<Long> selected = new java.util.LinkedHashSet<>(
                 in == null || in.ids() == null ? List.of() : in.ids());
         selected.remove(null);
+        String reason = "void".equals(t.action()) ? VoidReasonController.normalise(in == null ? null : in.reason()) : null;
         if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
             return new Bulk(0, selected.size(), List.of()); // a viewer, or an archived sheet, changes nothing
         }
@@ -661,7 +677,7 @@ public final class ClaimController {
                     }
                     for (long id : ordered) {
                         try {
-                            transition(c, sheet, user, id, t, null, true);
+                            transition(c, sheet, user, id, t, reason, true);
                         } catch (io.javalin.http.HttpResponseException refused) {
                             return new Bulk(0, selected.size(), List.of());
                         }
@@ -669,7 +685,7 @@ public final class ClaimController {
                 }
                 for (long id : ordered) {
                     try {
-                        changed.add(transition(c, sheet, user, id, t, null));
+                        changed.add(transition(c, sheet, user, id, t, reason));
                         done++;
                     } catch (io.javalin.http.HttpResponseException refused) {
                         // left as it is
