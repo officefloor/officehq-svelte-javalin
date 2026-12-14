@@ -14,7 +14,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -29,7 +28,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -116,6 +114,12 @@ public final class RateController {
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            List<String> grades = RetiredGrades.all(c, sheet);
+            for (int i = 0; i < parsed.size(); i++) {
+                if (!grades.contains(parsed.get(i).grade())) {
+                    throw new BadRequestResponse("Rate " + (i + 1) + ": a grade is one of the sheet's grades");
+                }
+            }
             for (Rate rate : parsed) {
                 apply(c, sheet, user, rate);
             }
@@ -128,6 +132,7 @@ public final class RateController {
      * older version and the new one becomes the newest; audits RATE_SET and the rollup.
      */
     private static void apply(Connection c, String sheet, String user, Rate rate) throws SQLException {
+        RetiredGrades.requireKnown(c, sheet, rate.grade());
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         Date from = rate.from() == null ? null : Date.valueOf(rate.from());
         Date to = rate.to() == null ? null : Date.valueOf(rate.to());
@@ -217,8 +222,8 @@ public final class RateController {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         String grade = ctx.queryParam("grade") == null ? "" : ctx.queryParam("grade").trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!RetiredGrades.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("A grade is one of the sheet's grades");
         }
         String text = ctx.queryParam("rate") == null ? "" : ctx.queryParam("rate").trim();
         if (!PCT.matcher(text).matches()) {
@@ -227,6 +232,7 @@ public final class RateController {
         BigDecimal candidate = new BigDecimal(text).setScale(2);
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.ensure(c, sheet, user);
+            RetiredGrades.requireKnown(c, sheet, grade);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
             Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
             int count = 0;
@@ -254,8 +260,8 @@ public final class RateController {
 
     private static Rate validate(RateForm form) {
         String grade = form == null || form.grade() == null ? "" : form.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!RetiredGrades.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("A grade is one of the sheet's grades");
         }
         String rate = form.rate() == null ? "" : form.rate().trim();
         if (!PCT.matcher(rate).matches()) {

@@ -60,7 +60,10 @@
 
   let { sheet }: { sheet: string } = $props();
 
-  const GRADES = ['A', 'B', 'C'];
+  /** The sheet's grades, with whether each is retired, as the grades section loaded them. */
+  let gradeRows = $state<{ grade: string; retired: boolean }[]>([]);
+  /** The sheet's grade codes, in order (A, B and C until the sheet's grades are loaded). */
+  const gradeCodes = $derived(gradeRows.length > 0 ? gradeRows.map((g) => g.grade) : ['A', 'B', 'C']);
   const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
   let people = $state<Person[]>([]);
@@ -527,7 +530,7 @@
 
   /** Per grade: the people on it today (retired people left out), how many are active, and their due-totals added up, skipping n/a. */
   const gradeSummary = $derived(
-    GRADES.map((grade) => {
+    gradeCodes.map((grade) => {
       const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, figureDay()) === grade);
       return { grade, count: on.length, active: on.filter(active).length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
     }),
@@ -1508,7 +1511,7 @@
     peopleCount: distinctPeople(treeMembers),
     dueTotal: trimmedTotal(treeMembers.map((m) => m.dueTotal).filter((d): d is number => d !== null)),
     overdueTotal: trimmedTotal(treeMembers.map((m) => m.overdueTotal)),
-    grades: GRADES.map((grade) => ({
+    grades: gradeCodes.map((grade) => ({
       grade,
       dueTotal: (ownShown.gradeDueTotals[grade] ?? 0) + (descendants.gradeDueTotals[grade] ?? 0),
     })),
@@ -1830,7 +1833,7 @@
     <label>
       Grade
       <select data-testid="person-form-grade" bind:value={formGrade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}
+        {#each gradeCodes as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -1902,8 +1905,8 @@
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 
-  <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
-  <Grades {sheet} onmerged={async () => { people = await getJson<Person[]>(base); }} />
+  <Rates {sheet} grades={gradeCodes} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+  <Grades {sheet} bind:grades={gradeRows} onmerged={async () => { people = await getJson<Person[]>(base); }} />
   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
   <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
@@ -1967,7 +1970,7 @@
   <div data-testid="bulk-people">
     <label>Grade
       <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
-        {#each GRADES as g (g)}
+        {#each gradeCodes as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -2069,7 +2072,7 @@
           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
           <span data-testid="person-grade">{gradeOn(person, figureDay()) ?? ''}</span>
           <select data-testid="person-inline-grade" value={inlineGrades[person.id] ?? gradeOn(person, figureDay()) ?? 'A'} onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value; delete rowErrors[person.id]; }}>
-            {#each GRADES as grade (grade)}<option value={grade}>{grade}</option>{/each}
+            {#each gradeCodes as grade (grade)}<option value={grade}>{grade}</option>{/each}
           </select>
           <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id} onclick={() => saveInlineGrade(person)}>Save grade</button>
           {#if shows('terms')}<span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>{/if}

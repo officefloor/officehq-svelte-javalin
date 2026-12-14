@@ -489,8 +489,8 @@ public final class SettingsController {
         String kinds = kindsText == null ? null : proofKindsValue(kindsText);
         // the default grade: one of the grades, or blank (meaning A)
         String defaultGradeText = form == null || form.defaultGrade() == null ? null : form.defaultGrade().trim();
-        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !GRADES.contains(defaultGradeText)) {
-            throw new BadRequestResponse("A default grade is one of A, B or C, or blank for A");
+        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !RetiredGrades.CODE.matcher(defaultGradeText).matches()) {
+            throw new BadRequestResponse("A default grade is one of the sheet's grades, or blank for A");
         }
         String parentText = form == null || form.parent() == null ? null : form.parent().trim();
         if (parentText != null && parentText.equals(sheet)) {
@@ -498,6 +498,10 @@ public final class SettingsController {
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            if (defaultGradeText != null && !defaultGradeText.isEmpty()
+                    && !RetiredGrades.all(c, sheet).contains(defaultGradeText)) {
+                throw new BadRequestResponse("A default grade is one of the sheet's grades, or blank for A");
+            }
             if (parentText != null && !parentText.isEmpty()) {
                 if (!SheetController.exists(c, parentText)) {
                     throw new BadRequestResponse("The parent must be a sheet that exists");

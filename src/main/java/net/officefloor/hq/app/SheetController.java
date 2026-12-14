@@ -72,7 +72,10 @@ public final class SheetController {
         int people = 0;
         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
-        Breakdown tree = new Breakdown();
+        Breakdown tree;
+        try (Connection c = Database.dataSource().getConnection()) {
+            tree = new Breakdown(RetiredGrades.all(c, id));
+        }
         List<Map<String, Object>> members = new ArrayList<>();
         for (String sheet : sheets) {
             SheetFigures f = asOf == null ? liveFigures(sheet) : AsOf.readAsOf(sheet, asOf, () -> liveFigures(sheet));
@@ -160,7 +163,11 @@ public final class SheetController {
         int overdueCount;
 
         Breakdown() {
-            for (String g : SettingsController.GRADES) {
+            this(SettingsController.GRADES);
+        }
+
+        Breakdown(List<String> grades) {
+            for (String g : grades) {
                 gradeDueTotals.put(g, java.math.BigDecimal.ZERO.setScale(2));
             }
             for (String s : STATUSES) {
@@ -183,7 +190,7 @@ public final class SheetController {
 
     /** The sheet's breakdown by grade and by status, from its snapshot. */
     private static Breakdown breakdown(Connection c, String sheet, Rollup.Snapshot snapshot) throws SQLException {
-        Breakdown out = new Breakdown();
+        Breakdown out = new Breakdown(RetiredGrades.all(c, sheet));
         LocalDate today = today(c, sheet);
         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
         Map<Long, LocalDate> retired = PersonController.retiredBySheet(c, sheet);

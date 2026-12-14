@@ -3,9 +3,14 @@
 
   type Grade = { grade: string; retired: boolean };
 
-  let { sheet, onmerged }: { sheet: string; onmerged?: () => void | Promise<void> } = $props();
+  let {
+    sheet,
+    grades = $bindable([]),
+    onmerged,
+  }: { sheet: string; grades?: Grade[]; onmerged?: () => void | Promise<void> } = $props();
 
-  let grades = $state<Grade[]>([]);
+  let code = $state('');
+  let adding = $state(false);
   let choice = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -24,6 +29,32 @@
       })
       .catch(() => (error = 'The grades could not be loaded.'));
   });
+
+  /** Add a grade: a code of one to three capital letters not yet a grade of the sheet. */
+  async function add(): Promise<void> {
+    if (adding) return;
+    error = '';
+    const typed = code.trim();
+    if (!/^[A-Z]{1,3}$/.test(typed)) {
+      error = 'A grade is one to three capital letters.';
+      return;
+    }
+    if (grades.some((g) => g.grade === typed)) {
+      error = `${typed} is already a grade.`;
+      return;
+    }
+    adding = true;
+    try {
+      grades = await postJson<Grade[]>(url, { grade: typed });
+      code = '';
+    } catch (err) {
+      error = err instanceof HttpError && err.status === 409
+        ? `${typed} is already a grade.`
+        : 'The grade could not be added.';
+    } finally {
+      adding = false;
+    }
+  }
 
   async function retire(): Promise<void> {
     if (saving) return;
@@ -79,6 +110,11 @@
       {/each}
     </tbody>
   </table>
+  <label>
+    New grade
+    <input data-testid="grade-add-code" maxlength="5" bind:value={code} oninput={() => (error = '')} />
+  </label>
+  <button type="button" data-testid="grade-add" disabled={adding} onclick={add}>Add grade</button>
   <label>
     Retire grade
     <select data-testid="grade-retire-select" bind:value={choice} onchange={() => (error = '')}>

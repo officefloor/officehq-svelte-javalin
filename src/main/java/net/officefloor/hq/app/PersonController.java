@@ -26,7 +26,6 @@ import java.util.Set;
 /** The people on a sheet: listed by their position (new people at the end), added and edited through a form. */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     private PersonController() {
@@ -433,7 +432,7 @@ public final class PersonController {
     /**
      * Give one person the chosen grade from the sheet's today, from the select on their row: saved
      * exactly as the person form would save them with everything else left as stored, with the same
-     * PERSON_EDITED and rollup records. Refused (400) for a grade not A, B or C, (404) for a person
+     * PERSON_EDITED and rollup records. Refused (400) for a grade not of the sheet, (404) for a person
      * not on the sheet; a refusal changes nothing.
      */
     public static void inlineGrade(Context ctx) throws SQLException {
@@ -468,8 +467,8 @@ public final class PersonController {
     /**
      * Give the selected people a grade together from a date (blank: the sheet's today): each, in list
      * order, is saved exactly as the person form would save them with their name and terms left as
-     * they are, with the same PERSON_EDITED and rollup records. Refused (400) for a grade not A, B or
-     * C or a date not YYYY-MM-DD, (404) for a person not on the sheet; a refusal changes nothing.
+     * they are, with the same PERSON_EDITED and rollup records. Refused (400) for a grade not of the sheet
+     * or a date not YYYY-MM-DD, (404) for a person not on the sheet; a refusal changes nothing.
      */
     public static void bulkGrade(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -518,7 +517,7 @@ public final class PersonController {
      * Merge a grade into another: every person whose grade in force on the sheet's today is the
      * merged grade is given the other from the sheet's today, each in list order saved exactly as the
      * person form would save them, with the same PERSON_EDITED and rollup records, after one
-     * GRADE_MERGED record. Refused (400) for a grade not A, B or C or the same grade twice, (403) for
+     * GRADE_MERGED record. Refused (400) for a grade not of the sheet or the same grade twice, (403) for
      * anyone but a steward; a refusal changes nothing.
      */
     public static void mergeGrade(Context ctx) throws SQLException {
@@ -527,8 +526,8 @@ public final class PersonController {
         GradeMergeForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(GradeMergeForm.class);
         String from = form == null || form.from() == null ? "" : form.from().trim();
         String into = form == null || form.into() == null ? "" : form.into().trim();
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!RetiredGrades.CODE.matcher(from).matches() || !RetiredGrades.CODE.matcher(into).matches()) {
+            throw new BadRequestResponse("A grade is one of the sheet's grades");
         }
         if (from.equals(into)) {
             throw new BadRequestResponse("A grade cannot be merged into itself");
@@ -538,6 +537,7 @@ public final class PersonController {
             if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                 throw new ForbiddenResponse("Only a steward can merge grades");
             }
+            RetiredGrades.requireKnown(c, sheet, from);
             RetiredGrades.refuseIfRetired(c, sheet, into);
             LocalDate today = SheetController.today(c, sheet);
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
@@ -1300,8 +1300,8 @@ public final class PersonController {
             throw new BadRequestResponse("A name is required");
         }
         String grade = form.grade() == null ? "" : form.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!RetiredGrades.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("A grade is one of the sheet's grades");
         }
         String fromText = form.gradeFrom() == null ? "" : form.gradeFrom().trim();
         LocalDate from = null;

@@ -451,8 +451,8 @@
       return;
     }
     const defaultGradeValue = defaultGrade.trim();
-    if (defaultGradeTyped && defaultGradeValue !== '' && !['A', 'B', 'C'].includes(defaultGradeValue)) {
-      settingsError = 'A default grade is one of A, B or C, or blank for A.';
+    if (defaultGradeTyped && defaultGradeValue !== '' && !/^[A-Z]{1,3}$/.test(defaultGradeValue)) {
+      settingsError = "A default grade is one of the sheet's grades, or blank for A.";
       return;
     }
     const escalateValue = escalateAfter.trim();
