@@ -75,6 +75,9 @@ import java.util.regex.Pattern;
  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
  * while its note is empty (see ClaimController).
+ * review-threshold (dated): an amount like note-threshold; blank means none. A claim whose live due is
+ * above the threshold in force on the claim's date goes to REVIEW when opened instead of OPEN, until a
+ * steward reviews it (see ClaimController).
  * pot (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank means none.
  * Each member of a balanced pool is shown a cut of it (see pools.svelte.ts on the front end).
  * alert-threshold (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank
@@ -123,6 +126,8 @@ public final class SettingController {
     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
     static final String PROOF_THRESHOLD = "proof-threshold";
     static final String NOTE_THRESHOLD = "note-threshold";
+    /** The review threshold (dated): above it, a claim opened goes to REVIEW; blank means none. */
+    static final String REVIEW_THRESHOLD = "review-threshold";
     /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
     static final List<String> GRADE_PROOF_THRESHOLD = List.of(PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B",
             PROOF_THRESHOLD + "-C");
@@ -141,7 +146,7 @@ public final class SettingController {
     static final String PARENT = "parent";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
-            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C",
+            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, "grace-A", "grace-B", "grace-C",
             PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING);
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
@@ -202,7 +207,7 @@ public final class SettingController {
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
+                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
                 || ALERT_THRESHOLD.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
@@ -417,6 +422,12 @@ public final class SettingController {
         /** The note threshold in force on a date; null with none. */
         BigDecimal noteThreshold(LocalDate date) {
             String v = on(NOTE_THRESHOLD, date);
+            return v == null ? null : new BigDecimal(v).setScale(2);
+        }
+
+        /** The review threshold in force on a date; null with none. */
+        BigDecimal reviewThreshold(LocalDate date) {
+            String v = on(REVIEW_THRESHOLD, date);
             return v == null ? null : new BigDecimal(v).setScale(2);
         }
 

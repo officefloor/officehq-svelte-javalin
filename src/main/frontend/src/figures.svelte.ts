@@ -124,7 +124,7 @@ export function sheetDueCents(): number {
 }
 
 /** Every status a claim is shown with; one no claim has counts 0. */
-export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** Per status: how many of the sheet's claims have it. */
 export function statusCounts(): { status: (typeof STATUSES)[number]; count: number }[] {

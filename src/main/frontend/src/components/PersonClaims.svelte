@@ -62,6 +62,7 @@
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'approve', label: 'Approve' },
+    { action: 'review', label: 'Review' },
     { action: 'void', label: 'Void' },
     { action: 'delete', label: 'Delete' },
     { action: 'restore', label: 'Restore' },
@@ -284,7 +285,7 @@
   let voidChoices = $state<Record<number, string>>({});
 
   const DONE: Record<ClaimAction, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', delete: 'deleted', restore: 'restored',
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', review: 'reviewed', void: 'voided', delete: 'deleted', restore: 'restored',
   };
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {

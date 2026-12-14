@@ -35,6 +35,10 @@ import java.util.regex.Pattern;
  * cannot be added, edited, opened, settled, approved, rejected, voided or
  * re-settled (409). A DRAFT claim can be deleted (DELETED, CLAIM_DELETED): it counts nowhere and can
  * only be restored to DRAFT (CLAIM_RESTORED), on the sheet's today it was deleted. A steward may re-settle a SETTLED claim, freezing its due again (see resettle).
+ * A claim whose live due is above the review threshold in force on its date goes to REVIEW when
+ * opened (CLAIM_REVIEW, unnumbered, recording its opener); a steward's review makes it OPEN
+ * (CLAIM_REVIEWED, then CLAIM_OPENED with its number). A REVIEW claim counts in no total, cannot be
+ * edited, settled or split, and can be voided. A bulk open counts it as opened.
  *
  * <p>A claim with a negative amount is a correction: it is allowed only when the form names, by
  * number (corrects), a SETTLED claim of the same person; otherwise it is refused (400 when no number
@@ -134,7 +138,8 @@ public final class ClaimController {
             "settle", new Transition("settle", List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "approve", new Transition("approve", List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition("reject", List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+            "review", new Transition("review", List.of("REVIEW"), "OPEN", "CLAIM_REVIEWED"),
+            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED"),
             "delete", new Transition("delete", List.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
             "restore", new Transition("restore", List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
@@ -143,6 +148,12 @@ public final class ClaimController {
 
     /** A settle by a clerk of a claim whose due is above the clerk limit: it waits for a steward. */
     private static final Transition PENDING = new Transition("settle", List.of("OPEN"), "PENDING", "CLAIM_PENDING");
+
+    /**
+     * An open of a claim whose live due is above the review threshold in force on its date: it waits,
+     * unnumbered, for a steward's review (which numbers it and makes it OPEN).
+     */
+    private static final Transition TO_REVIEW = new Transition("open", List.of("DRAFT"), "REVIEW", "CLAIM_REVIEW");
 
     record ReasonInput(String reason) {
     }
@@ -761,6 +772,9 @@ public final class ClaimController {
             if (("approve".equals(t.action()) || "reject".equals(t.action())) && !steward) {
                 throw new ConflictResponse("only a steward can " + t.action() + " a pending claim");
             }
+            if ("review".equals(t.action()) && !steward) {
+                throw new ConflictResponse("only a steward can review a claim");
+            }
             if ("restore".equals(t.action())) {
                 refuseUnlessRestorable(c, sheet, claimId);
             }
@@ -796,6 +810,18 @@ public final class ClaimController {
                 }
                 PeriodController.refuseIfCapped(c, sheet, personId, dueBy);
                 openedBy = user;
+                // A claim whose live due is above the review threshold in force on its date goes to
+                // REVIEW instead (a due of n/a is above no threshold).
+                BigDecimal review = SettingController.dated(c, sheet).reviewThreshold(claim.date());
+                if (review != null) {
+                    BigDecimal due = SettingController.late(c, sheet).withCharge("OPEN", personId, claim.amount(),
+                            claim.date(), dueBy, statedDue != null ? statedDue
+                                    : boundNa(status, stated, statedNa) ? null
+                                    : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                    if (due != null && due.compareTo(review) > 0) {
+                        t = TO_REVIEW;
+                    }
+                }
             }
             String person = personName(c, sheet, personId);
             // The number the audit line carries: a new one on opening, the one it had otherwise.
@@ -840,7 +866,7 @@ public final class ClaimController {
                 c.setAutoCommit(false);
             }
             try {
-                if ("open".equals(t.action())) {
+                if ("OPEN".equals(t.to()) && ("open".equals(t.action()) || "review".equals(t.action()))) {
                     newNumber = nextNumber(c, sheet, dueBy);
                     auditNumber = newNumber;
                 }
@@ -879,7 +905,12 @@ public final class ClaimController {
                     c.setAutoCommit(true);
                 }
             }
-            String line = claimLine(t.event(), sheet, user, person, claim, auditNumber);
+            if ("review".equals(t.action())) {
+                // reviewed (no number yet), then opened with its number
+                Audit.record(claimLine(t.event(), sheet, user, person, claim, null));
+            }
+            String line = claimLine("review".equals(t.action()) ? "CLAIM_OPENED" : t.event(), sheet, user, person,
+                    claim, auditNumber);
             if ("SETTLED".equals(t.to())) {
                 line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
             }

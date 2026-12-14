@@ -4,7 +4,7 @@ import { people, heldOn, gradeOn } from './people.svelte';
 import { graceDays } from './settings.svelte';
 import { session } from './session.svelte';
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when the claim is opened and kept once voided; null for a draft. A sheet-wide number ("3"),
    *  or, under period numbering, a number within its period ("P1-2", or "X-1" for no period). */
@@ -75,19 +75,22 @@ export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null;
 export function logText(l: ClaimLogLine): string {
   return `${l.status} by ${l.by} on ${l.on ?? ''} due=${l.due ?? 'n/a'}`;
 }
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'review' | 'void' | 'delete' | 'restore';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED (a clerk's settle above the
  *  clerk limit goes PENDING, which a steward approves to SETTLED or rejects back to OPEN), and
  *  DRAFT, OPEN, PENDING or SETTLED -> VOID (a SETTLED claim only by a steward, within 7 days of its
  *  settlement; the server decides). A DRAFT claim can be deleted (DELETED counts nowhere) and restored
- *  to DRAFT on the sheet's today it was deleted (the server decides the day). */
+ *  to DRAFT on the sheet's today it was deleted (the server decides the day). A claim whose due is above
+ *  the review threshold goes to REVIEW when opened; a steward's review makes it OPEN (the server decides
+ *  both). A REVIEW claim counts in no total and can only be reviewed or voided. */
 const ALLOWED_FROM: Record<ClaimAction, ClaimStatus[]> = {
   open: ['DRAFT'],
   settle: ['OPEN'],
   approve: ['PENDING'],
   reject: ['PENDING'],
-  void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED'],
+  review: ['REVIEW'],
+  void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'REVIEW'],
   delete: ['DRAFT'],
   restore: ['DELETED'],
 };
