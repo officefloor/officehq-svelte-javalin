@@ -278,6 +278,81 @@ public final class PersonController {
         }
     }
 
+    record BulkGradeInput(List<Long> ids, String grade, String from) {
+    }
+
+    record BulkGradeResult(int graded, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/grade {ids, grade, from} -> {graded, people}. Gives each listed
+     * person, in list order, the grade from the date (blank: the sheet's today) exactly as the person
+     * form would, keeping their name and terms: a PERSON_EDITED line and the rollup per person.
+     * Refused (400/404), changing nothing, for no one selected, a bad grade or date, or a person not
+     * on the sheet.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkGradeInput in = ctx.bodyAsClass(BulkGradeInput.class);
+        if (in == null || in.ids() == null || in.ids().isEmpty()) {
+            throw new BadRequestResponse("select the people to grade");
+        }
+        String grade = in.grade() == null ? "" : in.grade().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        String fromText = in.from() == null ? "" : in.from().trim();
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            from = SheetController.parseDate(fromText);
+            if (from == null) {
+                throw new BadRequestResponse("the grade's from-date must be yyyy-mm-dd");
+            }
+        }
+        LocalDate today = SheetController.today(sheet);
+        List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(in.ids())); // list order: the order added
+        List<Person> changed = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                List<Person> was = new ArrayList<>();
+                for (long id : ids) {
+                    Person p = find(c, sheet, id);
+                    if (p == null) {
+                        throw new NotFoundResponse("no such person");
+                    }
+                    was.add(p);
+                }
+                for (Person p : was) {
+                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                    c.setAutoCommit(false);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, p.id());
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                        // as the person form: the grade unchanged with no from-date records no grade
+                        if (from != null || !grade.equals(p.grade())) {
+                            recordGrade(c, p.id(), from == null ? today : from, grade);
+                        }
+                        c.commit();
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                    Person now = find(c, sheet, p.id());
+                    Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
+                            + " name=" + now.name() + " grade=" + now.grade());
+                    Rollup.record(c, sheet, user, before);
+                    changed.add(now);
+                }
+            }
+        }
+        ctx.json(new BulkGradeResult(changed.size(), changed));
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire {date} -> person. Retires the person from the
      * date (blank takes the sheet's today); they count as retired at once, whatever the date. From

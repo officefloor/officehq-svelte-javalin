@@ -47,6 +47,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.get("/api/sheets/{id}/people", AsOfView.wrap(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+            config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);

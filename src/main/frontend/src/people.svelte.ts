@@ -63,9 +63,18 @@ export const watches = $state<{ ids: number[] }>({ ids: [] });
 
 export const isWatched = (p: Person): boolean => watches.ids.includes(p.id);
 
+/** The people ticked for a bulk action, by id. Cleared when a sheet is loaded. */
+export const personSelection = $state<{ ids: number[] }>({ ids: [] });
+
+export function togglePersonSelected(id: number, on: boolean): void {
+  const rest = personSelection.ids.filter((x) => x !== id);
+  personSelection.ids = on ? [...rest, id] : rest;
+}
+
 export async function loadPeople(sheet: string): Promise<void> {
   people.sheet = sheet;
   people.list = [];
+  personSelection.ids = [];
   watches.ids = [];
   const [list, watched] = await Promise.all([getJson<Person[]>(base(sheet)),
     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`)]);
@@ -156,4 +165,12 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
     `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount });
   if (people.sheet === sheet && !people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
   addLoadedClaim(sheet, r.claim);
+}
+
+/** Give the given people `grade` from `from` (blank: the sheet's today) together: each, in list
+ *  order, as the person form would. Resolves to how many were changed. */
+export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade, from: string): Promise<number> {
+  const r = await postJson<{ graded: number; people: Person[] }>(`${base(sheet)}/grade`, { ids, grade, from });
+  for (const p of r.people) replace(sheet, p);
+  return r.graded;
 }

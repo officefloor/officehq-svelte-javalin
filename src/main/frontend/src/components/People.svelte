@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -186,6 +186,38 @@
     }
   }
 
+  /** The bulk grade form, and its last result (how many were changed); gone while it runs. */
+  let bulkGrade = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = $state(false);
+
+  async function applyBulkGrade(): Promise<void> {
+    if (bulkGrading) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    const from = bulkGradeFrom.trim();
+    const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
+    if (ids.length === 0) {
+      bulkGradeError = 'Select the people to grade.';
+      return;
+    }
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkGradeError = 'A grade\'s from-date is yyyy-mm-dd, or blank for the sheet\'s today.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      bulkGraded = await bulkGradePeople(sheet, ids, bulkGrade, from);
+      personSelection.ids = [];
+    } catch {
+      bulkGradeError = 'Could not grade those people.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
@@ -283,11 +315,19 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
           <tr data-testid="person-row-{p.id}">
+            <td>
+              <input
+                type="checkbox"
+                data-testid="person-select"
+                checked={personSelection.ids.includes(p.id)}
+                onchange={(e) => { bulkGradeError = ''; togglePersonSelected(p.id, e.currentTarget.checked); }}
+              />
+            </td>
             <td data-testid="person-name">{p.name}</td>
             <td data-testid="person-grade">{gradeNow(p)}</td>
             <td data-testid="person-terms">{p.terms ?? ''}</td>
@@ -378,6 +418,15 @@
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
     {/if}
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
+  </div>
+  <div data-testid="bulk-people">
+    <select data-testid="bulk-grade" bind:value={bulkGrade} onchange={() => (bulkGradeError = '')}>
+      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+    <input data-testid="bulk-grade-from" placeholder="from yyyy-mm-dd" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={applyBulkGrade}>Grade selected people</button>
+    {#if bulkGraded !== null}<span>Changed <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
+    {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
   </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
