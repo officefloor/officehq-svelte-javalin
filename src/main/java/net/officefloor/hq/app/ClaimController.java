@@ -831,14 +831,13 @@ public final class ClaimController {
             // The number the audit line carries: a new one on opening, the one it had otherwise.
             String auditNumber = number;
             String newNumber = number; // a voided claim keeps its number (never reused)
-            // Settling fixes the due the claim has now: its statement's bound figure (a PENDING
-            // claim is not bound: its live figure), otherwise the person's grade's rate in force on
+            // Settling fixes the due the claim has now: its statement's bound figure, otherwise the person's grade's rate in force on
             // the claim's date. The late charge the claim has gained by now is frozen in with it.
             // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
             BigDecimal settledDue = voidSettled ? frozen
                     : !"SETTLED".equals(t.to()) ? null
                     : SettingController.late(c, sheet).withCharge(status, personId, claim.amount(), claim.date(), dueBy,
-                            statedDue != null && !"PENDING".equals(status) ? statedDue
+                            statedDue != null ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
             // A claim whose due is above the proof threshold in force on its date needs a proof to be
@@ -2102,10 +2101,10 @@ public final class ClaimController {
 
     /**
      * Whether a statement binds the claim to n/a: it is stated, its statement found that the rate
-     * that would apply had ended, and it is not PENDING (a PENDING claim carries its live figure).
+     * that would apply had ended.
      */
     static boolean boundNa(String status, boolean stated, boolean statedNa) {
-        return stated && statedNa && !"PENDING".equals(status);
+        return stated && statedNa;
     }
 
     /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
@@ -2148,7 +2147,7 @@ public final class ClaimController {
     /**
      * Writes a line of a claim's status log for the status it has now (in the caller's transaction,
      * if any): the user, the sheet's today, and the claim's due as computed now — the figure fixed
-     * when settled, otherwise its statement's bound figure (not while PENDING) or its live figure,
+     * when settled, otherwise its statement's bound figure or its live figure,
      * with any late charge on top; null (n/a) with no figure.
      */
     static void log(Connection c, String sheet, String user, long claimId) throws SQLException {
@@ -2183,7 +2182,7 @@ public final class ClaimController {
         }
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal due = settledDue != null ? settledDue
-                : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
+                : late.withCharge(status, personId, amount, date, dueBy, statedDue != null ? statedDue
                         : statedNa ? null
                         : currentDue(c, sheet, personId, claimId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(

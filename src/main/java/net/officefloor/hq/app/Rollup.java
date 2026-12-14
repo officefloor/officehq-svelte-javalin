@@ -122,8 +122,7 @@ public final class Rollup {
                     long personId = rs.getLong(1);
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal settled = rs.getBigDecimal(4);
-                    // a PENDING claim is not bound by a statement: it carries its live figure
-                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
+                    BigDecimal stated = rs.getBigDecimal(5);
                     // claimed leaves out corrections (claims that correct another); due still takes them
                     if (rs.getString(11) == null) {
                         claimed.merge(personId, amount, BigDecimal::add);

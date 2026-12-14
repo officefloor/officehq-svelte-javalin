@@ -562,7 +562,7 @@ public final class PeriodController {
                         continue;
                     }
                     BigDecimal settled = rs.getBigDecimal(4);
-                    BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
+                    BigDecimal stated = rs.getBigDecimal(5);
                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
                     boolean frozen = settled != null;
                     BigDecimal figure = frozen ? settled

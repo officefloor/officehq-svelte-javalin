@@ -52,7 +52,7 @@ function personUncappedDueCents(p: Person): number | null {
   // a figure fixed, or worked out under a grade other than the one in force today or under a rate
   // in force on a date up to today, keeps a figure
   const keeps = (c: (typeof counted)[number]): boolean =>
-    (c.status === 'SETTLED' && c.settledDue !== null) || (c.statedDue !== null && c.status !== 'PENDING')
+    (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
     || (today !== null && claimDueCents(c, p.grades) !== null
       && (gradeOn(p.grades, c.date) !== gradeOn(p.grades, today) || c.date <= today));
   if (noRateToday && !counted.some(keeps)) return null;

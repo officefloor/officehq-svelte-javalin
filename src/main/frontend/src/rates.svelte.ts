@@ -152,7 +152,7 @@ export function lateCents(c: Claim, figureCents: number): number {
 
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
- * figure its person's last statement bound it to (not while PENDING; n/a when it bound n/a), otherwise live at the rate in force on the
+ * figure its person's last statement bound it to (n/a when it bound n/a), otherwise live at the rate in force on the
  * claim's date of the person's grade in force on that date (a claim settled with no rate stays n/a);
  * an overdue claim's late charge on that figure goes on top, and the result is raised to the floor in
  * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
@@ -162,8 +162,8 @@ export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverr
   // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
   if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
-  if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
-  else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
+  if (c.statedDue !== null) figure = cents(c.statedDue);
+  else if (c.stated && c.statedNa) figure = null; // bound to n/a
   else {
     const grade = gradeOn(grades, c.date);
     figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override, c.added);

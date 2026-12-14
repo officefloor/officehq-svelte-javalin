@@ -188,8 +188,7 @@ public final class StatementController {
                     if (counts) {
                         counted++;
                         BigDecimal settled = rs.getBigDecimal(5);
-                        // a PENDING claim is not bound: its live figure
-                        BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
+                        BigDecimal stated = rs.getBigDecimal(6);
                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
                         figure = settled != null ? settled
                                 : stated != null ? stated
