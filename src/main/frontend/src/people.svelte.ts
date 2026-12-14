@@ -240,6 +240,11 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
 
 /** Give the given people `grade` from `from` (blank: the sheet's today) together: each, in list
  *  order, as the person form would. Resolves to how many were changed. */
+/** Give one person a grade from the sheet's today exactly as the person form would. */
+export async function gradePerson(sheet: string, id: number, grade: Grade): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade }));
+}
+
 export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade, from: string): Promise<number> {
   const r = await postJson<{ graded: number; people: Person[] }>(`${base(sheet)}/grade`, { ids, grade, from });
   for (const p of r.people) replace(sheet, p);

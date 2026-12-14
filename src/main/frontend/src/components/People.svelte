@@ -1,7 +1,7 @@
 <script lang="ts">
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -217,6 +217,18 @@
 
   /** The retire-from date typed on each row (blank: the sheet's today). */
   let retireDates = $state<Record<number, string>>({});
+
+  let inlineGrades = $state<Record<number, Grade>>({});
+
+  async function inlineGrade(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await gradePerson(sheet, p.id, inlineGrades[p.id] ?? gradeNow(p));
+      delete inlineGrades[p.id];
+    } catch {
+      personErrors[p.id] = 'Could not change that person\'s grade.';
+    }
+  }
 
   async function retire(p: Person): Promise<void> {
     delete personErrors[p.id];
@@ -588,6 +600,14 @@
             <td>
               <button type="button" data-testid="person-move-up" onclick={() => move(p, 'up')}>Up</button>
               <button type="button" data-testid="person-move-down" onclick={() => move(p, 'down')}>Down</button>
+              <select
+                data-testid="person-inline-grade"
+                value={inlineGrades[p.id] ?? gradeNow(p)}
+                onchange={(e) => { delete personErrors[p.id]; inlineGrades[p.id] = e.currentTarget.value as Grade; }}
+              >
+                {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+              </select>
+              <button type="button" data-testid="person-inline-grade-save" onclick={() => inlineGrade(p)}>Save grade</button>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <input
                 data-testid="person-statement-asof"
