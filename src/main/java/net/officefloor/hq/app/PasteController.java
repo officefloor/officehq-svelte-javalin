@@ -74,6 +74,7 @@ public final class PasteController {
                     lines.add(new Line(personId, PersonController.find(c, sheet, personId).name(), claim));
                 }
                 List<Long> ids = new ArrayList<>();
+                List<Boolean> late = new ArrayList<>();
                 List<Rollup.Snapshot> snapshots = new ArrayList<>();
                 c.setAutoCommit(false);
                 try {
@@ -82,6 +83,7 @@ public final class PasteController {
                         LocalDate dueBy = SettingController.dueBy(c, sheet, l.personId(), l.claim().date());
                         long id = insertClaim(c, sheet, l.personId(), l.claim(), dueBy);
                         ClaimController.log(c, sheet, user, id);
+                        late.add(PeriodController.markLateEntry(c, sheet, id, l.claim().date()));
                         ids.add(id);
                     }
                     snapshots.add(Rollup.snapshot(c, sheet));
@@ -96,6 +98,9 @@ public final class PasteController {
                 for (int i = 0; i < lines.size(); i++) {
                     Line l = lines.get(i);
                     Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null));
+                    if (late.get(i)) {
+                        Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, l.person(), l.claim(), null));
+                    }
                     Rollup.record(sheet, user, snapshots.get(i), snapshots.get(i + 1));
                     claims.add(ClaimController.find(c, sheet, ids.get(i)));
                 }

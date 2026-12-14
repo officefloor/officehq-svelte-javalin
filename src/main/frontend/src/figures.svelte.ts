@@ -60,10 +60,10 @@ function personUncappedDueCents(p: Person): number | null {
 }
 
 /** A person's due-total for a period in cents: fixed for everyone on the sheet when it was closed
- *  (0 for a person added since); while open, the figures as shown now of their claims dated in it
+ *  or soft-closed (0 for a person added since); while open, the figures as shown now of their claims dated in it
  *  that counted by the status they had at the end of its last day (n/a skipped). */
 export function personPeriodDueCents(person: Person, p: Period): number {
-  if (p.closed) {
+  if (p.closed || p.softClosed) {
     const fixed = p.closedTotals[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }

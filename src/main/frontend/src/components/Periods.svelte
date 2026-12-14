@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -28,6 +28,23 @@
         : e instanceof HttpError && e.status === 409
         ? 'That period is already closed.'
         : 'Could not close that period.';
+    } finally {
+      closing[p.id] = false;
+    }
+  }
+
+  async function softClose(p: Period): Promise<void> {
+    if (closing[p.id]) return;
+    rowErrors[p.id] = '';
+    closing[p.id] = true;
+    try {
+      await softClosePeriod(sheet, p.id);
+    } catch (e) {
+      rowErrors[p.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role cannot close a period.'
+        : e instanceof HttpError && e.status === 409
+        ? 'That period is already closed.'
+        : 'Could not soft-close that period.';
     } finally {
       closing[p.id] = false;
     }
@@ -133,13 +150,16 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{money(dueTotal(p))}</td>
-          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
                 Close
               </button>
             {/if}
+            <button type="button" data-testid="period-soft-close" disabled={closing[p.id]} onclick={() => softClose(p)}>
+              Soft-close
+            </button>
             <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>
               Reopen
             </button>

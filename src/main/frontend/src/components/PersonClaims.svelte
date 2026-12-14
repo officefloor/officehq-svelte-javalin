@@ -321,7 +321,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -348,6 +348,7 @@
             <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
             <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
             <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
+            <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-proofs">{c.proofs}</span>

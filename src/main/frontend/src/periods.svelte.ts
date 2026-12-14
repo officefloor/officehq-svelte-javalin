@@ -2,14 +2,15 @@
 // has a name unique on the sheet and a from and to date, inclusive; no two overlap. A claim belongs
 // to the period whose dates contain its date, or to none. A closed period's due-total was fixed when
 // it was closed; no claim dated inside it can be added, edited, opened, settled or voided. A steward
-// can reopen a closed period, making its due-total live again.
+// can reopen a closed period, making its due-total live again. A soft-closed period's figures are
+// fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
 import { getJson, postJson } from './api/http';
 
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
  *  added since has none, and shows 0.00). */
 export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
-  closedTotals: Record<string, string> };
+  closedTotals: Record<string, string>; softClosed: boolean };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 
@@ -53,7 +54,15 @@ export async function closePeriod(sheet: string, id: number): Promise<void> {
   if (i >= 0) periods.list[i] = p;
 }
 
-/** Reopens a closed period (a steward only): its due-total is live again. */
+/** Soft-closes a period: its figures are fixed now, but its claims can still be changed. */
+export async function softClosePeriod(sheet: string, id: number): Promise<void> {
+  const p = await postJson<Period>(`${base(sheet)}/${id}/soft-close`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) periods.list[i] = p;
+}
+
+/** Reopens a closed or soft-closed period (a steward only): its due-total is live again. */
 export async function reopenPeriod(sheet: string, id: number): Promise<void> {
   const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {});
   if (periods.sheet !== sheet) return;

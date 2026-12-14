@@ -68,7 +68,7 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
-            String lockedBy) {
+            String lockedBy, boolean lateEntry) {
     }
 
     /**
@@ -156,7 +156,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -172,7 +172,7 @@ public final class ClaimController {
                             rs.getString(12), rs.getDate(13).toLocalDate().toString(),
                             logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14),
                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
-                            rs.getInt(16), rs.getString(17), rs.getString(18)));
+                            rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19)));
                 }
             }
         }
@@ -211,7 +211,11 @@ public final class ClaimController {
                         id = keys.getLong(1);
                     }
                     log(c, sheet, user, id);
+                    boolean late = PeriodController.markLateEntry(c, sheet, id, in.date());
                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
+                    if (late) {
+                        Audit.record(claimLine("LATE_ENTRY", sheet, user, person, in, null));
+                    }
                     Rollup.record(c, sheet, user, before);
                 }
                 ctx.status(201).json(find(c, sheet, id));

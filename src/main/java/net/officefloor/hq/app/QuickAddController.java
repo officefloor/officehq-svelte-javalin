@@ -55,6 +55,7 @@ public final class QuickAddController {
                 Rollup.Snapshot afterPerson = before;
                 long claimId;
                 LocalDate dueBy;
+                boolean late;
                 c.setAutoCommit(false);
                 try {
                     if (personAdded) {
@@ -64,6 +65,7 @@ public final class QuickAddController {
                     dueBy = SettingController.dueBy(c, sheet, personId, claim.date());
                     claimId = insertClaim(c, sheet, personId, claim, dueBy);
                     ClaimController.log(c, sheet, user, claimId);
+                    late = PeriodController.markLateEntry(c, sheet, claimId, claim.date());
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
                     c.rollback();
@@ -78,6 +80,9 @@ public final class QuickAddController {
                     Rollup.record(sheet, user, before, afterPerson);
                 }
                 Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, person.name(), claim, null));
+                if (late) {
+                    Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, person.name(), claim, null));
+                }
                 Rollup.record(c, sheet, user, afterPerson);
                 ctx.status(201).json(new QuickAdded(person,
                         ClaimController.find(c, sheet, claimId),

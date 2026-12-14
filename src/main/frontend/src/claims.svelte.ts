@@ -38,7 +38,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else; null when none does. Released
    *  by a save or a cancel of that editor, or a change of the sheet's today. */
-  lockedBy: string | null };
+  lockedBy: string | null;
+  /** Whether it was added while its date fell inside a soft-closed period (a late entry). */
+  lateEntry: boolean };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
