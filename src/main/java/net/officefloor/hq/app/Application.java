@@ -63,6 +63,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/template", TemplateController::addClaim);
             config.routes.get("/api/sheets/{id}/templates", AsOfView.wrap(TemplateController::list));
+            config.routes.get("/api/sheets/{id}/pools", AsOfView.wrap(PoolController::list));
+            config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+            config.routes.post("/api/sheets/{id}/pool-members", PoolController::addMember);
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/paste", PasteController::paste);

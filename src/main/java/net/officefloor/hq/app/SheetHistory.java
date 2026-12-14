@@ -46,6 +46,8 @@ final class SheetHistory {
             {"sheet_tag", "sheet_id = ?"},
             {"void_reason", "sheet_id = ?"},
             {"claim_template", "sheet_id = ?"},
+            {"pool", "sheet_id = ?"},
+            {"pool_member", "sheet_id = ?"},
     };
 
     /**
