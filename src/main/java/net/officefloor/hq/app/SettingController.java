@@ -3,10 +3,13 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -18,6 +21,8 @@ import java.util.regex.Pattern;
  * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
  * terms: the number of days after a claim's date it is due by, a whole number 0 or more; it starts
  * at 14 and cannot be blank. An OPEN claim whose due-by is before the sheet's today is overdue.
+ * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
+ * An overdue claim's due gains the late percent of its figure for every full 30 days it is overdue.
  */
 public final class SettingController {
 
@@ -26,6 +31,8 @@ public final class SettingController {
     static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     static final String TERMS = "terms";
     static final int DEFAULT_TERMS = 14;
+    static final String LATE_PCT = "late-pct";
+    static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -47,6 +54,7 @@ public final class SettingController {
             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
             settings.put(FLOOR, floor(c, sheet).toPlainString());
             settings.put(TERMS, String.valueOf(terms(c, sheet)));
+            settings.put(LATE_PCT, latePct(c, sheet).toPlainString());
         }
         ctx.json(settings);
     }
@@ -78,6 +86,12 @@ public final class SettingController {
                 value = String.valueOf(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
+            }
+        } else if (LATE_PCT.equals(key)) {
+            if (AMOUNT.matcher(text).matches()) {
+                value = new BigDecimal(text).setScale(2).toPlainString();
+            } else {
+                throw new BadRequestResponse("late-pct must be a percent 0.00 or more with up to two decimals");
             }
         } else {
             throw new BadRequestResponse("no such setting");
@@ -130,6 +144,50 @@ public final class SettingController {
     static int terms(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, TERMS);
         return v == null ? DEFAULT_TERMS : Integer.parseInt(v);
+    }
+
+    /** The sheet's late percent (0.00 until set). */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, LATE_PCT);
+        return v == null ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+    }
+
+    /** What a claim's late charge is worked out from: the sheet's today, terms and late percent. */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+
+        /**
+         * The late charge on an OPEN claim's figure: the late percent of the figure for every full
+         * 30 days its due-by (date plus terms) is before today, rounded half to even to cents. Zero
+         * when the claim is not OPEN, not overdue, or has no figure.
+         */
+        BigDecimal charge(String status, LocalDate claimDate, BigDecimal figure) {
+            if (figure == null || today == null || !"OPEN".equals(status)) {
+                return BigDecimal.ZERO.setScale(2);
+            }
+            long days = ChronoUnit.DAYS.between(claimDate.plusDays(terms), today);
+            long periods = days > 0 ? days / 30 : 0;
+            return figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+        }
+
+        /** The figure with its late charge on top; null (no figure) stays null. */
+        BigDecimal withCharge(String status, LocalDate claimDate, BigDecimal figure) {
+            return figure == null ? null : figure.add(charge(status, claimDate, figure));
+        }
+    }
+
+    /** The sheet's late terms as they stand in the store now. */
+    static Late late(Connection c, String sheet) throws SQLException {
+        LocalDate today = null;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    today = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        return new Late(today, terms(c, sheet), latePct(c, sheet));
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

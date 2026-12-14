@@ -2,9 +2,11 @@
 // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
 // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
 // terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
+// late-pct: the percent of its figure an overdue claim gains for every full 30 days it is overdue, two
+// decimals; it starts at 0.00 and cannot be blank.
 import { getJson, putJson } from './api/http';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -31,6 +33,15 @@ export const DEFAULT_TERMS = '14';
 /** The sheet's terms in days. */
 export function termsDays(): number {
   return Number(settings.values.terms ?? DEFAULT_TERMS);
+}
+
+/** The late percent every sheet starts with. */
+export const DEFAULT_LATE_PCT = '0.00';
+
+/** The sheet's late percent in hundredths of a percent. */
+export function latePctHundredths(): number {
+  const [whole, frac = ''] = (settings.values['late-pct'] ?? DEFAULT_LATE_PCT).split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */

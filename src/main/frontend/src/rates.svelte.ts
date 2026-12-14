@@ -4,9 +4,10 @@
 // from-date on or before it), divided by 100, rounded half to even to two decimals; with no rate in
 // force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
-import { cents, money, type Claim } from './claims.svelte';
+import { cents, dueBy, money, overdue, type Claim } from './claims.svelte';
 import type { Grade } from './people.svelte';
-import { floorCents } from './settings.svelte';
+import { floorCents, latePctHundredths } from './settings.svelte';
+import { session } from './session.svelte';
 
 /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; rate: string; from: string | null };
@@ -49,17 +50,41 @@ export function dueCents(amountCents: number, grade: Grade, date: string): numbe
   return Number(q);
 }
 
+/** Whole days from one yyyy-mm-dd date to a later one. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
 /**
- * A claim's due: the figure fixed when it was settled, otherwise the figure its person's last
- * statement bound it to, otherwise live at its grade's rate in force
+ * An overdue claim's late charge on its figure: the sheet's late percent of the figure for every full
+ * 30 days it is overdue (past its due-by, up to the sheet's today), rounded half to even to cents.
+ * Never bound by a statement; 0 for a claim that is not overdue.
+ */
+export function lateCents(c: Claim, figureCents: number): number {
+  if (!overdue(c) || session.today === null) return 0;
+  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
+  const product = BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods);
+  let q = product / 10000n;
+  const r = product % 10000n;
+  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  return Number(q);
+}
+
+/**
+ * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
+ * figure its person's last statement bound it to, otherwise live at its grade's rate in force
  * on the claim's date (also for a claim settled with no rate, which had no figure to fix), raised to
- * the sheet's floor. A live due of n/a stays n/a.
+ * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a.
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
-  if (c.statedDue !== null) return cents(c.statedDue);
-  const live = dueCents(cents(c.amount), grade, c.date);
-  return live === null ? null : Math.max(live, floorCents());
+  let figure: number | null;
+  if (c.statedDue !== null) figure = cents(c.statedDue);
+  else {
+    const live = dueCents(cents(c.amount), grade, c.date);
+    figure = live === null ? null : Math.max(live, floorCents());
+  }
+  return figure === null ? null : figure + lateCents(c, figure);
 }
 
 /** Due cents as shown: two decimals, or n/a. */

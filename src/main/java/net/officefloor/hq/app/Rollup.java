@@ -72,6 +72,7 @@ public final class Rollup {
             }
         }
         BigDecimal floor = SettingController.floor(c, sheet);
+        SettingController.Late late = SettingController.late(c, sheet);
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -90,7 +91,7 @@ public final class Rollup {
             gradeOf.put(p.id(), p.grade());
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
+                "SELECT person_id, amount, claim_date, settled_due, stated_due, status FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -104,6 +105,9 @@ public final class Rollup {
                             : stated != null ? stated
                             : SettingController.floored(
                                     due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate()), floor);
+                    if (settled == null) {
+                        figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), figure);
+                    }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
                     }

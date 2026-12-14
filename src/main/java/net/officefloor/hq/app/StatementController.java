@@ -47,6 +47,7 @@ public final class StatementController {
                 try {
                     BigDecimal sum = BigDecimal.ZERO.setScale(2);
                     boolean fixedFigure = false;
+                    SettingController.Late late = SettingController.late(c, sheet);
                     try (PreparedStatement read = c.prepareStatement(
                             "SELECT id, amount, claim_date, status, settled_due, stated_due FROM claim "
                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
@@ -69,7 +70,9 @@ public final class StatementController {
                                             : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
                                                     rs.getDate(3).toLocalDate());
                                     if (figure != null) {
-                                        sum = sum.add(figure);
+                                        // the statement binds the figure; the late charge stays live
+                                        sum = sum.add(settled != null ? figure
+                                                : late.withCharge(status, rs.getDate(3).toLocalDate(), figure));
                                         fixedFigure |= settled != null || stated != null;
                                     }
                                 }

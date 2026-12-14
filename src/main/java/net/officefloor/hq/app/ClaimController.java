@@ -247,9 +247,11 @@ public final class ClaimController {
                 Integer newNumber = number; // a voided claim keeps its number (never reused)
                 // Settling fixes the due the claim has now: its statement's bound figure, otherwise
                 // the person's grade's rate in force on the claim's date.
+                // The late charge the claim has gained by now is frozen in with it.
                 BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
-                        : statedDue != null ? statedDue
-                        : currentDue(c, sheet, personId, claim.amount(), claim.date());
+                        : SettingController.late(c, sheet).withCharge(status, claim.date(),
+                                statedDue != null ? statedDue
+                                        : currentDue(c, sheet, personId, claim.amount(), claim.date()));
                 // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
                 // n/a is within any limit); a steward settles anything.
                 if ("SETTLED".equals(t.to()) && settledDue != null

@@ -167,8 +167,9 @@ public final class PeriodController {
     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        SettingController.Late late = SettingController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, settled_due, stated_due FROM claim "
+                "SELECT person_id, amount, claim_date, settled_due, stated_due, status FROM claim "
                         + "WHERE sheet_id = ? AND " + Rollup.COUNTS + " AND claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -181,6 +182,9 @@ public final class PeriodController {
                             : stated != null ? stated
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate());
+                    if (settled == null) {
+                        figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), figure);
+                    }
                     if (figure != null) {
                         total = total.add(figure);
                     }
