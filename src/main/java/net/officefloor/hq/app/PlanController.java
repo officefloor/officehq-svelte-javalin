@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
@@ -28,7 +29,9 @@ import java.util.regex.Pattern;
  * made so far. A plan may instead run monthly on a day of the month (1 to 31): its plan dates are
  * that day in every month from the start's month, a day beyond the month's length falling on its
  * last day, the dates before the start left out (PLAN_ADDED then ends day=&lt;day&gt; end=&lt;date&gt;
- * instead of every=).
+ * instead of every=). A plan can be paused and resumed (PLAN_PAUSED / PLAN_RESUMED name= start=), on
+ * the sheet's today; pausing a paused plan or resuming a running one is refused. A plan date on or
+ * after the day it was paused and before the day it was resumed is skipped, not postponed.
  */
 public final class PlanController {
 
@@ -46,7 +49,68 @@ public final class PlanController {
      * (the other null), generated the claims it has made so far.
      */
     record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated) {
+            int generated, boolean paused, List<Pause> pauses) {
+
+        /** Whether the plan date falls in one of its pauses. */
+        boolean skips(LocalDate d) {
+            String t = d.toString();
+            for (Pause p : pauses) {
+                if (t.compareTo(p.from()) >= 0 && (p.until() == null || t.compareTo(p.until()) < 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** A pause: from the day it was paused to the day it was resumed (null while still paused). */
+    record Pause(String from, String until) {
+    }
+
+    /** POST /api/sheets/{id}/plans/{planId}/pause -> plan. */
+    public static void pause(Context ctx) throws SQLException {
+        setPaused(ctx, true);
+    }
+
+    /** POST /api/sheets/{id}/plans/{planId}/resume -> plan. */
+    public static void resume(Context ctx) throws SQLException {
+        setPaused(ctx, false);
+    }
+
+    private static void setPaused(Context ctx, boolean pause) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
+                        .orElseThrow(() -> new NotFoundResponse("no such plan"));
+                if (plan.paused() == pause) {
+                    throw new ConflictResponse(pause ? "the plan is already paused" : "the plan is not paused");
+                }
+                String name = personName(c, sheet, plan.personId());
+                if (pause) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO plan_pause (plan_id, sheet_id, paused_on) VALUES (?, ?, ?)")) {
+                        ps.setLong(1, planId);
+                        ps.setString(2, sheet);
+                        ps.setDate(3, Date.valueOf(today));
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL")) {
+                        ps.setDate(1, Date.valueOf(today));
+                        ps.setLong(2, planId);
+                        ps.executeUpdate();
+                    }
+                }
+                Audit.record((pause ? "PLAN_PAUSED" : "PLAN_RESUMED") + " sheet=" + sheet + " by=" + user
+                        + " name=" + name + " start=" + plan.start());
+            }
+            ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
+        }
     }
 
     /** GET /api/sheets/{id}/plans -> [plan] in the order added. */
@@ -151,7 +215,7 @@ public final class PlanController {
                         last = today;
                     }
                     for (LocalDate d : dates(p, start, last)) {
-                        if (has(c, p.id(), d)) {
+                        if (p.skips(d) || has(c, p.id(), d)) {
                             continue;
                         }
                         long claimId;
@@ -207,6 +271,18 @@ public final class PlanController {
     }
 
     static List<Plan> plans(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Pause>> pauses = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT plan_id, paused_on, resumed_on FROM plan_pause WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date until = rs.getDate(3);
+                    pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Pause(
+                            rs.getDate(2).toLocalDate().toString(), until == null ? null : until.toLocalDate().toString()));
+                }
+            }
+        }
         List<Plan> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
@@ -217,7 +293,9 @@ public final class PlanController {
                 while (rs.next()) {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
+                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8),
+                            pauses.getOrDefault(rs.getLong(1), List.of()).stream().anyMatch(x -> x.until() == null),
+                            pauses.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }

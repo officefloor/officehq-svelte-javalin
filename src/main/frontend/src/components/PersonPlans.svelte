@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addPlan, nextDates, plansOf } from '../plans.svelte';
+  import { addPlan, nextDates, plansOf, setPlanPaused } from '../plans.svelte';
 
   let { sheet, personId }: { sheet: string; personId: number } = $props();
 
@@ -14,10 +14,28 @@
 
   const list = $derived(plansOf(personId));
 
+  /** Each plan's own error, by plan id: cleared when its next action is taken. */
+  let rowErrors = $state<Record<number, string>>({});
+  let busy = $state<Record<number, boolean>>({});
+
+  async function togglePause(planId: number, pause: boolean): Promise<void> {
+    if (busy[planId]) return;
+    rowErrors[planId] = '';
+    busy[planId] = true;
+    try {
+      await setPlanPaused(sheet, planId, pause);
+    } catch {
+      rowErrors[planId] = pause ? 'Could not pause the plan.' : 'Could not resume the plan.';
+    } finally {
+      busy[planId] = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
     error = '';
+    rowErrors = {};
     const a = amount.trim();
     const e = every.trim();
     const d = day.trim();
@@ -71,7 +89,11 @@
       {/if}
       to <span data-testid="plan-end">{p.end}</span>,
       made <span data-testid="plan-generated">{p.generated}</span>,
-      next <span data-testid="plan-next-dates">{nextDates(p).join(', ')}</span>
+      next <span data-testid="plan-next-dates">{nextDates(p).join(', ')}</span>,
+      paused <span data-testid="plan-paused">{p.paused ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="plan-pause" disabled={busy[p.id]} onclick={() => togglePause(p.id, true)}>Pause</button>
+      <button type="button" data-testid="plan-resume" disabled={busy[p.id]} onclick={() => togglePause(p.id, false)}>Resume</button>
+      {#if rowErrors[p.id]}<p data-testid="plan-error" role="alert">{rowErrors[p.id]}</p>{/if}
     </div>
   {/each}
   <form data-testid="plan-form" onsubmit={submit}>

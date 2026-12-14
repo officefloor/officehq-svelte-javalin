@@ -59,6 +59,7 @@ final class SheetHistory {
             {"crew_member", "sheet_id = ?"},
             {"plan", "sheet_id = ?"},
             {"plan_claim", "sheet_id = ?"},
+            {"plan_pause", "sheet_id = ?"},
     };
 
     /**

@@ -8,7 +8,17 @@ export type Plan = { id: number; personId: number; amount: string; start: string
   /** The day of the month (1 to 31) of a monthly plan, else null. */
   day: number | null; end: string;
   /** How many claims the plan has made so far. */
-  generated: number };
+  generated: number;
+  /** Whether the plan is paused now. */
+  paused: boolean;
+  /** Its pauses: from the day paused to the day resumed (null while still paused). */
+  pauses: Pause[] };
+
+export type Pause = { from: string; until: string | null };
+
+/** Whether a plan date falls in one of the plan's pauses (skipped, not postponed). */
+const skipped = (p: Plan, d: string): boolean =>
+  p.pauses.some((x) => d >= x.from && (x.until === null || d < x.until));
 
 export type PlanInput = { amount: string; start: string; every: string; day: string; end: string };
 
@@ -25,7 +35,8 @@ const utc = (s: string): Date => new Date(`${s}T00:00:00Z`);
 
 /** The plan's next dates: its first `count` plan dates after the sheet's today and on or before its
  *  end, in order (the start, then every N days; or monthly on its day, clamped to the month's last
- *  day, those before the start left out). Empty while the sheet's today is unknown. */
+ *  day, those before the start left out), those in a pause left out. Empty while the sheet's today
+ *  is unknown. */
 export function nextDates(p: Plan, count = 5): string[] {
   const today = session.today;
   if (today === null) return [];
@@ -36,7 +47,7 @@ export function nextDates(p: Plan, count = 5): string[] {
       const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
       const d = iso(new Date(Date.UTC(y, m, Math.min(p.day, last))));
       if (d > p.end) break;
-      if (d >= p.start && d > today) out.push(d);
+      if (d >= p.start && d > today && !skipped(p, d)) out.push(d);
     }
   } else if (p.every !== null && p.every >= 1) {
     const step = p.every * 86_400_000;
@@ -46,7 +57,7 @@ export function nextDates(p: Plan, count = 5): string[] {
     for (; out.length < count; t += step) {
       const d = iso(new Date(t));
       if (d > p.end) break;
-      out.push(d);
+      if (!skipped(p, d)) out.push(d);
     }
   }
   return out;
@@ -70,4 +81,15 @@ export async function generatePlans(sheet: string): Promise<number> {
   if (plans.sheet === sheet) plans.list = r.plans;
   await refreshClaims(sheet);
   return r.made;
+}
+
+function replace(sheet: string, p: Plan): void {
+  if (plans.sheet !== sheet) return;
+  const i = plans.list.findIndex((x) => x.id === p.id);
+  if (i >= 0) plans.list[i] = p;
+}
+
+/** Pauses (true) or resumes (false) the plan from the sheet's today. */
+export async function setPlanPaused(sheet: string, planId: number, pause: boolean): Promise<void> {
+  replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/${pause ? 'pause' : 'resume'}`, {}));
 }
