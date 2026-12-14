@@ -221,6 +221,14 @@ export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade
   return r.graded;
 }
 
+/** Retire each selected person, in list order, from a date (blank: the sheet's today) exactly as
+ *  the row's retire does. Resolves to how many were retired. */
+export async function bulkRetirePeople(sheet: string, ids: number[], date: string): Promise<number> {
+  const r = await postJson<{ retired: number; people: Person[] }>(`${base(sheet)}/retire`, { ids, date });
+  for (const p of r.people) replace(sheet, p);
+  return r.retired;
+}
+
 /** Import people from pasted lines of name,grade,terms,contact (the last two may be blank or
  *  absent): every line is checked first, and any failing refuses the whole paste, changing no one.
  *  Otherwise, in order, a line naming a person on the sheet (by name or alias) updates them as the

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -317,6 +317,7 @@
     if (bulkGrading) return;
     bulkGraded = null;
     bulkGradeError = '';
+    bulkRetireError = '';
     const from = bulkGradeFrom.trim();
     const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
     if (ids.length === 0) {
@@ -333,6 +334,37 @@
       personSelection.ids = [];
     } catch {
       bulkGradeError = 'Could not grade those people.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
+  /** The bulk retire form, and its last result (how many were retired); gone while it runs. */
+  let bulkRetireDate = $state('');
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+
+  async function applyBulkRetire(): Promise<void> {
+    if (bulkGrading) return;
+    bulkRetired = null;
+    bulkRetireError = '';
+    bulkGradeError = '';
+    const date = bulkRetireDate.trim();
+    const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
+    if (ids.length === 0) {
+      bulkRetireError = 'Select the people to retire.';
+      return;
+    }
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      bulkRetireError = 'A retirement date is yyyy-mm-dd, or blank for the sheet\'s today.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      bulkRetired = await bulkRetirePeople(sheet, ids, date);
+      personSelection.ids = [];
+    } catch {
+      bulkRetireError = 'Could not retire those people.';
     } finally {
       bulkGrading = false;
     }
@@ -455,7 +487,7 @@
                 type="checkbox"
                 data-testid="person-select"
                 checked={personSelection.ids.includes(p.id)}
-                onchange={(e) => { bulkGradeError = ''; togglePersonSelected(p.id, e.currentTarget.checked); }}
+                onchange={(e) => { bulkGradeError = ''; bulkRetireError = ''; togglePersonSelected(p.id, e.currentTarget.checked); }}
               />
             </td>
             <td data-testid="person-name">{p.name}</td>
@@ -602,7 +634,10 @@
     <input data-testid="bulk-grade-from" placeholder="from yyyy-mm-dd" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
     <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={applyBulkGrade}>Grade selected people</button>
     {#if bulkGraded !== null}<span>Changed <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
-    {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+    <input data-testid="bulk-retire-date" placeholder="retire from yyyy-mm-dd" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} />
+    <button type="button" data-testid="bulk-retire" disabled={bulkGrading} onclick={applyBulkRetire}>Retire selected people</button>
+    {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
+    {#if bulkGradeError || bulkRetireError}<p data-testid="person-error" role="alert">{bulkGradeError || bulkRetireError}</p>{/if}
   </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>

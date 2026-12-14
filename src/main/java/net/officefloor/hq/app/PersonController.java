@@ -699,6 +699,76 @@ public final class PersonController {
         }
     }
 
+    record BulkRetireInput(List<Long> ids, String date) {
+    }
+
+    record BulkRetireResult(int retired, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/retire {ids, date} -> {retired, people}. Retires each listed
+     * person, in list order, from the date (blank: the sheet's today) exactly as the row's retire
+     * does: a PERSON_RETIRED line and the rollup per person. A viewer's request, or one on an
+     * archived sheet, goes through with no one retired (0). Refused (400/404), changing nothing,
+     * for no one selected, a bad date, or a person not on the sheet.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkRetireInput in = ctx.bodyAsClass(BulkRetireInput.class);
+        if (in == null || in.ids() == null || in.ids().isEmpty()) {
+            throw new BadRequestResponse("select the people to retire");
+        }
+        String dateText = in.date() == null ? "" : in.date().trim();
+        LocalDate date;
+        if (dateText.isEmpty()) {
+            date = SheetController.today(sheet);
+        } else {
+            date = SheetController.parseDate(dateText);
+            if (date == null) {
+                throw new BadRequestResponse("date must be yyyy-mm-dd");
+            }
+        }
+        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
+            ctx.json(new BulkRetireResult(0, List.of())); // a viewer, or an archived sheet, changes nothing
+            return;
+        }
+        Set<Long> selected = new java.util.HashSet<>(in.ids());
+        selected.remove(null);
+        List<Person> changed = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                List<Long> ids = inListOrder(c, sheet, selected);
+                if (ids.size() < selected.size()) {
+                    throw new NotFoundResponse("no such person");
+                }
+                List<Person> was = new ArrayList<>();
+                for (long id : ids) {
+                    Person p = find(c, sheet, id);
+                    if (p == null) {
+                        throw new NotFoundResponse("no such person");
+                    }
+                    was.add(p);
+                }
+                for (Person p : was) {
+                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setDate(1, java.sql.Date.valueOf(date));
+                        ps.setLong(2, p.id());
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                    Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user
+                            + " name=" + p.name() + " from=" + date);
+                    Rollup.record(c, sheet, user, before);
+                    changed.add(find(c, sheet, p.id()));
+                }
+            }
+        }
+        ctx.json(new BulkRetireResult(changed.size(), changed));
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/hold {from, to} -> person. Adds a hold to the person
      * from a date (blank takes the sheet's today) to an optional to-date (blank: no end), both
