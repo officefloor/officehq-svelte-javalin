@@ -324,7 +324,7 @@ public final class ClaimController {
         SETTLE("SETTLED", "CLAIM_SETTLED", "OPEN"),
         APPROVE("SETTLED", "CLAIM_APPROVED", "PENDING"),
         REJECT("OPEN", "CLAIM_REJECTED", "PENDING"),
-        /** A steward's review of a claim sent to REVIEW when opened: it becomes OPEN, numbered then. */
+        /** A steward's review of a claim sent to REVIEW when opened: it becomes OPEN (numbered only when settled). */
         REVIEW("OPEN", "CLAIM_REVIEWED", "REVIEW"),
         VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "REVIEW", "PENDING", "SETTLED"),
         DELETE("DELETED", "CLAIM_DELETED", "DRAFT"),
@@ -1049,7 +1049,7 @@ public final class ClaimController {
     }
 
     /**
-     * Open the selected claims together: each that can be opened is opened (and numbered) in list
+     * Open the selected claims together: each that can be opened is opened in list
      * order, people in the order they were added and each person's newest claim first; each that
      * cannot is left as it is, counted as refused.
      */
@@ -1498,9 +1498,11 @@ public final class ClaimController {
                 }
             }
             String number = switch (action) {
-                case OPEN -> to.equals("REVIEW") ? null : nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
-                case REVIEW -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
-                case VOID, SETTLE, APPROVE, REJECT, DELETE, RESTORE -> current.number();
+                // a claim is numbered when it is settled (or approved), in the sequence its due-by places it
+                // in then; one numbered before (when opened, as claims once were) keeps its number
+                case SETTLE, APPROVE -> to.equals("SETTLED") && current.number() == null
+                        ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();
+                case OPEN, REVIEW, VOID, REJECT, DELETE, RESTORE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
@@ -1548,7 +1550,7 @@ public final class ClaimController {
                     audit(event, sheet, user, person, claim, null, reversed, "reason=" + reason);
                 }
             } else if (action == Action.REVIEW) {
-                // the review names the claim as it was, unnumbered; its opening carries its number
+                // the review names the claim as it was; its opening follows (both unnumbered until settled)
                 audit(event, sheet, user, person, new Claim(id, current.personId(), current.amount(), current.date(),
                         current.note(), to, null, null, openedBy, current.stated(), current.statedDue(),
                         current.corrects(), current.dueBy()));
@@ -2251,7 +2253,8 @@ public final class ClaimController {
                     current.corrects(), current.dueBy());
             int terms = termsFor(c, sheet, current.personId(), date);
             LocalDate dueBy = Holidays.businessDaysAfter(c, sheet, date, terms);
-            String number = nextNumber(c, sheet, dueBy);
+            // the part is numbered when it is settled, not now
+            String number = null;
             boolean late = lateEntryOf(c, sheet, id);
             List<String> originalTags = tagsOf(c, sheet, id);
             long newId;
@@ -2286,7 +2289,7 @@ public final class ClaimController {
             if (original.number() != null) {
                 fields.add("number=" + original.number());
             }
-            fields.add("into=" + number);
+            fields.add("into=" + (number == null ? "" : number));
             Audit.change("CLAIM_SPLIT", sheet, user, fields.toArray(String[]::new));
             audit(Action.OPEN.event, sheet, user, person, created);
             Rollup.audit(c, sheet, user, before);
@@ -2501,12 +2504,12 @@ public final class ClaimController {
     }
 
     /**
-     * The next number for a claim opened now and dated on a date. While the sheet's period numbering
+     * The next number for a claim settled now, by its due-by. While the sheet's period numbering
      * is on (set, and the sheet's today on or after it) it is the next of the claim's period
      * sequence, <period name>-<n> (X-<n> for a claim in no period); otherwise FY<yyyy>-<n>, the next number
      * within the fiscal year its due-by falls in of the sheet-wide sequence the sheets of its tree share (see {@link SheetController#treeSheets}). A
-     * counter's row stays locked until the transaction ends, so claims opened at the same moment are
-     * numbered one after the other; a rolled-back open gives its number back, so there are no gaps.
+     * counter's row stays locked until the transaction ends, so claims settled at the same moment are
+     * numbered one after the other; a rolled-back settle gives its number back, so there are no gaps.
      */
     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
