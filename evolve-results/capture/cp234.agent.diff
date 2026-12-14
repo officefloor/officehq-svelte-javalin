@@ -1,0 +1,121 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 8c50534b..0db69655 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+   import { getJson } from '../api/http';
++  import { csvValue, downloadCsv } from '../csv';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -29,6 +30,25 @@
+       searching = false;
+     }
+   }
++
++  let exportError = $state('');
++  let exporting = $state(false);
++
++  /** Download every person of the sheet's tree as a CSV file: this sheet first, then the others by sheet id. */
++  async function exportTree(): Promise<void> {
++    if (exporting) return;
++    exportError = '';
++    exporting = true;
++    try {
++      const res = await getJson<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet)}/tree-export`);
++      const lines = ['sheet,name,grade,due-total', ...res.rows.map((r) => r.map(csvValue).join(','))];
++      downloadCsv(lines, `tree-${sheet}.csv`);
++    } catch {
++      exportError = 'The tree could not be exported.';
++    } finally {
++      exporting = false;
++    }
++  }
+ </script>
+ 
+ <section data-testid="tree-search">
+@@ -39,6 +59,8 @@
+     Found <strong data-testid="search-count">{count}</strong>
+     {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
+   </form>
++  <button type="button" data-testid="export-tree" disabled={exporting} onclick={exportTree}>Export tree CSV</button>
++  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
+   <ul>
+     {#each lines as line, i (i)}
+       <li data-testid="search-line">{line}</li>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bc206342..06b940e3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -63,6 +63,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
+             config.routes.get("/api/sheets/{id}/grade-totals", SheetController::gradeTotals);
+             config.routes.get("/api/sheets/{id}/search", SheetController::search);
++            config.routes.get("/api/sheets/{id}/tree-export", SheetController::treeExport);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 69abd368..e58f3f74 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -236,13 +236,8 @@ public final class SheetController {
+         AsOf.live();
+         try (Connection c = Database.dataSource().getConnection()) {
+             ensure(c, id, user);
+-            List<String> others = new ArrayList<>(treeSheets(c, id));
+-            others.remove(id);
+-            java.util.Collections.sort(others);
+-            List<String> sheets = new ArrayList<>(List.of(id));
+-            sheets.addAll(others);
+             List<String> lines = new ArrayList<>();
+-            for (String sheet : sheets) {
++            for (String sheet : treeSheetsFrom(c, id)) {
+                 Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
+                 Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+                 java.time.LocalDate today = today(c, sheet);
+@@ -262,6 +257,43 @@ public final class SheetController {
+         }
+     }
+ 
++    /**
++     * Every person of the sheet's tree, one row per person as {@code [sheet id, name, grade in force on
++     * that sheet's today (blank: none), due-total (n/a: none)]}: the sheet's own people first in list
++     * order, then the other sheets' people by sheet id (each sheet's in its list order). Read as the
++     * sheets stand now. It reads; it records nothing.
++     */
++    public static void treeExport(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String id = sheetId(ctx);
++        AsOf.live();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ensure(c, id, user);
++            List<List<String>> rows = new ArrayList<>();
++            for (String sheet : treeSheetsFrom(c, id)) {
++                Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
++                java.time.LocalDate today = today(c, sheet);
++                for (Map.Entry<Long, Rollup.Figures> e : Rollup.snapshot(c, sheet).people().entrySet()) {
++                    Rollup.Figures f = e.getValue();
++                    String grade = PersonGrades.on(grades.getOrDefault(e.getKey(), List.of()), today);
++                    rows.add(List.of(sheet, f.name(), grade == null ? "" : grade,
++                            f.dueTotal() == null ? "n/a" : f.dueTotal().setScale(2).toPlainString()));
++                }
++            }
++            ctx.json(Map.of("rows", rows));
++        }
++    }
++
++    /** The sheets of the sheet's tree: the sheet itself first, then the others by sheet id. */
++    private static List<String> treeSheetsFrom(Connection c, String id) throws SQLException {
++        List<String> others = new ArrayList<>(treeSheets(c, id));
++        others.remove(id);
++        java.util.Collections.sort(others);
++        List<String> sheets = new ArrayList<>(List.of(id));
++        sheets.addAll(others);
++        return sheets;
++    }
++
+     /** The sheet's descendants, nearest first; the sheet itself is never one of them. */
+     static List<String> descendantsOf(Connection c, String id) throws SQLException {
+         List<String> out = new ArrayList<>();
