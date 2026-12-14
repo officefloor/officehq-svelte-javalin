@@ -1,0 +1,367 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index b885067e..62395089 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -43,7 +43,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** Whether it was added while its due-by fell inside a soft-closed period (a late entry). */
+   lateEntry: boolean;
+   /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
+-  reminded: string | null };
++  reminded: string | null;
++  /** Its external reference (unique on the sheet, without regard to case); null when it has none. */
++  ref: string | null };
+ export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
+ 
+ /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
+@@ -136,7 +138,7 @@ export function overdue(c: Claim): boolean {
+   return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
+ }
+ /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
+-export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
++export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
+ 
+ export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+ 
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 888bc15a..931d4f35 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -43,6 +43,7 @@
+   let date = $state('');
+   let note = $state('');
+   let corrects = $state('');
++  let ref = $state('');
+   let error = $state('');
+   let saving = $state(false);
+   /** The refused status change, per claim id; cleared by the next action on that claim. */
+@@ -244,6 +245,7 @@
+     date = c.date;
+     note = c.note;
+     corrects = c.corrects ?? '';
++    ref = c.ref ?? '';
+     error = '';
+   }
+ 
+@@ -289,7 +291,7 @@
+       return;
+     }
+     try {
+-      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number });
++      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '' });
+       delete inlineAmounts[c.id];
+     } catch (e) {
+       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+@@ -323,6 +325,7 @@
+     date = '';
+     note = '';
+     corrects = '';
++    ref = '';
+     error = '';
+   }
+ 
+@@ -353,7 +356,7 @@
+       return;
+     }
+     saving = true;
+-    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number };
++    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim() };
+     try {
+       if (editingId === null) await addClaim(sheet, personId, input);
+       else await updateClaim(sheet, editingId, input);
+@@ -370,7 +373,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Status</th><th>Log</th><th></th></tr>
++        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Status</th><th>Log</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -407,6 +410,7 @@
+               <span data-testid="claim-reminded">{c.reminded ?? ''}</span>
+               <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
+             </td>
++            <td data-testid="claim-ref">{c.ref ?? ''}</td>
+             <td>
+               <span data-testid="claim-status">{c.status}</span>
+               {#each ACTIONS as a (a.action)}
+@@ -502,6 +506,10 @@
+       Corrects
+       <input data-testid="claim-form-corrects" placeholder="settled claim no." bind:value={corrects} oninput={() => (error = '')} />
+     </label>
++    <label>
++      Reference
++      <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
++    </label>
+     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+       {editingId === null ? 'Add claim' : 'Save claim'}
+     </button>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2645db6a..19cba3de 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -41,6 +41,10 @@ import java.util.regex.Pattern;
+  * claim it corrects. A correction's due is its amount times the rate, rounded like any claim, with
+  * no floor and no late charge. It is numbered, opened and settled like any claim and counts in every
+  * total.
++ *
++ * <p>A claim may carry an external reference (trimmed; blank is none), unique on the sheet without
++ * regard to case: an add or edit naming one another claim of the sheet holds is refused (409).
++ * CLAIM_ADDED ends ref=<reference> when the claim has one.
+  */
+ public final class ClaimController {
+ 
+@@ -49,7 +53,11 @@ public final class ClaimController {
+     private ClaimController() {
+     }
+ 
+-    record ClaimInput(String amount, String date, String note, String corrects) {
++    record ClaimInput(String amount, String date, String note, String corrects, String ref) {
++
++        ClaimInput(String amount, String date, String note, String corrects) {
++            this(amount, date, note, corrects, null);
++        }
+     }
+ 
+     /**
+@@ -68,7 +76,7 @@ public final class ClaimController {
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
+-            String lockedBy, boolean lateEntry, String reminded) {
++            String lockedBy, boolean lateEntry, String reminded, String ref) {
+     }
+ 
+     /**
+@@ -107,10 +115,15 @@ public final class ClaimController {
+     }
+ 
+     /** corrects: the number of the settled claim a correction (negative amount) corrects; null otherwise. */
+-    record Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
++    /** ref: the claim's external reference (trimmed), null when none was given. */
++    record Valid(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
++
++        Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
++            this(amount, date, note, corrects, null);
++        }
+ 
+         Valid(BigDecimal amount, LocalDate date, String note) {
+-            this(amount, date, note, null);
++            this(amount, date, note, null, null);
+         }
+     }
+ 
+@@ -156,7 +169,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -173,7 +186,7 @@ public final class ClaimController {
+                             logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14),
+                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
+                             rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
+-                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString()));
++                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21)));
+                 }
+             }
+         }
+@@ -188,7 +201,7 @@ public final class ClaimController {
+         Valid in = valid(ctx, sheet);
+         try (Connection c = Database.dataSource().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+@@ -196,6 +209,8 @@ public final class ClaimController {
+                 ps.setDate(4, Date.valueOf(in.date()));
+                 ps.setString(5, in.note());
+                 ps.setString(6, in.corrects());
++                ps.setString(8, in.ref());
++                ps.setString(9, refKey(in.ref()));
+                 long id;
+                 LocalDate dueBy;
+                 synchronized (Audit.class) {
+@@ -204,6 +219,7 @@ public final class ClaimController {
+                     PeriodController.refuseIfClosed(c, sheet, dueBy);
+                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
+                     refuseUnlessCorrectable(c, sheet, personId, in);
++                    refuseIfRefUsed(c, sheet, in.ref(), null);
+                     ps.setDate(7, Date.valueOf(dueBy));
+                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                     ps.executeUpdate();
+@@ -213,7 +229,7 @@ public final class ClaimController {
+                     }
+                     log(c, sheet, user, id);
+                     boolean late = PeriodController.markLateEntry(c, sheet, id);
+-                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
++                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null) + refField(in));
+                     if (late) {
+                         Audit.record(claimLine("LATE_ENTRY", sheet, user, person, in, null));
+                     }
+@@ -270,21 +286,24 @@ public final class ClaimController {
+                 throw new ConflictResponse("the claim is being edited by " + lockedBy);
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL "
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, locked_by = NULL "
+                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
+                 ps.setBigDecimal(1, in.amount());
+                 ps.setDate(2, Date.valueOf(in.date()));
+                 ps.setString(3, in.note());
+                 ps.setString(4, in.corrects());
+-                ps.setLong(5, claimId);
+-                ps.setString(6, sheet);
+-                ps.setString(7, user);
++                ps.setString(5, in.ref());
++                ps.setString(6, refKey(in.ref()));
++                ps.setLong(7, claimId);
++                ps.setString(8, sheet);
++                ps.setString(9, user);
+                 synchronized (Audit.class) {
+                     String person = personName(c, sheet, personId);
+                     // its period is its due-by's, which an edit leaves as it is
+                     PeriodController.refuseIfClosed(c, sheet, dueBy);
+                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
+                     refuseUnlessCorrectable(c, sheet, personId, in);
++                    refuseIfRefUsed(c, sheet, in.ref(), claimId);
+                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                     if (ps.executeUpdate() == 0) {
+                         throw new ConflictResponse("the claim is no longer a draft, or another user is editing it");
+@@ -1290,7 +1309,40 @@ public final class ClaimController {
+         if (!isCorrection(value) && corrects != null) {
+             throw new BadRequestResponse("only a correction (a negative amount) corrects a claim");
+         }
+-        return new Valid(value, date, note, corrects);
++        String refText = in == null || in.ref() == null ? "" : in.ref().trim();
++        if (refText.length() > 600) {
++            throw new BadRequestResponse("a reference is at most 600 characters");
++        }
++        return new Valid(value, date, note, corrects, refText.isEmpty() ? null : refText);
++    }
++
++    /** The key a reference is compared by (without regard to case); null for no reference. */
++    static String refKey(String ref) {
++        return ref == null ? null : ref.toLowerCase(java.util.Locale.ROOT);
++    }
++
++    /** The ` ref=<reference>` CLAIM_ADDED ends with when the claim has a reference; empty otherwise. */
++    static String refField(Valid in) {
++        return in.ref() == null ? "" : " ref=" + in.ref();
++    }
++
++    /** A reference already used by another claim of the sheet (without regard to case) is refused (409). */
++    static void refuseIfRefUsed(Connection c, String sheet, String ref, Long exceptClaimId) throws SQLException {
++        if (ref == null) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM claim WHERE sheet_id = ? AND ref_key = ? AND (? IS NULL OR id <> ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, refKey(ref));
++            ps.setObject(3, exceptClaimId);
++            ps.setObject(4, exceptClaimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new ConflictResponse("the reference " + ref + " is already used on the sheet");
++                }
++            }
++        }
+     }
+ 
+     /** Whether an amount makes its claim a correction: it is below zero. */
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+index 1c8ac047..069bcded 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import java.sql.Connection;
+ import java.sql.Date;
+@@ -17,7 +18,10 @@ import java.util.List;
+  * sheet's today; the note may be absent) each add a DRAFT claim, in order, for the person of that
+  * name (on the sheet, matched as the person form matches names: trimmed, without regard to case).
+  * Every line is checked first with exactly the claim form's rules; when any line fails nothing is
+- * stored and nothing is audited. Blank lines are skipped; a paste with no lines is refused.
++ * stored and nothing is audited. Blank lines are skipped; a paste with no lines is refused. A note
++ * (trimmed) ending in " #<reference>" gives the claim that reference, which is not part of the note;
++ * a reference already used on the sheet, or given twice in the paste (without regard to case),
++ * refuses the whole paste.
+  */
+ public final class PasteController {
+ 
+@@ -58,13 +62,25 @@ public final class PasteController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             synchronized (Audit.class) {
+                 List<Line> lines = new ArrayList<>();
++                java.util.Set<String> refs = new java.util.HashSet<>();
+                 for (String[] f : rows) {
+                     String name = f[0].trim();
+                     if (name.isEmpty()) {
+                         throw new BadRequestResponse("each line needs a name");
+                     }
++                    String note = f.length > 3 ? f[3].trim() : "";
++                    String ref = null;
++                    int hash = note.lastIndexOf(" #");
++                    if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
++                        ref = note.substring(hash + 2);
++                        note = note.substring(0, hash);
++                    }
+                     ClaimController.Valid claim = ClaimController.valid(new ClaimController.ClaimInput(
+-                            f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null), sheet);
++                            f[1], f.length > 2 ? f[2] : "", note, null, ref), sheet);
++                    ClaimController.refuseIfRefUsed(c, sheet, claim.ref(), null);
++                    if (claim.ref() != null && !refs.add(ClaimController.refKey(claim.ref()))) {
++                        throw new ConflictResponse("the reference " + claim.ref() + " is given twice in the paste");
++                    }
+                     Long personId = personNamed(c, sheet, name);
+                     if (personId == null) {
+                         throw new BadRequestResponse("no person named " + name + " on the sheet");
+@@ -98,7 +114,8 @@ public final class PasteController {
+                 List<ClaimController.Claim> claims = new ArrayList<>();
+                 for (int i = 0; i < lines.size(); i++) {
+                     Line l = lines.get(i);
+-                    Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null));
++                    Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null)
++                            + ClaimController.refField(l.claim()));
+                     if (late.get(i)) {
+                         Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, l.person(), l.claim(), null));
+                     }
+@@ -125,7 +142,7 @@ public final class PasteController {
+     private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
+             LocalDate dueBy) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+@@ -133,6 +150,8 @@ public final class PasteController {
+             ps.setDate(4, Date.valueOf(claim.date()));
+             ps.setString(5, claim.note());
+             ps.setDate(6, Date.valueOf(dueBy));
++            ps.setString(7, claim.ref());
++            ps.setString(8, ClaimController.refKey(claim.ref()));
+             ps.executeUpdate();
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+diff --git a/src/main/resources/db/migration/V45__claim_ref.sql b/src/main/resources/db/migration/V45__claim_ref.sql
+new file mode 100644
+index 00000000..e20eb79a
+--- /dev/null
++++ b/src/main/resources/db/migration/V45__claim_ref.sql
+@@ -0,0 +1,5 @@
++-- A claim's external reference (trimmed; null when none) and its key (the reference lower-cased):
++-- no two claims of a sheet share a reference, compared without regard to case.
++ALTER TABLE claim ADD COLUMN ref VARCHAR(600);
++ALTER TABLE claim ADD COLUMN ref_key VARCHAR(600);
++CREATE UNIQUE INDEX claim_ref_key ON claim (sheet_id, ref_key);
