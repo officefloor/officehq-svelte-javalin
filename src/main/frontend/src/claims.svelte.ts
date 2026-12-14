@@ -6,7 +6,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Given when the claim is opened; null for a draft and once voided. */
   number: number | null;
   /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
-  settledDue: string | null };
+  settledDue: string | null;
+  /** The user who opened the claim; null when never opened. That user cannot settle it. */
+  openedBy: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */

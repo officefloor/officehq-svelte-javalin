@@ -12,6 +12,7 @@
   } from '../claims.svelte';
   import { claimDueCents, dueText } from '../rates.svelte';
   import type { Grade } from '../people.svelte';
+  import { session } from '../session.svelte';
 
   let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
 
@@ -36,6 +37,10 @@
     delete claimErrors[c.id];
     if (!actionAllowed(c, action)) {
       claimErrors[c.id] = `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`;
+      return;
+    }
+    if (action === 'settle' && c.openedBy !== null && c.openedBy === session.user) {
+      claimErrors[c.id] = 'The user who opened a claim cannot settle it.';
       return;
     }
     try {
@@ -91,7 +96,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -101,6 +106,7 @@
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
             <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
+            <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-status">{c.status}</span>
               {#each ACTIONS as a (a.action)}
