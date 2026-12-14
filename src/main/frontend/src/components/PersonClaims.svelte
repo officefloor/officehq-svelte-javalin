@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { untrack } from 'svelte';
   import {
     addClaim,
@@ -503,11 +504,11 @@
               />
             </td>
             <td data-testid="claim-number">{c.number ?? ''}</td>
-            <td data-testid="claim-amount">{c.amount}</td>
+            <td data-testid="claim-amount">{fig(c.amount)}</td>
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
             <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
-            <td data-testid="claim-due">{dueText(claimDueCents(c, grades))}</td>
+            <td data-testid="claim-due">{fig(dueText(claimDueCents(c, grades)))}</td>
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>

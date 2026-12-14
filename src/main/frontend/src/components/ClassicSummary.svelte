@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { money } from '../claims.svelte';
   import { classicPeriodDueCents, classicSheetDueCents } from '../figures.svelte';
   import { people } from '../people.svelte';
@@ -19,10 +20,10 @@
       {#each periodRows as { p, due } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{money(due)}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{fig(money(due))}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <p>Due total: <span data-testid="classic-due-total">{money(total)}</span></p>
+  <p>Due total: <span data-testid="classic-due-total">{fig(money(total))}</span></p>
 </section>

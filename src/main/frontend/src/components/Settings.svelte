@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -127,7 +128,7 @@
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit
-      <span data-testid="setting-clerk-limit-current">{current('clerk-limit') ?? ''}</span>
+      <span data-testid="setting-clerk-limit-current">{fig(current('clerk-limit') ?? '')}</span>
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit"
         bind:value={inputs['clerk-limit']} oninput={() => typed('clerk-limit')} onkeydown={(e) => erasing(e, 'clerk-limit')} />
       <input data-testid="setting-clerk-limit-from" placeholder="from: the sheet's today" bind:value={froms['clerk-limit']}
@@ -135,14 +136,14 @@
     </label>
     <label>
       Floor
-      <span data-testid="setting-floor-current">{current('floor') ?? ''}</span>
+      <span data-testid="setting-floor-current">{fig(current('floor') ?? '')}</span>
       <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} onkeydown={(e) => erasing(e, 'floor')} />
       <input data-testid="setting-floor-from" placeholder="from: the sheet's today" bind:value={froms.floor}
         oninput={() => typed('floor')} onkeydown={(e) => erasing(e, 'floor')} />
     </label>
     <label>
       Terms (days)
-      <span data-testid="setting-terms-current">{current('terms') ?? ''}</span>
+      <span data-testid="setting-terms-current">{fig(current('terms') ?? '')}</span>
       <input data-testid="setting-terms" inputmode="numeric" bind:value={inputs.terms} oninput={() => typed('terms')} onkeydown={(e) => erasing(e, 'terms')} />
       <input data-testid="setting-terms-from" placeholder="from: the sheet's today" bind:value={froms.terms}
         oninput={() => typed('terms')} onkeydown={(e) => erasing(e, 'terms')} />
@@ -150,7 +151,7 @@
     {#each GRADE_TERMS_KEYS as key (key)}
       <label>
         Grade {key.slice('terms-'.length)} terms (days)
-        <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
+        <span data-testid="setting-{key}-current">{fig(current(key) ?? '')}</span>
         <input data-testid="setting-{key}" inputmode="numeric" placeholder="blank: the sheet's terms"
           bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
         <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
@@ -160,7 +161,7 @@
     {#each GRADE_GRACE_KEYS as key (key)}
       <label>
         Grade {key.slice('grace-'.length)} grace (days past due-by)
-        <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
+        <span data-testid="setting-{key}-current">{fig(current(key) ?? '')}</span>
         <input data-testid="setting-{key}" inputmode="numeric" placeholder="blank: none"
           bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
         <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
@@ -169,7 +170,7 @@
     {/each}
     <label>
       Late percent (per 30 days overdue)
-      <span data-testid="setting-late-pct-current">{current('late-pct') ?? ''}</span>
+      <span data-testid="setting-late-pct-current">{fig(current('late-pct') ?? '')}</span>
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={inputs['late-pct']}
         oninput={() => typed('late-pct')} onkeydown={(e) => erasing(e, 'late-pct')} />
       <input data-testid="setting-late-pct-from" placeholder="from: the sheet's today" bind:value={froms['late-pct']}
@@ -177,13 +178,13 @@
     </label>
     <label>
       Policy date (before it rounds half up, on or after half to even)
-      <span data-testid="setting-policy-date-current">{current('policy-date') ?? ''}</span>
+      <span data-testid="setting-policy-date-current">{fig(current('policy-date') ?? '')}</span>
       <input data-testid="setting-policy-date" placeholder="blank: the sheet's today" bind:value={inputs['policy-date']}
         oninput={() => typed('policy-date')} onkeydown={(e) => erasing(e, 'policy-date')} />
     </label>
     <label>
       Rounding mode (half-up or half-even; where one is in force on a claim's date, it rounds by it)
-      <span data-testid="setting-rounding-current">{current('rounding') ?? ''}</span>
+      <span data-testid="setting-rounding-current">{fig(current('rounding') ?? '')}</span>
       <input data-testid="setting-rounding" placeholder="blank: none (the policy date decides)" bind:value={inputs.rounding}
         oninput={() => typed('rounding')} onkeydown={(e) => erasing(e, 'rounding')} />
       <input data-testid="setting-rounding-from" placeholder="from: the sheet's today" bind:value={froms.rounding}
@@ -191,31 +192,31 @@
     </label>
     <label>
       Period numbering from (from then, claims opened are numbered within their period)
-      <span data-testid="setting-period-numbering-from-current">{current('period-numbering-from') ?? ''}</span>
+      <span data-testid="setting-period-numbering-from-current">{fig(current('period-numbering-from') ?? '')}</span>
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={inputs['period-numbering-from']}
         oninput={() => typed('period-numbering-from')} onkeydown={(e) => erasing(e, 'period-numbering-from')} />
     </label>
     <label>
       Entry date (while set, the date of a new claim left blank)
-      <span data-testid="setting-entry-date-current">{current('entry-date') ?? ''}</span>
+      <span data-testid="setting-entry-date-current">{fig(current('entry-date') ?? '')}</span>
       <input data-testid="setting-entry-date" placeholder="blank: off" bind:value={inputs['entry-date']}
         oninput={() => typed('entry-date')} onkeydown={(e) => erasing(e, 'entry-date')} />
     </label>
     <label>
       Grace days (an open period is closed once its to-date plus these days is before the sheet's today)
-      <span data-testid="setting-grace-days-current">{current('grace-days') ?? ''}</span>
+      <span data-testid="setting-grace-days-current">{fig(current('grace-days') ?? '')}</span>
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={inputs['grace-days']}
         oninput={() => typed('grace-days')} onkeydown={(e) => erasing(e, 'grace-days')} />
     </label>
     <label>
       Fiscal year start month (1 to 12)
-      <span data-testid="setting-fiscal-start-month-current">{current('fiscal-start-month') ?? DEFAULT_FISCAL_START_MONTH}</span>
+      <span data-testid="setting-fiscal-start-month-current">{fig(current('fiscal-start-month') ?? DEFAULT_FISCAL_START_MONTH)}</span>
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" bind:value={inputs['fiscal-start-month']}
         oninput={() => typed('fiscal-start-month')} onkeydown={(e) => erasing(e, 'fiscal-start-month')} />
     </label>
     <label>
       Cap (the most a person's due-total can be)
-      <span data-testid="setting-cap-current">{current('cap') ?? ''}</span>
+      <span data-testid="setting-cap-current">{fig(current('cap') ?? '')}</span>
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: no cap" bind:value={inputs.cap}
         oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
       <input data-testid="setting-cap-from" placeholder="from: the sheet's today" bind:value={froms.cap}
@@ -223,7 +224,7 @@
     </label>
     <label>
       Proof threshold (above it, a claim needs a proof to be settled)
-      <span data-testid="setting-proof-threshold-current">{current('proof-threshold') ?? ''}</span>
+      <span data-testid="setting-proof-threshold-current">{fig(current('proof-threshold') ?? '')}</span>
       <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="blank: none" bind:value={inputs['proof-threshold']}
         oninput={() => typed('proof-threshold')} onkeydown={(e) => erasing(e, 'proof-threshold')} />
       <input data-testid="setting-proof-threshold-from" placeholder="from: the sheet's today" bind:value={froms['proof-threshold']}
@@ -232,7 +233,7 @@
     {#each GRADE_PROOF_THRESHOLD_KEYS as key (key)}
       <label>
         Grade {key.slice('proof-threshold-'.length)} proof threshold
-        <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
+        <span data-testid="setting-{key}-current">{fig(current(key) ?? '')}</span>
         <input data-testid="setting-{key}" inputmode="decimal" placeholder="blank: the sheet's"
           bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
         <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
@@ -241,7 +242,7 @@
     {/each}
     <label>
       Note threshold (above it, a claim needs a note to be opened)
-      <span data-testid="setting-note-threshold-current">{current('note-threshold') ?? ''}</span>
+      <span data-testid="setting-note-threshold-current">{fig(current('note-threshold') ?? '')}</span>
       <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="blank: none" bind:value={inputs['note-threshold']}
         oninput={() => typed('note-threshold')} onkeydown={(e) => erasing(e, 'note-threshold')} />
       <input data-testid="setting-note-threshold-from" placeholder="from: the sheet's today" bind:value={froms['note-threshold']}
@@ -249,7 +250,7 @@
     </label>
     <label>
       Review threshold (above it, an opened claim waits for a steward's review)
-      <span data-testid="setting-review-threshold-current">{current('review-threshold') ?? ''}</span>
+      <span data-testid="setting-review-threshold-current">{fig(current('review-threshold') ?? '')}</span>
       <input data-testid="setting-review-threshold" inputmode="decimal" placeholder="blank: none" bind:value={inputs['review-threshold']}
         oninput={() => typed('review-threshold')} onkeydown={(e) => erasing(e, 'review-threshold')} />
       <input data-testid="setting-review-threshold-from" placeholder="from: the sheet's today" bind:value={froms['review-threshold']}
@@ -257,19 +258,19 @@
     </label>
     <label>
       Pot (shared out among a balanced pool's members)
-      <span data-testid="setting-pot-current">{current('pot') ?? ''}</span>
+      <span data-testid="setting-pot-current">{fig(current('pot') ?? '')}</span>
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={inputs.pot}
         oninput={() => typed('pot')} onkeydown={(e) => erasing(e, 'pot')} />
     </label>
     <label>
       Alert threshold (a person whose due-total goes above it is alerted)
-      <span data-testid="setting-alert-threshold-current">{current('alert-threshold') ?? ''}</span>
+      <span data-testid="setting-alert-threshold-current">{fig(current('alert-threshold') ?? '')}</span>
       <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={inputs['alert-threshold']}
         oninput={() => typed('alert-threshold')} onkeydown={(e) => erasing(e, 'alert-threshold')} />
     </label>
     <label>
       Parent sheet (its rates fill in where this sheet has none)
-      <span data-testid="setting-parent-current">{current('parent') ?? ''}</span>
+      <span data-testid="setting-parent-current">{fig(current('parent') ?? '')}</span>
       <input data-testid="setting-parent" placeholder="blank: none" bind:value={inputs.parent}
         oninput={() => typed('parent')} onkeydown={(e) => erasing(e, 'parent')} />
     </label>
@@ -278,7 +279,7 @@
       {#each PERM_KEYS as key (key)}
         <label>
           {key.slice('perm-'.length)}
-          <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
+          <span data-testid="setting-{key}-current">{fig(current(key) ?? '')}</span>
           <input data-testid="setting-{key}" placeholder="blank: {STANDING_PERMS[key]}"
             bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
         </label>

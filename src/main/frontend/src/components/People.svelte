@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
@@ -589,22 +590,22 @@
             <td data-testid="person-terms">{p.terms ?? ''}</td>
             <td data-testid="person-contact">{p.contact ?? ''}</td>
             <td data-testid="person-tags">{p.tags.join(', ')}</td>
-            <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
-            <td data-testid="person-due-total">{dueText(personDue(p))}</td>
-            <td data-testid="person-settled-total">{money(personSplit(p).settled)}</td>
-            <td data-testid="person-open-total">{money(personSplit(p).open)}</td>
+            <td data-testid="person-claimed">{fig(money(claimedCents(p.id)))}</td>
+            <td data-testid="person-due-total">{fig(dueText(personDue(p)))}</td>
+            <td data-testid="person-settled-total">{fig(money(personSplit(p).settled))}</td>
+            <td data-testid="person-open-total">{fig(money(personSplit(p).open))}</td>
             {#each periods.list as per (per.id)}
-              <td data-testid="person-period-{per.name}-due-total">{money(personPeriodDueCents(p, per))}</td>
+              <td data-testid="person-period-{per.name}-due-total">{fig(money(personPeriodDueCents(p, per)))}</td>
             {/each}
-            <td data-testid="person-excess">{money(personExcessCents(p))}</td>
-            <td data-testid="person-cut-total">{personCutTotal(p.id)}</td>
+            <td data-testid="person-excess">{fig(money(personExcessCents(p)))}</td>
+            <td data-testid="person-cut-total">{fig(personCutTotal(p.id))}</td>
             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
-            <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
-            <td data-testid="person-aged-0-30">{money(personAged(p).d0to30)}</td>
-            <td data-testid="person-aged-31-60">{money(personAged(p).d31to60)}</td>
-            <td data-testid="person-aged-61">{money(personAged(p).d61)}</td>
+            <td data-testid="person-overdue-total">{fig(money(personOverdue(p).total))}</td>
+            <td data-testid="person-aged-0-30">{fig(money(personAged(p).d0to30))}</td>
+            <td data-testid="person-aged-31-60">{fig(money(personAged(p).d31to60))}</td>
+            <td data-testid="person-aged-61">{fig(money(personAged(p).d61))}</td>
             <td data-testid="person-statement-count">{p.statementCount}</td>
-            <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
+            <td data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</td>
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
@@ -630,7 +631,7 @@
               <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{isWatched(p) ? 'Unwatch' : 'Watch'}</button>
             </td>
             <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
-            <td data-testid="person-backing">{money(backing(p))}</td>
+            <td data-testid="person-backing">{fig(money(backing(p)))}</td>
             <td>
               <button type="button" data-testid="person-move-up" onclick={() => move(p, 'up')}>Up</button>
               <button type="button" data-testid="person-move-down" onclick={() => move(p, 'down')}>Down</button>
@@ -758,13 +759,13 @@
     {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
     {#if bulkGradeError || bulkRetireError}<p data-testid="person-error" role="alert">{bulkGradeError || bulkRetireError}</p>{/if}
   </div>
-  <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
-  <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
-  <p>Settled total <strong data-testid="rollup-settled-total">{money(splitTotals.settled)}</strong>,
-    open total <strong data-testid="rollup-open-total">{money(splitTotals.open)}</strong></p>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{fig(money(claimedTotal))}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{fig(money(dueTotal))}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{fig(money(splitTotals.settled))}</strong>,
+    open total <strong data-testid="rollup-open-total">{fig(money(splitTotals.open))}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
-    due <strong data-testid="rollup-overdue-total">{money(overdueTotals.total)}</strong></p>
-  <p>Cut total <strong data-testid="rollup-cut-total">{sheetCutTotal()}</strong></p>
+    due <strong data-testid="rollup-overdue-total">{fig(money(overdueTotals.total))}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{fig(sheetCutTotal())}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>

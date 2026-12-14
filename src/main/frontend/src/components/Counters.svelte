@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { money } from '../claims.svelte';
   import { personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
   import { dueText } from '../rates.svelte';
@@ -32,14 +33,14 @@
   {#each statuses as s (s.status)}
     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
   {/each}
-  <span>Due <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
-  <span>Overdue <strong data-testid="header-overdue-total">{money(overdueTotal)}</strong></span>
-  <span>My due <strong data-testid="my-due-total">{me ? dueText(personDueCents(me)) : ''}</strong></span>
-  <span>My overdue <strong data-testid="my-overdue-total">{me ? money(personOverdue(me).total) : ''}</strong></span>
+  <span>Due <strong data-testid="header-due-total">{fig(money(dueTotal))}</strong></span>
+  <span>Overdue <strong data-testid="header-overdue-total">{fig(money(overdueTotal))}</strong></span>
+  <span>My due <strong data-testid="my-due-total">{fig(me ? dueText(personDueCents(me)) : '')}</strong></span>
+  <span>My overdue <strong data-testid="my-overdue-total">{fig(me ? money(personOverdue(me).total) : '')}</strong></span>
 </header>
 <p data-testid="consolidated-figures">
   With its descendants:
   <span>People <strong data-testid="consolidated-people-count">{consolidatedPeople}</strong></span>
-  <span>Due <strong data-testid="consolidated-due-total">{money(consolidatedDue)}</strong></span>
-  <span>Overdue <strong data-testid="consolidated-overdue-total">{money(consolidatedOverdue)}</strong></span>
+  <span>Due <strong data-testid="consolidated-due-total">{fig(money(consolidatedDue))}</strong></span>
+  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(money(consolidatedOverdue))}</strong></span>
 </p>

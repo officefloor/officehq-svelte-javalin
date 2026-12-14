@@ -127,12 +127,21 @@ public final class PlanController {
         }
     }
 
-    /** POST /api/sheets/{id}/plans/generate -> {made, plans}: the claims made now, and every plan. */
+    /**
+     * POST /api/sheets/{id}/plans/generate -> {made, plans}: the claims made now, and every plan. Like
+     * the bulk actions, a viewer (or anyone on an archived sheet) is let through and makes none.
+     */
     public static void generate(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
         int made = 0;
+        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                ctx.json(Map.of("made", 0, "plans", plans(c, sheet)));
+            }
+            return;
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 for (Plan p : plans(c, sheet)) {

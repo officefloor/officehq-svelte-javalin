@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
   import { downloadCsv } from '../csv';
@@ -113,17 +114,17 @@
       {@const cuts = poolCuts(pool)}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
-        Total share <span data-testid="pool-total-share">{t.total}</span>
+        Total share <span data-testid="pool-total-share">{fig(t.total)}</span>
         Balanced <span data-testid="pool-balanced">{t.balanced ? 'yes' : 'no'}</span>
         <ul>
           {#each pool.members as m (memberKey(m))}
             <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
               <span>{m.memberPool !== null ? `pool:${m.name}` : m.name}</span>
-              <span data-testid="pool-share">{m.share}</span>
+              <span data-testid="pool-share">{fig(m.share)}</span>
               {#if m.from !== null || m.to !== null}
                 <span>{m.from ?? '…'} – {m.to ?? '…'}</span>
               {/if}
-              <span data-testid="pool-cut">{cuts.get(memberKey(m)) ?? ''}</span>
+              <span data-testid="pool-cut">{fig(cuts.get(memberKey(m)) ?? '')}</span>
             </li>
           {/each}
         </ul>

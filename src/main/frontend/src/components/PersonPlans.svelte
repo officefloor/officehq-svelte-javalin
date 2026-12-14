@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { addPlan, nextDates, plansOf } from '../plans.svelte';
 
   let { sheet, personId }: { sheet: string; personId: number } = $props();
@@ -61,7 +62,7 @@
 <div data-testid="person-plans">
   {#each list as p (p.id)}
     <div data-testid="plan-row-{p.id}">
-      <span data-testid="plan-amount-shown">{p.amount}</span>
+      <span data-testid="plan-amount-shown">{fig(p.amount)}</span>
       from <span data-testid="plan-start">{p.start}</span>
       {#if p.day !== null}
         monthly on day <span data-testid="plan-day">{p.day}</span>

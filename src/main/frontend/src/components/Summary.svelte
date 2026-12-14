@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { claims, money } from '../claims.svelte';
   import { gradeNow, isActive, periodDueCents, personDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
@@ -44,7 +45,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{fig(money(g.due))}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -56,8 +57,8 @@
       {#each periodRows as { p, due, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{money(due)}</td>
-          <td data-testid="summary-period-{p.name}-change">{change === null ? '' : money(change)}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{fig(money(due))}</td>
+          <td data-testid="summary-period-{p.name}-change">{fig(change === null ? '' : money(change))}</td>
         </tr>
       {/each}
     </tbody>
@@ -79,7 +80,7 @@
       {#each tags as t (t.tag)}
         <tr>
           <td>{t.tag}</td>
-          <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
+          <td data-testid="tag-{t.tag}-due-total">{fig(money(t.due))}</td>
         </tr>
       {/each}
     </tbody>
@@ -90,7 +91,7 @@
       {#each months as m (m.month)}
         <tr>
           <td>{m.month}</td>
-          <td data-testid="month-{m.month}-due-total">{money(m.due)}</td>
+          <td data-testid="month-{m.month}-due-total">{fig(money(m.due))}</td>
         </tr>
       {/each}
     </tbody>

@@ -15,6 +15,7 @@ import { loadPools } from './pools.svelte';
 import { loadPlans } from './plans.svelte';
 import { loadTemplates } from './templates.svelte';
 import { loadDescendants } from './consolidated.svelte';
+import { useLocale } from './locale.svelte';
 
 type Sheet = { id: string; today: string; archived: boolean; lastBatch?: number | null };
 
@@ -37,8 +38,9 @@ export const session = $state<{
 });
 
 export async function signIn(name: string): Promise<void> {
-  const res = await postJson<{ name: string }>('/api/signin', { name });
+  const res = await postJson<{ name: string; locale?: string }>('/api/signin', { name });
   setUser(res.name);
+  useLocale(res.locale);
   session.user = res.name;
   session.sheet = null;
   session.today = null;

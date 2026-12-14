@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
   import { money } from '../claims.svelte';
@@ -117,7 +118,7 @@
         {@const rate = session.today === null ? null : rateOn(g, session.today)}
         <tr>
           <td>{g}</td>
-          <td data-testid="rate-current-{g}">{rate ?? 'n/a'}</td>
+          <td data-testid="rate-current-{g}">{fig(rate ?? 'n/a')}</td>
         </tr>
       {/each}
     </tbody>
@@ -133,7 +134,7 @@
           <td>{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? 'start'}</td>
           <td data-testid="rate-to">{r.to ?? ''}</td>
-          <td data-testid="rate-pct">{r.rate}</td>
+          <td data-testid="rate-pct">{fig(r.rate)}</td>
           <td data-testid="rate-version">{r.version}</td>
         </tr>
       {/each}
@@ -189,7 +190,7 @@
     {#if preview}
       <p>
         Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
-        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
+        difference: <span data-testid="rate-preview-diff">{fig(preview.diff)}</span>
       </p>
     {/if}
   </form>
