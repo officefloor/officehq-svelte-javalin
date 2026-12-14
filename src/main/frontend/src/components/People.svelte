@@ -1194,6 +1194,32 @@
   }
 
   /**
+   * Download the policy versions as a CSV file, oldest first: each with its from-date (start when it
+   * holds from always), the setting it changed and its value, how many of the sheet's claims it is the
+   * policy version of, and the due of those of them that count, added up.
+   */
+  async function exportPolicy(): Promise<void> {
+    await until(() => figuresReady);
+    const versions = sheetSettings?.policyVersions ?? [];
+    const claims = versions.map(() => 0);
+    const dues = versions.map(() => 0);
+    for (const p of people) {
+      for (const c of p.claims) {
+        const on = policyOn(c.date);
+        if (on === 0) continue;
+        claims[on - 1]++;
+        if (countsLive(p, c)) dues[on - 1] += claimDue(p, c) ?? 0;
+      }
+    }
+    const lines = ['version,from,key,value,claims,due-total'];
+    versions.forEach((v, i) => {
+      lines.push([String(v.version), v.from ?? 'start', v.key, v.value ?? '', String(claims[i]), formatCents(dues[i])]
+        .map(csvValue).join(','));
+    });
+    downloadCsv(lines, `policy-${sheet}.csv`);
+  }
+
+  /**
    * Download the period figures as a CSV file: one line per person (list order, retired included)
    * and period (in the order added), with each figure and carried figure as the person's row shows it.
    */
@@ -2159,6 +2185,7 @@
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
+  <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button>
 
   <div data-testid="bulk-people">
     <label>Grade

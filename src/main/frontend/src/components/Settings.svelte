@@ -91,8 +91,8 @@
      *  the order made, numbered from 1; `from` is the date it holds from (null: always). */
     policyVersions?: PolicyVersion[] };
 
-  /** A policy version: its number, the setting it changed and its from-date (null: counts always). */
-  export type PolicyVersion = { version: number; key: string; from: string | null };
+  /** A policy version: its number, the setting it changed, its from-date (null: counts always) and the value it set ('' when blank). */
+  export type PolicyVersion = { version: number; key: string; from: string | null; value: string };
 
   /** The policy version in force on a date: how many versions hold from on or before it (one with no from-date counts always). */
   export function policyVersionOn(settings: SheetSettings | null, date: string | null): number {

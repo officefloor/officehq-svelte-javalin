@@ -194,8 +194,11 @@ public final class SettingsController {
             String maxOpen, String pendingSla, List<PolicyVersion> policyVersions) {
     }
 
-    /** A policy version: its number, the setting it changed and the from-date it holds from (null: always). */
-    public record PolicyVersion(int version, String key, String from) {
+    /**
+     * A policy version: its number, the setting it changed, the from-date it holds from (null: always)
+     * and the value it set ('' when blank).
+     */
+    public record PolicyVersion(int version, String key, String from, String value) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -1219,12 +1222,14 @@ public final class SettingsController {
     static List<PolicyVersion> policyVersions(Connection c, String sheet) throws SQLException {
         List<PolicyVersion> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT version, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+                "SELECT version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
-                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString()));
+                    String value = rs.getString(4);
+                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString(),
+                            value == null ? "" : value));
                 }
             }
         }
