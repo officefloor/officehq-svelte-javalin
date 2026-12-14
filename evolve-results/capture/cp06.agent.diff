@@ -1,0 +1,151 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 0f5bcc44..0ae9a5a1 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -58,12 +58,11 @@ public final class ClaimController {
+ 
+     /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} -> claim. */
+     public static void add(Context ctx) throws SQLException {
+-        SessionController.user(ctx);
++        String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         Valid in = valid(ctx, sheet);
+         try (Connection c = Database.dataSource().getConnection()) {
+-            requirePerson(c, sheet, personId);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+@@ -72,19 +71,25 @@ public final class ClaimController {
+                 ps.setBigDecimal(3, in.amount());
+                 ps.setDate(4, Date.valueOf(in.date()));
+                 ps.setString(5, in.note());
+-                ps.executeUpdate();
+-                try (ResultSet keys = ps.getGeneratedKeys()) {
+-                    keys.next();
+-                    ctx.status(201).json(new Claim(keys.getLong(1), personId, money(in.amount()),
+-                            in.date().toString(), in.note()));
++                long id;
++                synchronized (Audit.class) {
++                    String person = personName(c, sheet, personId);
++                    ps.executeUpdate();
++                    try (ResultSet keys = ps.getGeneratedKeys()) {
++                        keys.next();
++                        id = keys.getLong(1);
++                    }
++                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in));
+                 }
++                ctx.status(201).json(new Claim(id, personId, money(in.amount()),
++                        in.date().toString(), in.note()));
+             }
+         }
+     }
+ 
+     /** PUT /api/sheets/{id}/claims/{claimId} {amount, date, note} -> claim. */
+     public static void update(Context ctx) throws SQLException {
+-        SessionController.user(ctx);
++        String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+         Valid in = valid(ctx, sheet);
+@@ -108,7 +113,13 @@ public final class ClaimController {
+                 ps.setString(3, in.note());
+                 ps.setLong(4, claimId);
+                 ps.setString(5, sheet);
+-                ps.executeUpdate();
++                synchronized (Audit.class) {
++                    String person = personName(c, sheet, personId);
++                    if (ps.executeUpdate() == 0) {
++                        throw new NotFoundResponse("no such claim");
++                    }
++                    Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in));
++                }
+             }
+             ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note()));
+         }
+@@ -135,18 +146,26 @@ public final class ClaimController {
+         return new Valid(new BigDecimal(amount).setScale(2), date, note);
+     }
+ 
+-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
++    /** The current name of a person on the sheet; refused (404) when there is no such person. */
++    private static String personName(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("no such person");
+                 }
++                return rs.getString(1);
+             }
+         }
+     }
+ 
++    /** An audit line for a claim change: event, sheet, user, then person, amount, date. */
++    private static String claimLine(String event, String sheet, String user, String person, Valid in) {
++        return event + " sheet=" + sheet + " by=" + user + " person=" + person
++                + " amount=" + money(in.amount()) + " date=" + in.date();
++    }
++
+     private static String money(BigDecimal amount) {
+         return amount.setScale(2).toPlainString();
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 54653f31..0b9ea023 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -50,7 +50,7 @@ public final class PersonController {
+ 
+     /** POST /api/sheets/{id}/people {name, grade} -> {id, name, grade}. */
+     public static void add(Context ctx) throws SQLException {
+-        SessionController.user(ctx);
++        String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         PersonInput in = valid(ctx);
+         SheetController.today(sheet); // refuses an unknown sheet
+@@ -61,17 +61,23 @@ public final class PersonController {
+             ps.setString(1, sheet);
+             ps.setString(2, in.name());
+             ps.setString(3, in.grade());
+-            executeUnique(ps);
+-            try (ResultSet keys = ps.getGeneratedKeys()) {
+-                keys.next();
+-                ctx.status(201).json(new Person(keys.getLong(1), in.name(), in.grade()));
++            long id;
++            synchronized (Audit.class) {
++                executeUnique(ps);
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    id = keys.getLong(1);
++                }
++                Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
++                        + " name=" + in.name() + " grade=" + in.grade());
+             }
++            ctx.status(201).json(new Person(id, in.name(), in.grade()));
+         }
+     }
+ 
+     /** PUT /api/sheets/{id}/people/{personId} {name, grade} -> {id, name, grade}. */
+     public static void update(Context ctx) throws SQLException {
+-        SessionController.user(ctx);
++        String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         PersonInput in = valid(ctx);
+@@ -82,8 +88,12 @@ public final class PersonController {
+             ps.setString(2, in.grade());
+             ps.setLong(3, personId);
+             ps.setString(4, sheet);
+-            if (executeUnique(ps) == 0) {
+-                throw new NotFoundResponse("no such person");
++            synchronized (Audit.class) {
++                if (executeUnique(ps) == 0) {
++                    throw new NotFoundResponse("no such person");
++                }
++                Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
++                        + " name=" + in.name() + " grade=" + in.grade());
+             }
+         }
+         ctx.json(new Person(personId, in.name(), in.grade()));
