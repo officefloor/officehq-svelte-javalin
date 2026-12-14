@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/components/ClassicSummary.svelte b/src/main/frontend/src/components/ClassicSummary.svelte
+new file mode 100644
+index 00000000..f79b7367
+--- /dev/null
++++ b/src/main/frontend/src/components/ClassicSummary.svelte
+@@ -0,0 +1,28 @@
++<script lang="ts">
++  import { money } from '../claims.svelte';
++  import { classicPeriodDueCents, classicSheetDueCents } from '../figures.svelte';
++  import { people } from '../people.svelte';
++  import { periods } from '../periods.svelte';
++
++  /** Per period: its due-total counting each claim by its status now (fixed once closed). */
++  const periodRows = $derived(periods.list.map((p) => ({ p, due: classicPeriodDueCents(p, people.list) })));
++
++  /** The sheet's due-total with no trimming. */
++  const total = $derived(classicSheetDueCents());
++</script>
++
++<section data-testid="classic-summary">
++  <h3>Classic summary</h3>
++  <table data-testid="classic-periods">
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each periodRows as { p, due } (p.id)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{money(due)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Due total: <span data-testid="classic-due-total">{money(total)}</span></p>
++</section>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 0620f7b5..0635ce40 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -188,3 +188,23 @@ export function monthDueTotals(): { month: string; due: number }[] {
+     }, 0),
+   }));
+ }
++
++/** A period's classic due-total in cents: fixed for everyone on the sheet when it was closed or
++ *  soft-closed (as periodDueCents); while open, the figures as shown now of the claims due by a date
++ *  in it that count by the status they have now (OPEN, SETTLED and PENDING; n/a skipped). */
++export function classicPeriodDueCents(p: Period, list: Person[]): number {
++  if (p.closed || p.softClosed) return periodDueCents(p, list);
++  return list.reduce(
++    (sum, person) =>
++      sum
++      + claimsOf(person.id)
++        .filter((c) => p.from <= c.dueBy && c.dueBy <= p.to && counts(c))
++        .reduce((s, c) => s + (claimDueCents(c, person.grades) ?? 0), 0),
++    0,
++  );
++}
++
++/** The sheet's classic due-total in cents: everyone's due-total added up, skipping n/a, not trimmed. */
++export function classicSheetDueCents(): number {
++  return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 844530c2..481342dc 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -13,6 +13,7 @@
+   import Templates from '../components/Templates.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import ClassicSummary from '../components/ClassicSummary.svelte';
+   import Counters from '../components/Counters.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+@@ -226,6 +227,7 @@
+         <Settings sheet={session.sheet} />
+         <People sheet={session.sheet} />
+         <Summary />
++        <ClassicSummary />
+         <TreeSearch sheet={session.sheet} />
+         <AuditViewer sheet={session.sheet} />
+       {/key}

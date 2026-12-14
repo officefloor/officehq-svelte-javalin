@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "91e475407da2b12ed72b9980aabb49b3b41d1ce3",
+  "reset_sha": "",
+  "preagent_sha": "2b2992189a998591e2fa71f02be63f2842a7e829",
+  "prev_sha": "2b2992189a998591e2fa71f02be63f2842a7e829",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.37563320000000006,
+    "input_tokens": 18,
+    "output_tokens": 3308,
+    "cache_read_tokens": 257006,
+    "cache_creation_tokens": 32250,
+    "num_turns": 9,
+    "duration_ms": 144051,
+    "duration_api_ms": 38378,
+    "model": "claude-opus-5-5",
+    "session_id": "b379ecc6-2064-4d1a-bbee-8ca627f96257",
+    "stop_reason": "success",
+    "result_text": "I added the classic summary next to the existing summary, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it shows:**\n- **Per period (`classic-period-<name>-due-total`):** an open period adds up the dues of the claims due within its dates, counting each claim by its status now (OPEN, SETTLED and PENDING count). The existing summary instead counts a claim by the status it had on the period's last day. A closed period shows the figure fixed when it closed.\n- **Sheet total (`classic-due-total`):** everyone's due-total added up with nothing trimmed. The existing rollup total drops the highest and lowest person, which is why the first test step shows 14.00 here and 4.00 in the rollup. A person with no figure (n/a) is skipped, and each person's total is still held to the sheet's cap.\n\n**One choice to check:** a soft-closed period also shows its fixed figure. The request only mentions closed periods, but the rest of the app already treats soft-closed figures as fixed, so I matched that. Changing it is one line in `classicPeriodDueCents` in `figures.svelte.ts`.\n\nIt's all front end, since the figures are worked out from data the page already loads. There are no server, database or audit changes:\n- **`figures.svelte.ts`:** two new functions for the period and sheet figures.\n- **`components/ClassicSummary.svelte`:** the new panel.\n- **`pages/Home.svelte`:** places the panel right after the existing summary.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.37563320000000006,
+        "num_turns": 9,
+        "duration_ms": 144051,
+        "duration_api_ms": 38378,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
