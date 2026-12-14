@@ -97,6 +97,10 @@ public final class SheetController {
             ps.setString(2, id);
             synchronized (Audit.class) {
                 Rollup.Snapshot before = Rollup.snapshot(c, id);
+                if (!date.equals(was)) {
+                    // the sheet as it stands is how it stood at the end of the today it leaves
+                    SheetHistory.keep(c, id, was);
+                }
                 if (ps.executeUpdate() == 0) {
                     throw new BadRequestResponse("no such sheet");
                 }

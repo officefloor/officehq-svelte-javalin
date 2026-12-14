@@ -95,9 +95,10 @@ function replace(sheet: string, p: Person): void {
   if (i >= 0) people.list[i] = p;
 }
 
-/** Take the person's statement: binds their counting claims to their figures as of now. */
-export async function takeStatement(sheet: string, id: number): Promise<void> {
-  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {});
+/** Take the person's statement: binds their counting claims to their figures as of now, or as of
+ *  `asOf` (a date on or before the sheet's today; blank: now). */
+export async function takeStatement(sheet: string, id: number, asOf = ''): Promise<void> {
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, asOf ? { asOf } : {});
   replacePersonClaims(sheet, id, r.claims);
   replace(sheet, r.person);
 }

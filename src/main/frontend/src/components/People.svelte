@@ -26,10 +26,14 @@
   /** A refused row action, per person id; cleared by the next action on that row. */
   let personErrors = $state<Record<number, string>>({});
 
+  /** The as-of date typed on each row's statement (blank: the statement is taken now). */
+  let statementAsOfs = $state<Record<number, string>>({});
+
   async function statement(p: Person): Promise<void> {
     delete personErrors[p.id];
     try {
-      await takeStatement(sheet, p.id);
+      await takeStatement(sheet, p.id, (statementAsOfs[p.id] ?? '').trim());
+      statementAsOfs[p.id] = '';
     } catch {
       personErrors[p.id] = 'Could not take that statement.';
     }
@@ -313,6 +317,12 @@
             <td data-testid="person-backing">{money(backing(p))}</td>
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
+              <input
+                data-testid="person-statement-asof"
+                placeholder="as of yyyy-mm-dd"
+                bind:value={statementAsOfs[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
               <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
               <input
