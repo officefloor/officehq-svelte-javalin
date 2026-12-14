@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * A person's claims: an amount (required, a number with up to two decimals), a date
  * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
- * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
+ * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
+ * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the sheet's next number (no
  * gaps, never reused), or while period numbering is on the next number in its period; a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
  * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
  * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
@@ -93,7 +94,10 @@ public final class ClaimController {
             "settle", new Transition("settle", List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "approve", new Transition("approve", List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition("reject", List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"));
+            "void", new Transition("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"));
+
+    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
+    private static final int VOID_SETTLED_DAYS = 7;
 
     /** A settle by a clerk of a claim whose due is above the clerk limit: it waits for a steward. */
     private static final Transition PENDING = new Transition("settle", List.of("OPEN"), "PENDING", "CLAIM_PENDING");
@@ -397,9 +401,11 @@ public final class ClaimController {
             LocalDate dueBy;
             boolean deferred;
             int proofs;
+            BigDecimal frozen;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
-                            + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na, " + DEFERRED + ", proofs "
+                            + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na, " + DEFERRED + ", proofs, "
+                            + "settled_due "
                             + "FROM claim "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -421,6 +427,7 @@ public final class ClaimController {
                     statedNa = rs.getBoolean(13);
                     deferred = rs.getBoolean(14);
                     proofs = rs.getInt(15);
+                    frozen = rs.getBigDecimal(16);
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, claim.date());
@@ -442,6 +449,10 @@ public final class ClaimController {
             if (("approve".equals(t.action()) || "reject".equals(t.action())) && !steward) {
                 throw new ConflictResponse("only a steward can " + t.action() + " a pending claim");
             }
+            boolean voidSettled = "void".equals(t.action()) && "SETTLED".equals(status);
+            if (voidSettled) {
+                refuseUnlessVoidable(c, sheet, claimId, steward);
+            }
             if ("open".equals(t.action())) {
                 openedBy = user;
             }
@@ -452,7 +463,9 @@ public final class ClaimController {
             // Settling fixes the due the claim has now: its statement's bound figure (a PENDING
             // claim is not bound: its live figure), otherwise the person's grade's rate in force on
             // the claim's date. The late charge the claim has gained by now is frozen in with it.
-            BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
+            // Voiding a SETTLED claim keeps its frozen figure (shown on the claim; VOID counts in no total).
+            BigDecimal settledDue = voidSettled ? frozen
+                    : !"SETTLED".equals(t.to()) ? null
                     : SettingController.late(c, sheet).withCharge(status, claim.amount(), claim.date(), dueBy,
                             statedDue != null && !"PENDING".equals(status) ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
@@ -510,6 +523,9 @@ public final class ClaimController {
             if ("SETTLED".equals(t.to())) {
                 line += " due=" + (settledDue == null ? "n/a" : money(settledDue));
             }
+            if (voidSettled) {
+                line += " reversed=" + (frozen == null ? "n/a" : money(frozen));
+            }
             if (reason != null) {
                 line += " reason=" + reason;
             }
@@ -519,6 +535,34 @@ public final class ClaimController {
             }
             Rollup.record(c, sheet, user, before);
             return find(c, sheet, claimId);
+        }
+    }
+
+    /**
+     * A SETTLED claim may be voided only by a steward, and only within {@link #VOID_SETTLED_DAYS} days of
+     * its settlement (the date of its status log's latest SETTLED line) by the sheet's today; refused
+     * (409) otherwise.
+     */
+    private static void refuseUnlessVoidable(Connection c, String sheet, long claimId, boolean steward)
+            throws SQLException {
+        if (!steward) {
+            throw new ConflictResponse("only a steward can void a settled claim");
+        }
+        LocalDate settledOn = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    settledOn = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        LocalDate today = SettingController.late(c, sheet).today();
+        if (settledOn == null || today == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+            throw new ConflictResponse("a settled claim can be voided only within " + VOID_SETTLED_DAYS
+                    + " days of its settlement");
         }
     }
 

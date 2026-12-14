@@ -46,13 +46,14 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED (a clerk's settle above the
  *  clerk limit goes PENDING, which a steward approves to SETTLED or rejects back to OPEN), and
- *  DRAFT, OPEN or PENDING -> VOID. */
+ *  DRAFT, OPEN, PENDING or SETTLED -> VOID (a SETTLED claim only by a steward, within 7 days of its
+ *  settlement; the server decides). */
 const ALLOWED_FROM: Record<ClaimAction, ClaimStatus[]> = {
   open: ['DRAFT'],
   settle: ['OPEN'],
   approve: ['PENDING'],
   reject: ['PENDING'],
-  void: ['DRAFT', 'OPEN', 'PENDING'],
+  void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED'],
 };
 
 /** Whether a claim is open for the totals: OPEN, or PENDING a steward's approval. */
@@ -274,8 +275,10 @@ export async function bulkSettleClaims(sheet: string, ids: number[]): Promise<{ 
 
 /** Paste lines of name,amount,date,note: a DRAFT claim per line, in order, for the named person on
  *  the sheet. All or nothing: a refused line stores nothing. Resolves to how many were added. */
-export async function pasteClaims(sheet: string, text: string): Promise<number> {
+/** Pastes claims; onAdded receives the count in the same update that lists the new claims, so the
+ *  count and the rows appear together. */
+export async function pasteClaims(sheet: string, text: string, onAdded: (added: number) => void): Promise<void> {
   const r = await postJson<{ added: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/paste`, { text });
+  onAdded(r.added);
   for (const c of r.claims) addLoadedClaim(sheet, c);
-  return r.added;
 }

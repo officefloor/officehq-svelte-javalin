@@ -19,7 +19,7 @@
     }
     saving = true;
     try {
-      added = String(await pasteClaims(sheet, text));
+      await pasteClaims(sheet, text, (n) => (added = String(n)));
     } catch {
       error = 'Could not add those claims: every line needs a person on the sheet and a valid claim.';
     } finally {
