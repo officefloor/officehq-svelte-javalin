@@ -1,0 +1,74 @@
+{
+  "checkpoint": 36,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp36_approvals",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    23,
+    26,
+    27,
+    32
+  ],
+  "replaced_tests": [
+    "cp23_roles-and-clerk-limit.spec.ts::roles and clerk limit",
+    "cp26_late-charge.spec.ts::late charge scenario 3",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1"
+  ],
+  "request": {
+    "spec": "When a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "47cd3068cf0dcf1d7a4b8b28747a6954e4f2dc35",
+  "reset_sha": "",
+  "preagent_sha": "e69ed302a299c1c68ac5528c8aee74a033920403",
+  "prev_sha": "e69ed302a299c1c68ac5528c8aee74a033920403",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1855046,
+    "input_tokens": 38,
+    "output_tokens": 13861,
+    "cache_read_tokens": 1097503,
+    "cache_creation_tokens": 86079,
+    "num_turns": 20,
+    "duration_ms": 193818,
+    "duration_api_ms": 142490,
+    "model": "claude-opus-5-5",
+    "session_id": "40effb59-3b92-4fba-8bed-f1c60b852dd3",
+    "stop_reason": "success",
+    "result_text": "Clerk settles above the clerk limit now put the claim into PENDING, and a steward approves or rejects it. `bin/e2e` passes all 4 tests in the spec.\n\n**What happens now**\n- **Settling:** if a clerk settles a claim whose due is above the clerk limit, it goes to PENDING instead of being refused, and the audit file gets a `CLAIM_PENDING` line. A steward still settles it outright.\n- **Approve:** only a steward who didn't open the claim can approve it. It becomes SETTLED with its live figure (plus any late charge) frozen at that moment, and the audit line is `CLAIM_APPROVED \u2026 due=<due>`.\n- **Reject:** only a steward can reject, and a reason is required. The claim goes back to OPEN and is bound again by the last statement if that statement included it. The audit line is `CLAIM_REJECTED \u2026 reason=<reason>`.\n- **Otherwise like OPEN:** a PENDING claim counts in every total, goes overdue and bears the late charge, can be voided, can't be edited, and drops out of the totals while its person is on hold. A statement ignores the figure it set for a PENDING claim, which always shows and totals its live figure.\n\n**Changes**\n- **Stored data:** the new migration `V23__claim_pending.sql` lets the status column hold PENDING. The old status check was created without a name, so it can't be dropped directly. The migration rebuilds the column with a wider check instead.\n- **Server:** `ClaimController` has the new approve and reject actions and the clerk-limit rule. I also fixed a latent problem: a claim moving back to OPEN would have been given a new number and a new opener. Now only the \"open\" action does that.\n- **Totals and late charge:** `Rollup`, `StatementController`, `PeriodController` and `SettingController` now treat PENDING like OPEN and use its live figure.\n- **Front end:** each claim row has new Approve and Reject buttons and a reason box. The screen itself refuses an opener approving their own claim and a reject with no reason. The steward-only rule is checked only by the server, and its refusal shows in the row's error message.\n\nThe reason is saved only in the audit line, not on the claim. It is trimmed and runs of spaces are collapsed to one, so the line stays a single record.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1855046,
+        "num_turns": 20,
+        "duration_ms": 193818,
+        "duration_api_ms": 142490,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp36.agent.jsonl",
+  "agent_diff_file": "cp36.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
