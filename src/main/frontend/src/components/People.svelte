@@ -583,7 +583,7 @@
       <tbody>
         {#each shownPeople as p (p.id)}
           <!-- the next action taken on the row, its claims' included, clears the row's last error -->
-          <tr data-testid="person-row-{p.id}" onclickcapture={() => delete personErrors[p.id]} onchangecapture={() => delete personErrors[p.id]}>
+          <tr data-testid="person-row-{p.id}" onclickcapture={() => delete personErrors[p.id]} oninputcapture={() => delete personErrors[p.id]}>
             <td>
               <input
                 type="checkbox"
