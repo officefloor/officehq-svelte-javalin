@@ -412,6 +412,20 @@ public final class Plans {
             }
             Audit.change("PLAN_CHANGED", sheet, user, "name=" + person, "start=" + start,
                     "amount=" + amount.toPlainString());
+            // the claims it made that are still drafts take the new amount, as the claim editor would edit them
+            List<Long> made = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY plan_date, claim_id")) {
+                ps.setLong(1, planId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        made.add(rs.getLong(1));
+                    }
+                }
+            }
+            for (long claimId : made) {
+                ClaimController.editPlanDraft(c, user, claimId, amount);
+            }
             for (Plan plan : of(c, sheet)) {
                 if (plan.id() == planId) {
                     ctx.json(plan);

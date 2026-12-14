@@ -759,6 +759,68 @@ public final class ClaimController {
     }
 
     /**
+     * Give a plan-made claim the plan's new amount when it is still a DRAFT, as the claim editor would
+     * edit it (writing CLAIM_EDITED); a claim in any other status, already at the amount, or that the
+     * editor would refuse (locked by another user, in a closed period, its person retired on its date,
+     * or with lines of another total) keeps its amount.
+     */
+    static void editPlanDraft(Connection c, String user, long id, BigDecimal newAmount) throws SQLException {
+        String sheet;
+        long personId;
+        String person;
+        String status;
+        BigDecimal amount;
+        LocalDate date;
+        LocalDate dueBy;
+        String lockedBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.sheet_id, cl.person_id, p.name, cl.status, cl.amount, cl.claim_date, cl.due_by, cl.locked_by"
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id WHERE cl.id = ? FOR UPDATE")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                sheet = rs.getString(1);
+                personId = rs.getLong(2);
+                person = rs.getString(3);
+                status = rs.getString(4);
+                amount = rs.getBigDecimal(5);
+                date = rs.getDate(6).toLocalDate();
+                dueBy = rs.getDate(7).toLocalDate();
+                lockedBy = rs.getString(8);
+            }
+        }
+        if (!status.equals("DRAFT") || amount.compareTo(newAmount) == 0) {
+            return;
+        }
+        if (lockedBy != null && !lockedBy.equals(user)) {
+            return;
+        }
+        try {
+            PeriodController.refuseIfClosed(c, sheet, dueBy);
+            PersonController.refuseIfRetired(c, sheet, personId, date);
+        } catch (HttpResponseException refused) {
+            return;
+        }
+        BigDecimal lined = ClaimLines.total(c, sheet, id);
+        if (lined != null && lined.compareTo(newAmount) != 0) {
+            return;
+        }
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, newAmount);
+            ps.setString(2, user);
+            ps.setLong(3, id);
+            ps.setString(4, sheet);
+            ps.executeUpdate();
+        }
+        audit("CLAIM_EDITED", sheet, user, person, one(c, sheet, id));
+        Rollup.audit(c, sheet, user, before);
+    }
+
+    /**
      * The terms a claim of the person created on a day (the sheet's today then) is due by: the person's own terms in
      * force on that day, else the terms of their grade in force on it, else the sheet's terms in force on it.
      */

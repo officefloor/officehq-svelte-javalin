@@ -1637,6 +1637,16 @@
   let planGenerated = $state<number | null>(null);
   let planGenerateError = $state('');
 
+  /** A plan's amount changed: its drafts may have taken the new amount, so the people are read again. */
+  async function planChanged(plan: Plan): Promise<void> {
+    plans = plans.map((p) => (p.id === plan.id ? plan : p));
+    try {
+      people = await getJson<Person[]>(base);
+    } catch {
+      // the people stay as shown until the sheet is loaded again
+    }
+  }
+
   /** Make the plans' due claims; the people and plans are read again. */
   async function generatePlans(): Promise<void> {
     if (generating) return;
@@ -2124,7 +2134,7 @@
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
           <PersonPlans {sheet} personId={person.id} plans={plans.filter((p) => p.personId === person.id)}
             onadd={(plan) => (plans = [...plans, plan])}
-            onchange={(plan) => (plans = plans.map((p) => (p.id === plan.id ? plan : p)))} />
+            onchange={planChanged} />
           <span>Flag <strong data-testid="person-flag-shown">{flagShown(person.id)}</strong></span>
           <label>
             Flag reason
