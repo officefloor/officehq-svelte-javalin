@@ -1,0 +1,51 @@
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 4530595b..4c3cef1d 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -17,7 +17,10 @@ import java.util.Locale;
+  * person, those carrying {@code name=<the name>} or {@code person=<the name>}, the name compared as
+  * the store compares names (trimmed, without regard to case). When that name is a person on the sheet
+  * who was transferred here, the lines about them from the sheet they came from follow, newest first,
+- * as that sheet's file holds them: those written up to their transfer here.
++ * as that sheet's file holds them: those written up to their transfer here. With a name, the
++ * lines about that person on each of the sheet's descendants (see {@link ConsolidatedController})
++ * come after the sheet's own, each sheet's newest first, the sheets in order of id, and before the
++ * lines from the sheet the person came from.
+  */
+ public final class AuditController {
+ 
+@@ -42,6 +45,14 @@ public final class AuditController {
+         }
+         Collections.reverse(out);
+         if (!wanted.isEmpty()) {
++            List<String> descendants;
++            try (Connection c = Database.live().getConnection()) {
++                descendants = new ArrayList<>(ConsolidatedController.descendants(c, id));
++            }
++            Collections.sort(descendants);
++            for (String d : descendants) {
++                out.addAll(sheetLines(d, wanted));
++            }
+             String origin = originOf(id, wanted);
+             if (origin != null) {
+                 out.addAll(fromOrigin(origin, id, wanted));
+@@ -50,6 +61,19 @@ public final class AuditController {
+         ctx.json(out);
+     }
+ 
++    /** A sheet's lines about the person, newest first. */
++    private static List<String> sheetLines(String sheet, String wanted) {
++        String sheetField = " sheet=" + sheet + " ";
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            if (line.contains(sheetField) && about(line, wanted)) {
++                out.add(line);
++            }
++        }
++        Collections.reverse(out);
++        return out;
++    }
++
+     /** The sheet the person of this name on the sheet came from, or null when not transferred here. */
+     private static String originOf(String sheet, String wanted) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection();
