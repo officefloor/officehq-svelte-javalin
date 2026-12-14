@@ -1,0 +1,432 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+new file mode 100644
+index 00000000..0cbfb59e
+--- /dev/null
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -0,0 +1,54 @@
++// The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
++import { getJson, postJson, putJson } from './api/http';
++
++export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
++export type ClaimInput = { amount: string; date: string; note: string };
++
++export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
++
++function sheetBase(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}`;
++}
++
++/** An amount as entered: a number with up to two decimals, 0.00 or more. */
++export function validAmount(text: string): boolean {
++  return /^\d+(\.\d{1,2})?$/.test(text.trim());
++}
++
++/** An amount's value in cents, so sums carry no floating-point error. */
++export function cents(amount: string): number {
++  const [whole, frac = ''] = amount.split('.');
++  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
++}
++
++/** Cents shown with two decimals. */
++export function money(c: number): string {
++  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
++}
++
++export function claimsOf(personId: number): Claim[] {
++  return claims.list.filter((c) => c.personId === personId);
++}
++
++export function claimedCents(personId: number): number {
++  return claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0);
++}
++
++export async function loadClaims(sheet: string): Promise<void> {
++  claims.sheet = sheet;
++  claims.list = [];
++  const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
++  if (claims.sheet === sheet) claims.list = list;
++}
++
++export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
++  const c = await postJson<Claim>(`${sheetBase(sheet)}/people/${personId}/claims`, input);
++  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
++}
++
++export async function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<void> {
++  const c = await putJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((x) => x.id === c.id);
++  if (i >= 0) claims.list[i] = c;
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4414a37b..a14308cb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,8 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
++  import { claims, claimedCents, cents, money } from '../claims.svelte';
++  import PersonClaims from './PersonClaims.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -10,6 +12,8 @@
+   let error = $state('');
+   let saving = $state(false);
+ 
++  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
++
+   function openEditor(p: Person): void {
+     editingId = p.id;
+     name = p.name;
+@@ -52,21 +56,24 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th></th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each people.list as p (p.id)}
+           <tr data-testid="person-row-{p.id}">
+             <td data-testid="person-name">{p.name}</td>
+             <td data-testid="person-grade">{p.grade}</td>
++            <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
+             <td>
+               <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+             </td>
++            <td><PersonClaims {sheet} personId={p.id} /></td>
+           </tr>
+         {/each}
+       </tbody>
+     </table>
+   {/if}
++  <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
+ 
+   <form data-testid="person-form" onsubmit={submit}>
+     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+new file mode 100644
+index 00000000..fb103d81
+--- /dev/null
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -0,0 +1,99 @@
++<script lang="ts">
++  import { addClaim, updateClaim, claimsOf, validAmount, type Claim } from '../claims.svelte';
++
++  let { sheet, personId }: { sheet: string; personId: number } = $props();
++
++  const list = $derived(claimsOf(personId));
++
++  let editingId = $state<number | null>(null);
++  let amount = $state('');
++  let date = $state('');
++  let note = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  function openEditor(c: Claim): void {
++    editingId = c.id;
++    amount = c.amount;
++    date = c.date;
++    note = c.note;
++    error = '';
++  }
++
++  function reset(): void {
++    editingId = null;
++    amount = '';
++    date = '';
++    note = '';
++    error = '';
++  }
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    error = '';
++    if (!validAmount(amount)) {
++      error = 'An amount is a number 0.00 or more, with up to two decimals.';
++      return;
++    }
++    if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
++      error = 'A date is yyyy-mm-dd, or blank for the sheet\'s today.';
++      return;
++    }
++    saving = true;
++    const input = { amount: amount.trim(), date: date.trim(), note };
++    try {
++      if (editingId === null) await addClaim(sheet, personId, input);
++      else await updateClaim(sheet, editingId, input);
++      reset();
++    } catch {
++      error = editingId === null ? 'Could not add that claim.' : 'Could not save that claim.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<div data-testid="claims">
++  {#if list.length > 0}
++    <table data-testid="claims-list">
++      <thead>
++        <tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr>
++      </thead>
++      <tbody>
++        {#each list as c (c.id)}
++          <tr data-testid="claim-row-{c.id}">
++            <td data-testid="claim-amount">{c.amount}</td>
++            <td data-testid="claim-date">{c.date}</td>
++            <td data-testid="claim-note">{c.note}</td>
++            <td>
++              {#if editingId === c.id}
++                <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
++              {:else}
++                <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
++              {/if}
++            </td>
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++  {/if}
++
++  <form data-testid="claim-form" onsubmit={submit}>
++    <label>
++      Amount
++      <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} />
++    </label>
++    <label>
++      Date
++      <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={date} oninput={() => (error = '')} />
++    </label>
++    <label>
++      Note
++      <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="claim-form-submit" disabled={saving}>
++      {editingId === null ? 'Add claim' : 'Save claim'}
++    </button>
++    {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
++  </form>
++</div>
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 6d101127..1587c3f9 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -3,6 +3,7 @@
+ // today, never the real clock.
+ import { getJson, postJson, setUser } from './api/http';
+ import { loadPeople } from './people.svelte';
++import { loadClaims } from './claims.svelte';
+ 
+ type Sheet = { id: string; today: string };
+ 
+@@ -24,7 +25,7 @@ export async function loadSheet(id: string): Promise<void> {
+   const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
+   session.sheet = res.id;
+   session.today = res.today;
+-  await loadPeople(res.id);
++  await Promise.all([loadPeople(res.id), loadClaims(res.id)]);
+ }
+ 
+ export async function setToday(today: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a7157140..be306a1c 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -40,6 +40,9 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
++            config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
++            config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+new file mode 100644
+index 00000000..0f5bcc44
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -0,0 +1,161 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.regex.Pattern;
++
++/**
++ * A person's claims: an amount (required, a number with up to two decimals, 0.00 or more), a date
++ * (blank takes the sheet's today) and a note (may be empty). Listed newest first.
++ */
++public final class ClaimController {
++
++    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
++
++    private ClaimController() {
++    }
++
++    record ClaimInput(String amount, String date, String note) {
++    }
++
++    /** A claim as the client sees it: amount with two decimals, date yyyy-mm-dd. */
++    record Claim(long id, long personId, String amount, String date, String note) {
++    }
++
++    private record Valid(BigDecimal amount, LocalDate date, String note) {
++    }
++
++    /** GET /api/sheets/{id}/claims -> [{id, personId, amount, date, note}] newest first. */
++    public static void list(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        List<Claim> claims = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, person_id, amount, claim_date, note FROM claim "
++                                + "WHERE sheet_id = ? ORDER BY id DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
++                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
++                }
++            }
++        }
++        ctx.json(claims);
++    }
++
++    /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} -> claim. */
++    public static void add(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        Valid in = valid(ctx, sheet);
++        try (Connection c = Database.dataSource().getConnection()) {
++            requirePerson(c, sheet, personId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
++                    Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setLong(2, personId);
++                ps.setBigDecimal(3, in.amount());
++                ps.setDate(4, Date.valueOf(in.date()));
++                ps.setString(5, in.note());
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    ctx.status(201).json(new Claim(keys.getLong(1), personId, money(in.amount()),
++                            in.date().toString(), in.note()));
++                }
++            }
++        }
++    }
++
++    /** PUT /api/sheets/{id}/claims/{claimId} {amount, date, note} -> claim. */
++    public static void update(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Valid in = valid(ctx, sheet);
++        try (Connection c = Database.dataSource().getConnection()) {
++            long personId;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("no such claim");
++                    }
++                    personId = rs.getLong(1);
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setBigDecimal(1, in.amount());
++                ps.setDate(2, Date.valueOf(in.date()));
++                ps.setString(3, in.note());
++                ps.setLong(4, claimId);
++                ps.setString(5, sheet);
++                ps.executeUpdate();
++            }
++            ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note()));
++        }
++    }
++
++    private static Valid valid(Context ctx, String sheet) throws SQLException {
++        ClaimInput in = ctx.bodyAsClass(ClaimInput.class);
++        String amount = in == null || in.amount() == null ? "" : in.amount().trim();
++        if (!AMOUNT.matcher(amount).matches()) {
++            throw new BadRequestResponse("amount must be a number 0.00 or more with up to two decimals");
++        }
++        String dateText = in.date() == null ? "" : in.date().trim();
++        LocalDate date;
++        if (dateText.isEmpty()) {
++            date = SheetController.today(sheet);
++        } else {
++            date = SheetController.parseDate(dateText);
++            if (date == null) {
++                throw new BadRequestResponse("date must be yyyy-mm-dd");
++            }
++            SheetController.today(sheet); // refuses an unknown sheet
++        }
++        String note = in.note() == null ? "" : in.note().trim();
++        return new Valid(new BigDecimal(amount).setScale(2), date, note);
++    }
++
++    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("no such person");
++                }
++            }
++        }
++    }
++
++    private static String money(BigDecimal amount) {
++        return amount.setScale(2).toPlainString();
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V5__claim.sql b/src/main/resources/db/migration/V5__claim.sql
+new file mode 100644
+index 00000000..cc5b27dc
+--- /dev/null
++++ b/src/main/resources/db/migration/V5__claim.sql
+@@ -0,0 +1,11 @@
++-- A person's claims: an amount (0.00 or more, two decimals), a date (defaults to the sheet's today)
++-- and a note (may be empty). Listed newest first (by id, descending).
++CREATE TABLE claim (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    person_id  BIGINT         NOT NULL REFERENCES person (id),
++    amount     DECIMAL(14, 2) NOT NULL CHECK (amount >= 0),
++    claim_date DATE           NOT NULL,
++    note       VARCHAR(2000)  NOT NULL DEFAULT ''
++);
++CREATE INDEX claim_sheet ON claim (sheet_id, person_id, id);
