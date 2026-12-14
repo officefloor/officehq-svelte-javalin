@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -105,6 +105,24 @@
         .reduce((s, c) => s + (claimDueCents(c, patron.grades) ?? 0), sum);
     }, 0);
   };
+
+  /** The alias typed on each row. */
+  let aliasInputs = $state<Record<number, string>>({});
+
+  async function alias(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    const typed = (aliasInputs[p.id] ?? '').trim();
+    if (!typed) {
+      personErrors[p.id] = 'Type an alias.';
+      return;
+    }
+    try {
+      await addAlias(sheet, p.id, typed);
+      delete aliasInputs[p.id];
+    } catch {
+      personErrors[p.id] = 'That alias is already a name or alias on this sheet.';
+    }
+  }
 
   async function patron(p: Person): Promise<void> {
     delete patronErrors[p.id];
@@ -354,7 +372,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -368,6 +386,7 @@
               />
             </td>
             <td data-testid="person-name">{p.name}</td>
+            <td data-testid="person-aliases">{p.aliases.join(', ')}</td>
             <td data-testid="person-grade">{gradeNow(p)}</td>
             <td data-testid="person-terms">{p.terms ?? ''}</td>
             <td data-testid="person-contact">{p.contact ?? ''}</td>
@@ -441,6 +460,13 @@
                 {#each patronChoices(p) as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select>
               <button type="button" data-testid="person-patron-add" onclick={() => patron(p)}>Add patron</button>
+              <input
+                data-testid="person-alias-input"
+                placeholder="alias"
+                bind:value={aliasInputs[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <button type="button" data-testid="person-alias-add" onclick={() => alias(p)}>Add alias</button>
               {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>

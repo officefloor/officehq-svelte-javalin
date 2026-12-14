@@ -27,7 +27,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
    *  rather than from their grade's or the sheet's terms. */
   terms: number | null;
   /** The person's contact, trimmed and lower-cased (null for none); unique on the sheet. */
-  contact: string | null };
+  contact: string | null;
+  /** The person's aliases, sorted as names are compared (without regard to case). */
+  aliases: string[] };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -139,6 +141,12 @@ export async function addHold(sheet: string, id: number, from: string, to: strin
 /** Name another person on the sheet as the person's patron. */
 export async function addPatron(sheet: string, id: number, patronId: number): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }));
+}
+
+/** Give the person an alias: refused for a blank one, or one equal, as names are compared, to any
+ *  name or alias on the sheet. */
+export async function addAlias(sheet: string, id: number, alias: string): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias }));
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after

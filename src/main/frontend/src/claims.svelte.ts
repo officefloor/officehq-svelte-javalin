@@ -91,6 +91,13 @@ export function deferred(c: Claim): boolean {
   return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
 }
 
+/** Shown as deferred on its row: deferred now, or voided while deferred (VOID keeps the date it was
+ *  deferred until) with that date still after the sheet's today. */
+export function shownDeferred(c: Claim): boolean {
+  return deferred(c) || (c.status === 'VOID' && c.deferredUntil !== null && session.today !== null
+    && c.deferredUntil > session.today);
+}
+
 export function actionAllowed(c: Claim, action: ClaimAction): boolean {
   return ALLOWED_FROM[action].includes(c.status);
 }

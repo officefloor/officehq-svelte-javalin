@@ -17,6 +17,7 @@
     splitClaim,
     cents,
     deferred,
+    shownDeferred,
     reassignable,
     actionAllowed,
     claimsOf,
@@ -433,7 +434,7 @@
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
-            <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
+            <td data-testid="claim-deferred">{shownDeferred(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
             <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
             <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>

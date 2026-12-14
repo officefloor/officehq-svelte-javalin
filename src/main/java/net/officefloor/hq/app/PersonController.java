@@ -20,6 +20,9 @@ import java.util.Set;
  * (retiredFrom): set at all, they count as retired at once, and a claim dated after it is refused.
  * A person may have their own terms (a whole number of days, 0 or more, or none): a claim's due-by
  * is fixed from them, ahead of their grade's and the sheet's terms (see SettingController.dueBy).
+ * A person may have aliases (stored trimmed): an alias shares the names' uniqueness, so no alias
+ * equals, as names are compared, any name or alias on the sheet. The quick-add bar and the paste box
+ * find a person by an alias as well as by the name.
  */
 public final class PersonController {
 
@@ -44,7 +47,8 @@ public final class PersonController {
      */
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
-            List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact) {
+            List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
+            List<String> aliases) {
     }
 
     /** A hold from a date to an optional to-date (null: no end), both inclusive. */
@@ -95,6 +99,12 @@ public final class PersonController {
     record PatronInput(Long patronId) {
     }
 
+    record AliasInput(String alias) {
+    }
+
+    /** Separates the aliases LISTAGG joins: a character no typed alias holds. */
+    private static final String ALIAS_SEPARATOR = "\u001f";
+
     record RetireInput(String date) {
     }
 
@@ -110,7 +120,9 @@ public final class PersonController {
             + "(SELECT LISTAGG(COALESCE(CAST(g.from_date AS VARCHAR), '') || ':' || g.grade, ',')"
             + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
-            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms, p.contact";
+            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms, p.contact, "
+            + "(SELECT LISTAGG(a.alias, CHAR(31)) WITHIN GROUP (ORDER BY a.alias_key, a.alias)"
+            + " FROM person_alias a WHERE a.person_id = p.id)";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -119,7 +131,8 @@ public final class PersonController {
                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
                 patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
-                rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14));
+                rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
+                rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)));
     }
 
     private static List<Hold> holds(String joined) {
@@ -194,6 +207,7 @@ public final class PersonController {
             ps.setString(4, in.contact());
             long id;
             synchronized (Audit.class) {
+                refuseIfAlias(c, sheet, in.name());
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {
@@ -252,6 +266,7 @@ public final class PersonController {
                 if (was == null) {
                     throw new NotFoundResponse("no such person");
                 }
+                refuseIfAlias(c, sheet, in.name());
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {
@@ -500,6 +515,81 @@ public final class PersonController {
                         + " name=" + p.name() + " patron=" + patron.name());
             }
             ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases {alias} -> person. Gives the person an alias
+     * (trimmed); refused for a blank alias (400), a person not on the sheet (404), or one equal, as
+     * names are compared, to any name or alias on the sheet (409).
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        AliasInput in = ctx.bodyAsClass(AliasInput.class);
+        String alias = in == null || in.alias() == null ? "" : in.alias().trim();
+        if (alias.isEmpty()) {
+            throw new BadRequestResponse("alias is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Person p = find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                if (namedOrAliased(c, sheet, alias) != null) {
+                    throw new ConflictResponse("that name is already in use on this sheet");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    ps.setString(3, alias);
+                    executeUnique(ps);
+                }
+                try (PreparedStatement v = c.prepareStatement(
+                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    v.setLong(1, personId);
+                    v.setString(2, sheet);
+                    v.executeUpdate();
+                }
+                Audit.record("PERSON_ALIAS_ADDED sheet=" + sheet + " by=" + user
+                        + " name=" + p.name() + " alias=" + alias);
+            }
+            ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    /**
+     * The id of the sheet's person with this name or alias, compared as the store compares names
+     * (trimmed, without regard to case); null if none.
+     */
+    static Long namedOrAliased(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
+                        + " UNION ALL SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            ps.setString(3, sheet);
+            ps.setString(4, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** Refuses (409) a name equal, as names are compared, to an alias on the sheet. */
+    private static void refuseIfAlias(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("that name is already in use on this sheet");
+                }
+            }
         }
     }
 

@@ -29,6 +29,7 @@ final class SheetHistory {
             {"person_hold", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"person_patron", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"person_watch", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
+            {"person_alias", "sheet_id = ?"},
             {"claim", "sheet_id = ?"},
             {"claim_log", "sheet_id = ?"},
             {"claim_comment", "sheet_id = ?"},

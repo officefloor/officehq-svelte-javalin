@@ -127,16 +127,9 @@ public final class PasteController {
         }
     }
 
-    /** The id of the sheet's person with this name, compared as the store compares names; null if none. */
+    /** The id of the sheet's person with this name or alias, compared as the store compares names; null if none. */
     private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
-            ps.setString(1, sheet);
-            ps.setString(2, name);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : null;
-            }
-        }
+        return PersonController.namedOrAliased(c, sheet, name);
     }
 
     private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
