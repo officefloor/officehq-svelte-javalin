@@ -13,6 +13,15 @@
     }),
   );
 
+  /** Per period: its due-total, and the change from the period before it by start date (null for the earliest). */
+  const periodRows = $derived.by(() => {
+    const rows = periods.list.map((p) => ({ p, due: periodDueCents(p, people.list) }));
+    const byStart = [...rows].sort((a, b) => a.p.from.localeCompare(b.p.from) || a.p.id - b.p.id);
+    const change = new Map<number, number | null>();
+    byStart.forEach((r, i) => change.set(r.p.id, i === 0 ? null : r.due - byStart[i - 1].due));
+    return rows.map((r) => ({ ...r, change: change.get(r.p.id) ?? null }));
+  });
+
   /** Per status: how many of the sheet's claims have it. */
   const statuses = $derived(statusCounts());
 
@@ -42,12 +51,13 @@
     </tbody>
   </table>
   <table data-testid="summary-periods">
-    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due total</th><th>Change</th></tr></thead>
     <tbody>
-      {#each periods.list as p (p.id)}
+      {#each periodRows as { p, due, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p, people.list))}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{money(due)}</td>
+          <td data-testid="summary-period-{p.name}-change">{change === null ? '' : money(change)}</td>
         </tr>
       {/each}
     </tbody>
