@@ -1232,6 +1232,60 @@ public final class ClaimController {
     /** Move one claim to a new status with its audit records; refused by an HTTP exception. */
     private static Claim change(Connection c, String sheet, String user, long id, Action action,
             String reason) throws SQLException {
+        return change(c, sheet, user, id, action, reason, false);
+    }
+
+    /** Refuse a settle (or approve) of the claim by its opener or its last editor: the four-eyes rules. */
+    private static void refuseFourEyes(Connection c, String sheet, String user, long id, Claim current,
+            Action action) throws SQLException {
+        // four eyes: the user who opened a claim may not settle it
+        if (action == Action.SETTLE && user.equals(current.openedBy())) {
+            throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+        }
+        // four eyes: nor may the user who last edited it settle or approve it
+        if ((action == Action.SETTLE || action == Action.APPROVE) && user.equals(editedBy(c, sheet, id))) {
+            throw new ForbiddenResponse("The user who last edited a claim cannot settle or approve it");
+        }
+    }
+
+    /**
+     * Refuse a settle (or approve) of a claim whose due is above the proof threshold in force on its
+     * date without a proof (of each listed kind while the sheet has proof kinds).
+     */
+    private static void refuseWithoutProof(Connection c, String sheet, long id, Claim current,
+            List<PersonGrades.GradeFrom> grades, Action action) throws SQLException {
+        // a claim whose due is above the proof threshold in force on its date (its person's grade's
+        // then, when set, else the sheet's) needs a proof to be settled or approved; this comes
+        // before the clerk limit, so it never goes to PENDING
+        if (action == Action.SETTLE || action == Action.APPROVE) {
+            LocalDate claimDate = LocalDate.parse(current.date());
+            BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet,
+                    PersonGrades.on(grades, claimDate), claimDate);
+            BigDecimal due = due(c, sheet, grades, current);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0 && proofsOf(c, sheet, id) == 0) {
+                throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");
+            }
+            // while the sheet has proof kinds, such a claim needs a proof of each listed kind
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                int photos = photosOf(c, sheet, id);
+                int receipts = proofsOf(c, sheet, id) - photos;
+                for (String kind : SettingsController.proofKinds(c, sheet)) {
+                    if ((kind.equals("photo") ? photos : receipts) == 0) {
+                        throw new HttpResponseException(422,
+                                "A claim with a due above the proof threshold needs a " + kind + " proof first");
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Move one claim to a new status with its audit records; refused by an HTTP exception. A claim
+     * split off to be settled at once has its four-eyes and proof rules judged on the original claim
+     * (partOf), so they are not judged here.
+     */
+    private static Claim change(Connection c, String sheet, String user, long id, Action action,
+            String reason, boolean partOf) throws SQLException {
         {
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
@@ -1274,13 +1328,8 @@ public final class ClaimController {
                     && SheetController.today(c, sheet).isBefore(deferredUntil(c, sheet, id))) {
                 throw new ConflictResponse("A deferred claim cannot be settled until its date");
             }
-            // four eyes: the user who opened a claim may not settle it
-            if (action == Action.SETTLE && user.equals(current.openedBy())) {
-                throw new ForbiddenResponse("The user who opened a claim cannot settle it");
-            }
-            // four eyes: nor may the user who last edited it settle or approve it
-            if ((action == Action.SETTLE || action == Action.APPROVE) && user.equals(editedBy(c, sheet, id))) {
-                throw new ForbiddenResponse("The user who last edited a claim cannot settle or approve it");
+            if (!partOf) {
+                refuseFourEyes(c, sheet, user, id, current, action);
             }
             boolean steward = SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD);
             // the permission matrix: which roles may open, settle or void
@@ -1330,28 +1379,8 @@ public final class ClaimController {
                     throw new ConflictResponse("A settled claim can be voided only within 7 days of its settlement");
                 }
             }
-            // a claim whose due is above the proof threshold in force on its date (its person's grade's
-            // then, when set, else the sheet's) needs a proof to be settled or approved; this comes
-            // before the clerk limit, so it never goes to PENDING
-            if (action == Action.SETTLE || action == Action.APPROVE) {
-                LocalDate claimDate = LocalDate.parse(current.date());
-                BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet,
-                        PersonGrades.on(grades, claimDate), claimDate);
-                BigDecimal due = due(c, sheet, grades, current);
-                if (threshold != null && due != null && due.compareTo(threshold) > 0 && proofsOf(c, sheet, id) == 0) {
-                    throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");
-                }
-                // while the sheet has proof kinds, such a claim needs a proof of each listed kind
-                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
-                    int photos = photosOf(c, sheet, id);
-                    int receipts = proofsOf(c, sheet, id) - photos;
-                    for (String kind : SettingsController.proofKinds(c, sheet)) {
-                        if ((kind.equals("photo") ? photos : receipts) == 0) {
-                            throw new HttpResponseException(422,
-                                    "A claim with a due above the proof threshold needs a " + kind + " proof first");
-                        }
-                    }
-                }
+            if (!partOf) {
+                refuseWithoutProof(c, sheet, id, current, grades, action);
             }
             // a claim whose due is above the note threshold in force on its date cannot be opened with
             // an empty note
@@ -2083,6 +2112,17 @@ public final class ClaimController {
         BigDecimal part = new BigDecimal(text).setScale(2);
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            ctx.json(splitOff(c, sheet, user, id, part));
+        });
+    }
+
+    /**
+     * Split the part off an OPEN claim (see {@link #split}) with its audit records; refused by an HTTP
+     * exception.
+     */
+    private static SplitResult splitOff(Connection c, String sheet, String user, long id, BigDecimal part)
+            throws SQLException {
+        {
             LocalDate today = SheetController.today(c, sheet);
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
@@ -2181,11 +2221,42 @@ public final class ClaimController {
             audit(Action.OPEN.event, sheet, user, person, created);
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, created, due(c, sheet, PersonGrades.of(c, sheet, current.personId()), created));
-            ctx.json(new SplitResult(
+            return new SplitResult(
                     original.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withProofsPhoto(photosOf(c, sheet, id))
                             .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withReviewDay(loggedOn(c, sheet, id, "REVIEW")).withWaived(waivedOf(c, sheet, id)).withHeld(heldOf(c, sheet, id)),
-                    created.withLog(logOf(c, sheet, newId)).withDeferral(null, today).withSplitFrom(current.number()).withLateEntry(late).withTags(originalTags)));
-        });
+                    created.withLog(logOf(c, sheet, newId)).withDeferral(null, today).withSplitFrom(current.number()).withLateEntry(late).withTags(originalTags));
+        }
+    }
+
+    /**
+     * Settle part of an OPEN claim: the amount is split off exactly as {@link #split} does, and the new
+     * claim is settled at once by the user exactly as a settle does (going to PENDING when the clerk
+     * limit says so). The four-eyes rules and the proof rule are judged on the original claim; the new
+     * claim's opener is the user, who may still settle it. Any refusal of the split or the settle
+     * refuses the whole action and writes nothing.
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        SplitForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(SplitForm.class);
+        String text = form == null || form.amount() == null ? "" : form.amount().trim();
+        if (!AMOUNT.matcher(text).matches()) {
+            throw new BadRequestResponse("An amount to settle is a number with up to two decimals");
+        }
+        BigDecimal part = new BigDecimal(text).setScale(2);
+        Audit.deferred(() -> Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            Claim original = one(c, sheet, id);
+            if (!original.status().equals("OPEN")) {
+                throw new ConflictResponse("Only an OPEN claim can be part-settled");
+            }
+            refuseFourEyes(c, sheet, user, id, original, Action.SETTLE);
+            refuseWithoutProof(c, sheet, id, original, PersonGrades.of(c, sheet, original.personId()), Action.SETTLE);
+            SplitResult split = splitOff(c, sheet, user, id, part);
+            Claim settled = change(c, sheet, user, split.created().id(), Action.SETTLE, null, true);
+            ctx.json(new SplitResult(split.original(), settled));
+        }));
     }
 
     /**

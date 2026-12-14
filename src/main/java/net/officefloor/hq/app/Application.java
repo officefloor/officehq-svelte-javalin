@@ -141,6 +141,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);

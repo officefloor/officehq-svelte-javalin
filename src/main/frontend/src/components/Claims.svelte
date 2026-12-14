@@ -667,6 +667,45 @@
     }
   }
 
+  /** The amount typed to settle part of each claim, by claim id. */
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  /**
+   * Settle part of an OPEN claim: the amount is split off as a split does and the new claim is settled
+   * at once by the signed-in user (PENDING when the clerk limit says so), all or nothing.
+   */
+  async function settlePart(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const amount = (settlePartAmounts[claim.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount) || cents(amount) <= 0 || cents(amount) >= cents(claim.amount)) {
+      rowErrors[claim.id] = 'Settle an amount more than 0.00 and less than the claim\'s amount.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      const result = await postJson<{ original: Claim; created: Claim }>(`${sheetBase}/claims/${claim.id}/settle-part`, { amount });
+      delete settlePartAmounts[claim.id];
+      onsaved(result.original);
+      onsaved(result.created);
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 423
+          ? 'The claim is due in a closed period.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only an OPEN claim that is not deferred can be part-settled.'
+          : err instanceof HttpError && err.status === 422
+          ? 'The claim\'s due is above the proof threshold: add a proof (one of each kind the sheet lists) first.'
+          : err instanceof HttpError && err.status === 403
+          ? 'You may not settle part of this claim: your role may not open or settle, or you opened or last edited it.'
+          : err instanceof HttpError && err.status === 400
+          ? 'Settle an amount more than 0.00 and less than the claim\'s amount.'
+          : 'Part of the claim could not be settled.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** Raise a claim's proofs count by one; not on a SETTLED or VOID claim, nor in a closed period. */
   async function addProof(claim: Claim): Promise<void> {
     if (changing === claim.id) return;
@@ -1031,6 +1070,10 @@
         value={splitAmounts[claim.id] ?? ''}
         oninput={(e) => { splitAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-split" disabled={changing === claim.id} onclick={() => split(claim)}>Split</button>
+      <input data-testid="claim-settle-part-amount" aria-label="Amount to settle" placeholder="amount"
+        value={settlePartAmounts[claim.id] ?? ''}
+        oninput={(e) => { settlePartAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-settle-part" disabled={changing === claim.id} onclick={() => settlePart(claim)}>Settle part</button>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" disabled={changing === claim.id} onclick={() => resettle(claim)}>Re-settle</button>
