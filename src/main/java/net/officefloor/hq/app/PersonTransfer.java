@@ -72,6 +72,60 @@ public final class PersonTransfer {
             if (person == null) {
                 throw new NotFoundResponse("No such person on this sheet");
             }
+            move(c, sheet, user, person, to);
+            ctx.json(Map.of("transferred", id, "to", to));
+        });
+    }
+
+    /**
+     * Undo the transfer that brought the person to this sheet: they are transferred back to the sheet
+     * they came from, by the transfer's rules, and this sheet records the undo. Refused (403) for anyone
+     * but a steward, (422) for a person who did not arrive by transfer or arrived before the sheet's
+     * today, (404) for someone not on the sheet.
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = PersonController.sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can undo a transfer");
+            }
+            PersonController.Person person = PersonController.person(c, sheet, id);
+            if (person == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            String from;
+            Date arrived;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT origin_sheet, arrived_on FROM person WHERE sheet_id = ? AND id = ?")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    from = rs.getString(1);
+                    arrived = rs.getDate(2);
+                }
+            }
+            if (from == null || arrived == null) {
+                throw new HttpResponseException(422, "This person did not arrive by transfer");
+            }
+            if (!arrived.toLocalDate().equals(SheetController.today(c, sheet))) {
+                throw new HttpResponseException(422, "A transfer can only be undone on the day it arrived");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            move(c, sheet, user, person, from);
+            Audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + person.name(), "to=" + from);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(Map.of("transferred", id, "to", from));
+        });
+    }
+
+    /** Transfer the person to the other sheet by the transfer's rules (all but the steward check). */
+    private static void move(Connection c, String sheet, String user, PersonController.Person person, String to)
+            throws SQLException {
+            long id = person.id();
             if (to.equals(sheet)) {
                 throw new HttpResponseException(422, "A person cannot be transferred to their own sheet");
             }
@@ -122,8 +176,9 @@ public final class PersonTransfer {
                 ClaimController.useTags(c, to, person.tags());
                 // the person goes to the end of the receiving sheet's list
                 execute(c, "UPDATE person SET sheet_id = ?, version = version + 1, origin_sheet = ?, origin_name = name,"
+                        + " arrived_on = ?,"
                         + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
-                        + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
+                        + " WHERE sheet_id = ? AND id = ?", to, sheet, Date.valueOf(SheetController.today(c, to)), to, sheet, id);
                 for (String table : List.of("person_grade", "person_terms", "grade_history", "person_alias", "statement", "person_snapshot")) {
                     execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
                 }
@@ -172,8 +227,6 @@ public final class PersonTransfer {
             Rollup.audit(c, to, user, beforeThere);
             // the other sheet is kept as it stands now, as this one is after the request
             AsOf.keep(c, to);
-            ctx.json(Map.of("transferred", id, "to", to));
-        });
     }
 
     /** A claim of the person: its id, the number it had and the sheet's today it was opened on. */

@@ -746,6 +746,23 @@
     }
   }
 
+  /** Undo the transfer that brought the person here; the sheet's people are read again. */
+  async function undoTransfer(person: Person): Promise<void> {
+    if (transferring === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    transferring = person.id;
+    try {
+      await postJson(`${base}/${person.id}/transfer-undo`, {});
+      people = await getJson<Person[]>(base);
+      poolsReload++;
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The transfer could not be undone.';
+    } finally {
+      transferring = null;
+    }
+  }
+
   /** The alias typed on each row, by person id. */
   let aliasInputs = $state<Record<number, string>>({});
   let addingAlias = $state<number | null>(null);
@@ -1752,6 +1769,7 @@
             <input type="text" data-testid="person-transfer-to" bind:value={transferTo[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
+          <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
