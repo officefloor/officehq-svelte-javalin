@@ -11,7 +11,7 @@
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { refreshCrews } from '../crews.svelte';
-  import { gradeNow, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import PlanGenerate from './PlanGenerate.svelte';
@@ -137,7 +137,7 @@
   const patronNames = (p: Person): string[] =>
     patronShares(p)
       .sort((a, b) => byName(a.patron.name, b.patron.name))
-      .map(({ patron, share }) => `${patron.name} ${money(share)}`);
+      .map(({ patron, share }) => `${shownName(patron)} ${money(share)}`);
   /** A person's backing: over their patrons, the figures of the patron's SETTLED claims dated within
    *  the 90 days up to and including the sheet's today (each at its frozen figure) times the patron's
    *  share over 100, added up and rounded half to even (0 with none). */
@@ -658,7 +658,7 @@
                 onchange={(e) => { bulkGradeError = ''; bulkRetireError = ''; togglePersonSelected(p.id, e.currentTarget.checked); }}
               />
             </td>
-            <td data-testid="person-name">{p.name}</td>
+            <td data-testid="person-name">{shownName(p)}</td>
             <td data-testid="person-origin">{p.origin ?? ''}</td>
             {#if shown('aliases')}<td data-testid="person-aliases">{p.aliases.join(', ')}</td>{/if}
             <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>

@@ -13,6 +13,12 @@ export function gradeNow(p: Person): Grade {
   return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
 }
 
+/** How the screen shows a person's name: `<name> (<grade in force today>)`, the plain name with no grade. */
+export function shownName(p: Person): string {
+  const g = gradeNow(p);
+  return g ? `${p.name} (${g})` : p.name;
+}
+
 /** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
  *  including the sheet's today. */
 export function isActive(p: Person): boolean {

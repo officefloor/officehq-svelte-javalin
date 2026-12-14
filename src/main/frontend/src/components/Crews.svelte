@@ -4,8 +4,15 @@
   import { people } from '../people.svelte';
   import { dueText } from '../rates.svelte';
   import { pools } from '../pools.svelte';
+  import { shownName } from '../figures.svelte';
 
   let { sheet }: { sheet: string } = $props();
+
+  /** The crew lead as the screen shows a name: with their grade in force today. */
+  function leadName(crew: Crew): string {
+    const p = people.list.find((x) => x.id === crew.leadId);
+    return p ? shownName(p) : crew.lead;
+  }
 
   let name = $state('');
   let lead = $state('');
@@ -84,7 +91,7 @@
     {#each crews.list as crew (crew.name)}
       <li data-testid="crew-row-{crew.name}">
         <strong data-testid="crew-name">{crew.name}</strong>
-        Lead <span data-testid="crew-lead">{nameOf(crew.leadId, crew.lead)}</span>
+        Lead <span data-testid="crew-lead">{leadName(crew)}</span>
         Due-total <span data-testid="crew-due-total">{fig(dueText(crewDueCents(crew)))}</span>
         <ul>
           {#each crew.members as m (m.personId)}

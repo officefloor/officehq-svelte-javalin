@@ -30,9 +30,10 @@ public final class Rollup {
 
     /**
      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
-     * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals.
+     * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
+     * in force on the sheet's today (null with none).
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade) {
     }
 
     /**
@@ -192,7 +193,8 @@ public final class Rollup {
             BigDecimal personOverdue = overdue.getOrDefault(p.id(), BigDecimal.ZERO);
             overdues.add(personOverdue);
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
-                    personDue == null ? "n/a" : money(personDue), money(personOverdue)));
+                    personDue == null ? "n/a" : money(personDue), money(personOverdue),
+                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today)));
         }
         return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
                 SettingController.alertThreshold(c, sheet));

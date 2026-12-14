@@ -23,10 +23,10 @@ public final class SearchController {
     private SearchController() {
     }
 
-    record Line(String sheet, long id, String name, String dueTotal) {
+    record Line(String sheet, long id, String name, String dueTotal, String grade) {
     }
 
-    /** GET /api/sheets/{id}/search?text= -> [{sheet, id, name, dueTotal}]. */
+    /** GET /api/sheets/{id}/search?text= -> [{sheet, id, name, dueTotal, grade}]. */
     public static void search(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = ctx.pathParam("id").trim();
@@ -64,7 +64,7 @@ public final class SearchController {
             boolean match = contains(name, needle)
                     || aliases.getOrDefault(e.getKey(), List.of()).stream().anyMatch(a -> contains(a, needle));
             if (match) {
-                out.add(new Line(sheet, e.getKey(), name, e.getValue().dueTotal()));
+                out.add(new Line(sheet, e.getKey(), name, e.getValue().dueTotal(), e.getValue().grade()));
             }
         }
     }

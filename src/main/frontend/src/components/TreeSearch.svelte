@@ -3,7 +3,7 @@
 
   let { sheet }: { sheet: string } = $props();
 
-  type Line = { sheet: string; id: number; name: string; dueTotal: string };
+  type Line = { sheet: string; id: number; name: string; dueTotal: string; grade: string | null };
 
   let text = $state('');
   let lines = $state<Line[]>([]);
@@ -44,7 +44,7 @@
   {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
   <ul>
     {#each lines as l (`${l.sheet}/${l.id}`)}
-      <li data-testid="search-line">{l.sheet} {l.name} {l.dueTotal}</li>
+      <li data-testid="search-line">{l.sheet} {l.grade ? `${l.name} (${l.grade})` : l.name} {l.dueTotal}</li>
     {/each}
   </ul>
 </section>
