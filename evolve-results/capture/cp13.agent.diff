@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 739ba188..d2d8b724 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -6,7 +6,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** Given when the claim is opened; null for a draft and once voided. */
+   number: number | null;
+   /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
+-  settledDue: string | null };
++  settledDue: string | null;
++  /** The user who opened the claim; null when never opened. That user cannot settle it. */
++  openedBy: string | null };
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+ /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 56f38258..772e758d 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -12,6 +12,7 @@
+   } from '../claims.svelte';
+   import { claimDueCents, dueText } from '../rates.svelte';
+   import type { Grade } from '../people.svelte';
++  import { session } from '../session.svelte';
+ 
+   let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
+ 
+@@ -38,6 +39,10 @@
+       claimErrors[c.id] = `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`;
+       return;
+     }
++    if (action === 'settle' && c.openedBy !== null && c.openedBy === session.user) {
++      claimErrors[c.id] = 'The user who opened a claim cannot settle it.';
++      return;
++    }
+     try {
+       await changeClaimStatus(sheet, c.id, action);
+     } catch {
+@@ -91,7 +96,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
++        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Opened by</th><th>Status</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -101,6 +106,7 @@
+             <td data-testid="claim-date">{c.date}</td>
+             <td data-testid="claim-note">{c.note}</td>
+             <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
++            <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+             <td>
+               <span data-testid="claim-status">{c.status}</span>
+               {#each ACTIONS as a (a.action)}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e7060f28..186e6f96 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
+  * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
+  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
+  * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
+- * gaps, never reused); a draft has no number and voiding clears it.
++ * gaps, never reused); a draft has no number and voiding clears it. Opening records who opened it,
++ * and that user cannot settle it (four eyes).
+  */
+ public final class ClaimController {
+ 
+@@ -37,10 +38,11 @@ public final class ClaimController {
+ 
+     /**
+      * A claim as the client sees it: amount with two decimals, date yyyy-mm-dd. settledDue is the due
+-     * fixed when the claim was settled (null when not settled, or settled with no rate).
++     * fixed when the claim was settled (null when not settled, or settled with no rate). openedBy is
++     * the user who opened it (null when never opened).
+      */
+     record Claim(long id, long personId, String amount, String date, String note, String status, Integer number,
+-            String settledDue) {
++            String settledDue, String openedBy) {
+     }
+ 
+     /** A status change: the action, the statuses it may start from, the status it ends in, its audit event. */
+@@ -62,14 +64,15 @@ public final class ClaimController {
+         List<Claim> claims = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim "
+-                                + "WHERE sheet_id = ? ORDER BY id DESC")) {
++                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by "
++                                + "FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
+                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+-                            (Integer) rs.getObject(7, Integer.class), moneyOrNull(rs.getBigDecimal(8))));
++                            (Integer) rs.getObject(7, Integer.class), moneyOrNull(rs.getBigDecimal(8)),
++                            rs.getString(9)));
+                 }
+             }
+         }
+@@ -102,7 +105,7 @@ public final class ClaimController {
+                     Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null));
+                 }
+                 ctx.status(201).json(new Claim(id, personId, money(in.amount()),
+-                        in.date().toString(), in.note(), "DRAFT", null, null));
++                        in.date().toString(), in.note(), "DRAFT", null, null, null));
+             }
+         }
+     }
+@@ -118,8 +121,9 @@ public final class ClaimController {
+             String status;
+             Integer number;
+             BigDecimal settledDue;
++            String openedBy;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT person_id, status, claim_number, settled_due FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    "SELECT person_id, status, claim_number, settled_due, opened_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -130,6 +134,7 @@ public final class ClaimController {
+                     status = rs.getString(2);
+                     number = rs.getObject(3, Integer.class);
+                     settledDue = rs.getBigDecimal(4);
++                    openedBy = rs.getString(5);
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -148,7 +153,7 @@ public final class ClaimController {
+                 }
+             }
+             ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status, number,
+-                    moneyOrNull(settledDue)));
++                    moneyOrNull(settledDue), openedBy));
+         }
+     }
+ 
+@@ -170,8 +175,9 @@ public final class ClaimController {
+                 Valid claim;
+                 String status;
+                 Integer number;
++                String openedBy;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT person_id, amount, claim_date, note, status, claim_number FROM claim "
++                        "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by FROM claim "
+                                 + "WHERE id = ? AND sheet_id = ?")) {
+                     ps.setLong(1, claimId);
+                     ps.setString(2, sheet);
+@@ -183,11 +189,18 @@ public final class ClaimController {
+                         claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4));
+                         status = rs.getString(5);
+                         number = rs.getObject(6, Integer.class);
++                        openedBy = rs.getString(7);
+                     }
+                 }
+                 if (!t.from().contains(status)) {
+                     throw new ConflictResponse("a " + status + " claim cannot be changed to " + t.to());
+                 }
++                if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
++                    throw new ConflictResponse("the user who opened a claim cannot settle it");
++                }
++                if ("OPEN".equals(t.to())) {
++                    openedBy = user;
++                }
+                 String person = personName(c, sheet, personId);
+                 // The number the audit line carries: a new one on opening, the one it had otherwise.
+                 Integer auditNumber = number;
+@@ -202,14 +215,15 @@ public final class ClaimController {
+                         auditNumber = newNumber;
+                     }
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? "
++                            "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? "
+                                     + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                         ps.setString(1, t.to());
+                         ps.setObject(2, newNumber);
+                         ps.setBigDecimal(3, settledDue);
+-                        ps.setLong(4, claimId);
+-                        ps.setString(5, sheet);
+-                        ps.setString(6, status);
++                        ps.setString(4, openedBy);
++                        ps.setLong(5, claimId);
++                        ps.setString(6, sheet);
++                        ps.setString(7, status);
+                         if (ps.executeUpdate() == 0) {
+                             throw new ConflictResponse("the claim's status has changed");
+                         }
+@@ -227,7 +241,7 @@ public final class ClaimController {
+                 }
+                 Audit.record(line);
+                 ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
+-                        claim.note(), t.to(), newNumber, moneyOrNull(settledDue)));
++                        claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy));
+             }
+         }
+     }
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 00000000..4ad39fb7
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,3 @@
++-- Who opened a claim (the signed-in user's name); NULL for a claim never opened. The user who
++-- opened a claim cannot settle it (four eyes).
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(200);
