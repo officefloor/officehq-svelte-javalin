@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e63b1603f5dddd0ddab2772c2f1c8fae8a44da2d",
+  "reset_sha": "",
+  "preagent_sha": "936b3a1f7897efc09a183c791c0ad80fe65abcb2",
+  "prev_sha": "936b3a1f7897efc09a183c791c0ad80fe65abcb2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6981955999999999,
+    "input_tokens": 30,
+    "output_tokens": 7604,
+    "cache_read_tokens": 598298,
+    "cache_creation_tokens": 53292,
+    "num_turns": 16,
+    "duration_ms": 207389,
+    "duration_api_ms": 87524,
+    "model": "claude-opus-5-5",
+    "session_id": "79b77ec6-3596-4a6c-be3a-658f7d00b192",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-settle a SETTLED claim, and all 4 tests in `bin/e2e` pass.\n\n**What re-settling does**\n- The claim's due is frozen again at today's figure, worked out as for an open claim that no statement binds: today's rate for its grade, the floor, and any late charge it has built up by today.\n- The claim's status log gets a new `SETTLED by <user> on <today> due=<new>` line.\n- The audit file gets `CLAIM_RESETTLED \u2026 number=<n> old=<previous> new=<new>`, followed by the usual `ROLLUP` and `TOTALS` lines.\n\n**What's refused:** anyone who isn't a steward, a claim in any other status, and a claim dated inside a closed period. The error shows on the claim row, and nothing is written to the store or the audit file. The person who opened the claim isn't blocked from re-settling it, because the request didn't ask for that.\n\n**Changes**\n- **Server:** a new `POST /api/sheets/{id}/claims/{claimId}/resettle` endpoint, handled by `ClaimController.resettle` and registered in `Application`. I also updated the class comment, which said SETTLED was final.\n- **Front end:** a `resettleClaim` function in `claims.svelte.ts`, and a Re-settle button (`claim-resettle`) on each claim row in `PersonClaims.svelte`.\n\nNo database migration was needed; re-settling rewrites the frozen due the claim already stores.\n\nIf no rate applies today, the new figure is recorded as `new=n/a`. As with an ordinary settle that has no rate, the claim then goes back to showing a live figure. The tests don't cover this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6981955999999999,
+        "num_turns": 16,
+        "duration_ms": 207389,
+        "duration_api_ms": 87524,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
