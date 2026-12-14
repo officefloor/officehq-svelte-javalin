@@ -85,7 +85,15 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason) {
+            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
+            List<Comment> comments) {
+    }
+
+    /** A comment on a claim: who wrote it, the sheet's today then (yyyy-mm-dd), its text. */
+    record Comment(String by, String on, String text) {
+    }
+
+    record CommentInput(String text) {
     }
 
     /**
@@ -181,6 +189,20 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<Comment>> comments = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? "
+                        + "AND (? IS NULL OR claim_id = ?) ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, claimId);
+            ps.setObject(3, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Comment(rs.getString(2),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4)));
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
                         + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
@@ -201,7 +223,8 @@ public final class ClaimController {
                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
                             rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                             rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
-                            tagList(rs.getString(22)), rs.getString(23)));
+                            tagList(rs.getString(22)), rs.getString(23),
+                            comments.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -941,6 +964,57 @@ public final class ClaimController {
                 if (rs.next()) {
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
                 }
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/comments {text} -> the claim. Adds a comment (trimmed) to a
+     * claim of any status, kept with the user and the sheet's today; COMMENT_ADDED is audited (a claim
+     * line) ending text=<text>. Refused (400, writing nothing) for an empty comment.
+     */
+    public static void addComment(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        CommentInput in = ctx.bodyAsClass(CommentInput.class);
+        String text = in == null || in.text() == null ? "" : in.text().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("a comment cannot be empty");
+        }
+        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String number;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, claim_number, corrects "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(6));
+                        number = rs.getString(5);
+                    }
+                }
+                String person = personName(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, user);
+                    ps.setDate(4, Date.valueOf(today));
+                    ps.setString(5, text);
+                    ps.executeUpdate();
+                }
+                Audit.record(claimLine("COMMENT_ADDED", sheet, user, person, claim, number) + " text=" + text);
+                ctx.json(find(c, sheet, claimId));
             }
         }
     }

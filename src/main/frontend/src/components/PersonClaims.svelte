@@ -11,6 +11,8 @@
     deferClaim,
     redateClaim,
     addClaimProof,
+    addClaimComment,
+    commentText,
     remindClaim,
     splitClaim,
     cents,
@@ -175,6 +177,25 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That split was refused.';
+    }
+  }
+
+  /** The comment being written on each claim, by claim id. */
+  let commentTexts = $state<Record<number, string>>({});
+
+  async function addComment(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const text = (commentTexts[c.id] ?? '').trim();
+    if (text === '') {
+      claimErrors[c.id] = 'A comment cannot be empty.';
+      return;
+    }
+    try {
+      await addClaimComment(sheet, c.id, text);
+      delete commentTexts[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That comment was refused.';
     }
   }
 
@@ -389,7 +410,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Log</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -494,6 +515,19 @@
               <ol data-testid="claim-log">
                 {#each c.log as l, i (i)}<li data-testid="claim-log-line">{logText(l)}</li>{/each}
               </ol>
+            </td>
+            <td>
+              <ol data-testid="claim-comments">
+                {#each c.comments as m, i (i)}<li data-testid="claim-comments-line">{commentText(m)}</li>{/each}
+              </ol>
+              <input
+                data-testid="claim-comment-text"
+                placeholder="comment"
+                aria-label="Comment"
+                value={commentTexts[c.id] ?? ''}
+                oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-comment-add" onclick={() => addComment(c)}>Comment</button>
             </td>
             <td>
               {#if editingId === c.id}

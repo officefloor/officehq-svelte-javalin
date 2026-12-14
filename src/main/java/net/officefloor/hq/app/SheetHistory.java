@@ -31,6 +31,7 @@ final class SheetHistory {
             {"person_watch", "person_id IN (SELECT id FROM PUBLIC.person WHERE sheet_id = ?)"},
             {"claim", "sheet_id = ?"},
             {"claim_log", "sheet_id = ?"},
+            {"claim_comment", "sheet_id = ?"},
             {"claim_sequence", "sheet_id = ?"},
             {"rate", "sheet_id = ?"},
             {"statement", "sheet_id = ?"},

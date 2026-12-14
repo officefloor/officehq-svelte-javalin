@@ -49,7 +49,15 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Its tags: trimmed, lower-cased, repeats dropped, sorted (empty when none). A split carries the original's. */
   tags: string[];
   /** The reason it was voided with, from the sheet's void reasons; null when none was given or it is not VOID. */
-  voidReason: string | null };
+  voidReason: string | null;
+  /** Its comments, oldest first: each with who wrote it and the sheet's today then. */
+  comments: ClaimComment[] };
+export type ClaimComment = { by: string; on: string; text: string };
+
+/** A comment as shown: "<user> on <date>: <text>". */
+export function commentText(m: ClaimComment): string {
+  return `${m.by} on ${m.on}: ${m.text}`;
+}
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -296,6 +304,14 @@ export async function redateClaim(sheet: string, id: number, date: string): Prom
 /** Reminds an OPEN or PENDING claim (once per sheet-today); the store answers with it as it is now. */
 export async function remindClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Adds a comment to a claim; the store answers with it as it is now. */
+export async function addClaimComment(sheet: string, id: number, text: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comments`, { text });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
