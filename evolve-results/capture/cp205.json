@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e29706bbc22953c132fc75a8d5b9adcd26f91e95",
+  "reset_sha": "",
+  "preagent_sha": "5f94c08cc22f9bc9ba4ae20c16d1e59c0f95f8dc",
+  "prev_sha": "5f94c08cc22f9bc9ba4ae20c16d1e59c0f95f8dc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5333046000000001,
+    "input_tokens": 26,
+    "output_tokens": 6790,
+    "cache_read_tokens": 430763,
+    "cache_creation_tokens": 38906,
+    "num_turns": 13,
+    "duration_ms": 215192,
+    "duration_api_ms": 68950,
+    "model": "claude-opus-5-5",
+    "session_id": "9152c61b-880f-4fa4-aaf5-84d6336a08d0",
+    "stop_reason": "success",
+    "result_text": "You can now change a plan's amount, and all 4 tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration, `V108__plan_change.sql`, adds a `plan_change` table that records the date of each change and the new amount. The plan's own `amount` holds the current figure.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/plans/{planId}/amount` (`Plans.changeAmount`), is registered in `Application`. It uses the same amount rules as adding a plan: up to two decimals and more than 0, so `1.005` is refused. A change is dated the sheet's today and writes `PLAN_CHANGED name=<person> start=<plan start> amount=<new amount>` to the audit file. A refused change writes nothing to the store or the audit file.\n- **Old and new claims:** claims are created with the plan's current amount when you generate. Claims made earlier keep the amount they had. A change applies to every claim generated after it, including ones dated before the change (in the test, the 2026-03-10 claim generated after the change gets 20.00).\n- **Screen:** each plan row has a `plan-amount` entry, a `plan-amount-save` button and its change lines (`plan-change-line`, oldest first, as `<date> amount=<amount>`). A refusal shows in the row's existing `plan-error`, which clears when you type in the entry or save again.\n\nLike pause and resume, changing an amount doesn't check whether the user is only a viewer.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5333046000000001,
+        "num_turns": 13,
+        "duration_ms": 215192,
+        "duration_api_ms": 68950,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
