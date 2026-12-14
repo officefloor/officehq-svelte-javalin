@@ -1,0 +1,107 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index a7c9b02a..28978263 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -10,6 +10,7 @@
+     sheet,
+     people,
+     dueOf,
++    nameOf,
+     reload = 0,
+     ondues,
+     onchange,
+@@ -19,6 +20,8 @@
+     people: { id: number; name: string }[];
+     /** A person's due-total in cents by id (null: n/a, or not on the sheet). */
+     dueOf: (personId: number) => number | null;
++    /** A person's name as the screen shows it, with their grade in force today (null: not on the sheet). */
++    nameOf: (personId: number) => string | null;
+     /** Goes up when the crews must be read again (a merge or transfer changed them). */
+     reload?: number;
+     /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
+@@ -134,7 +137,7 @@
+     {#each crews as crew (crew.name)}
+       <li data-testid={`crew-row-${crew.name}`}>
+         <strong data-testid="crew-name">{crew.name}</strong>
+-        <span>Lead <strong data-testid="crew-lead">{crew.lead}</strong></span>
++        <span>Lead <strong data-testid="crew-lead">{crew.leadId === null ? crew.lead : (nameOf(crew.leadId) ?? crew.lead)}</strong></span>
+         <span>Due <strong data-testid="crew-due-total">{figure(formatCents(crewDue(crew)))}</strong></span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 04db8ae9..52632cf1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -108,6 +108,12 @@
+     return found;
+   }
+ 
++  /** A person's name as the screen shows it: "<name> (<grade in force today>)", the plain name with no grade. */
++  function shownName(person: Person): string {
++    const grade = gradeOn(person, session.today);
++    return grade === null ? person.name : `${person.name} (${grade})`;
++  }
++
+   /** The rate for the person's grade in force on a date, at that grade's rate in force on it. */
+   function personRateOn(person: Person, date: string | null, claimSeq?: number | null): string | null {
+     const grade = gradeOn(person, date);
+@@ -865,7 +871,7 @@
+   function patronNames(person: Person): string {
+     return patronShares(person)
+       .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
+-      .map(({ patron, share }) => `${patron.name} ${formatCents(share)}`)
++      .map(({ patron, share }) => `${shownName(patron)} ${formatCents(share)}`)
+       .join(', ');
+   }
+ 
+@@ -1655,6 +1661,10 @@
+     reload={poolsReload}
+     onchange={() => crewsChanged++}
+     ondues={(dues) => (crewDues = dues)}
++    nameOf={(id) => {
++      const p = people.find((x) => x.id === id);
++      return p ? shownName(p) : null;
++    }}
+     dueOf={(id) => {
+       const p = people.find((x) => x.id === id);
+       return p ? dueTotal(p) : null;
+@@ -1771,7 +1781,7 @@
+       {#each sortedPeople as person (person.id)}
+         <li data-testid="person-row-{person.id}">
+           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
+-          <span data-testid="person-name" style="white-space: pre">{person.name}</span>
++          <span data-testid="person-name" style="white-space: pre">{shownName(person)}</span>
+           <span data-testid="person-origin" title="Transferred from">{person.origin ?? ''}</span>
+           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
+           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index f57b2e68..ae23f6b0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -90,7 +90,7 @@ public final class SheetController {
+     /**
+      * Every person, over the sheet and every other sheet of its tree, whose name or an alias contains
+      * the typed text {@code q} (case ignored; blank: everyone), one line per person as
+-     * {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then the other
++     * {@code <sheet id> <name> (<grade in force today>) <due-total>}: the sheet's own people first in list order, then the other
+      * sheets' people by sheet id (each sheet's in its list order). Read as the sheets stand now.
+      */
+     public static void search(Context ctx) throws SQLException {
+@@ -109,13 +109,16 @@ public final class SheetController {
+             List<String> lines = new ArrayList<>();
+             for (String sheet : sheets) {
+                 Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
++                Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
++                java.time.LocalDate today = today(c, sheet);
+                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.snapshot(c, sheet).people().entrySet()) {
+                     Rollup.Figures f = e.getValue();
+                     boolean match = f.name().toLowerCase(java.util.Locale.ROOT).contains(text)
+                             || aliases.getOrDefault(e.getKey(), List.of()).stream()
+                                     .anyMatch(a -> a.toLowerCase(java.util.Locale.ROOT).contains(text));
+                     if (match) {
+-                        lines.add(sheet + " " + f.name() + " "
++                        String grade = PersonGrades.on(grades.getOrDefault(e.getKey(), List.of()), today);
++                        lines.add(sheet + " " + f.name() + (grade == null ? "" : " (" + grade + ")") + " "
+                                 + (f.dueTotal() == null ? "n/a" : f.dueTotal().setScale(2).toPlainString()));
+                     }
+                 }
