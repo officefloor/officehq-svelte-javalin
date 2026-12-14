@@ -1,0 +1,272 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index b642403c..4d6ba3c1 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -37,6 +37,9 @@
+      *  person shows a band, HIGH at or above the high one, MID at or above the mid one, else LOW. */
+     scoreMid: string;
+     scoreHigh: string;
++    /** The score log switch ('on', or '' when blank: off), not dated: while on, changing the sheet's
++     *  today records each person's score as it stood on the day being left. */
++    scoreLog: string;
+     /** The review SLA (whole days; '' when blank: none), not dated: a REVIEW claim whose review day
+      *  (the sheet's today on which it went to REVIEW) plus these is before the sheet's today is late. */
+     reviewSla: string;
+@@ -138,7 +141,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, gradeClerkLimit: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -178,6 +181,8 @@
+   let scoreMidTyped = $state(false);
+   let scoreHigh = $state('');
+   let scoreHighTyped = $state(false);
++  let scoreLog = $state('');
++  let scoreLogTyped = $state(false);
+   let reviewSla = $state('');
+   let reviewSlaTyped = $state(false);
+   let fiscalStartMonth = $state('');
+@@ -267,6 +272,8 @@
+         scoreMidTyped = false;
+         scoreHigh = loaded.scoreHigh ?? '';
+         scoreHighTyped = false;
++        scoreLog = loaded.scoreLog ?? '';
++        scoreLogTyped = false;
+         reviewSla = loaded.reviewSla ?? '';
+         reviewSlaTyped = false;
+         fiscalStartMonth = String(loaded.fiscalStartMonth);
+@@ -456,6 +463,11 @@
+       settingsError = 'A high score threshold is a whole number, or blank for none.';
+       return;
+     }
++    const scoreLogValue = scoreLog.trim();
++    if (scoreLogTyped && scoreLogValue !== '' && scoreLogValue !== 'on') {
++      settingsError = 'The score log is on, or blank for off.';
++      return;
++    }
+     const reviewSlaValue = reviewSla.trim();
+     if (reviewSlaTyped && reviewSlaValue !== '' && !/^\d{1,4}$/.test(reviewSlaValue)) {
+       settingsError = 'A review SLA is a whole number of days, 0 or more, or blank for none.';
+@@ -530,6 +542,7 @@
+         escalateAfter: escalateAfterTyped ? escalateValue : null,
+         scoreMid: scoreMidTyped ? scoreMidValue : null,
+         scoreHigh: scoreHighTyped ? scoreHighValue : null,
++        scoreLog: scoreLogTyped ? scoreLogValue : null,
+         reviewSla: reviewSlaTyped ? reviewSlaValue : null,
+         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
+         parent: parentTyped ? parent.trim() : null,
+@@ -588,6 +601,8 @@
+       scoreMidTyped = false;
+       scoreHigh = settings.scoreHigh ?? '';
+       scoreHighTyped = false;
++      scoreLog = settings.scoreLog ?? '';
++      scoreLogTyped = false;
+       reviewSla = settings.reviewSla ?? '';
+       reviewSlaTyped = false;
+       fiscalStartMonth = String(settings.fiscalStartMonth);
+@@ -939,6 +954,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Score log
++      <input
++        data-testid="setting-score-log"
++        placeholder="on, or blank: off"
++        bind:value={scoreLog}
++        onfocus={() => (scoreLogTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          scoreLogTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Review SLA (days)
+       <input
+@@ -1175,6 +1203,7 @@
+   <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
+   <p>Score mid threshold <strong data-testid="setting-score-mid-current">{settings.scoreMid}</strong></p>
+   <p>Score high threshold <strong data-testid="setting-score-high-current">{settings.scoreHigh}</strong></p>
++  <p>Score log <strong data-testid="setting-score-log-current">{settings.scoreLog}</strong></p>
+   <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
+   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 075bfd0f..23780718 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -26,8 +26,8 @@ public final class Rollup {
+     private Rollup() {
+     }
+ 
+-    /** A person's figures: claimed, due-total (null: n/a) and overdue-total. */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
++    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, and their score. */
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score) {
+     }
+ 
+     /** The sheet's figures, per person id in the order they were added, and its three totals. */
+@@ -57,6 +57,8 @@ public final class Rollup {
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++                    BigDecimal settled = BigDecimal.ZERO.setScale(2);
++                    int overdueCount = 0;
+                     boolean figured = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                         // a held claim still counts in claimed; only its due leaves the totals
+@@ -68,6 +70,13 @@ public final class Rollup {
+                             continue;
+                         }
+                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
++                        // an overdue claim takes 5 off the score, with a figure or not
++                        if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
++                            overdueCount++;
++                        }
++                        if (figure != null && "SETTLED".equals(claim.status())) {
++                            settled = settled.add(figure);
++                        }
+                         if (figure != null) {
+                             due = due.add(figure);
+                             // an open claim past its due-by (plus its grade's grace) is overdue; its due (not capped) adds to the overdue-total
+@@ -81,7 +90,7 @@ public final class Rollup {
+                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
+                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
+                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
+-                            overdue.setScale(2)));
++                            overdue.setScale(2), score(settled, overdueCount)));
+                     claimedTotal = claimedTotal.add(claimed);
+                 }
+             }
+@@ -97,6 +106,15 @@ public final class Rollup {
+         return new Snapshot(people, claimedTotal.setScale(2), trimmed(dues), trimmed(overdues));
+     }
+ 
++    /**
++     * A person's score: their settled figures divided by 100, rounded half to even to a whole number,
++     * minus 5 for each overdue claim that counts.
++     */
++    static long score(BigDecimal settled, int overdueCount) {
++        return settled.movePointLeft(2).setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact()
++                - 5L * overdueCount;
++    }
++
+     /**
+      * A sheet total of people's figures: their sum, leaving out the single highest and the single lowest
+      * figure when three or more people have one.
+@@ -150,6 +168,13 @@ public final class Rollup {
+         audit(c, sheet, user, empty);
+     }
+ 
++    /** One SCORE line per person, in list order, with their score in {@code snapshot}. */
++    public static void auditScores(String sheet, String user, Snapshot snapshot) {
++        for (Figures f : snapshot.people().values()) {
++            Audit.change("SCORE", sheet, user, "name=" + f.name(), "score=" + f.score());
++        }
++    }
++
+     /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}, each also
+      * stored as the person's snapshot line for {@code day} (the day being left). */
+     public static void auditSnapshot(Connection c, String sheet, String user, LocalDate day, Snapshot snapshot)
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 082db17a..74903caa 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -164,7 +164,7 @@ public final class SettingsController {
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
+             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
++            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -178,7 +178,7 @@ public final class SettingsController {
+             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
+             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
+             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
+-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
++            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -312,6 +312,10 @@ public final class SettingsController {
+             throw new BadRequestResponse("A high score threshold is a whole number, or blank for none");
+         }
+         Integer scoreHigh = scoreHighText == null || scoreHighText.isEmpty() ? null : Integer.valueOf(scoreHighText);
++        String scoreLogText = form == null || form.scoreLog() == null ? null : form.scoreLog().trim();
++        if (scoreLogText != null && !scoreLogText.isEmpty() && !scoreLogText.equals("on")) {
++            throw new BadRequestResponse("The score log is on, or blank for off");
++        }
+         String reviewSlaText = form == null || form.reviewSla() == null ? null : form.reviewSla().trim();
+         if (reviewSlaText != null && !reviewSlaText.isEmpty() && !TERMS.matcher(reviewSlaText).matches()) {
+             throw new BadRequestResponse("A review SLA is a whole number of days, 0 or more, or blank for none");
+@@ -590,6 +594,14 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=score-high",
+                         "value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
+             }
++            if (scoreLogText != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
++                    ps.setBoolean(1, !scoreLogText.isEmpty());
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=score-log", "value=" + scoreLogText);
++            }
+             if (reviewSlaText != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                     if (reviewSla == null) {
+@@ -828,6 +840,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** Whether the sheet's score log is on (not dated; a sheet never used is off). */
++    static boolean scoreLog(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
++    }
++
+     /** A whole-number, undated sheet setting from its column, or null when it is blank. */
+     private static Integer whole(Connection c, String sheet, String column) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+@@ -1189,7 +1211,7 @@ public final class SettingsController {
+                 reviewSla == null ? "" : String.valueOf(reviewSla),
+                 String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
+                 scoreMid == null ? "" : String.valueOf(scoreMid),
+-                scoreHigh == null ? "" : String.valueOf(scoreHigh));
++                scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "");
+     }
+ 
+     private static String roundingName(RoundingMode mode) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index fd07b606..bfd57913 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -315,6 +315,9 @@ public final class SheetController {
+             LocalDate was = today(c, id);
+             // the day being left: each person's due-total as it stood, before the change takes effect
+             if (!today.equals(was)) {
++                if (SettingsController.scoreLog(c, id)) {
++                    Rollup.auditScores(id, user, before);
++                }
+                 Rollup.auditSnapshot(c, id, user, was, before);
+             }
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V111__score_log.sql b/src/main/resources/db/migration/V111__score_log.sql
+new file mode 100644
+index 00000000..8419dc94
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__score_log.sql
+@@ -0,0 +1,3 @@
++-- Score log switch (not dated; FALSE: blank). While on, changing the sheet's today writes one SCORE
++-- line per person, in list order, with the score as it stood on the day being left.
++ALTER TABLE sheet ADD COLUMN score_log BOOLEAN DEFAULT FALSE NOT NULL;
