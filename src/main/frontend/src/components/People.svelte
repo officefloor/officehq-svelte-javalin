@@ -1382,13 +1382,15 @@
     overdueTotal: number;
     gradeDueTotals: Record<string, number>;
     statusCounts: Record<string, number>;
+    /** How many overdue claims count. */
+    overdueCount: number;
     /** Each person's due-total in cents (null: n/a), overdue-total in cents and the names they go by. */
     members: TreeMember[];
   };
 
   type TreeMember = { dueTotal: number | null; overdueTotal: number; names: string[] };
 
-  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, members: [] };
+  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, overdueCount: 0, members: [] };
 
   function membersFrom(loaded: { dueTotal: string | null; overdueTotal: string; names: string[] }[] | undefined): TreeMember[] {
     return (loaded ?? []).map((m) => ({
@@ -1430,9 +1432,9 @@
     own = NO_FIGURES;
     getJson<{
       peopleCount: number; dueTotal: string; overdueTotal: string;
-      gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>;
+      gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>; overdueCount: number;
       ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
-      ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>;
+      ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>; ownOverdueCount: number;
       members: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
       ownMembers: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
     }>(url)
@@ -1441,12 +1443,12 @@
           descendants = {
             peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal),
             gradeDueTotals: centsByKey(loaded.gradeDueTotals), statusCounts: loaded.statusCounts ?? {},
-            members: membersFrom(loaded.members),
+            overdueCount: loaded.overdueCount ?? 0, members: membersFrom(loaded.members),
           };
           own = {
             peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal),
             gradeDueTotals: centsByKey(loaded.ownGradeDueTotals), statusCounts: loaded.ownStatusCounts ?? {},
-            members: membersFrom(loaded.ownMembers),
+            overdueCount: loaded.ownOverdueCount ?? 0, members: membersFrom(loaded.ownMembers),
           };
         }
       })
@@ -1469,13 +1471,13 @@
       .catch(() => (myRole = ''));
   });
 
-  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet; blanks for anyone not a steward. */
+  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet and all its descendants; blanks for anyone not a steward. */
   const dashboard = $derived(
     myRole === 'steward'
       ? {
-          pending: String(statusSummary.find((s) => s.status === 'PENDING')?.count ?? 0),
-          review: String(statusSummary.find((s) => s.status === 'REVIEW')?.count ?? 0),
-          overdue: String(overdueCountAll),
+          pending: String((ownShown.statusCounts.PENDING ?? 0) + (descendants.statusCounts.PENDING ?? 0)),
+          review: String((ownShown.statusCounts.REVIEW ?? 0) + (descendants.statusCounts.REVIEW ?? 0)),
+          overdue: String(ownShown.overdueCount + descendants.overdueCount),
         }
       : { pending: '', review: '', overdue: '' },
   );
@@ -1489,6 +1491,7 @@
         overdueTotal: overdueTotalAll,
         gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
         statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
+        overdueCount: overdueCountAll,
         members: people.map((p) => ({ dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), names: [p.name, ...p.aliases] })),
       });
 

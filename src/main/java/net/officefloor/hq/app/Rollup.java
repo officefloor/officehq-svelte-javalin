@@ -26,8 +26,8 @@ public final class Rollup {
     private Rollup() {
     }
 
-    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, and their score. */
-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score) {
+    /** A person's figures: claimed, due-total (null: n/a) and overdue-total, their score, and how many overdue claims count. */
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score, int overdueCount) {
     }
 
     /** The sheet's figures, per person id in the order they were added, and its three totals. */
@@ -121,7 +121,7 @@ public final class Rollup {
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
-                            overdue.setScale(2), score(settled, overdueCount)));
+                            overdue.setScale(2), score(settled, overdueCount), overdueCount));
                     claimedTotal = claimedTotal.add(claimed);
                 }
             }

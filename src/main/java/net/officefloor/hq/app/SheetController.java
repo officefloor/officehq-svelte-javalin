@@ -89,11 +89,13 @@ public final class SheetController {
         out.put("overdueTotal", overdue.setScale(2).toPlainString());
         out.put("gradeDueTotals", tree.gradeDueTotalsJson());
         out.put("statusCounts", tree.statusCounts);
+        out.put("overdueCount", tree.overdueCount);
         out.put("ownPeopleCount", own.people().size());
         out.put("ownDueTotal", own.dueTotal().toPlainString());
         out.put("ownOverdueTotal", own.overdueTotal().toPlainString());
         out.put("ownGradeDueTotals", ownBreakdown.gradeDueTotalsJson());
         out.put("ownStatusCounts", ownBreakdown.statusCounts);
+        out.put("ownOverdueCount", ownBreakdown.overdueCount);
         out.put("members", members);
         out.put("ownMembers", ownMembers);
         ctx.json(out);
@@ -154,6 +156,8 @@ public final class SheetController {
     private static final class Breakdown {
         final Map<String, java.math.BigDecimal> gradeDueTotals = new java.util.LinkedHashMap<>();
         final Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
+        /** How many overdue claims count, over the sheet's people. */
+        int overdueCount;
 
         Breakdown() {
             for (String g : SettingsController.GRADES) {
@@ -167,6 +171,7 @@ public final class SheetController {
         void add(Breakdown other) {
             other.gradeDueTotals.forEach((g, v) -> gradeDueTotals.merge(g, v, java.math.BigDecimal::add));
             other.statusCounts.forEach((s, n) -> statusCounts.merge(s, n, Integer::sum));
+            overdueCount += other.overdueCount;
         }
 
         Map<String, String> gradeDueTotalsJson() {
@@ -182,6 +187,9 @@ public final class SheetController {
         LocalDate today = today(c, sheet);
         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
         Map<Long, LocalDate> retired = PersonController.retiredBySheet(c, sheet);
+        for (Rollup.Figures f : snapshot.people().values()) {
+            out.overdueCount += f.overdueCount();
+        }
         for (Map.Entry<Long, Rollup.Figures> e : snapshot.people().entrySet()) {
             if (retired.containsKey(e.getKey()) || e.getValue().dueTotal() == null) {
                 continue;
