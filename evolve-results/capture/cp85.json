@@ -1,0 +1,64 @@
+{
+  "checkpoint": 85,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp85_grace-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba1114e8f60d4824a50173f7b276f0b0f2af2d3c",
+  "reset_sha": "",
+  "preagent_sha": "5d8ac6f0b0b18722654f4b2c9259f664a449f12a",
+  "prev_sha": "5d8ac6f0b0b18722654f4b2c9259f664a449f12a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0564024,
+    "input_tokens": 40,
+    "output_tokens": 11210,
+    "cache_read_tokens": 1123652,
+    "cache_creation_tokens": 75914,
+    "num_turns": 21,
+    "duration_ms": 216630,
+    "duration_api_ms": 124409,
+    "model": "claude-opus-5-5",
+    "session_id": "c9fa90a9-c259-440c-ba43-10a746b6906c",
+    "stop_reason": "success",
+    "result_text": "Grace days per grade now work: you can set `grace-A`, `grace-B` and `grace-C`, and they change when a claim counts as overdue and when its late charge starts. All 4 acceptance tests pass with `bin/e2e`, and `svelte-check` reports no errors.\n\n**How it behaves**\n- **Saving:** each setting takes a whole number of days, 0 or more, or blank for none. It is dated like the floor: the from-date defaults to the sheet's today. Each save writes `SETTING_CHANGED ... key=grace-<grade> value=<days>`, with `from=<date>` when you give one.\n- **Which grace applies:** the grade the person had on the claim's date, using the grace in force on that same date.\n- **Overdue:** a claim is overdue only once its due-by plus the grace is before the sheet's today.\n- **Late charge:** the 30-day steps count from the due-by plus the grace.\n- **Display:** the due-by shown on the claim does not change.\n\n**Server**\n- `SettingController.java`: the three new keys are listed as dated settings and checked the same way as the per-grade terms. The late-charge calculation now loads each person's grade history and works out the date lateness counts from (due-by plus grace). Every late-charge call now also needs the person's id.\n- Updated those calls in `ClaimController`, `StatementController` and `PeriodController`. `Rollup` now uses the new rule for the overdue totals as well as the charge.\n\n**Front end**\n- `settings.svelte.ts`: added the new keys and a helper that returns a grade's grace days on a date.\n- `claims.svelte.ts`: `overdue()` now uses the due-by plus grace.\n- `rates.svelte.ts`: `lateCents()` counts its 30-day steps from that same date, so the screen and the server agree.\n- `components/Settings.svelte`: added `setting-grace-<grade>`, `-from` and `-current` fields for each grade, built the same way as the per-grade terms fields.\n\nNo database migration was needed, because the existing dated-settings table already holds these values.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0564024,
+        "num_turns": 21,
+        "duration_ms": 216630,
+        "duration_api_ms": 124409,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp85.agent.jsonl",
+  "agent_diff_file": "cp85.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
