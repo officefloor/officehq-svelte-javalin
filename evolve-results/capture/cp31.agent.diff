@@ -1,0 +1,225 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ad7501bf..56011e9a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,9 +1,9 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, gradeOn, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
+-  import { claimDueCents, dueText, rateOn } from '../rates.svelte';
+-  import { session } from '../session.svelte';
++  import { claimDueCents, dueText } from '../rates.svelte';
++  import { gradeNow, personDueCents } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+ 
+@@ -96,32 +96,10 @@
+ 
+   /** The people listed: everyone, or only those not retired unless retired people are shown.
+    *  Totals always count everyone. */
+-  /** The grade in force on the sheet's today. */
+-  const gradeNow = (p: Person): Grade =>
+-    (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+-
+   const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+ 
+   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+-  /**
+-   * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
+-   * none). n/a when their grade in force on the sheet's today has no rate in force then, unless a
+-   * settled or stated claim, or one whose figure comes from another grade, keeps a figure: then the
+-   * sum of the figures there are.
+-   */
+-  const personDue = (p: Person): number | null => {
+-    const counted = claimsOf(p.id).filter(counts);
+-    const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
+-    const sum = figures.reduce((a, b) => a + b, 0);
+-    const today = session.today;
+-    const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
+-    // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
+-    const keeps = (c: (typeof counted)[number]): boolean =>
+-      (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
+-      || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
+-    if (noRateToday && !counted.some(keeps)) return null;
+-    return sum;
+-  };
++  const personDue = personDueCents;
+   /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
+   const personOverdue = (p: Person): { count: number; total: number } => {
+     const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 5c8ff486..0d4b6568 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,9 +1,9 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { cents, claims, counts, money } from '../claims.svelte';
++  import { money } from '../claims.svelte';
+   import { people } from '../people.svelte';
+   import { addPeriod, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+-  import { claimDueCents } from '../rates.svelte';
++  import { periodDueCents } from '../figures.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -50,18 +50,7 @@
+ 
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+-  /** A period's due-total: fixed when it was closed; while open, the figures of the claims that count whose date falls in it (n/a skipped). */
+-  function dueTotal(p: Period): number {
+-    if (p.closed && p.closedTotal !== null) return cents(p.closedTotal);
+-    const grades = new Map(people.list.map((x) => [x.id, x.grades]));
+-    let sum = 0;
+-    for (const c of claims.list) {
+-      const personGrades = grades.get(c.personId);
+-      if (!counts(c) || personGrades === undefined || c.date < p.from || c.date > p.to) continue;
+-      sum += claimDueCents(c, personGrades) ?? 0;
+-    }
+-    return sum;
+-  }
++  const dueTotal = (p: Period): number => periodDueCents(p, people.list);
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+new file mode 100644
+index 00000000..1daf379b
+--- /dev/null
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -0,0 +1,60 @@
++<script lang="ts">
++  import { claims, money } from '../claims.svelte';
++  import { gradeNow, periodDueCents, personDueCents } from '../figures.svelte';
++  import { GRADES, isRetired, people } from '../people.svelte';
++  import { periods } from '../periods.svelte';
++
++  /** Every status a claim is shown with; one no claim has counts 0. */
++  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++  /** Per grade: the people not retired on it today, and their due-totals added up (n/a skipped). */
++  const grades = $derived(
++    GRADES.map((grade) => {
++      const on = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
++      return { grade, count: on.length, due: on.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0) };
++    }),
++  );
++
++  /** Per status: how many of the sheet's claims have it. */
++  const statuses = $derived(
++    STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length })),
++  );
++</script>
++
++<section data-testid="summary">
++  <h3>Summary</h3>
++  <table data-testid="summary-grades">
++    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each grades as g (g.grade)}
++        <tr>
++          <td>{g.grade}</td>
++          <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
++          <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table data-testid="summary-periods">
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each periods.list as p (p.id)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p, people.list))}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table data-testid="summary-statuses">
++    <thead><tr><th>Status</th><th>Claims</th></tr></thead>
++    <tbody>
++      {#each statuses as s (s.status)}
++        <tr>
++          <td>{s.status}</td>
++          <td data-testid="summary-status-{s.status}-count">{s.count}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++</section>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+new file mode 100644
+index 00000000..7eea95d4
+--- /dev/null
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -0,0 +1,46 @@
++// The figures the screen shows, worked out in one place so the people list, the periods list and
++// the summary panel always agree.
++import { claims, claimsOf, cents, counts } from './claims.svelte';
++import { gradeOn, type Grade, type Person } from './people.svelte';
++import { type Period } from './periods.svelte';
++import { claimDueCents, rateOn } from './rates.svelte';
++import { session } from './session.svelte';
++
++/** The grade in force on the sheet's today. */
++export function gradeNow(p: Person): Grade {
++  return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
++}
++
++/**
++ * A person's due-total in cents: the sum of the already-rounded figures of their claims that count
++ * (0 with none). null (n/a) when their grade in force on the sheet's today has no rate in force
++ * then, unless a settled or stated claim, or one whose figure comes from another grade, keeps a
++ * figure: then the sum of the figures there are.
++ */
++export function personDueCents(p: Person): number | null {
++  const counted = claimsOf(p.id).filter(counts);
++  const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
++  const sum = figures.reduce((a, b) => a + b, 0);
++  const today = session.today;
++  const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
++  // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
++  const keeps = (c: (typeof counted)[number]): boolean =>
++    (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
++    || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
++  if (noRateToday && !counted.some(keeps)) return null;
++  return sum;
++}
++
++/** A period's due-total in cents: fixed when it was closed; while open, the figures of the claims
++ *  that count whose date falls in it (n/a skipped). */
++export function periodDueCents(p: Period, people: Person[]): number {
++  if (p.closed && p.closedTotal !== null) return cents(p.closedTotal);
++  const grades = new Map(people.map((x) => [x.id, x.grades]));
++  let sum = 0;
++  for (const c of claims.list) {
++    const personGrades = grades.get(c.personId);
++    if (!counts(c) || personGrades === undefined || c.date < p.from || c.date > p.to) continue;
++    sum += claimDueCents(c, personGrades) ?? 0;
++  }
++  return sum;
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c253ad61..6bcfa765 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -5,6 +5,7 @@
+   import Periods from '../components/Periods.svelte';
+   import Roles from '../components/Roles.svelte';
+   import Settings from '../components/Settings.svelte';
++  import Summary from '../components/Summary.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -109,6 +110,7 @@
+         <Roles sheet={session.sheet} />
+         <Settings sheet={session.sheet} />
+         <People sheet={session.sheet} />
++        <Summary />
+       {/key}
+     </section>
+   {:else}

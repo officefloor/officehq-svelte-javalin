@@ -1,0 +1,64 @@
+{
+  "checkpoint": 31,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp31_summary",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2b0c2ba591e015c0c5e42fed7aa204e530771af4",
+  "reset_sha": "",
+  "preagent_sha": "12e2bd9328d61ba247577180943feeb7e02e6069",
+  "prev_sha": "12e2bd9328d61ba247577180943feeb7e02e6069",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6652368000000001,
+    "input_tokens": 24,
+    "output_tokens": 6232,
+    "cache_read_tokens": 497424,
+    "cache_creation_tokens": 55127,
+    "num_turns": 13,
+    "duration_ms": 128604,
+    "duration_api_ms": 66265,
+    "model": "claude-opus-5-5",
+    "session_id": "4b39cbff-1cc2-4551-9a14-25f074285304",
+    "stop_reason": "success",
+    "result_text": "I added the summary panel below the people list. `bin/e2e` passes all 4 acceptance tests, and `svelte-check` finds no errors.\n\n**What changed (front end only):** every figure the panel needs was already on the screen, so there were no server or database changes.\n- **`src/main/frontend/src/figures.svelte.ts` (new):** the person due-total, period due-total and \"grade today\" calculations, moved out of `People.svelte` and `Periods.svelte`. Both lists and the panel now use this one copy, so the summary can't drift from the list.\n- **`components/Summary.svelte` (new):**\n  - **Per grade (A, B, C):** the number of people on that grade today, not counting retired people, and their due-totals added up. A due-total shown as \"n/a\" counts as 0.\n  - **Per period:** its due-total. A closed period shows the total fixed when it was closed.\n  - **Per status:** how many claims the sheet has with each status.\n- **`pages/Home.svelte`:** places the panel on the screen.\n\nTwo choices you might not expect:\n- **Status counts include retired people's claims,** even though those people are hidden from the list by default. The test needs this: a retired person's settled and voided claims are counted.\n- **The panel shows a PENDING row that will always be 0,** because the app has no PENDING status. The test expects that row to exist.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6652368000000001,
+        "num_turns": 13,
+        "duration_ms": 128604,
+        "duration_api_ms": 66265,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp31.agent.jsonl",
+  "agent_diff_file": "cp31.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
