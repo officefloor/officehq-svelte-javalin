@@ -1,0 +1,64 @@
+{
+  "checkpoint": 18,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp18_close-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "123f20a6ab02359588e0bde6ef7a952104aed760",
+  "reset_sha": "",
+  "preagent_sha": "cb4d91819000176fe6a2113bef19f8ef2bf61fd6",
+  "prev_sha": "cb4d91819000176fe6a2113bef19f8ef2bf61fd6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6952088000000001,
+    "input_tokens": 24,
+    "output_tokens": 8814,
+    "cache_read_tokens": 513364,
+    "cache_creation_tokens": 52020,
+    "num_turns": 13,
+    "duration_ms": 136439,
+    "duration_api_ms": 82203,
+    "model": "claude-opus-5-5",
+    "session_id": "c993e070-b9f8-4686-b1ae-cfc5c74d640e",
+    "stop_reason": "success",
+    "result_text": "Periods can now be closed, and `bin/e2e` passes all 4 tests in the spec (the main \"close period\" test and scenarios 1\u20133).\n\n**What it does**\n- **Closing:** each open period has a Close button. Closing works out the period's due-total at that moment and stores it, so later rate changes don't move it. It writes `PERIOD_CLOSED sheet=\u2026 by=\u2026 period=<name> total=<due-total>`. Closing a period that is already closed is refused and shows the period's error.\n- **Closed column:** each period row now shows closed yes/no. A closed period shows its stored total; an open one is still worked out on screen as before.\n- **Claims in a closed period:** adding, editing, opening, settling or voiding a claim dated inside a closed period is refused with an error. Nothing is written to the store or the audit file. An edit is also refused if it would move a claim's date into a closed period, or out of one.\n\n**Behaviour to be aware of**\n- Only the period's total is frozen. Each claim's own due and the sheet-wide totals still follow the current rates, which is what the test expects: after the rate goes up, a claim in the closed period shows 2.00 while the period still shows 1.00.\n- The closed-period refusal is only enforced on the server. The screen shows its usual generic error (\"That status change was refused.\" / \"Could not save that claim.\") rather than naming the closed period.\n- There is no way to reopen a period; the request didn't ask for one.\n\n**Where the changes are**\n- New migration `V15__period_closed.sql` adds the closed flag and the stored total.\n- `PeriodController` has the new close endpoint and a check that refuses claim changes in a closed period. The endpoint is registered in `Application`.\n- `ClaimController` runs that check when adding, editing and changing a claim's status.\n- `periods.svelte.ts` and `Periods.svelte` hold the screen side.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6952088000000001,
+        "num_turns": 13,
+        "duration_ms": 136439,
+        "duration_api_ms": 82203,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp18.agent.jsonl",
+  "agent_diff_file": "cp18.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
