@@ -20,9 +20,11 @@ import java.util.regex.Pattern;
 /**
  * A claim's shares: other people on the sheet each holding a percent of the claim (two decimals,
  * more than 0.00), the claim's shares totalling at most 100.00. Each holder's due-total (and their
- * settled-total or open-total, by the claim's status) counts their part of the claim's due: the due
- * times their share divided by 100, rounded half to even; the claim's own person counts the due less
- * the holders' parts. Shown on the claim as {@code <name> <share>}, in the order added.
+ * settled-total or open-total, by the claim's status) counts their part of the claim: the claim's
+ * amount times their share divided by 100, times the rate of the holder's own grade in force on the
+ * claim's date divided by 100, rounded like the claim (0.00 when their grade has no rate); a settled
+ * claim keeps its parts as frozen (its frozen due times the share divided by 100, rounded half to
+ * even). The claim's own person counts the due less the holders' parts. Shown on the claim as {@code <name> <share>}, in the order added.
  */
 public final class ClaimShares {
 
@@ -76,6 +78,25 @@ public final class ClaimShares {
     /** A holder's part of a claim's due: the due times the share divided by 100, rounded half to even. */
     static BigDecimal part(BigDecimal due, String share) {
         return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a live (not settled) claim: the claim's amount times the share divided by 100,
+     * times the rate of the holder's own grade in force on the claim's date divided by 100, rounded like
+     * the claim; null (counted as 0.00, leaving the holder's due-total as it is) when the holder's
+     * grade has no rate.
+     */
+    static BigDecimal holderPart(Connection c, String sheet, ClaimController.Claim claim,
+            List<PersonGrades.GradeFrom> holderGrades, String share) throws SQLException {
+        java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
+        String grade = PersonGrades.on(holderGrades, date);
+        BigDecimal rate = grade == null ? null
+                : RateController.rateFor(c, sheet, grade, date, ClaimController.seqOf(c, claim));
+        if (rate == null) {
+            return null;
+        }
+        return new BigDecimal(claim.amount()).multiply(new BigDecimal(share)).multiply(rate)
+                .divide(new BigDecimal("10000"), 2, ClaimController.rounding(c, sheet, claim));
     }
 
     /**

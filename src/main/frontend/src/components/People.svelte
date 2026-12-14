@@ -227,6 +227,27 @@
   }
 
   /**
+   * A holder's part of a live (not settled) claim in cents: the claim's amount times the share divided
+   * by 100, times the rate of the holder's own grade in force on the claim's date divided by 100,
+   * rounded like the claim; null (0, leaving the holder's due-total as it is) when the holder's grade
+   * has no rate. Worked in BigInt.
+   */
+  function holderPart(owner: Person, c: Claim, holder: Person | undefined, share: string): number | null {
+    const rate = holder === undefined ? null : personRateOn(holder, c.date, c.seq);
+    if (rate === null) return null;
+    const rounding = roundingOf(c, policyDate, figureDay(),
+      (number) => owner.claims.find((other) => other.number === number)?.date ?? null, roundingOn);
+    const amount = cents(c.amount);
+    const sign = amount < 0 ? -1 : 1;
+    // cents x hundredths of a percent x hundredths of a percent
+    const product = BigInt(Math.abs(amount)) * BigInt(cents(share)) * BigInt(cents(rate));
+    const whole = product / 100000000n;
+    const rest = product % 100000000n;
+    const up = rest > 50000000n || (rest === 50000000n && (rounding === 'half-up' || whole % 2n === 1n));
+    return sign * Number(up ? whole + 1n : whole);
+  }
+
+  /**
    * The shared claims' parts: each holder's parts of the claims that count (settled, open and in all),
    * by person id, and the parts given away of each claim, by claim id.
    */
@@ -240,7 +261,10 @@
         const due = claimDue(owner, c);
         if (due === null) continue;
         for (const h of holders) {
-          const part = sharePart(due, h.share);
+          // a settled claim keeps its parts as frozen: its frozen due times the share
+          const part = c.settledDue !== null ? sharePart(due, h.share)
+            : holderPart(owner, c, people.find((p) => p.id === h.personId), h.share);
+          if (part === null) continue;
           const sum = (held[h.personId] ??= { settled: 0, open: 0, total: 0 });
           sum.total += part;
           if (c.status === 'SETTLED') sum.settled += part;

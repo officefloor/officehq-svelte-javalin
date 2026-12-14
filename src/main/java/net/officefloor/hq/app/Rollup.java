@@ -66,7 +66,14 @@ public final class Rollup {
                         continue;
                     }
                     for (ClaimShares.Share share : held) {
-                        BigDecimal part = ClaimShares.part(figure, share.share());
+                        // a settled claim keeps its parts as frozen: its frozen due times the share
+                        BigDecimal part = claim.settledDue() != null ? ClaimShares.part(figure, share.share())
+                                : ClaimShares.holderPart(c, sheet, claim,
+                                        gradesBySheet.getOrDefault(share.personId(), List.of()), share.share());
+                        // a holder whose grade has no rate has a part of 0.00: their due-total is left as it is
+                        if (part == null) {
+                            continue;
+                        }
                         heldParts.merge(share.personId(), part, BigDecimal::add);
                         givenParts.merge(claim.id(), part, BigDecimal::add);
                     }
