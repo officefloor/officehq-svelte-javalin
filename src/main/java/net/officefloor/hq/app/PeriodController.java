@@ -43,10 +43,11 @@ public final class PeriodController {
     /**
      * A period as the client sees it: dates are yyyy-mm-dd; closedTotal is the due-total fixed when
      * it was closed (null while open); closedTotals each person's due-total for it fixed then, by
+     * person id (empty while open); closedCarried each person's carried figure for it fixed then, by
      * person id (empty while open).
      */
     record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<Long, String> closedTotals, boolean softClosed, Integer cap) {
+            Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried) {
     }
 
     /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
@@ -64,11 +65,11 @@ public final class PeriodController {
                     periods.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
                             rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8)));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>()));
                 }
             }
             try (PreparedStatement totals = c.prepareStatement(
-                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
+                    "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t"
                             + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
                 totals.setString(1, sheet);
                 try (ResultSet rs = totals.executeQuery()) {
@@ -77,6 +78,7 @@ public final class PeriodController {
                         for (Period p : periods) {
                             if (p.id() == periodId) {
                                 p.closedTotals().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
+                                p.closedCarried().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(4)));
                             }
                         }
                     }
@@ -150,7 +152,7 @@ public final class PeriodController {
                         + " from=" + from + " to=" + to + (cap == null ? "" : " cap=" + cap));
             }
         }
-        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap));
+        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap, Map.of()));
     }
 
     record GenerateInput(String from, String to) {
@@ -243,7 +245,7 @@ public final class PeriodController {
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
                             made.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false,
-                                    null, Map.of(), false, null));
+                                    null, Map.of(), false, null, Map.of()));
                         }
                     }
                     Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
@@ -353,16 +355,21 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+        Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<Long, String> shown = new LinkedHashMap<>();
+        Map<Long, String> shownCarried = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                BigDecimal personCarried = carried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2));
                 total = total.add(e.getValue());
                 shown.put(e.getKey(), ClaimController.money(e.getValue()));
+                shownCarried.put(e.getKey(), ClaimController.money(personCarried));
                 ps.setLong(1, periodId);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue());
+                ps.setBigDecimal(4, personCarried);
                 ps.executeUpdate();
             }
         }
@@ -378,7 +385,7 @@ public final class PeriodController {
         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
                 + " total=" + ClaimController.money(total) + (auto ? " auto=yes" : ""));
         return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft,
-                capOf(c, periodId));
+                capOf(c, periodId), shownCarried);
     }
 
     /**
@@ -458,7 +465,7 @@ public final class PeriodController {
                 }
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
                 ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), false,
-                        capOf(c, periodId)));
+                        capOf(c, periodId), Map.of()));
             }
         }
     }
@@ -504,6 +511,29 @@ public final class PeriodController {
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
+        return figures(c, sheet, to, "due_by BETWEEN ? AND ?", from, to, false);
+    }
+
+    /**
+     * Each person's carried figure for a period from..to: the figures as shown now of their claims
+     * belonging to a period of the sheet (by due-by) ending before from, that were still OPEN or
+     * PENDING at the end of to by the status log and count then (see countsAtEnd), as the screen
+     * works it out: every person on the sheet, in their list positions (0.00 with none).
+     */
+    private static Map<Long, BigDecimal> carriedTotals(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        return figures(c, sheet, to, "due_by < ? AND EXISTS (SELECT 1 FROM period op WHERE op.sheet_id = claim.sheet_id"
+                + " AND op.from_date <= claim.due_by AND op.to_date >= claim.due_by AND op.to_date < ?)", from, from, true);
+    }
+
+    /**
+     * Each person's sum of the figures as shown now of their claims matching where (on claim,
+     * unaliased, with two date parameters) that count as of the end of end (see countsAtEnd); only
+     * those OPEN or PENDING then when live: every person on the sheet, in their list positions.
+     */
+    private static Map<Long, BigDecimal> figures(Connection c, String sheet, LocalDate end, String where,
+            LocalDate first, LocalDate second, boolean live) throws SQLException {
+        LocalDate to = end;
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position")) {
             ps.setString(1, sheet);
@@ -517,13 +547,16 @@ public final class PeriodController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
                         + ", due_by, stated, stated_na, " + AT_END + ", id AS claim_id FROM claim "
-                        + "WHERE sheet_id = ? AND due_by BETWEEN ? AND ?")) {
+                        + "WHERE sheet_id = ? AND " + where)) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
-            ps.setDate(3, Date.valueOf(from));
-            ps.setDate(4, Date.valueOf(to));
+            ps.setDate(3, Date.valueOf(first));
+            ps.setDate(4, Date.valueOf(second));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    if (live && !"OPEN".equals(rs.getString(11)) && !"PENDING".equals(rs.getString(11))) {
+                        continue;
+                    }
                     if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9),
                             rs.getBoolean(14))) {
                         continue;

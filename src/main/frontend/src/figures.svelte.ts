@@ -72,10 +72,15 @@ export function personPeriodDueCents(person: Person, p: Period): number {
     .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
 }
 
-/** A person's carried figure for a period in cents: the figures as shown now of their claims that
+/** A person's carried figure for a period in cents: fixed for everyone on the sheet when it was
+ *  closed or soft-closed (0 for a person added since); while open, the figures as shown now of their claims that
  *  count, belonging to a period (by due-by) ending before this one starts, that were still OPEN or
  *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none). */
 export function personPeriodCarriedCents(person: Person, p: Period): number {
+  if (p.closed || p.softClosed) {
+    const fixed = p.closedCarried?.[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
   return claimsOf(person.id)
     .filter((c) => {
       const own = periodOf(c.dueBy);

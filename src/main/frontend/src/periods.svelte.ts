@@ -9,9 +9,10 @@ import { getJson, postJson } from './api/http';
 
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
- *  added since has none, and shows 0.00). */
+ *  added since has none, and shows 0.00); `closedCarried` each person's carried figure for it fixed then,
+ *  by person id, the same way. */
 export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
-  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null };
+  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string> };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 

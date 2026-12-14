@@ -20,12 +20,11 @@
     return people.list.find((p) => p.name.toLowerCase() === user
       || p.aliases.some((a) => a.toLowerCase() === user)) ?? null;
   });
-  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them now,
-   *  added up; while the screen is shown as of a date, the sheet's own as it stands too. */
-  const asOf = $derived(session.asOf !== null);
-  const consolidatedPeople = $derived((asOf ? descendants.own.people : peopleCount) + descendants.people);
-  const consolidatedDue = $derived((asOf ? descendants.own.due : dueTotal) + descendants.due);
-  const consolidatedOverdue = $derived((asOf ? descendants.own.overdue : overdueTotal) + descendants.overdue);
+  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them, added
+   *  up; while the screen is shown as of a date, every sheet as it stood at the end of that date. */
+  const consolidatedPeople = $derived(peopleCount + descendants.people);
+  const consolidatedDue = $derived(dueTotal + descendants.due);
+  const consolidatedOverdue = $derived(overdueTotal + descendants.overdue);
 </script>
 
 <header data-testid="header-counters">

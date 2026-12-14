@@ -38,6 +38,18 @@ public final class AsOfView {
         return DATE.get();
     }
 
+    /**
+     * Sets (or, with null, clears) the as-of date of the work on this thread, for figures worked out
+     * on a view taken outside {@link #run} (such as each descendant's, ConsolidatedController).
+     */
+    static void setAsOf(LocalDate date) {
+        if (date == null) {
+            DATE.remove();
+        } else {
+            DATE.set(date);
+        }
+    }
+
     /** Before every sheet endpoint: a change asked for while the screen is shown as of a date is refused. */
     public static void refuseChange(Context ctx) {
         if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
@@ -87,7 +99,8 @@ public final class AsOfView {
         }
     }
 
-    private static LocalDate date(Context ctx) {
+    /** The request's as-of date (null: the sheet as it stands); refused (400) when not a date. */
+    static LocalDate date(Context ctx) {
         String text = ctx.header(HEADER);
         if (text == null || text.isBlank()) {
             return null;
