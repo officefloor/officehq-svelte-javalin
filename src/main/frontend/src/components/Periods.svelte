@@ -11,6 +11,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -144,12 +145,18 @@
       error = 'A period\'s from-date is on or before its to-date.';
       return;
     }
+    const k = cap.trim();
+    if (k !== '' && (!/^\d{1,6}$/.test(k) || Number(k) < 1)) {
+      error = 'A cap is a whole number of at least 1, or blank for none.';
+      return;
+    }
     saving = true;
     try {
-      await addPeriod(sheet, n, f, t);
+      await addPeriod(sheet, n, f, t, k);
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       error = e instanceof HttpError && e.status === 409
         ? 'That name is already in use, or those dates overlap another period.'
@@ -164,7 +171,7 @@
   <h3>Periods</h3>
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Cap</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods.list as p (p.id)}
@@ -175,6 +182,7 @@
           <td data-testid="period-due-total">{money(dueTotal(p))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
@@ -206,6 +214,11 @@
     <label>
       To
       <input data-testid="period-form-to" type="date" bind:value={to} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Cap
+      <input data-testid="period-form-cap" inputmode="numeric" placeholder="none" bind:value={cap}
+        oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}

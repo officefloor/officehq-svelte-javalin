@@ -776,6 +776,7 @@ public final class ClaimController {
                         }
                     }
                 }
+                PeriodController.refuseIfCapped(c, sheet, personId, dueBy);
                 openedBy = user;
             }
             String person = personName(c, sheet, personId);

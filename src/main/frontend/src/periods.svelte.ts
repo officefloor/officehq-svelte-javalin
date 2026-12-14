@@ -4,13 +4,14 @@
 // period's due-total was fixed when it was closed; no claim due by a date inside it can be added, edited, opened, settled or voided. A steward
 // can reopen a closed period, making its due-total live again. A soft-closed period's figures are
 // fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
+// A period may cap how many OPEN or PENDING claims each person has in it: opening one more is refused.
 import { getJson, postJson } from './api/http';
 
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
  *  added since has none, and shows 0.00). */
 export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
-  closedTotals: Record<string, string>; softClosed: boolean };
+  closedTotals: Record<string, string>; softClosed: boolean; cap: number | null };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 
@@ -30,8 +31,9 @@ export async function loadPeriods(sheet: string): Promise<void> {
   if (periods.sheet === sheet) periods.list = list;
 }
 
-export async function addPeriod(sheet: string, name: string, from: string, to: string): Promise<void> {
-  const p = await postJson<Period>(base(sheet), { name, from, to });
+/** `cap` is a whole number (as typed) capping each person's OPEN or PENDING claims in the period, or '' for none. */
+export async function addPeriod(sheet: string, name: string, from: string, to: string, cap = ''): Promise<void> {
+  const p = await postJson<Period>(base(sheet), { name, from, to, cap });
   if (periods.sheet !== sheet || periods.list.some((x) => x.id === p.id)) return;
   periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
 }

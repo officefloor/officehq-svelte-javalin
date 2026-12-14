@@ -37,7 +37,7 @@ public final class PeriodController {
     private PeriodController() {
     }
 
-    record PeriodInput(String name, String from, String to) {
+    record PeriodInput(String name, String from, String to, String cap) {
     }
 
     /**
@@ -46,7 +46,7 @@ public final class PeriodController {
      * person id (empty while open).
      */
     record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<Long, String> closedTotals, boolean softClosed) {
+            Map<Long, String> closedTotals, boolean softClosed, Integer cap) {
     }
 
     /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
@@ -56,7 +56,7 @@ public final class PeriodController {
         List<Period> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? "
+                        "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
                                 + "ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -64,7 +64,7 @@ public final class PeriodController {
                     periods.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
                             rs.getBoolean(5), ClaimController.moneyOrNull(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7)));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8)));
                 }
             }
             try (PreparedStatement totals = c.prepareStatement(
@@ -106,6 +106,14 @@ public final class PeriodController {
         if (from.isAfter(to)) {
             throw new BadRequestResponse("from must be on or before to");
         }
+        String capText = in.cap() == null ? "" : in.cap().trim();
+        Integer cap = null;
+        if (!capText.isEmpty()) {
+            if (!capText.matches("[0-9]{1,6}") || Integer.parseInt(capText) < 1) {
+                throw new BadRequestResponse("a cap is a whole number of at least 1");
+            }
+            cap = Integer.valueOf(capText);
+        }
         SheetController.today(sheet); // refuses an unknown sheet
         long id;
         try (Connection c = Database.dataSource().getConnection()) {
@@ -125,12 +133,13 @@ public final class PeriodController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setString(2, name);
                     ps.setDate(3, Date.valueOf(from));
                     ps.setDate(4, Date.valueOf(to));
+                    ps.setObject(5, cap, java.sql.Types.INTEGER);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -138,10 +147,10 @@ public final class PeriodController {
                     }
                 }
                 Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
-                        + " from=" + from + " to=" + to);
+                        + " from=" + from + " to=" + to + (cap == null ? "" : " cap=" + cap));
             }
         }
-        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false));
+        ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap));
     }
 
     record GenerateInput(String from, String to) {
@@ -234,7 +243,7 @@ public final class PeriodController {
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
                             made.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false,
-                                    null, Map.of(), false));
+                                    null, Map.of(), false, null));
                         }
                     }
                     Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
@@ -368,7 +377,8 @@ public final class PeriodController {
         }
         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
                 + " total=" + ClaimController.money(total) + (auto ? " auto=yes" : ""));
-        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft);
+        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft,
+                capOf(c, periodId));
     }
 
     /**
@@ -447,7 +457,8 @@ public final class PeriodController {
                     ps.executeUpdate();
                 }
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
-                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), false));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), false,
+                        capOf(c, periodId)));
             }
         }
     }
@@ -563,6 +574,40 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     throw new ConflictResponse("the period " + rs.getString(1) + " is closed");
+                }
+            }
+        }
+    }
+
+    /** The period's cap on each person's OPEN or PENDING claims in it; null with none. */
+    static Integer capOf(Connection c, long periodId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT claim_cap FROM period WHERE id = ?")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
+    }
+
+    /**
+     * Refuses (409) opening a claim of the person due by the date when the period containing that
+     * date has a cap and the person already has that many OPEN or PENDING claims due within it.
+     */
+    static void refuseIfCapped(Connection c, String sheet, long personId, LocalDate dueBy) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, p.claim_cap, (SELECT COUNT(*) FROM claim cl WHERE cl.sheet_id = p.sheet_id"
+                        + " AND cl.person_id = ? AND cl.status IN ('OPEN', 'PENDING')"
+                        + " AND cl.due_by >= p.from_date AND cl.due_by <= p.to_date)"
+                        + " FROM period p WHERE p.sheet_id = ? AND p.claim_cap IS NOT NULL"
+                        + " AND p.from_date <= ? AND p.to_date >= ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(dueBy));
+            ps.setDate(4, Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(3) >= rs.getInt(2)) {
+                    throw new ConflictResponse("the person already has " + rs.getInt(2)
+                            + " open claims in the period " + rs.getString(1));
                 }
             }
         }
