@@ -1,8 +1,8 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimedCents, cents, counts, money } from '../claims.svelte';
-  import { dueCents, dueText } from '../rates.svelte';
+  import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
+  import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
@@ -16,11 +16,18 @@
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   /**
-   * A person's due-total: their claimed times their grade's rate in force on the sheet's today / 100,
-   * rounded; null with no rate in force.
+   * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
+   * none). n/a when their grade has no rate in force on the sheet's today, unless a settled claim
+   * keeps a figure: then the sum of the figures there are.
    */
-  const personDue = (p: Person): number | null =>
-    session.today === null ? null : dueCents(claimedCents(p.id), p.grade, session.today);
+  const personDue = (p: Person): number | null => {
+    const counted = claimsOf(p.id).filter(counts);
+    const figures = counted.map((c) => claimDueCents(c, p.grade)).filter((f): f is number => f !== null);
+    const sum = figures.reduce((a, b) => a + b, 0);
+    const noRateToday = session.today === null || rateOn(p.grade, session.today) === null;
+    if (noRateToday && !counted.some((c) => c.status === 'SETTLED' && c.settledDue !== null)) return null;
+    return sum;
+  };
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
 

@@ -269,7 +269,7 @@ public final class ClaimController {
 
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
-     * one with the latest from-date on or before it) / 100, rounded half up to cents; null when no
+     * one with the latest from-date on or before it) / 100, rounded half to even to cents; null when no
      * rate of the grade applies on that date.
      */
     private static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
@@ -285,7 +285,7 @@ public final class ClaimController {
                 if (!rs.next()) {
                     return null;
                 }
-                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                return amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
             }
         }
     }

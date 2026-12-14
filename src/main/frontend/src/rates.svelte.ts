@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
 // no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
 // claim's due is its amount times its grade's rate in force on the claim's date (the latest
-// from-date on or before it), divided by 100, rounded half up to two decimals; with no rate in
+// from-date on or before it), divided by 100, rounded half to even to two decimals; with no rate in
 // force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
 import { cents, money, type Claim } from './claims.svelte';
@@ -37,12 +37,15 @@ export function rateOn(grade: Grade, date: string): string | null {
   return found?.rate ?? null;
 }
 
-/** Cents times a grade's rate in force on a date, divided by 100, rounded half up to whole cents; null with no rate. */
+/** Cents times a grade's rate in force on a date, divided by 100, rounded half to even to whole cents; null with no rate. */
 export function dueCents(amountCents: number, grade: Grade, date: string): number | null {
   const rate = rateOn(grade, date);
   if (rate === null) return null;
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
-  return Number((product + 5000n) / 10000n);
+  let q = product / 10000n;
+  const r = product % 10000n;
+  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  return Number(q);
 }
 
 /**
