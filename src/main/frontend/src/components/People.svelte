@@ -310,6 +310,20 @@
     return person.claims.filter((c) => countsLive(person, c) && overdue(c, session.today, graceOf(person, c)));
   }
 
+  /**
+   * A person's score: their settled figures (in cents) divided by 100 as money, so cents / 10000,
+   * minus 5 for each overdue claim that counts, rounded half to even to a whole number. Worked in
+   * whole numbers so no float error creeps in.
+   */
+  function score(person: Person): number {
+    const settled = settledTotal(person);
+    let q = Math.trunc(settled / 10000);
+    const r = settled - q * 10000;
+    const twice = Math.abs(r) * 2;
+    if (twice > 10000 || (twice === 10000 && q % 2 !== 0)) q += Math.sign(r);
+    return q - 5 * overdueClaims(person).length;
+  }
+
   /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
   function overdueTotal(person: Person): number {
     return overdueClaims(person).reduce(
@@ -1235,14 +1249,19 @@
   /** Each crew's people (lead and members, by id), as the crews panel reports them. */
   let crewPeople = $state<number[][]>([]);
   /**
+   * The people this user added on this screen since the sheet was last loaded: a restricted user
+   * sees whom they just added until the sheet is loaded again.
+   */
+  let addedHere = $state<number[]>([]);
+  /**
    * The ids a restricted user may see on the list: their person and the people of the crews that
    * person leads or belongs to (none without such a person); null for any other role: everyone.
    */
   const visibleIds = $derived.by(() => {
     if (myRole !== 'restricted') return null;
-    if (!me) return new Set<number>();
+    if (!me) return new Set<number>(addedHere);
     const mine = me.id;
-    return new Set<number>([mine, ...crewPeople.filter((crew) => crew.includes(mine)).flat()]);
+    return new Set<number>([mine, ...addedHere, ...crewPeople.filter((crew) => crew.includes(mine)).flat()]);
   });
   const shownPeople = $derived(
     people.filter((p) => (session.showRetired || p.retiredFrom === null) && (visibleIds === null || visibleIds.has(p.id))),
@@ -1463,6 +1482,7 @@
         rates = loaded;
         periods = loadedPeriods;
         people = list;
+        addedHere = [];
         peopleLoaded = true;
       })
       .catch(() => {
@@ -1516,7 +1536,10 @@
         amount: quickAmount.trim(),
       });
       if (people.some((p) => p.id === saved.id)) people = people.map((p) => (p.id === saved.id ? saved : p));
-      else people.push(saved);
+      else {
+        people.push(saved);
+        addedHere.push(saved.id);
+      }
       quickName = '';
       quickAmount = '';
     } catch (err) {
@@ -1639,6 +1662,7 @@
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
+        addedHere.push(added.id);
         noteTags(added);
       } else {
         const saved = await putJson<Person>(`${base}/${editingId}`, { ...body, version: editingVersion });
@@ -1964,6 +1988,7 @@
             {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
           </span>
           <span>Settled <strong data-testid="person-settled-total">{figure(formatCents(settledTotal(person)))}</strong></span>
+          <span>Score <strong data-testid="person-score">{score(person)}</strong></span>
           <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
           {#each periods as period (period.id)}
             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>
