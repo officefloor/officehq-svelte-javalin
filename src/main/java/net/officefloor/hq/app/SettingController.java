@@ -58,6 +58,9 @@ import java.util.regex.Pattern;
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
  * approved while its proofs count is 0 (see ClaimController).
+ * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+ * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
+ * while its note is empty (see ClaimController).
  * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
@@ -80,6 +83,7 @@ public final class SettingController {
     static final String CAP = "cap";
     static final String GRACE_DAYS = "grace-days";
     static final String PROOF_THRESHOLD = "proof-threshold";
+    static final String NOTE_THRESHOLD = "note-threshold";
     /** The permission matrix's actions; each has the undated key perm-<action>. */
     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The roles each action allows while its perm-<action> setting is blank. */
@@ -93,7 +97,7 @@ public final class SettingController {
     static final String PERM_PREFIX = "perm-";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
-            LATE_PCT, CAP, PROOF_THRESHOLD);
+            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -147,7 +151,8 @@ public final class SettingController {
         String key = in == null || in.key() == null ? "" : in.key().trim();
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
-        if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)) {
+        if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+                || NOTE_THRESHOLD.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {
@@ -306,6 +311,12 @@ public final class SettingController {
         /** The proof threshold in force on a date; null with none. */
         BigDecimal proofThreshold(LocalDate date) {
             String v = on(PROOF_THRESHOLD, date);
+            return v == null ? null : new BigDecimal(v).setScale(2);
+        }
+
+        /** The note threshold in force on a date; null with none. */
+        BigDecimal noteThreshold(LocalDate date) {
+            String v = on(NOTE_THRESHOLD, date);
             return v == null ? null : new BigDecimal(v).setScale(2);
         }
 

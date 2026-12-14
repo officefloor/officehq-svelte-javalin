@@ -534,6 +534,20 @@ public final class ClaimController {
                 refuseUnlessVoidable(c, sheet, claimId, steward);
             }
             if ("open".equals(t.action())) {
+                // A claim whose live due is above the note threshold in force on its date cannot be
+                // opened with an empty note (a due of n/a is above no threshold).
+                if (claim.note() == null || claim.note().isBlank()) {
+                    BigDecimal threshold = SettingController.dated(c, sheet).noteThreshold(claim.date());
+                    if (threshold != null) {
+                        BigDecimal due = SettingController.late(c, sheet).withCharge(status, claim.amount(),
+                                claim.date(), dueBy, statedDue != null ? statedDue
+                                        : boundNa(status, stated, statedNa) ? null
+                                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                        if (due != null && due.compareTo(threshold) > 0) {
+                            throw new ConflictResponse("a claim whose due is above the note threshold needs a note to be opened");
+                        }
+                    }
+                }
                 openedBy = user;
             }
             String person = personName(c, sheet, personId);
