@@ -38,6 +38,8 @@
     tags?: string[];
     /** The reason the claim was voided with, from the sheet's list; null (or absent) when none was given. */
     voidReason?: string | null;
+    /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
+    waived?: boolean;
     /** The sheet's today on which the claim last went to REVIEW (YYYY-MM-DD); null (or absent) when never. */
     reviewDay?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
@@ -160,6 +162,8 @@
     // a correction never gains a late charge
     const grace = late.grace ?? 0;
     if (claim.corrects !== null || !overdue(claim, late.today, grace) || late.today === null) return 0;
+    // nor does a claim whose late charge a steward waived
+    if (claim.waived) return 0;
     const from = overdueFrom(claim, grace);
     const periods = Math.floor(daysBetween(from, late.today) / 30);
     let total = 0;
@@ -541,6 +545,27 @@
           : err instanceof HttpError && err.status === 403
           ? 'Your role may not remind a claim.'
           : 'The claim could not be reminded.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge; only a steward may, and only once. */
+  async function waive(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/waive`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward may waive a claim\'s late charge.'
+          : err instanceof HttpError && err.status === 409
+          ? claim.waived
+            ? 'The claim\'s late charge was already waived.'
+            : 'Only an OPEN or PENDING claim\'s late charge can be waived.'
+          : 'The claim\'s late charge could not be waived.';
     } finally {
       changing = null;
     }
@@ -944,6 +969,8 @@
       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
+      <span>Waived <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span></span>
+      <button type="button" data-testid="claim-waive" disabled={changing === claim.id} onclick={() => waive(claim)}>Waive late charge</button>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <span>Deferred <span data-testid="claim-deferred">{shownDeferred(claim, today) ? 'yes' : 'no'}</span></span>

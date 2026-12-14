@@ -691,6 +691,11 @@ public final class PersonController {
         if (!claim.open() || claim.correction() || claim.deferred()) {
             return zero;
         }
+        // a claim whose late charge was waived on or before the day bears none from then on
+        LocalDate waivedOn = ClaimController.waivedOn(c, sheet, claim.id());
+        if (waivedOn != null && !waivedOn.isAfter(day)) {
+            return zero;
+        }
         // lateness counts from the due-by plus the grace of the grade in force on the claim's date, as it stood then
         LocalDate date = LocalDate.parse(claim.date());
         String grade = PersonGrades.on(grades, date);
