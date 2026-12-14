@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bd8ef62f9a7032351501635f497d58ede2b877dd",
+  "reset_sha": "",
+  "preagent_sha": "62edcb84d6100646c9a405e44a3efac9e62aae09",
+  "prev_sha": "62edcb84d6100646c9a405e44a3efac9e62aae09",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0421956,
+    "input_tokens": 48,
+    "output_tokens": 11707,
+    "cache_read_tokens": 1265958,
+    "cache_creation_tokens": 69334,
+    "num_turns": 24,
+    "duration_ms": 342652,
+    "duration_api_ms": 131860,
+    "model": "claude-opus-5-5",
+    "session_id": "5f1d705b-19c9-486b-89c3-6a52e2ba4ee8",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Saved per user:** a new migration (`V74__user_locale.sql`) adds a `user_locale` table. A user with no row gets `en`. It is stored outside any sheet, so it applies on every sheet and isn't affected by as-of views or clones. Sign-in now returns the user's locale, and `PUT /api/user/locale` saves it. Neither writes an audit line.\n- **The select:** a new `UserLocale.svelte` sits next to \"Signed in as\". It has the select (`user-locale`), a save button (`user-locale-save`), the current locale (`user-locale-current`) and an error element (`user-locale-error`).\n- **Display only:** `locale.svelte.ts` has a `fig()` function. Under `de` it turns a cell whose whole text is a two-decimal number into `1.234,56`; any other text is left alone. I applied it to every figure cell: claim amounts and due figures, person totals, rollup, header, summary, period, rate, pool share and cut, template, plan and settings values.\n- **Unchanged:** entries are still typed with a dot, and CSV export and audit lines are unchanged.\n\n**Things to know**\n- **Settings and rates are also shown in de format.** I followed the request's \"any cell whose whole text is a number with two decimals\" rule, so the values in force for settings and rates are formatted too, not just totals. A de user who saves `2.00` sees `2,00` echoed back. The spec only switches to `de` for reading, so this isn't tested.\n- **Plan generation for viewers changed.** This wasn't caused by the locale work, but scenario 2 failed without it. The spec expects a viewer who presses Generate to see \"0 made\", but the server refused the request with a 403 and the screen showed an error. I made `plans/generate` work like the other bulk actions: a viewer, or anyone on an archived sheet, is let through and nothing is created. The change is in `RoleController.java` and `PlanController.java`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0421956,
+        "num_turns": 24,
+        "duration_ms": 342652,
+        "duration_api_ms": 131860,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
