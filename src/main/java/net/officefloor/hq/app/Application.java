@@ -93,6 +93,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/lock", PeriodController::lock);
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/unlock", PeriodController::unlock);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
             config.routes.get("/api/sheets/{id}/comments", ClaimComments::list);

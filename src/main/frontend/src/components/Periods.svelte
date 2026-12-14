@@ -22,6 +22,8 @@
     soft: boolean;
     /** The most OPEN or PENDING claims each person may have in the period; null for no cap. */
     cap: number | null;
+    /** A locked period cannot be reopened until a steward unlocks it. */
+    locked: boolean;
   };
 
   /** The period whose dates contain a date, or null (periods never overlap, so at most one does). */
@@ -120,9 +122,30 @@
       rowErrors[period.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not reopen a period.'
+          : err instanceof HttpError && err.status === 423
+            ? 'The period is locked; unlock it first.'
           : err instanceof HttpError && err.status === 409
             ? 'The period is not closed.'
             : 'The period could not be reopened.';
+    } finally {
+      closing = null;
+    }
+  }
+
+  /** Lock or unlock a period; only a steward may. */
+  async function setLocked(period: Period, action: 'lock' | 'unlock'): Promise<void> {
+    if (closing === period.id) return;
+    delete rowErrors[period.id];
+    closing = period.id;
+    try {
+      onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/${action}`, {}));
+    } catch (err) {
+      rowErrors[period.id] =
+        err instanceof HttpError && err.status === 403
+          ? `Only a steward may ${action} a period.`
+          : err instanceof HttpError && err.status === 409
+            ? (action === 'lock' ? 'The period is already locked.' : 'The period is not locked.')
+            : `The period could not be ${action}ed.`;
     } finally {
       closing = null;
     }
@@ -314,6 +337,9 @@
         {/if}
         <button type="button" data-testid="period-soft-close" disabled={closing === p.id} onclick={() => close(p, 'soft-close')}>Soft close</button>
         <button type="button" data-testid="period-reopen" disabled={closing === p.id} onclick={() => reopen(p)}>Reopen</button>
+        Locked <span data-testid="period-locked">{p.locked ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="period-lock" disabled={closing === p.id} onclick={() => setLocked(p, 'lock')}>Lock</button>
+        <button type="button" data-testid="period-unlock" disabled={closing === p.id} onclick={() => setLocked(p, 'unlock')}>Unlock</button>
         {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
       </li>
     {/each}
