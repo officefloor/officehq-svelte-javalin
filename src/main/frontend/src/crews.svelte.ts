@@ -64,3 +64,17 @@ export function crewDueCents(w: Crew): number {
   }
   return sum;
 }
+
+/** The people a user's own person (the person named as the user) sees with them: that person, and the
+ *  lead and members of every crew they lead or belong to. Empty when no person has the user's name. */
+export function crewmateIds(user: string): Set<number> {
+  const ids = new Set<number>();
+  const own = people.list.filter((p) => p.name === user).map((p) => p.id);
+  for (const id of own) ids.add(id);
+  for (const w of crews.list) {
+    const inCrew = [w.leadId, ...w.members.map((m) => m.personId)];
+    if (!own.some((id) => inCrew.includes(id))) continue;
+    for (const id of inCrew) if (id !== null) ids.add(id);
+  }
+  return ids;
+}

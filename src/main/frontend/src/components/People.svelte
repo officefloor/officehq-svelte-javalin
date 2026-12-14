@@ -10,7 +10,8 @@
   import { voidReasons } from '../voidReasons.svelte';
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
-  import { refreshCrews } from '../crews.svelte';
+  import { refreshCrews, crewmateIds } from '../crews.svelte';
+  import { roles } from '../roles.svelte';
   import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
@@ -499,7 +500,14 @@
     }
   }
 
-  const listedPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+  /** The people this user may see on the list: everyone, or for a restricted user only their own
+   *  person and their crews' people. Every figure still counts everyone. */
+  const visiblePeople = $derived.by(() => {
+    if (roles.mine !== 'restricted') return people.list;
+    const ids = crewmateIds(session.user ?? '');
+    return people.list.filter((p) => ids.has(p.id));
+  });
+  const listedPeople = $derived(peopleView.showRetired ? visiblePeople : visiblePeople.filter((p) => !isRetired(p)));
 
   /** Compares two people by the screen's sort key; 0 for equal keys (the sort is stable, so they
    *  keep list order). A due-total of n/a goes last. */

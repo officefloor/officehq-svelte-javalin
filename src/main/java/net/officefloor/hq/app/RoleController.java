@@ -13,7 +13,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's roles: each user name is a clerk (the default for any name), a steward or a viewer. A
+ * The sheet's roles: each user name is a clerk (the default for any name), a steward, a viewer or
+ * restricted (a clerk who sees on the people list only their own person and their crews' people). A
  * clerk may settle a claim only when its due is within the sheet's clerk limit (SettingController); a
  * steward settles anything. A viewer sees everything and changes nothing: {@link #refuseViewer} refuses
  * every change a viewer asks for, except the bulk actions, which go through with every item refused.
@@ -23,7 +24,10 @@ public final class RoleController {
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     static final String VIEWER = "viewer";
-    static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** Sees on the people list only their own person and the people of the crews it leads or is in;
+     *  in every rule of what may be done, a clerk. */
+    static final String RESTRICTED = "restricted";
+    static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The roles the permission matrix may grant an action to: a viewer is never granted one. */
     static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
     /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk,
@@ -81,7 +85,7 @@ public final class RoleController {
             throw new BadRequestResponse("user is required");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("role must be clerk, steward or viewer");
+            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
         }
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection()) {

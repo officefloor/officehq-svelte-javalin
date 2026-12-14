@@ -567,7 +567,9 @@ public final class SettingController {
     static boolean permitted(Connection c, String sheet, String user, String action) throws SQLException {
         String v = value(c, sheet, PERM_PREFIX + action);
         List<String> roles = v == null ? STANDING_PERMS.get(action) : List.of(v.split(","));
-        return roles.contains(RoleController.roleOf(c, sheet, user));
+        String role = RoleController.roleOf(c, sheet, user);
+        // a restricted user acts as a clerk
+        return roles.contains(RoleController.RESTRICTED.equals(role) ? RoleController.CLERK : role);
     }
 
     /**

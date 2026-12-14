@@ -1,10 +1,11 @@
-// The active sheet's roles: a user name is a clerk (the default for any name), a steward or a viewer.
+// The active sheet's roles: a user name is a clerk (the default for any name), a steward, a viewer or
+// restricted (a clerk who sees on the people list only their own person and their crews' people).
 // Re-read from the store whenever a sheet is loaded. A clerk settles a claim only when its due is
 // within the sheet's clerk limit (settings.svelte.ts); a steward settles anything; a viewer sees
 // everything and changes nothing (the server refuses each change, and reports bulk items refused).
 import { getJson, putJson } from './api/http';
 
-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 export type RoleName = (typeof ROLES)[number];
 export type Role = { user: string; role: RoleName };
 
