@@ -56,7 +56,7 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
 
-    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
     /** GET /api/sheets/{id}/claims -> [{id, personId, amount, date, note, status}] newest first. */
@@ -284,12 +284,15 @@ public final class ClaimController {
     }
 
     private static Valid valid(Context ctx, String sheet) throws SQLException {
-        ClaimInput in = ctx.bodyAsClass(ClaimInput.class);
+        return valid(ctx.bodyAsClass(ClaimInput.class), sheet);
+    }
+
+    static Valid valid(ClaimInput in, String sheet) throws SQLException {
         String amount = in == null || in.amount() == null ? "" : in.amount().trim();
         if (!AMOUNT.matcher(amount).matches()) {
             throw new BadRequestResponse("amount must be a number 0.00 or more with up to two decimals");
         }
-        String dateText = in.date() == null ? "" : in.date().trim();
+        String dateText = in == null || in.date() == null ? "" : in.date().trim();
         LocalDate date;
         if (dateText.isEmpty()) {
             date = SheetController.today(sheet);
@@ -300,7 +303,7 @@ public final class ClaimController {
             }
             SheetController.today(sheet); // refuses an unknown sheet
         }
-        String note = in.note() == null ? "" : in.note().trim();
+        String note = in == null || in.note() == null ? "" : in.note().trim();
         return new Valid(new BigDecimal(amount).setScale(2), date, note);
     }
 
@@ -363,7 +366,7 @@ public final class ClaimController {
      * An audit line for a claim change: event, sheet, user, then person, amount, date, and the claim's
      * number when it has one.
      */
-    private static String claimLine(String event, String sheet, String user, String person, Valid in,
+    static String claimLine(String event, String sheet, String user, String person, Valid in,
             Integer number) {
         return event + " sheet=" + sheet + " by=" + user + " person=" + person
                 + " amount=" + money(in.amount()) + " date=" + in.date()

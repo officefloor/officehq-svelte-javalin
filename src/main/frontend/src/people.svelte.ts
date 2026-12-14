@@ -1,7 +1,7 @@
 // The people on the active sheet, in the order they were added. Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
-import { replacePersonClaims, type Claim } from './claims.svelte';
+import { addLoadedClaim, replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 /** `version` rises by one on every save; an edit names the version it loaded. */
@@ -62,4 +62,14 @@ export async function updatePerson(sheet: string, id: number, name: string, grad
     }
     throw e;
   }
+}
+
+/** Quick-add: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the person
+ *  named `name` (matched trimmed and without regard to case); a name not on the sheet adds that
+ *  person first, with grade A. One change: a refusal stores nothing. */
+export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {
+  const r = await postJson<{ person: Person; claim: Claim; personAdded: boolean }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount });
+  if (people.sheet === sheet && !people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
+  addLoadedClaim(sheet, r.claim);
 }

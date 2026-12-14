@@ -5,6 +5,7 @@
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
+  import QuickAdd from './QuickAdd.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -89,6 +90,7 @@
 
 <section data-testid="people">
   <h3>People</h3>
+  <QuickAdd {sheet} />
   {#if people.list.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}

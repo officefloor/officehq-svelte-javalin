@@ -124,7 +124,11 @@ public final class Rollup {
 
     /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
     static void record(Connection c, String sheet, String user, Snapshot before) throws SQLException {
-        Snapshot after = snapshot(c, sheet);
+        record(sheet, user, before, snapshot(c, sheet));
+    }
+
+    /** Appends the ROLLUP and TOTALS lines for what moved between two snapshots. */
+    static void record(String sheet, String user, Snapshot before, Snapshot after) {
         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
             Figures now = e.getValue();
             Figures was = before.people().get(e.getKey());

@@ -70,7 +70,11 @@ export async function loadClaims(sheet: string): Promise<void> {
 }
 
 export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
-  const c = await postJson<Claim>(`${sheetBase(sheet)}/people/${personId}/claims`, input);
+  addLoadedClaim(sheet, await postJson<Claim>(`${sheetBase(sheet)}/people/${personId}/claims`, input));
+}
+
+/** Show a claim the store has just added (newest first), unless it is already shown. */
+export function addLoadedClaim(sheet: string, c: Claim): void {
   if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
 }
 
