@@ -1,0 +1,54 @@
+// The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
+import { getJson, postJson, putJson } from './api/http';
+
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type ClaimInput = { amount: string; date: string; note: string };
+
+export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+
+function sheetBase(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+/** An amount as entered: a number with up to two decimals, 0.00 or more. */
+export function validAmount(text: string): boolean {
+  return /^\d+(\.\d{1,2})?$/.test(text.trim());
+}
+
+/** An amount's value in cents, so sums carry no floating-point error. */
+export function cents(amount: string): number {
+  const [whole, frac = ''] = amount.split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** Cents shown with two decimals. */
+export function money(c: number): string {
+  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+}
+
+export function claimsOf(personId: number): Claim[] {
+  return claims.list.filter((c) => c.personId === personId);
+}
+
+export function claimedCents(personId: number): number {
+  return claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0);
+}
+
+export async function loadClaims(sheet: string): Promise<void> {
+  claims.sheet = sheet;
+  claims.list = [];
+  const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
+  if (claims.sheet === sheet) claims.list = list;
+}
+
+export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/people/${personId}/claims`, input);
+  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
+}
+
+export async function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<void> {
+  const c = await putJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}

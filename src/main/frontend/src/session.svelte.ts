@@ -3,6 +3,7 @@
 // today, never the real clock.
 import { getJson, postJson, setUser } from './api/http';
 import { loadPeople } from './people.svelte';
+import { loadClaims } from './claims.svelte';
 
 type Sheet = { id: string; today: string };
 
@@ -24,7 +25,7 @@ export async function loadSheet(id: string): Promise<void> {
   const res = await getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`);
   session.sheet = res.id;
   session.today = res.today;
-  await loadPeople(res.id);
+  await Promise.all([loadPeople(res.id), loadClaims(res.id)]);
 }
 
 export async function setToday(today: string): Promise<void> {

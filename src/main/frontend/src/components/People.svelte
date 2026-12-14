@@ -1,6 +1,8 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { claims, claimedCents, cents, money } from '../claims.svelte';
+  import PersonClaims from './PersonClaims.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -9,6 +11,8 @@
   let grade = $state<Grade>('A');
   let error = $state('');
   let saving = $state(false);
+
+  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
 
   function openEditor(p: Person): void {
     editingId = p.id;
@@ -52,21 +56,24 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th></th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each people.list as p (p.id)}
           <tr data-testid="person-row-{p.id}">
             <td data-testid="person-name">{p.name}</td>
             <td data-testid="person-grade">{p.grade}</td>
+            <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             </td>
+            <td><PersonClaims {sheet} personId={p.id} /></td>
           </tr>
         {/each}
       </tbody>
     </table>
   {/if}
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>
