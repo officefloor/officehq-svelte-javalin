@@ -61,6 +61,48 @@ public final class AuditController {
         ctx.json(out);
     }
 
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline -> [line] newest first: the sheet's audit lines
+     * about the claim, as the file holds them. For a claim with a number, those carrying
+     * {@code number=<its number>}; for a claim without one, those naming its person, amount and date
+     * together (and no number, which would make them about a numbered claim).
+     */
+    public static void claimTimeline(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("claim id must be a number");
+        }
+        ClaimController.Claim claim;
+        String person;
+        try (Connection c = Database.dataSource().getConnection()) {
+            claim = ClaimController.find(c, id, claimId);
+            person = ClaimController.personName(c, id, claim.personId());
+        }
+        String sheetField = " sheet=" + id + " ";
+        List<String> out = new ArrayList<>();
+        for (String line : Audit.lines()) {
+            if (!line.contains(sheetField)) {
+                continue;
+            }
+            boolean about = claim.number() != null
+                    ? carries(line, " number=" + claim.number())
+                    : carries(line, " person=" + person) && carries(line, " amount=" + claim.amount())
+                            && carries(line, " date=" + claim.date()) && !line.contains(" number=");
+            if (about) {
+                out.add(line);
+            }
+        }
+        Collections.reverse(out);
+        ctx.json(out);
+    }
+
     /** A sheet's lines about the person, newest first. */
     private static List<String> sheetLines(String sheet, String wanted) {
         String sheetField = " sheet=" + sheet + " ";

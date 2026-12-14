@@ -352,6 +352,11 @@ export async function remindClaim(sheet: string, id: number): Promise<void> {
   if (i >= 0) claims.list[i] = c;
 }
 
+/** A claim's timeline: the sheet's audit lines about it, newest first, as the file holds them. */
+export function claimTimeline(sheet: string, id: number): Promise<string[]> {
+  return getJson<string[]>(`${sheetBase(sheet)}/claims/${id}/timeline`);
+}
+
 /** Adds a comment to a claim; the store answers with it as it is now. */
 export async function addClaimComment(sheet: string, id: number, text: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comments`, { text });

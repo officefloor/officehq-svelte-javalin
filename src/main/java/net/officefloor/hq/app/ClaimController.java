@@ -2013,7 +2013,7 @@ public final class ClaimController {
     }
 
     /** The current name of a person on the sheet; refused (404) when there is no such person. */
-    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+    static String personName(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);

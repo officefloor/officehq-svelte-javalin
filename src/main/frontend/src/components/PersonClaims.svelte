@@ -17,6 +17,7 @@
     addClaimLine,
     lineText,
     remindClaim,
+    claimTimeline,
     splitClaim,
     cents,
     deferred,
@@ -276,6 +277,19 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That reminder was refused.';
+    }
+  }
+
+  /** The timeline shown for a claim, per claim id (absent until its button is pressed). */
+  let timelines = $state<Record<number, string[]>>({});
+
+  async function showTimeline(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    delete timelines[c.id];
+    try {
+      timelines[c.id] = await claimTimeline(sheet, c.id);
+    } catch {
+      claimErrors[c.id] = 'Could not read the claim\'s timeline.';
     }
   }
 
@@ -592,6 +606,12 @@
             </td>
             <td data-testid="claim-batch">{c.batch ?? ''}</td>
             <td>
+              <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+              {#if timelines[c.id]}
+                <ol data-testid="claim-timeline-lines">
+                  {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+                </ol>
+              {/if}
               <ol data-testid="claim-log">
                 {#each c.log as l, i (i)}<li data-testid="claim-log-line">{logText(l)}</li>{/each}
               </ol>
