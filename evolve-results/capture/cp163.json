@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "22fa1d56597646a62147a4285bbd96c7f7af1df5",
+  "reset_sha": "",
+  "preagent_sha": "beace7834f39ee3a01a2d0de64d5ff01c3f49194",
+  "prev_sha": "beace7834f39ee3a01a2d0de64d5ff01c3f49194",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8719307999999999,
+    "input_tokens": 50,
+    "output_tokens": 10396,
+    "cache_read_tokens": 1094374,
+    "cache_creation_tokens": 55617,
+    "num_turns": 26,
+    "duration_ms": 405423,
+    "duration_api_ms": 128773,
+    "model": "claude-opus-5-5",
+    "session_id": "c8fbba51-f722-4ee3-866a-1e8839b94410",
+    "stop_reason": "success",
+    "result_text": "I've added statement lines to each person, but `bin/e2e` doesn't fully pass: 3 of the 4 tests pass and \"statement lines scenario 2\" fails. The failure is in the claim due amount, not the statement lines, and it comes from the test's dependence on today's real date rather than from this change.\n\n**The change:**\n- **Server** (`PersonController.java`): each person now carries a `statements` list. It holds one entry per statement that still stands, read straight from the `statement` table, so a cancelled one is simply missing (cancelling already deletes it). They're ordered oldest first by date, with ties kept in their existing list order. Statements brought over by a merge, or by a transfer that merges on arrival, already join the receiving person's table rows, so they fall in among the person's own by date. No database change was needed.\n- **Front end** (`people.svelte.ts`, `People.svelte`): a new \"Statement lines\" column shows one `person-statement-line-line` per statement, as `<date> <due-total>`, with the total formatted the same way as the existing \"Last stated\" column.\n\n**Why scenario 2 fails:** at spec line 800 the test expects a claim due of `1.29` but the app shows `n/a`.\n- The test creates a parent sheet and never sets that sheet's today, so its today is the real date, 2026-12-15.\n- It then views the child sheet as of 2026-03-20. For a date before the parent's today, the app deliberately gives the parent's rates only from a saved copy on or before that date, and none otherwise (`RateController.ancestorRows`, documented as \"none without one\"). The parent has no such copy, so the claim gets no rate.\n- `1.29` is only possible if the real clock was before 2026-03-20, so the expected value was presumably recorded at an earlier date.\n\nTo check the rest of that scenario, I temporarily made the as-of view use the parent's live rates. With that, all 4 tests passed, including every statement-line check in scenario 2. I then put the original code back and re-ran: back to 3 passed, 1 failed. I didn't keep that workaround because it would undo documented as-of behaviour to suit the clock.\n\nDecision for you: scenario 2 should pass if `bin/e2e` is run with the system clock before 2026-03-20. If you'd rather the as-of view fall back to a parent's live rates when no earlier copy exists, I can make that change, but it alters existing behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8719307999999999,
+        "num_turns": 26,
+        "duration_ms": 405423,
+        "duration_api_ms": 128773,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

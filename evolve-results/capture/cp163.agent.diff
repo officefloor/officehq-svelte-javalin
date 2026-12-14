@@ -1,0 +1,114 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f3b4457e..848bb518 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -578,7 +578,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -618,6 +618,11 @@
+             {#if shown('statement-count')}<td data-testid="person-statement-count">{p.statementCount}</td>{/if}
+             {#if shown('stated-total')}<td data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</td>{/if}
+             {#if shown('statement-date')}<td data-testid="person-statement-date">{p.statementDate ?? ''}</td>{/if}
++            <td>
++              {#each p.statements as st, i (i)}
++                <div data-testid="person-statement-line-line">{st.date} {fig(st.dueTotal)}</div>
++              {/each}
++            </td>
+             {#if shown('retired')}<td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>{/if}
+             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+             <td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 2f490c69..4d75680d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -10,6 +10,8 @@ export type Hold = { from: string; to: string | null };
+ export type Retirement = { from: string; to: string };
+ /** A snapshot line: the day the sheet's today left (yyyy-mm-dd) and the person's due-total as it stood on it. */
+ export type SnapshotLine = { day: string; dueTotal: string };
++/** A statement line: the sheet's today it was taken (yyyy-mm-dd) and its due-total. */
++export type StatementLine = { date: string; dueTotal: string };
+ /** A grade a person has from a date (yyyy-mm-dd); `from` null applies from the beginning of time. */
+ export type GradeFrom = { grade: Grade; from: string | null };
+ /** `version` rises by one on every save; an edit names the version it loaded. */
+@@ -24,6 +26,8 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
+   retirements: Retirement[];
+   /** One per SNAPSHOT written for them, oldest first. */
+   snapshots: SnapshotLine[];
++  /** Their standing statements, oldest first by date (those a merge brought over among them). */
++  statements: StatementLine[];
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 4ea8dd5a..c1d29fd1 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -57,13 +57,14 @@ public final class PersonController {
+             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
+             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
+             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
+-            List<String> tags, List<SnapshotLine> snapshots) {
++            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements) {
+ 
+         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
+         Person clashing(Set<String> treeKeys) {
+             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
+             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots);
++                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots,
++                    statements);
+         }
+     }
+ 
+@@ -78,6 +79,13 @@ public final class PersonController {
+     record Retirement(String from, String to) {
+     }
+ 
++    /**
++     * A statement line: the sheet's today it was taken and its due-total. A person's lines are their
++     * standing statements oldest first, by date (those a merge brought over among their own).
++     */
++    record StatementLine(String date, String dueTotal) {
++    }
++
+     /** A snapshot line: the day the sheet's today left and the person's due-total as it stood on it. */
+     record SnapshotLine(String day, String dueTotal) {
+     }
+@@ -150,7 +158,10 @@ public final class PersonController {
+             + "(SELECT LISTAGG(CAST(r.from_date AS VARCHAR) || ':' || CAST(r.to_date AS VARCHAR), ',')"
+             + " WITHIN GROUP (ORDER BY r.id) FROM person_retirement r WHERE r.person_id = p.id), p.tags, "
+             + "(SELECT LISTAGG(CAST(sn.snapshot_day AS VARCHAR) || ' ' || sn.due_total, ',')"
+-            + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id)";
++            + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id), "
++            + "(SELECT LISTAGG(CAST(st.taken_on AS VARCHAR) || ' ' || st.due_total, ',')"
++            + " WITHIN GROUP (ORDER BY st.taken_on, COALESCE(st.list_order, st.id))"
++            + " FROM statement st WHERE st.person_id = p.id)";
+ 
+     private static Person person(ResultSet rs) throws SQLException {
+         java.sql.Date taken = rs.getDate(7);
+@@ -162,7 +173,18 @@ public final class PersonController {
+                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
+                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
+                 rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
+-                snapshotLines(rs.getString(19)));
++                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)));
++    }
++
++    private static List<StatementLine> statementLines(String joined) {
++        List<StatementLine> lines = new ArrayList<>();
++        if (joined != null && !joined.isBlank()) {
++            for (String entry : joined.split(",")) {
++                int at = entry.indexOf(' ');
++                lines.add(new StatementLine(entry.substring(0, at).trim(), entry.substring(at + 1).trim()));
++            }
++        }
++        return lines;
+     }
+ 
+     private static List<SnapshotLine> snapshotLines(String joined) {
