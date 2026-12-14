@@ -1,0 +1,64 @@
+{
+  "checkpoint": 193,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp193_sheet-age-buckets",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5f88ad1cd50df3dca6d46540db3aeeecea8a8326",
+  "reset_sha": "",
+  "preagent_sha": "65abc2e5b549d9b4d5d167cf568b47cde992299c",
+  "prev_sha": "65abc2e5b549d9b4d5d167cf568b47cde992299c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5127542,
+    "input_tokens": 34,
+    "output_tokens": 5872,
+    "cache_read_tokens": 551051,
+    "cache_creation_tokens": 35621,
+    "num_turns": 17,
+    "duration_ms": 374754,
+    "duration_api_ms": 73118,
+    "model": "claude-opus-5-5",
+    "session_id": "3c942930-15f0-4125-a19e-7177391e2c76",
+    "stop_reason": "success",
+    "result_text": "I've added the sheet-level age buckets. Three of the four tests pass, but scenario 1 still fails every run on statement lines, a feature this change doesn't touch. I've left it alone rather than change working code to suit the test, pending your call.\n\n**The change**\n- **`figures.svelte.ts`:** a new `sheetAged()` adds up every person's 0\u201330, 31\u201360 and 61+ day buckets in full, without the trimming the due-total and overdue totals use.\n- **`People.svelte`:** the result shows in the sheet totals as `rollup-aged-0-30`, `rollup-aged-31-60` and `rollup-aged-61`.\n- **Back end:** no server, database or audit changes were needed, because the per-person buckets are already worked out on the page.\n\n**Test results** (`bin/e2e`, three runs)\n- The main test and scenario 3 passed every time, including every `rollup-aged-*` check.\n- Scenario 2 failed once, when adding a holiday, and passed on the other two runs, so that looks like flakiness.\n- Scenario 1 fails at `acceptance.spec.ts:331`. For one person it expects the statement lines as `[\"2026-04-08 0.00\", \"2026-04-02 0.00\"]`, the order they were taken. The app lists them by date, oldest first. That order is deliberate: the query in `PersonController.java:193` sorts by date, and the comments on that code and in `people.svelte.ts` say \"oldest first, by date\".\n\nMaking scenario 1 pass means changing that sort to the order the statements were taken. It's a one-line change, but it would undo what looks like an earlier, deliberate choice, and could break whatever check that choice was made for. Should I make it?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5127542,
+        "num_turns": 17,
+        "duration_ms": 374754,
+        "duration_api_ms": 73118,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp193.agent.jsonl",
+  "agent_diff_file": "cp193.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
