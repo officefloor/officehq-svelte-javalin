@@ -60,6 +60,36 @@
 
   let { sheet }: { sheet: string } = $props();
 
+  /**
+   * The person's timeline: one line per dated thing about them, in date order, and on one date
+   * grade changes, then claims (as their lines sort), then holds, then retirements, then unretirements.
+   */
+  function timeline(person: Person): string[] {
+    const items: { date: string; kind: number; seq: number; text: string }[] = [];
+    (person.grades ?? []).forEach((g, i) => {
+      if (g.from !== null) items.push({ date: g.from, kind: 0, seq: i, text: `${g.from} grade ${g.grade}` });
+    });
+    for (const c of person.claims ?? []) {
+      items.push({ date: c.date, kind: 1, seq: c.id, text: `${c.date} claim ${c.amount} ${c.status}` });
+    }
+    (person.holds ?? []).forEach((h, i) => {
+      items.push({ date: h.from, kind: 2, seq: i, text: `${h.from} hold${h.to !== null ? ` to ${h.to}` : ''}` });
+    });
+    const retirements = person.retirements ?? [];
+    retirements.forEach((r, i) => {
+      items.push({ date: r.from, kind: 3, seq: i, text: `${r.from} retired` });
+      items.push({ date: r.to, kind: 4, seq: i, text: `${r.to} unretired` });
+    });
+    if (person.retiredFrom !== null) {
+      items.push({ date: person.retiredFrom, kind: 3, seq: retirements.length, text: `${person.retiredFrom} retired` });
+    }
+    const order = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+    items.sort((a, b) => order(a.date, b.date) || a.kind - b.kind
+      || (a.kind === 1 ? order(a.text, b.text) : 0) || a.seq - b.seq);
+    return items.map((i) => i.text);
+  }
+
+
   /** The sheet's grades, with whether each is retired, as the grades section loaded them. */
   let gradeRows = $state<{ grade: string; retired: boolean }[]>([]);
   /** The sheet's grade codes, in order (A, B and C until the sheet's grades are loaded). */
@@ -2249,6 +2279,11 @@
           <ul>
             {#each person.retirements ?? [] as r, i (i)}
               <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+            {/each}
+          </ul>
+          <ul>
+            {#each timeline(person) as line, i (i)}
+              <li data-testid="person-timeline-line">{line}</li>
             {/each}
           </ul>
           {#if shows('hold')}<span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>{/if}

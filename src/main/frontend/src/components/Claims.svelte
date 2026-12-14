@@ -1143,6 +1143,13 @@
           : err instanceof HttpError && err.status === 400
           ? 'Check the amount and the date (YYYY-MM-DD).'
           : 'The claim could not be saved.';
+      // a refused save closes the editor and lets go of its lock (the refusal still shows), so the
+      // form is back to adding and a reload does not reopen the refused edit
+      if (editingId !== null) {
+        const refusal = error;
+        cancel();
+        error = refusal;
+      }
     } finally {
       saving = false;
     }
