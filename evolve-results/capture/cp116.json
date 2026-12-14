@@ -1,0 +1,72 @@
+{
+  "checkpoint": 116,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp116_import-upserts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    113,
+    115
+  ],
+  "replaced_tests": [
+    "cp113_import-people.spec.ts::import people",
+    "cp113_import-people.spec.ts::import people scenario 1",
+    "cp113_import-people.spec.ts::import people scenario 3",
+    "cp115_nested-pools.spec.ts::nested pools scenario 1"
+  ],
+  "request": {
+    "spec": "An import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "97560d62c80046e44a4f14d2bcb07ed983003032",
+  "reset_sha": "",
+  "preagent_sha": "48e3de989f6cb8183022bd7bbd3618b2089403e7",
+  "prev_sha": "48e3de989f6cb8183022bd7bbd3618b2089403e7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6758869999999999,
+    "input_tokens": 30,
+    "output_tokens": 10768,
+    "cache_read_tokens": 534475,
+    "cache_creation_tokens": 44189,
+    "num_turns": 16,
+    "duration_ms": 176404,
+    "duration_api_ms": 101902,
+    "model": "claude-opus-5-5",
+    "session_id": "cc5fad9d-1380-43e9-9294-78f1a2d42cd1",
+    "stop_reason": "success",
+    "result_text": "Importing a line whose name matches someone already on the sheet, by name or alias, now updates that person instead of being refused. All 4 acceptance tests pass with `bin/e2e`.\n\n**How an update works** (in `PersonController.importPeople`):\n- **Grade:** recorded from the sheet's today, but only if it differs, the same as saving the form with no from-date. Older claims keep the old rate: Ada's claim from 2026-03-01 still shows due 1.00 after she moves to grade B.\n- **Terms and contact:** set only when the line gives them. A line like `Ada,C,,` leaves both as they were.\n- **Name:** stays as stored. Importing `ada` or the alias `benny` leaves the names showing as \"Ada\" and \"Ben\".\n- **Audit:** writes `PERSON_EDITED` the way the form does, listing terms or contact only when they actually changed, then the rollup.\n\nAll other lines still add a person as before.\n\n**What gets refused.** Lines are checked first, and an error on any line still means nothing is imported. A paste is now refused when:\n- two lines give the same name, or point at the same person (say `Ben` and `Benny`);\n- a line's contact belongs to a different person. Updating someone with the contact they already have is allowed;\n- a new name is already used elsewhere in the sheet's tree, or a matched person's name or aliases are. I added that last check to copy the form, which won't save a person whose name clashes with the tree.\n\nOne limitation: two people can't swap contacts in a single paste. It's refused because each contact is still held by the other person when the lines are checked.\n\n**Screen:** the import form now shows \"Updated\" next to \"Added\" (`import-updated`), and updated people refresh in the list straight away.\n\nThe changes are in `PersonController.java`, `people.svelte.ts` and `ImportPeople.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6758869999999999,
+        "num_turns": 16,
+        "duration_ms": 176404,
+        "duration_api_ms": 101902,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp116.agent.jsonl",
+  "agent_diff_file": "cp116.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
