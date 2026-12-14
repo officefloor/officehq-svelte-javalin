@@ -44,6 +44,8 @@ public class Application {
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.get("/api/user/locale", SessionController::getLocale);
             config.routes.put("/api/user/locale", SessionController::setLocale);
+            config.routes.get("/api/user/columns/{sheet}", ColumnController::get);
+            config.routes.put("/api/user/columns/{sheet}", ColumnController::set);
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);

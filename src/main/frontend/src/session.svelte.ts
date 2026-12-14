@@ -16,6 +16,7 @@ import { loadPlans } from './plans.svelte';
 import { loadTemplates } from './templates.svelte';
 import { loadDescendants } from './consolidated.svelte';
 import { useLocale } from './locale.svelte';
+import { loadColumns } from './columns.svelte';
 
 type Sheet = { id: string; today: string; archived: boolean; lastBatch?: number | null };
 
@@ -74,7 +75,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.today = res.today;
   session.archived = res.archived;
   session.lastBatch = res.lastBatch ?? null;
-  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id)]);
+  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
 }
 
 export async function setToday(today: string): Promise<void> {
