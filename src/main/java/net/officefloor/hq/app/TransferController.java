@@ -70,6 +70,125 @@ public final class TransferController {
                 if (p == null) {
                     throw new NotFoundResponse("no such person");
                 }
+                transfer(c, user, sheet, p, to);
+            }
+        }
+        ctx.json(Map.of("transferred", personId, "to", to));
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo -> {}. Undoes the transfer that brought
+     * the person to this sheet: they are transferred back to the sheet they came from, by exactly the
+     * transfer's rules and lines. Refused (409, writing nothing) for anyone but a steward, a person who
+     * did not arrive by transfer, or any sheet-today but the one they arrived on; (404) for a person
+     * not on the sheet. After the transfer's lines this sheet writes PERSON_TRANSFER_UNDONE
+     * name=<name> to=<sheet> and its rollup lines (against the sheet as it stood before the undo).
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        java.time.LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        String to;
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can undo a transfer");
+                }
+                PersonController.Person p = PersonController.find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                java.time.LocalDate arrived = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT origin_on FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getDate(1) != null) {
+                            arrived = rs.getDate(1).toLocalDate();
+                        }
+                    }
+                }
+                to = p.origin();
+                if (to == null || to.isBlank() || arrived == null) {
+                    throw new ConflictResponse("the person did not arrive by transfer");
+                }
+                if (!arrived.equals(today)) {
+                    throw new ConflictResponse("a transfer can only be undone on the day the person arrived");
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                // back on the sheet they came from, the statements they left there are theirs again
+                String back = to;
+                List<Object[]> left = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, taken_on, due_total, taken_by, list_order FROM transfer_left_statement"
+                                + " WHERE person_id = ? AND sheet_id = ? AND id NOT IN"
+                                + " (SELECT id FROM statement) ORDER BY id")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, back);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            left.add(new Object[] {rs.getLong(1), rs.getDate(2), rs.getString(3),
+                                    rs.getString(4), rs.getObject(5)});
+                        }
+                    }
+                }
+                transfer(c, user, sheet, p, to, () -> {
+                    // merged on arrival there: the row is gone, and its statements with it
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, back);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                return;
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement("INSERT INTO statement"
+                            + " (id, sheet_id, person_id, taken_on, due_total, taken_by, list_order)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                        for (Object[] r : left) {
+                            ps.setLong(1, (Long) r[0]);
+                            ps.setString(2, back);
+                            ps.setLong(3, personId);
+                            ps.setDate(4, (java.sql.Date) r[1]);
+                            ps.setString(5, (String) r[2]);
+                            ps.setString(6, (String) r[3]);
+                            ps.setObject(7, r[4]);
+                            ps.addBatch();
+                        }
+                        ps.executeBatch();
+                    }
+                });
+                Audit.record("PERSON_TRANSFER_UNDONE sheet=" + sheet + " by=" + user
+                        + " name=" + p.name() + " to=" + to);
+                Rollup.record(c, sheet, user, before);
+            }
+        }
+        ctx.json(Map.of("transferred", personId, "to", to));
+    }
+
+    /**
+     * The transfer itself, for a steward's person on this sheet (checked by the caller), under the
+     * audit lock: the transfer's own refusals, the move and its lines.
+     */
+    private static void transfer(Connection c, String user, String sheet, PersonController.Person p, String to)
+            throws SQLException {
+        transfer(c, user, sheet, p, to, null);
+    }
+
+    /** Further work done in the transfer's own transaction, once the person has moved. */
+    private interface Also {
+        void run() throws SQLException;
+    }
+
+    private static void transfer(Connection c, String user, String sheet, PersonController.Person p, String to,
+            Also also) throws SQLException {
+        long personId = p.id();
+        {
+            {
                 if (p.retiredFrom() != null) {
                     throw new ConflictResponse("a retired person cannot be transferred");
                 }
@@ -112,6 +231,8 @@ public final class TransferController {
                     throw new ConflictResponse("the contact " + p.contact() + " is already in use on the other sheet");
                 }
 
+                java.sql.Date arrivedOn = java.sql.Date.valueOf(
+                        newSheet ? java.time.LocalDate.now() : SheetController.today(to));
                 Rollup.Snapshot beforeHere = Rollup.snapshot(c, sheet);
                 Rollup.Snapshot beforeThere = Rollup.snapshot(c, to);
                 c.setAutoCommit(false);
@@ -121,14 +242,17 @@ public final class TransferController {
                                 "INSERT INTO sheet (id, created_by, today) VALUES (?, ?, ?)")) {
                             ps.setString(1, to);
                             ps.setString(2, user);
-                            ps.setDate(3, java.sql.Date.valueOf(java.time.LocalDate.now()));
+                            ps.setDate(3, arrivedOn);
                             ps.executeUpdate();
                         }
                     }
-                    move(c, sheet, to, personId, into == null);
+                    move(c, sheet, to, personId, into == null, arrivedOn);
                     if (into != null) {
                         PersonController.mergeRows(c, to, personId, into.id(), p.name());
                         update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into.id());
+                    }
+                    if (also != null) {
+                        also.run();
                     }
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
@@ -149,11 +273,11 @@ public final class TransferController {
                 Rollup.record(c, to, user, beforeThere);
             }
         }
-        ctx.json(Map.of("transferred", personId, "to", to));
     }
 
     /** Moves the person, and what they carry, to the other sheet within the caller's transaction. */
-    private static void move(Connection c, String sheet, String to, long personId, boolean movePerson)
+    private static void move(Connection c, String sheet, String to, long personId, boolean movePerson,
+            java.sql.Date arrivedOn)
             throws SQLException {
         // claims that had a number, in the order they were opened
         List<Carried> numbered = new ArrayList<>();
@@ -262,6 +386,12 @@ public final class TransferController {
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_snapshot WHERE person_id = ?", personId);
         if (movePerson) {
+            // kept aside (only this last transfer's) so an undo gives them back
+            update(c, "DELETE FROM transfer_left_statement WHERE person_id = ?", personId);
+            update(c, "INSERT INTO transfer_left_statement"
+                    + " (id, sheet_id, person_id, taken_on, due_total, taken_by, list_order)"
+                    + " SELECT id, sheet_id, person_id, taken_on, due_total, taken_by, list_order"
+                    + " FROM statement WHERE person_id = ?", personId);
             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
         } // merged on arrival: the statements go with the merge
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", personId);
@@ -275,11 +405,13 @@ public final class TransferController {
             return; // merged on arrival: the row goes with the merge
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                "UPDATE person SET sheet_id = ?, origin_sheet = ?, origin_on = ?, version = version + 1"
+                        + " WHERE id = ? AND sheet_id = ?")) {
             ps.setString(1, to);
             ps.setString(2, sheet);
-            ps.setLong(3, personId);
-            ps.setString(4, sheet);
+            ps.setDate(3, arrivedOn);
+            ps.setLong(4, personId);
+            ps.setString(5, sheet);
             if (ps.executeUpdate() == 0) {
                 throw new NotFoundResponse("no such person");
             }
