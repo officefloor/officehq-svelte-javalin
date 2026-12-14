@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 6bd2eea7..f4b8ca3a 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -8,6 +8,7 @@
+     overdueTotal,
+     mine,
+     myCrewDue = '',
++    dashboard = { pending: '', review: '', overdue: '' },
+   }: {
+     /** How many people are on the sheet, retired people included. */
+     peopleCount: number;
+@@ -21,6 +22,8 @@
+     mine: { dueTotal: string; overdueTotal: string };
+     /** The due-totals of the crews the signed-in user's person leads, added up, as text ('' when none). */
+     myCrewDue?: string;
++    /** The steward's dashboard counts as text: PENDING, REVIEW and overdue claims that count ('' for anyone not a steward). */
++    dashboard?: { pending: string; review: string; overdue: string };
+   } = $props();
+ </script>
+ 
+@@ -34,4 +37,9 @@
+   <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
+   <span>My crew due <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
++  <span data-testid="dash">
++    Pending <strong data-testid="dash-pending-count">{dashboard.pending}</strong>
++    Review <strong data-testid="dash-review-count">{dashboard.review}</strong>
++    Overdue <strong data-testid="dash-overdue-count">{dashboard.overdue}</strong>
++  </span>
+ </header>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cd1ca792..0ffb7bf2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1168,6 +1168,33 @@
+       .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
+   });
+ 
++  /** The role the signed-in user acts in on the sheet (as it stood on the as-of date while one is shown); '' until read. */
++  let myRole = $state('');
++
++  // the signed-in user's role, re-read whenever the sheet, the user or the as-of date changes
++  $effect(() => {
++    const url = `/api/sheets/${encodeURIComponent(sheet)}/my-role`;
++    void session.user;
++    void session.asOf;
++    myRole = '';
++    getJson<{ role: string }>(url)
++      .then((loaded) => {
++        if (url === `/api/sheets/${encodeURIComponent(sheet)}/my-role`) myRole = loaded.role;
++      })
++      .catch(() => (myRole = ''));
++  });
++
++  /** The steward's dashboard: PENDING, REVIEW and overdue-that-count claims over the sheet; blanks for anyone not a steward. */
++  const dashboard = $derived(
++    myRole === 'steward'
++      ? {
++          pending: String(statusSummary.find((s) => s.status === 'PENDING')?.count ?? 0),
++          review: String(statusSummary.find((s) => s.status === 'REVIEW')?.count ?? 0),
++          overdue: String(overdueCountAll),
++        }
++      : { pending: '', review: '', overdue: '' },
++  );
++
+   /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
+   const consolidated = $derived(session.asOf
+     ? { peopleCount: own.peopleCount + descendants.peopleCount, dueTotal: own.dueTotal + descendants.dueTotal, overdueTotal: own.overdueTotal + descendants.overdueTotal }
+@@ -1434,7 +1461,7 @@
+ </script>
+ 
+ <section data-testid="people">
+-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} />
++  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} myCrewDue={myCrewDue} {dashboard} />
+   <p data-testid="consolidated">
+     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
+     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e03e4a18..8ba63170 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -65,6 +65,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
++            config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
+             config.routes.put("/api/sheets/{id}/settings", SettingsController::save);
+             config.routes.put("/api/sheets/{id}/roles", SettingsController::setRole);
+             config.routes.get("/api/sheets/{id}/delegations", Delegations::list);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 50b0a4fb..bc16e158 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -181,6 +181,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The role the signed-in user acts in on the sheet (on the as-of date while one is shown). */
++    public static void myRole(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.ensure(c, sheet, user);
++            ctx.json(Map.of("role", roleOf(c, sheet, user)));
++        }
++    }
++
+     public static void setRole(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);

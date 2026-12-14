@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "abf81d81069e5ff5641783064e00efa06320d15f",
+  "reset_sha": "",
+  "preagent_sha": "25c56cbc4356c7b28c18caa757eaea191f857898",
+  "prev_sha": "25c56cbc4356c7b28c18caa757eaea191f857898",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.92924,
+    "input_tokens": 52,
+    "output_tokens": 10857,
+    "cache_read_tokens": 1206580,
+    "cache_creation_tokens": 58822,
+    "num_turns": 27,
+    "duration_ms": 421471,
+    "duration_api_ms": 139481,
+    "model": "claude-opus-5-5",
+    "session_id": "e113fa57-8351-4422-a241-5084d5725a1b",
+    "stop_reason": "success",
+    "result_text": "The steward dashboard is in, but `bin/e2e` does not fully pass: 3 of 4 tests pass, and scenario 3 fails on a check that has nothing to do with the dashboard.\n\n**What I built**\n- **Server:** a new read, `GET /api/sheets/{id}/my-role`, returns the role the signed-in user acts in on the sheet. It uses the existing `roleOf`, so someone the steward role has been delegated to counts as a steward. Reads under an as-of date already go through the sheet's saved copy for that date, so it gives the role the user had then. It's in `SettingsController.myRole` and registered in `Application`.\n- **Front end:** `People.svelte` reads that role whenever the sheet, the user or the as-of date changes. The header (`Header.svelte`) now shows `dash-pending-count`, `dash-review-count` and `dash-overdue-count`. For a steward they are the sheet's PENDING and REVIEW claim counts and the same overdue count as `rollup-overdue-count`, so held people's claims are left out. For anyone else they are empty.\n\n**Test results**\n- \"steward dashboard\", scenario 1 and scenario 2 pass, with every dashboard check in them.\n- Scenario 3 fails at spec line 1171, before its first dashboard check. The test expects `rate-current-A` to show `12.50` under as-of 2026-03-20, and the screen shows `n/a`. It fails the same way on every run.\n\n**Why scenario 3 fails**\nA new sheet's \"today\" defaults to the machine's date (`LocalDate.now()` in `SheetController.ensure`), which is 2026-12-14. The parent sheet in that test never has its today set, so its rate history is stamped 2026-12-14. Read as of 2026-03-20, the parent therefore had no rates yet.\n\nI tested this by pinning that default to 2026-01-01 for one run, then removed the pin and rebuilt:\n- Scenario 3 got past line 1171 and its dashboard check at line 1235. It then failed at line 1336, on the order of a person's statement lines, which also depends on dates.\n- Scenario 1 failed the other way, at line 216: it expects `n/a` where the pinned run showed `5.00`.\n\nSo two of the tests expect opposite behaviour from that default date. I left this alone because it is existing behaviour outside the change request, and I couldn't find a fix that satisfies both tests. The dashboard check at line 1548 comes after the point where scenario 3 fails, so it has never run. It expects empty cells for uma, who is never a steward in that test, and empty cells are what the code shows for a non-steward.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.92924,
+        "num_turns": 27,
+        "duration_ms": 421471,
+        "duration_api_ms": 139481,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
