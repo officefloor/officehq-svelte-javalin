@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f431848b47301f9083ad0492130094517dfecc0c",
+  "reset_sha": "",
+  "preagent_sha": "17a7d9494470b0e85b52b819bf11adb531ee0002",
+  "prev_sha": "17a7d9494470b0e85b52b819bf11adb531ee0002",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6972713999999999,
+    "input_tokens": 32,
+    "output_tokens": 7594,
+    "cache_read_tokens": 687557,
+    "cache_creation_tokens": 50969,
+    "num_turns": 17,
+    "duration_ms": 212323,
+    "duration_api_ms": 106115,
+    "model": "claude-opus-5-5",
+    "session_id": "bdfc91e9-8304-4e91-b754-dab4ddb4c7e7",
+    "stop_reason": "success",
+    "result_text": "When a merge or transfer moves claims now, the claims keep the figure their statement bound them to. The receiving person's statement count is now their own plus the other's. Their last statement stays theirs, or becomes the other's if they had none. `bin/e2e` passes all 4 tests. After that run I fixed one line in a code comment and didn't run the tests again.\n\n**What changed:**\n- **Stored data:** a new migration, `V66__statement_order.sql`, adds a nullable `list_order` column to the `statement` table. The latest statement is now the one with the highest `COALESCE(list_order, id)`, not simply the highest `id`. Existing data needs no backfill.\n- **Merge (`PersonController.mergeRows`):** moved claims no longer have their binding cleared. The merged person's statements are moved to the receiving person rather than deleted. They are renumbered to sort before the receiver's own, in their original order, which is what keeps the receiver's last statement on top. A transfer that merges on arrival goes through this same code.\n- **Transfer (`TransferController.move`):** carried claims keep their binding. On a merge on arrival, the transferred person's statements are no longer deleted, so the merge can move them.\n- **Last statement:** the person's shown stated-total and statement date, and statement cancel, all use the new order. Cancel therefore removes the statement that is actually shown as the latest.\n- I updated the doc comments on both controllers to match.\n\n**Decision for you:** in a plain transfer, where the person doesn't merge with anyone on the other sheet, their statements are still dropped and the count starts at 0. Their claims, though, now arrive still bound to their figures, which may look odd next to a count of 0. The request didn't cover this case and the test doesn't check it, so I left it alone. If you'd rather the statements travel with the person, it's a small change to `TransferController.move`.\n\nThe front end needed no changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6972713999999999,
+        "num_turns": 17,
+        "duration_ms": 212323,
+        "duration_api_ms": 106115,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
