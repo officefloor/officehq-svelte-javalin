@@ -6,8 +6,9 @@ import { termsDays } from './settings.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-  /** Given when the claim is opened and kept once voided; null for a draft. */
-  number: number | null;
+  /** Given when the claim is opened and kept once voided; null for a draft. A sheet-wide number ("3"),
+   *  or, under period numbering, a number within its period ("P1-2", or "X-1" for no period). */
+  number: string | null;
   /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
   settledDue: string | null;
   /** The user who opened the claim; null when never opened. That user cannot settle it. */
@@ -17,7 +18,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** That bound figure; null when not stated, or stated with no figure (stays live). */
   statedDue: string | null;
   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
-  corrects: number | null };
+  corrects: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */

@@ -68,7 +68,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
-    corrects = c.corrects === null ? '' : String(c.corrects);
+    corrects = c.corrects ?? '';
     error = '';
   }
 
@@ -91,7 +91,7 @@
     }
     const correction = isCorrection(amount);
     const number = corrects.trim();
-    if (number !== '' && !/^\d{1,9}$/.test(number)) {
+    if (number.length > 600) {
       error = 'Corrects is the number of a settled claim.';
       return;
     }
@@ -185,7 +185,7 @@
     </label>
     <label>
       Corrects
-      <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="settled claim no." bind:value={corrects} oninput={() => (error = '')} />
+      <input data-testid="claim-form-corrects" placeholder="settled claim no." bind:value={corrects} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}

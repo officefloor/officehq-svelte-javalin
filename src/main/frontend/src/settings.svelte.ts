@@ -6,10 +6,12 @@
 // decimals; it starts at 0.00 and cannot be blank.
 // policy-date: yyyy-mm-dd, or blank for the sheet's today. A claim dated before it rounds half up, one
 // dated on or after it half to even; a correction rounds by the date of the claim it corrects.
+// period-numbering-from: yyyy-mm-dd, or blank for off. While it is a date and the sheet's today is on or
+// after it, a claim opened is numbered within its period (<period name>-<n>, or X-<n> in no period).
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -68,8 +70,8 @@ function validDate(t: string): boolean {
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
-  if (t === '') return key === 'clerk-limit' || key === 'policy-date';
-  if (key === 'policy-date') return validDate(t);
+  if (t === '') return key === 'clerk-limit' || key === 'policy-date' || key === 'period-numbering-from';
+  if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
   if (key === 'terms') return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }

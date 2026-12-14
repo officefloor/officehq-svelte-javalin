@@ -27,6 +27,8 @@ import java.util.regex.Pattern;
  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
  * corrects.
+ * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
+ * is on or after it, a claim opened is numbered within its period (see ClaimController).
  */
 public final class SettingController {
 
@@ -38,6 +40,7 @@ public final class SettingController {
     static final String LATE_PCT = "late-pct";
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     static final String POLICY_DATE = "policy-date";
+    static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -61,6 +64,7 @@ public final class SettingController {
             settings.put(TERMS, String.valueOf(terms(c, sheet)));
             settings.put(LATE_PCT, latePct(c, sheet).toPlainString());
             settings.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
+            settings.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
         }
         ctx.json(settings);
     }
@@ -99,13 +103,13 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("late-pct must be a percent 0.00 or more with up to two decimals");
             }
-        } else if (POLICY_DATE.equals(key)) {
+        } else if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else {
                 LocalDate date = SheetController.parseDate(text);
                 if (date == null) {
-                    throw new BadRequestResponse("policy-date must be a date yyyy-mm-dd, or blank");
+                    throw new BadRequestResponse(key + " must be a date yyyy-mm-dd, or blank");
                 }
                 value = date.toString();
             }
@@ -166,6 +170,20 @@ public final class SettingController {
     static BigDecimal latePct(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, LATE_PCT);
         return v == null ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+    }
+
+    /** Whether period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
+    static boolean periodNumbering(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, PERIOD_NUMBERING_FROM);
+        if (v == null) {
+            return false;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null && !rs.getDate(1).toLocalDate().isBefore(LocalDate.parse(v));
+            }
+        }
     }
 
     /**
