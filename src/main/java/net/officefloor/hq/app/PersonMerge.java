@@ -67,6 +67,7 @@ public final class PersonMerge {
             movePools(c, sheet, id, intoId);
             Crews.merge(c, sheet, id, intoId);
             movePeriodTotals(c, sheet, id, intoId);
+            execute(c, "UPDATE opening_balance SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheet, id);
             combineStatements(c, sheet, id, sheet, intoId);
             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
             for (String table : List.of("person_alias", "person_hold", "person_watch",

@@ -113,6 +113,7 @@ public final class PersonTransfer {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
             Crews.leave(c, sheet, id);
+            execute(c, "DELETE FROM opening_balance WHERE sheet_id = ? AND person_id = ?", sheet, id);
             execute(c, "DELETE FROM period_person_total WHERE person_id = ?"
                     + " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)", id, sheet);
 

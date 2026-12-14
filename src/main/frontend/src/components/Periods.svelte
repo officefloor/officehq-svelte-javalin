@@ -17,6 +17,8 @@
     personTotals: Record<string, string>;
     /** Each person's carried figure fixed when it was closed, by person id (empty while open). */
     personCarried: Record<string, string>;
+    /** Each person's opening balances for it summed, by person id: they add to the live carried figure. */
+    openings?: Record<string, string>;
     soft: boolean;
     /** The most OPEN or PENDING claims each person may have in the period; null for no cap. */
     cap: number | null;
@@ -127,6 +129,33 @@
   }
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+  let openingText = $state('');
+  let openingError = $state('');
+  /** How many lines the last opening-balance paste set; null while one runs or before any. */
+  let openingsDone = $state<number | null>(null);
+  let openingImporting = $state(false);
+
+  /** Paste opening balances as lines of name,period,amount: all are checked first, any error refuses all. */
+  async function importOpenings(): Promise<void> {
+    if (openingImporting) return;
+    openingError = '';
+    openingsDone = null;
+    openingImporting = true;
+    try {
+      const result = await postJson<{ set: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/openings/import`,
+        { text: openingText },
+      );
+      onsaved(result.periods);
+      openingsDone = result.set;
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: unknown } | null)?.title : undefined;
+      openingError = typeof title === 'string' && title ? title : 'The opening balances could not be imported; none were set.';
+    } finally {
+      openingImporting = false;
+    }
+  }
 
   let genFrom = $state('');
   let genTo = $state('');
@@ -261,6 +290,15 @@
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
     {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </div>
+  <div data-testid="opening-import-panel">
+    <label>
+      Opening balances (name,period,amount per line)
+      <textarea data-testid="opening-import" rows="4" bind:value={openingText} oninput={() => (openingError = '')}></textarea>
+    </label>
+    <button type="button" data-testid="opening-import-submit" disabled={openingImporting} onclick={importOpenings}>Import opening balances</button>
+    {#if openingsDone !== null}<p>Set: <span data-testid="opening-import-done">{openingsDone}</span></p>{/if}
+    {#if openingError}<p data-testid="opening-error" role="alert">{openingError}</p>{/if}
   </div>
   <ul data-testid="periods-list">
     {#each periods as p (p.id)}

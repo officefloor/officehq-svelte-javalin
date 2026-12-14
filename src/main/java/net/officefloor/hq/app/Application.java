@@ -84,6 +84,7 @@ public class Application {
             config.routes.put("/api/sheets/{id}/templates", ClaimTemplates::save);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+            config.routes.post("/api/sheets/{id}/openings/import", OpeningBalances::importOpenings);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);

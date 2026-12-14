@@ -397,10 +397,11 @@
   /**
    * A person's live carried figure for a period in cents: the due shown now of their claims that count
    * which belong to a period ending before this one starts and were still OPEN or PENDING at the end of
-   * this period's last day, by the status log.
+   * this period's last day, by the status log; plus their opening balances for the period.
    */
   function personPeriodCarriedLive(p: Person, period: Period): number {
-    let sum = 0;
+    const opening = period.openings?.[String(p.id)];
+    let sum = opening === undefined ? 0 : cents(opening);
     for (const c of p.claims) {
       const from = periodOf(periods, c.dueBy);
       if (from === null || from.to >= period.from) continue;
