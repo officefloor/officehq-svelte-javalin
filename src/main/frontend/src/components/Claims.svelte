@@ -1,6 +1,8 @@
 <script lang="ts" module>
   import { cents, dueCents, type Rounding, figure } from '../money';
 
+  /** One holder of a claim's share: the person and their share percent (two decimals). */
+  export type ClaimShare = { personId: number; share: string };
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Its place in the order of changes: a forward-only rate applies to it only when saved before it. */
@@ -229,6 +231,8 @@
     oncommented,
     lines,
     onlined,
+    shares,
+    onshared,
   }: {
     sheet: string;
     personId: number;
@@ -273,7 +277,69 @@
     lines: Record<number, string[]>;
     /** A line was added to a claim: its lines now. */
     onlined: (claimId: number, lines: string[]) => void;
+    /** Each claim's shares (holder and share percent), in the order added, by claim id. */
+    shares: Record<number, ClaimShare[]>;
+    /** A claim was shared with a person: its shares now. */
+    onshared: (claimId: number, shares: ClaimShare[]) => void;
   } = $props();
+
+  /** The share typed for each claim (the holder's id, '' none chosen, and the percent), by claim id. */
+  let shareForms = $state<Record<number, { personId: string; pct: string }>>({});
+
+  function shareForm(id: number): { personId: string; pct: string } {
+    return shareForms[id] ?? { personId: '', pct: '' };
+  }
+
+  function typeShare(id: number, field: 'personId' | 'pct', value: string): void {
+    shareForms[id] = { ...shareForm(id), [field]: value };
+    delete rowErrors[id];
+  }
+
+  /** A claim's holders as shown: `<name> <share>`, comma and space separated. */
+  function sharesShown(claim: Claim): string {
+    return (shares[claim.id] ?? [])
+      .map((s) => `${people.find((p) => p.id === s.personId)?.name ?? ''} ${s.share}`)
+      .join(', ');
+  }
+
+  /**
+   * Share a claim with another person at a share percent (two decimals, more than 0.00). Refused for
+   * the claim's own person, a person already holding a share, shares totalling more than 100.00, or a
+   * SETTLED, VOID or DELETED claim.
+   */
+  async function addShare(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const f = shareForm(claim.id);
+    const pct = f.pct.trim();
+    if (f.personId === '') {
+      rowErrors[claim.id] = 'Choose the person to share the claim with.';
+      return;
+    }
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) <= 0) {
+      rowErrors[claim.id] = 'A share is a percent with up to two decimals, more than 0.00.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      const added = await postJson<{ shares: ClaimShare[] }>(`${sheetBase}/claims/${claim.id}/shares`,
+        { personId: Number(f.personId), share: pct });
+      delete shareForms[claim.id];
+      onshared(claim.id, added.shares);
+    } catch (err) {
+      error = '';
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Your role may not share a claim.'
+          : err instanceof HttpError && err.status === 409
+          ? 'The claim cannot be shared with that person at that share.'
+          : err instanceof HttpError && err.status === 400
+          ? 'A share is a percent with up to two decimals, more than 0.00.'
+          : 'The claim could not be shared.';
+    } finally {
+      changing = null;
+    }
+  }
 
   /** The line typed for each claim (label, quantity, unit amount), by claim id. */
   let lineForms = $state<Record<number, { label: string; qty: string; unit: string }>>({});
@@ -1042,6 +1108,16 @@
       <input data-testid="claim-line-unit" aria-label="Line unit amount" placeholder="unit"
         value={lineForm(claim.id).unit} oninput={(e) => typeLine(claim.id, 'unit', e.currentTarget.value)} />
       <button type="button" data-testid="claim-line-add" disabled={changing === claim.id} onclick={() => addLine(claim)}>Add line</button>
+      <span>Shared with <span data-testid="claim-shares">{sharesShown(claim)}</span></span>
+      <select data-testid="claim-share-select" aria-label="Share with"
+        value={shareForm(claim.id).personId}
+        onchange={(e) => typeShare(claim.id, 'personId', e.currentTarget.value)}>
+        <option value="">Share with…</option>
+        {#each people as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+      </select>
+      <input data-testid="claim-share-pct" aria-label="Share percent" placeholder="share %"
+        value={shareForm(claim.id).pct} oninput={(e) => typeShare(claim.id, 'pct', e.currentTarget.value)} />
+      <button type="button" data-testid="claim-share-add" disabled={changing === claim.id} onclick={() => addShare(claim)}>Share</button>
       <span>Ref <span data-testid="claim-ref">{claim.ref ?? ''}</span></span>
       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>

@@ -42,6 +42,32 @@ public final class Rollup {
         Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
         Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
         Map<Long, LocalDate> retiredBySheet = PersonController.retiredBySheet(c, sheet);
+        // a shared claim's holders' parts of its due: added to each holder's due-total, taken off its own person's
+        Map<Long, BigDecimal> heldParts = new java.util.HashMap<>();
+        Map<Long, BigDecimal> givenParts = new java.util.HashMap<>();
+        Map<Long, List<ClaimShares.Share>> shares = ClaimShares.bySheet(c, sheet);
+        if (!shares.isEmpty()) {
+            for (Map.Entry<Long, List<ClaimController.Claim>> owner : claims.entrySet()) {
+                List<PersonGrades.GradeFrom> grades = gradesBySheet.getOrDefault(owner.getKey(), List.of());
+                List<PersonHolds.Hold> holds = holdsBySheet.getOrDefault(owner.getKey(), List.of());
+                boolean retired = PersonController.retiredOn(retiredBySheet.get(owner.getKey()), today);
+                for (ClaimController.Claim claim : owner.getValue()) {
+                    List<ClaimShares.Share> held = shares.get(claim.id());
+                    if (held == null || !claim.countsLive(holds, retired)) {
+                        continue;
+                    }
+                    BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
+                    if (figure == null) {
+                        continue;
+                    }
+                    for (ClaimShares.Share share : held) {
+                        BigDecimal part = ClaimShares.part(figure, share.share());
+                        heldParts.merge(share.personId(), part, BigDecimal::add);
+                        givenParts.merge(claim.id(), part, BigDecimal::add);
+                    }
+                }
+            }
+        }
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
@@ -79,7 +105,7 @@ public final class Rollup {
                             settled = settled.add(figure);
                         }
                         if (figure != null) {
-                            due = due.add(figure);
+                            due = due.add(figure.subtract(givenParts.getOrDefault(claim.id(), BigDecimal.ZERO)));
                             // an open claim past its due-by (plus its grade's grace) is overdue; its due (not capped) adds to the overdue-total
                             if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
                                 overdue = overdue.add(figure);
@@ -87,6 +113,10 @@ public final class Rollup {
                         }
                         // a counting claim with a figure (fixed, or at the grade in force on its date) keeps the total
                         figured |= figure != null;
+                    }
+                    if (heldParts.containsKey(id)) {
+                        due = due.add(heldParts.get(id));
+                        figured = true;
                     }
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);

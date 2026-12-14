@@ -106,6 +106,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/comments", ClaimComments::list);
             config.routes.get("/api/sheets/{id}/duplicate-claims", DuplicateClaims::list);
             config.routes.get("/api/sheets/{id}/claim-lines", ClaimLines::list);
+            config.routes.get("/api/sheets/{id}/claim-shares", ClaimShares::list);
             config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/quick-add", PersonController::quickAdd);
@@ -161,6 +162,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", ClaimComments::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", ClaimLines::add);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/shares", ClaimShares::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}",ClaimController::changeStatus);
         }).start(port);
     }

@@ -4,7 +4,7 @@
   import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import { until } from '../ready.svelte';
-  import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+  import Claims, { type ClaimShare, addDays, claimDueNowCents, counts, deferred, isOpen, overdue, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -202,11 +202,55 @@
   function figuresTotal(person: Person): number | null {
     const counted = person.claims.filter((c) => countsLive(person, c));
     const hasRateToday = personRateOn(person, session.today) !== null;
-    if (!hasRateToday && !counted.some((c) => claimDue(person, c) !== null)) return null;
+    const held = shareParts.held[person.id];
+    if (!hasRateToday && held === undefined && !counted.some((c) => claimDue(person, c) !== null)) return null;
     return counted.reduce(
-      (sum, c) => sum + (claimDue(person, c) ?? 0),
-      0,
+      (sum, c) => sum + ownDue(person, c),
+      held?.total ?? 0,
     );
+  }
+
+  /** A holder's part of a claim's due in cents: the due times the share divided by 100, rounded half to even. */
+  function sharePart(due: number, share: string): number {
+    const num = due * Math.round(Number(share) * 100);
+    const sign = num < 0 ? -1 : 1;
+    const abs = Math.abs(num);
+    let q = Math.floor(abs / 10000);
+    const r = abs - q * 10000;
+    if (r * 2 > 10000 || (r * 2 === 10000 && q % 2 !== 0)) q += 1;
+    return sign * q;
+  }
+
+  /**
+   * The shared claims' parts: each holder's parts of the claims that count (settled, open and in all),
+   * by person id, and the parts given away of each claim, by claim id.
+   */
+  const shareParts = $derived.by(() => {
+    const held: Record<number, { settled: number; open: number; total: number }> = {};
+    const given: Record<number, number> = {};
+    for (const owner of people) {
+      for (const c of owner.claims) {
+        const holders = claimShares[c.id];
+        if (!holders || holders.length === 0 || !countsLive(owner, c)) continue;
+        const due = claimDue(owner, c);
+        if (due === null) continue;
+        for (const h of holders) {
+          const part = sharePart(due, h.share);
+          const sum = (held[h.personId] ??= { settled: 0, open: 0, total: 0 });
+          sum.total += part;
+          if (c.status === 'SETTLED') sum.settled += part;
+          if (isOpen(c)) sum.open += part;
+          given[c.id] = (given[c.id] ?? 0) + part;
+        }
+      }
+    }
+    return { held, given };
+  });
+
+  /** A claim's due in cents as its own person counts it: its due less the holders' parts (no figure: 0). */
+  function ownDue(person: Person, c: Claim): number {
+    const due = claimDue(person, c);
+    return due === null ? 0 : due - (shareParts.given[c.id] ?? 0);
   }
 
   /**
@@ -220,12 +264,19 @@
       .reduce((sum, c) => sum + (claimDue(person, c) ?? 0), 0);
   }
 
+  /** As partTotal, with the claims' shares: the person's own claims less the holders' parts, plus the parts they hold. */
+  function sharedPartTotal(person: Person, match: (c: Claim) => boolean): number {
+    return person.claims
+      .filter((c) => match(c) && countsLive(person, c))
+      .reduce((sum, c) => sum + ownDue(person, c), 0);
+  }
+
   function settledTotal(person: Person): number {
-    return partTotal(person, (c) => c.status === 'SETTLED');
+    return sharedPartTotal(person, (c) => c.status === 'SETTLED') + (shareParts.held[person.id]?.settled ?? 0);
   }
 
   function openTotal(person: Person): number {
-    return partTotal(person, isOpen);
+    return sharedPartTotal(person, isOpen) + (shareParts.held[person.id]?.open ?? 0);
   }
 
   /** The sheet's settled-total and open-total: everyone's figure added up, not trimmed. */
@@ -266,6 +317,8 @@
   let comments = $state<Record<number, string[]>>({});
   /** Each claim's lines (`<label> <qty> x <unit>`), in the order added, by claim id. */
   let claimLines = $state<Record<number, string[]>>({});
+  /** Each claim's shares (holder and share percent), in the order added, by claim id. */
+  let claimShares = $state<Record<number, ClaimShare[]>>({});
   /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
   let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
 
@@ -1477,15 +1530,18 @@
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
     const batchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/settle-batches`;
     const linesUrl = `/api/sheets/${encodeURIComponent(sheet)}/claim-lines`;
+    const sharesUrl = `/api/sheets/${encodeURIComponent(sheet)}/claim-shares`;
     const plansUrl = `/api/sheets/${encodeURIComponent(sheet)}/plans`;
     getJson<Plan[]>(plansUrl).then((loaded) => {
       if (url === base) plans = loaded;
     }).catch(() => (plans = []));
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
       getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl),
-      getJson<Record<number, string[]>>(linesUrl), getJson<typeof flags>(flagsUrl)])
-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines, loadedFlags]) => {
+      getJson<Record<number, string[]>>(linesUrl), getJson<typeof flags>(flagsUrl),
+      getJson<Record<number, ClaimShare[]>>(sharesUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines, loadedFlags, loadedShares]) => {
         if (url !== base) return;
+        claimShares = loadedShares;
         flags = loadedFlags;
         comments = loadedComments;
         claimLines = loadedLines;
@@ -2109,7 +2165,7 @@
           <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
         </li>
       {/each}
     </ul>
