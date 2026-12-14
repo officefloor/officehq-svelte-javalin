@@ -3,6 +3,7 @@
 import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
 import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { periodOf, type Period } from './periods.svelte';
+import { openingOf } from './openings.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
 import { capCents } from './settings.svelte';
@@ -75,13 +76,15 @@ export function personPeriodDueCents(person: Person, p: Period): number {
 /** A person's carried figure for a period in cents: fixed for everyone on the sheet when it was
  *  closed or soft-closed (0 for a person added since); while open, the figures as shown now of their claims that
  *  count, belonging to a period (by due-by) ending before this one starts, that were still OPEN or
- *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none). */
+ *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none), with the
+ *  person's opening balance for the period added. */
 export function personPeriodCarriedCents(person: Person, p: Period): number {
   if (p.closed || p.softClosed) {
     const fixed = p.closedCarried?.[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
-  return claimsOf(person.id)
+  const opening = openingOf(person.id, p.id);
+  return (opening === null ? 0 : cents(opening)) + claimsOf(person.id)
     .filter((c) => {
       const own = periodOf(c.dueBy);
       if (own === null || own.to >= p.from) return false;

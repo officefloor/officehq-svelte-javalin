@@ -265,6 +265,7 @@ public final class TransferController {
             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
         } // merged on arrival: the statements go with the merge
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", personId);
+        update(c, "DELETE FROM opening_balance WHERE person_id = ?", personId); // periods are the sheet's
         try (PreparedStatement ps = c.prepareStatement("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?")) {
             ps.setString(1, to);
             ps.setLong(2, personId);

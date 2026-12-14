@@ -356,6 +356,8 @@ public final class PeriodController {
         }
         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
         Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
+        // with each person's opening balance for the period
+        OpeningController.openings(c, sheet, periodId).forEach((person, amount) -> carried.computeIfPresent(person, (k, v) -> v.add(amount)));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<Long, String> shown = new LinkedHashMap<>();
         Map<Long, String> shownCarried = new LinkedHashMap<>();

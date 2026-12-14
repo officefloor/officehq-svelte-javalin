@@ -1279,6 +1279,8 @@ public final class PersonController {
         update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_terms WHERE person_id = ?", fromId);
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
+        // the merged person's opening balances add to the receiving person's
+        update(c, "UPDATE opening_balance SET person_id = ? WHERE person_id = ?", intoId, fromId);
         update(c, "DELETE FROM person WHERE id = ?", fromId);
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person_alias (person_id, sheet_id, alias) SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS"

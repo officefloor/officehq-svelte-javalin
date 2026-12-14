@@ -84,6 +84,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/paste", PasteController::paste);
+            config.routes.get("/api/sheets/{id}/openings", AsOfView.wrap(OpeningController::list));
+            config.routes.post("/api/sheets/{id}/openings/import", OpeningController::importOpenings);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);

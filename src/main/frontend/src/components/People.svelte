@@ -16,6 +16,7 @@
   import PlanGenerate from './PlanGenerate.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
+  import ImportOpenings from './ImportOpenings.svelte';
   import ImportPeople from './ImportPeople.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -561,6 +562,7 @@
   <h3>People</h3>
   <QuickAdd {sheet} />
   <PasteClaims {sheet} />
+  <ImportOpenings {sheet} />
   <ImportPeople {sheet} />
   <PlanGenerate {sheet} />
   <label>
