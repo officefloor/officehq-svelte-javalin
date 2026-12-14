@@ -10,7 +10,7 @@
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
-  import { dueCents, dueText } from '../rates.svelte';
+  import { claimDueCents, dueText } from '../rates.svelte';
   import type { Grade } from '../people.svelte';
 
   let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
@@ -100,7 +100,7 @@
             <td data-testid="claim-amount">{c.amount}</td>
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
-            <td data-testid="claim-due">{dueText(dueCents(cents(c.amount), grade))}</td>
+            <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
             <td>
               <span data-testid="claim-status">{c.status}</span>
               {#each ACTIONS as a (a.action)}

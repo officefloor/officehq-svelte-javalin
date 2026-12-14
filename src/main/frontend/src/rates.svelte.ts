@@ -2,7 +2,7 @@
 // whenever a sheet is loaded. A claim's due is its amount times its grade's rate, divided by 100,
 // rounded half up to two decimals; a grade with no rate makes its due n/a (null here).
 import { getJson, putJson } from './api/http';
-import { cents, money } from './claims.svelte';
+import { cents, money, type Claim } from './claims.svelte';
 import type { Grade } from './people.svelte';
 
 export type Rate = { grade: Grade; rate: string };
@@ -28,6 +28,15 @@ export function dueCents(amountCents: number, grade: Grade): number | null {
   if (rate === null) return null;
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
   return Number((product + 5000n) / 10000n);
+}
+
+/**
+ * A claim's due: the figure fixed when it was settled, otherwise live at its grade's current rate
+ * (also for a claim settled while its grade had no rate, which had no figure to fix).
+ */
+export function claimDueCents(c: Claim, grade: Grade): number | null {
+  if (c.settledDue !== null) return cents(c.settledDue);
+  return dueCents(cents(c.amount), grade);
 }
 
 /** Due cents as shown: two decimals, or n/a. */

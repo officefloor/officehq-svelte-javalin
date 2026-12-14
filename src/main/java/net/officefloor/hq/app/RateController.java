@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 /**
  * The sheet's rate for each grade: a percent (0.00 or more, up to two decimals, below 100000). A
  * claim's due is its amount times its person's grade's rate, divided by 100; that is worked out by
- * the screen from the rates and claims it loads.
+ * the screen from the rates and claims it loads, except for a settled claim, whose due was fixed
+ * when it was settled (ClaimController).
  */
 public final class RateController {
 
