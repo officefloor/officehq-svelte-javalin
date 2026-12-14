@@ -13,7 +13,7 @@
     openedBy: string | null;
     /** Whether the person's last statement bound this claim; then it shows and totals `statedDue`. */
     stated: boolean;
-    /** The figure the last statement bound this claim to (null when that was n/a). */
+    /** The due (late charge included) the last statement bound this claim to (null when that was n/a). */
     statedDue: string | null;
     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
     corrects: string | null;
@@ -156,7 +156,7 @@
   /**
    * An overdue claim's late charge in cents: for every full 30 days past its due-by plus its grace, the late percent
    * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure plus the charges
-   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
+   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. It follows the sheet's today until a statement binds the claim's due.
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
@@ -182,7 +182,8 @@
   export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
       rounding: Rounding): number | null {
     const figure = claimDueCents(claim, rate, rounding);
-    if (figure === null || claim.settledDue !== null) return figure;
+    // a settled claim's frozen due stands, as does the due a statement bound it to (late charge included)
+    if (figure === null || claim.settledDue !== null || claim.stated) return figure;
     // a correction's due has no floor and no late charge
     if (claim.corrects !== null) return figure;
     return Math.max(cents(floor), figure + lateChargeCents(claim, figure, late, rounding));

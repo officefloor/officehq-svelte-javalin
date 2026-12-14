@@ -2440,7 +2440,7 @@ public final class ClaimController {
 
     /**
      * The due figure a claim has now (as the screen shows it): the figure fixed when it was settled,
-     * else the figure its statement bound it to, else its amount at the rate of the grade in force on its
+     * else the due its statement bound it to (late charge included), else its amount at the rate of the grade in force on its
      * date, at that grade's rate in force on it (no floor: that is applied last, in {@link #due}). Null
      * when that is n/a.
      */
@@ -2493,8 +2493,8 @@ public final class ClaimController {
 
     /**
      * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
-     * plus its late charge (a settled claim's frozen due stands as it is; a correction has no floor and
-     * no charge). Null when the figure is n/a.
+     * plus its late charge (a settled claim's frozen due stands as it is, as does the due a statement
+     * bound a claim to, late charge included; a correction has no floor and no charge). Null when the figure is n/a.
      */
     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
             throws SQLException {
@@ -2505,7 +2505,8 @@ public final class ClaimController {
     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim,
             String overGrade, BigDecimal overRate) throws SQLException {
         BigDecimal figure = figure(c, sheet, grades, claim, overGrade, overRate);
-        if (figure == null || claim.settledDue() != null) {
+        // a settled claim's frozen due stands; a statement binds the due as shown, late charge included
+        if (figure == null || claim.settledDue() != null || claim.bound()) {
             return figure;
         }
         if (claim.correction()) {
@@ -2518,7 +2519,7 @@ public final class ClaimController {
     /**
      * An overdue claim's late charge: for every full 30 days past its due-by, the late percent in force
      * on that boundary date of its figure plus the charges of the boundaries before it (compounding), rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
-     * today. Never bound by a statement: it keeps following the sheet's today. Zero for a claim that is not overdue.
+     * today. A claim a statement binds bears none beyond what the statement bound (see {@link #due}). Zero for a claim that is not overdue.
      */
     static BigDecimal lateCharge(Connection c, String sheet, Claim claim, BigDecimal figure) throws SQLException {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);

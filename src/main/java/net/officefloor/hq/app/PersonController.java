@@ -620,9 +620,10 @@ public final class PersonController {
         if (!claim.countsLive(person.holds(), retired)) {
             return new Stated(false, null, null);
         }
-        // the statement binds the figure under the claim; its late charge stays live
-        return new Stated(true, ClaimController.figure(c, sheet, person.grades(), claim),
-                ClaimController.due(c, sheet, person.grades(), claim));
+        // the statement binds the claim's due as shown, late charge included (an already bound one
+        // stays at the figure it was bound to)
+        BigDecimal due = ClaimController.due(c, sheet, person.grades(), claim);
+        return new Stated(true, due, due);
     }
 
     /**
@@ -650,7 +651,8 @@ public final class PersonController {
             return new Stated(false, null, null);
         }
         BigDecimal figure = figureAsOf(c, sheet, grades, then, day);
-        return new Stated(true, figure, dueAsOf(c, sheet, grades, then, figure, day));
+        BigDecimal due = dueAsOf(c, sheet, grades, then, figure, day);
+        return new Stated(true, due, due);
     }
 
     /** {@link ClaimController#figure} as it stood at the end of a day. */
@@ -676,7 +678,7 @@ public final class PersonController {
     private static BigDecimal dueAsOf(Connection c, String sheet, List<PersonGrades.GradeFrom> grades,
             ClaimController.Claim claim, BigDecimal figure,
             LocalDate day) throws SQLException {
-        if (figure == null || claim.settledDue() != null || claim.correction()) {
+        if (figure == null || claim.settledDue() != null || claim.bound() || claim.correction()) {
             return figure;
         }
         BigDecimal floor = History.moneyOn(c, sheet, "floor", LocalDate.parse(claim.date()), day,
