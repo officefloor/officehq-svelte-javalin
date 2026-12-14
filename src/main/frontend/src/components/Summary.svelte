@@ -1,17 +1,14 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { claims, money, reviewLateCount } from '../claims.svelte';
-  import { gradeNow, isActive, periodDueCents, personDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
-  import { GRADES, isRetired, people } from '../people.svelte';
+  import { gradeFigures, isActive, periodDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
+  import { people } from '../people.svelte';
   import { periods } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
   /** Per grade: the people not retired on it today, their due-totals added up (n/a skipped), and how many are active. */
   const grades = $derived(
-    GRADES.map((grade) => {
-      const on = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
-      return { grade, count: on.length, due: on.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0), active: on.filter(isActive).length };
-    }),
+    gradeFigures().map(({ grade, people: on, due }) => ({ grade, count: on.length, due, active: on.filter(isActive).length })),
   );
 
   /** Per period: its due-total, and the change from the period before it by start date (null for the earliest). */

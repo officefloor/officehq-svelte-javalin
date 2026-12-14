@@ -1,7 +1,7 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
 import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
-import { gradeOn, people, type Grade, type Person } from './people.svelte';
+import { GRADES, gradeOn, isRetired, people, type Grade, type Person } from './people.svelte';
 import { periodOf, type Period } from './periods.svelte';
 import { openingOf } from './openings.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
@@ -164,6 +164,14 @@ export function sheetDueCents(): number {
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** Per status: how many of the sheet's claims have it. */
+/** Per grade: the people not retired on it today, and their due-totals added up in cents (n/a skipped). */
+export function gradeFigures(): { grade: Grade; people: Person[]; due: number }[] {
+  return GRADES.map((grade) => {
+    const on = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
+    return { grade, people: on, due: on.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0) };
+  });
+}
+
 export function statusCounts(): { status: (typeof STATUSES)[number]; count: number }[] {
   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }

@@ -13,7 +13,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -32,11 +34,17 @@ public final class ConsolidatedController {
     }
 
     /** The descendants' figures added up, and the sheet's own figures as it stands. */
-    record Consolidated(int people, String dueTotal, String overdueTotal, Figures own) {
+    record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
     }
 
+    static final List<String> GRADES = List.of("A", "B", "C");
+
+    static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
     /**
-     * GET /api/sheets/{id}/descendants/figures -> {people, dueTotal, overdueTotal}: the descendants'
+     * GET /api/sheets/{id}/descendants/figures -> {people, dueTotal, overdueTotal, gradeDueTotals,
+     * statusCounts}: the descendants'
      * figures added up (0 with none), each sheet as it stands, or, while the screen is shown as of a
      * date, as it stood at the end of that date; and {own}: the sheet's own figures the same way.
      */
@@ -50,6 +58,10 @@ public final class ConsolidatedController {
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
         Figures own = new Figures(0, "0.00", "0.00");
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
+        Map<String, Integer> statuses = new LinkedHashMap<>();
+        STATUSES.forEach(st -> statuses.put(st, 0));
         LocalDate asOf = AsOfView.date(ctx);
         try (Connection c = Database.live().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
@@ -66,9 +78,20 @@ public final class ConsolidatedController {
                 people += s.people().size();
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+                // per grade: the due-totals of the people not retired on it (n/a skipped)
+                for (Rollup.Figures p : s.people().values()) {
+                    if (!p.retired() && p.grade() != null && gradeDue.containsKey(p.grade())
+                            && !"n/a".equals(p.dueTotal())) {
+                        gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
+                    }
+                }
+                s.statusCounts().forEach((st, n) -> statuses.merge(st, n, Integer::sum));
             }
         }
-        ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own));
+        Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+        gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
+        ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
+                gradeDueTotals, statuses));
     }
 
     /**

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { money } from '../claims.svelte';
-  import { personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
+  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
   import { dueText } from '../rates.svelte';
   import { people } from '../people.svelte';
   import { descendants } from '../consolidated.svelte';
@@ -37,6 +37,14 @@
   const consolidatedPeople = $derived(peopleCount + descendants.people);
   const consolidatedDue = $derived(dueTotal + descendants.due);
   const consolidatedOverdue = $derived(overdueTotal + descendants.overdue);
+  /** Per grade: the due-totals of the people on it (retired people left out), over the tree. */
+  const consolidatedGrades = $derived(
+    gradeFigures().map((g) => ({ grade: g.grade, due: g.due + (descendants.gradeDue[g.grade] ?? 0) })),
+  );
+  /** Per status: how many claims have it, over the tree. */
+  const consolidatedStatuses = $derived(
+    statuses.map((s) => ({ status: s.status, count: s.count + (descendants.statusCounts[s.status] ?? 0) })),
+  );
 </script>
 
 <header data-testid="header-counters">
@@ -55,4 +63,10 @@
   <span>People <strong data-testid="consolidated-people-count">{consolidatedPeople}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(money(consolidatedDue))}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(money(consolidatedOverdue))}</strong></span>
+  {#each consolidatedGrades as g (g.grade)}
+    <span>Grade {g.grade} due <strong data-testid="consolidated-grade-{g.grade}-due-total">{fig(money(g.due))}</strong></span>
+  {/each}
+  {#each consolidatedStatuses as s (s.status)}
+    <span>{s.status} <strong data-testid="consolidated-status-{s.status}-count">{s.count}</strong></span>
+  {/each}
 </p>

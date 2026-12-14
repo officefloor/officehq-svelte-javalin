@@ -31,17 +31,18 @@ public final class Rollup {
     /**
      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
      * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
-     * in force on the sheet's today (null with none).
+     * in force on the sheet's today (null with none); and whether they are retired (have a retirement
+     * date, whatever it is).
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade, boolean retired) {
     }
 
     /**
      * The sheet's figures: each person's in their list positions, and the totals; with the sheet's
-     * alert threshold (null when off).
+     * alert threshold (null when off); and per status, how many of the sheet's claims have it.
      */
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
-            BigDecimal alertThreshold) {
+            BigDecimal alertThreshold, Map<String, Integer> statusCounts) {
     }
 
     /**
@@ -63,7 +64,7 @@ public final class Rollup {
             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
             + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
 
-    private record PersonRow(long id, String name) {
+    private record PersonRow(long id, String name, boolean retired) {
     }
 
     /** A person's grade from a date (null: from the beginning of time). */
@@ -87,11 +88,11 @@ public final class Rollup {
         LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position")) {
+                "SELECT id, name, retired_from IS NOT NULL FROM person WHERE sheet_id = ? ORDER BY position")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new PersonRow(rs.getLong(1), rs.getString(2)));
+                    people.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getBoolean(3)));
                 }
             }
         }
@@ -174,10 +175,20 @@ public final class Rollup {
             overdues.add(personOverdue);
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
                     personDue == null ? "n/a" : money(personDue), money(personOverdue),
-                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today)));
+                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today), p.retired()));
+        }
+        Map<String, Integer> statusCounts = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    statusCounts.put(rs.getString(1), rs.getInt(2));
+                }
+            }
         }
         return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
-                SettingController.alertThreshold(c, sheet));
+                SettingController.alertThreshold(c, sheet), statusCounts);
     }
 
     /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
