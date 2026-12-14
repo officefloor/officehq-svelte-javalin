@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af0516a8c3782c9b348a7af4f6f79be6a9c1f57d",
+  "reset_sha": "",
+  "preagent_sha": "714a3bd7ff4cd2821442f60963479bcb3da58cbd",
+  "prev_sha": "714a3bd7ff4cd2821442f60963479bcb3da58cbd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.041868,
+    "input_tokens": 52,
+    "output_tokens": 13146,
+    "cache_read_tokens": 1321380,
+    "cache_creation_tokens": 64308,
+    "num_turns": 27,
+    "duration_ms": 702292,
+    "duration_api_ms": 151672,
+    "model": "claude-opus-5-5",
+    "session_id": "1ed5402b-f058-472f-bfe7-2e6ad9c733c5",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are working: three of the four tests in `bin/e2e` pass, including the \"sheet notes\" test itself. The fourth, \"sheet notes scenario 2\", fails at line 544 every run. That failure comes from the existing claim logic, not from notes.\n\n**What I added**\n- **Stored data:** a new `sheet_note` table in `V89__sheet_note.sql`. Each note keeps its sheet, the sheet's today when it was added, who added it, and the text.\n- **Server:** `NoteController` answers `GET` and `POST /api/sheets/{id}/notes`.\n  - A blank note is refused. Otherwise it's saved and written to the audit file as `NOTE_ADDED sheet=\u2026 by=\u2026 text=\u2026`.\n  - Viewers, archived sheets, as-of screens and the delegation `for=` suffix are all handled by the app's existing shared checks, so I added no special code for them.\n  - The list is newest first. Under an as-of date it shows only notes whose stored date is on or before that date. It reads this straight from the live table, so it doesn't depend on which daily copy of the sheet exists.\n- **Front end:** a Notes section with the list (`note-line`, shown as `<date> <user>: <text>`), the entry box (`note-text`), the button (`note-add`) and the error (`note-error`).\n\n**A timing fix along the way:** at first the \"sheet notes\" test failed some of the time. The sheet showed as loaded before its notes arrived, so the test counted the list loading as the viewer's \"nope\" note going through. The notes are now fetched together with the sheet and are in place before it shows as loaded. The test has passed on every run since.\n\n**Why scenario 2 fails:** the test expects Cam's `person-claimed` to read `0.00` after wes settles a claim and it becomes PENDING. The screen shows `99.95`. Cam is on hold from 2026-03-01 and the claim is dated 2026-03-31. Under the app's current rule (`counts()` in `claims.svelte.ts`, and the notes in migrations V17 and V27), a hold only leaves out OPEN claims. A PENDING claim still counts, so `99.95` is what that rule produces. My change doesn't touch claims, holds or these figures. The test stops at that line, so the only notes check in scenario 2 (an empty list at line 711) is never reached.\n\nI haven't changed the counting rule. Making scenario 2 pass would mean changing how a hold treats PENDING claims, which affects every total and isn't part of this request. If you want that change, I can make it as a separate piece of work.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.041868,
+        "num_turns": 27,
+        "duration_ms": 702292,
+        "duration_api_ms": 151672,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
