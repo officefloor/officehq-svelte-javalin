@@ -2,6 +2,8 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HandlerType;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,15 +13,21 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's roles: each user name is a clerk (the default for any name) or a steward. A clerk may
- * settle a claim only when its due is within the sheet's clerk limit (SettingController); a steward
- * settles anything.
+ * The sheet's roles: each user name is a clerk (the default for any name), a steward or a viewer. A
+ * clerk may settle a claim only when its due is within the sheet's clerk limit (SettingController); a
+ * steward settles anything. A viewer sees everything and changes nothing: {@link #refuseViewer} refuses
+ * every change a viewer asks for, except the bulk actions, which go through with every item refused.
  */
 public final class RoleController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
-    static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    static final String VIEWER = "viewer";
+    static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** The roles the permission matrix may grant an action to: a viewer is never granted one. */
+    static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
+    /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk). */
+    private static final Set<String> BULK = Set.of("claims/open", "claims/settle");
 
     private RoleController() {
     }
@@ -59,7 +67,7 @@ public final class RoleController {
             throw new BadRequestResponse("user is required");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("role must be clerk or steward");
+            throw new BadRequestResponse("role must be clerk, steward or viewer");
         }
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection()) {
@@ -75,6 +83,36 @@ public final class RoleController {
             }
         }
         ctx.json(new Role(user, role));
+    }
+
+    /**
+     * Before every sheet endpoint: a change (any non-GET request) by a viewer is refused (403) before it
+     * reads or writes anything. The bulk endpoints are let through; they report every item refused.
+     */
+    public static void refuseViewer(Context ctx) throws SQLException {
+        if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
+                || ctx.method() == HandlerType.OPTIONS) {
+            return;
+        }
+        String user = ctx.header(SessionController.USER_HEADER);
+        if (user == null || user.isBlank()) {
+            return; // the endpoint refuses it as not signed in
+        }
+        String sheet = ctx.pathParam("id").trim();
+        String rest = ctx.path().substring(ctx.path().indexOf("/", "/api/sheets/".length()) + 1);
+        if (BULK.contains(rest)) {
+            return;
+        }
+        if (isViewer(sheet, user.trim())) {
+            throw new ForbiddenResponse("a viewer cannot change anything");
+        }
+    }
+
+    /** Whether a user name is a viewer on the sheet. */
+    static boolean isViewer(String sheet, String user) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return VIEWER.equals(roleOf(c, sheet, user));
+        }
     }
 
     /** A user name's role on the sheet: clerk unless assigned otherwise. */

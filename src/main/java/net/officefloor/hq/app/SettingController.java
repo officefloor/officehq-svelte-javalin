@@ -188,7 +188,7 @@ public final class SettingController {
                 java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
                 for (String part : text.split(",", -1)) {
                     String role = part.trim();
-                    if (!RoleController.ROLES.contains(role)) {
+                    if (!RoleController.ACTING_ROLES.contains(role)) {
                         throw new BadRequestResponse(key + " must be a comma separated list of clerk and steward, or blank");
                     }
                     roles.add(role);

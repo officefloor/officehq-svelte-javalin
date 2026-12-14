@@ -19,7 +19,7 @@
       return;
     }
     if (!validRole(r)) {
-      error = 'A role is clerk or steward.';
+      error = 'A role is clerk, steward or viewer.';
       return;
     }
     saving = true;
@@ -37,7 +37,7 @@
 
 <section data-testid="roles">
   <h3>Roles</h3>
-  <p>Any name without a role here is a clerk.</p>
+  <p>Any name without a role here is a clerk. A viewer sees everything and changes nothing.</p>
   <table data-testid="roles-list">
     <thead>
       <tr><th>User</th><th>Role</th></tr>
@@ -58,9 +58,9 @@
     </label>
     <label>
       Role
-      <input data-testid="role-form-role" list="role-names" placeholder="clerk or steward" bind:value={role}
+      <input data-testid="role-form-role" list="role-names" placeholder="clerk, steward or viewer" bind:value={role}
         oninput={() => (error = '')} />
-      <datalist id="role-names"><option value="clerk"></option><option value="steward"></option></datalist>
+      <datalist id="role-names"><option value="clerk"></option><option value="steward"></option><option value="viewer"></option></datalist>
     </label>
     <button type="submit" data-testid="role-form-submit" disabled={saving}>Set role</button>
     {#if error}<p data-testid="role-form-error" role="alert">{error}</p>{/if}

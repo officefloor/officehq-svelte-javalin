@@ -348,6 +348,9 @@ public final class ClaimController {
         java.util.Set<Long> selected = new java.util.LinkedHashSet<>(
                 in == null || in.ids() == null ? List.of() : in.ids());
         selected.remove(null);
+        if (RoleController.isViewer(sheet, user)) {
+            return new Bulk(0, selected.size(), List.of()); // a viewer changes nothing
+        }
         int done = 0;
         List<Claim> changed = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
