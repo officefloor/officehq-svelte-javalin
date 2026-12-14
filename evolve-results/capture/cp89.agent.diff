@@ -1,0 +1,502 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 62395089..43bf0ff1 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -45,7 +45,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
+   reminded: string | null;
+   /** Its external reference (unique on the sheet, without regard to case); null when it has none. */
+-  ref: string | null };
++  ref: string | null;
++  /** Its tags: trimmed, lower-cased, repeats dropped, sorted (empty when none). A split carries the original's. */
++  tags: string[] };
+ export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
+ 
+ /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
+@@ -138,10 +140,25 @@ export function overdue(c: Claim): boolean {
+   return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
+ }
+ /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
+-export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
++/** tags: comma separated text. */
++export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
+ 
+ export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+ 
++/** Every tag ever used on the active sheet (as the store keeps them), sorted. */
++export const sheetTags = $state<{ list: string[] }>({ list: [] });
++
++/** A claim's tags as shown: comma and space separated. */
++export function tagsText(c: Claim): string {
++  return c.tags.join(', ');
++}
++
++/** Note tags just given to a claim as used on the sheet. */
++function keepTags(c: Claim): void {
++  const fresh = c.tags.filter((t) => !sheetTags.list.includes(t));
++  if (fresh.length > 0) sheetTags.list = [...sheetTags.list, ...fresh].sort();
++}
++
+ function sheetBase(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}`;
+ }
+@@ -182,8 +199,15 @@ export async function loadClaims(sheet: string): Promise<void> {
+   claims.sheet = sheet;
+   claims.list = [];
+   claimSelection.ids = [];
+-  const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
+-  if (claims.sheet === sheet) claims.list = list;
++  sheetTags.list = [];
++  const [list, tags] = await Promise.all([
++    getJson<Claim[]>(`${sheetBase(sheet)}/claims`),
++    getJson<string[]>(`${sheetBase(sheet)}/tags`),
++  ]);
++  if (claims.sheet === sheet) {
++    claims.list = list;
++    sheetTags.list = tags;
++  }
+ }
+ 
+ export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
+@@ -192,12 +216,16 @@ export async function addClaim(sheet: string, personId: number, input: ClaimInpu
+ 
+ /** Show a claim the store has just added (newest first), unless it is already shown. */
+ export function addLoadedClaim(sheet: string, c: Claim): void {
+-  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
++  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) {
++    claims.list.unshift(c);
++    keepTags(c);
++  }
+ }
+ 
+ export async function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<void> {
+   const c = await putJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
+   if (claims.sheet !== sheet) return;
++  keepTags(c);
+   const i = claims.list.findIndex((x) => x.id === c.id);
+   if (i >= 0) claims.list[i] = c;
+ }
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 931d4f35..70a4d9bc 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -19,6 +19,7 @@
+     actionAllowed,
+     claimsOf,
+     dueBy,
++    tagsText,
+     logText,
+     overdue,
+     validAmount,
+@@ -44,6 +45,7 @@
+   let note = $state('');
+   let corrects = $state('');
+   let ref = $state('');
++  let tags = $state('');
+   let error = $state('');
+   let saving = $state(false);
+   /** The refused status change, per claim id; cleared by the next action on that claim. */
+@@ -246,6 +248,7 @@
+     note = c.note;
+     corrects = c.corrects ?? '';
+     ref = c.ref ?? '';
++    tags = c.tags.join(', ');
+     error = '';
+   }
+ 
+@@ -291,7 +294,7 @@
+       return;
+     }
+     try {
+-      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '' });
++      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '', tags: c.tags.join(',') });
+       delete inlineAmounts[c.id];
+     } catch (e) {
+       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+@@ -326,6 +329,7 @@
+     note = '';
+     corrects = '';
+     ref = '';
++    tags = '';
+     error = '';
+   }
+ 
+@@ -356,7 +360,7 @@
+       return;
+     }
+     saving = true;
+-    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim() };
++    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim(), tags };
+     try {
+       if (editingId === null) await addClaim(sheet, personId, input);
+       else await updateClaim(sheet, editingId, input);
+@@ -373,7 +377,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Status</th><th>Log</th><th></th></tr>
++        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Log</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -411,6 +415,7 @@
+               <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
+             </td>
+             <td data-testid="claim-ref">{c.ref ?? ''}</td>
++            <td data-testid="claim-tags">{tagsText(c)}</td>
+             <td>
+               <span data-testid="claim-status">{c.status}</span>
+               {#each ACTIONS as a (a.action)}
+@@ -510,6 +515,10 @@
+       Reference
+       <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
+     </label>
++    <label>
++      Tags
++      <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} />
++    </label>
+     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+       {editingId === null ? 'Add claim' : 'Save claim'}
+     </button>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 09dd9d46..812ad157 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { claims, money } from '../claims.svelte';
+-  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
++  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals } from '../figures.svelte';
+   import { GRADES, isRetired, people } from '../people.svelte';
+   import { periods } from '../periods.svelte';
+ 
+@@ -14,6 +14,9 @@
+ 
+   /** Per status: how many of the sheet's claims have it. */
+   const statuses = $derived(statusCounts());
++
++  /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
++  const tags = $derived(tagDueTotals());
+ </script>
+ 
+ <section data-testid="summary">
+@@ -53,4 +56,15 @@
+       {/each}
+     </tbody>
+   </table>
++  <table data-testid="summary-tags">
++    <thead><tr><th>Tag</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each tags as t (t.tag)}
++        <tr>
++          <td>{t.tag}</td>
++          <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
+ </section>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index cd71236a..c61666f8 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -1,6 +1,6 @@
+ // The figures the screen shows, worked out in one place so the people list, the periods list and
+ // the summary panel always agree.
+-import { claims, claimsOf, cents, counts, countsAt, overdue } from './claims.svelte';
++import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags } from './claims.svelte';
+ import { gradeOn, people, type Grade, type Person } from './people.svelte';
+ import { type Period } from './periods.svelte';
+ import { addDays, claimDueCents, rateOn } from './rates.svelte';
+@@ -152,3 +152,16 @@ export function sheetSplit(): { settled: number; open: number } {
+     { settled: 0, open: 0 },
+   );
+ }
++
++/** Per tag ever used on the sheet: the dues in cents of the claims that count which carry it
++ *  (n/a skipped; a claim with two tags counts in both). */
++export function tagDueTotals(): { tag: string; due: number }[] {
++  return sheetTags.list.map((tag) => ({
++    tag,
++    due: claims.list.reduce((sum, c) => {
++      if (!c.tags.includes(tag) || !counts(c)) return sum;
++      const p = people.list.find((x) => x.id === c.personId);
++      return sum + (p === undefined ? 0 : claimDueCents(c, p.grades) ?? 0);
++    }, 0),
++  }));
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7e0b73e5..8b3718ed 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{id}/claims", AsOfView.wrap(ClaimController::list));
++            config.routes.get("/api/sheets/{id}/tags", AsOfView.wrap(ClaimController::tags));
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/paste", PasteController::paste);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 19cba3de..1d3e1070 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -45,6 +45,11 @@ import java.util.regex.Pattern;
+  * <p>A claim may carry an external reference (trimmed; blank is none), unique on the sheet without
+  * regard to case: an add or edit naming one another claim of the sheet holds is refused (409).
+  * CLAIM_ADDED ends ref=<reference> when the claim has one.
++ *
++ * <p>A claim may carry tags: given as comma separated text, each tag trimmed and lower-cased, repeats
++ * dropped, kept sorted. They change with an edit (so only while the claim can be edited); a claim
++ * split off another carries the original's. Every tag ever given on a sheet is kept in sheet_tag.
++ * CLAIM_ADDED ends tags=<tags, comma separated, sorted> when any were given.
+  */
+ public final class ClaimController {
+ 
+@@ -53,10 +58,14 @@ public final class ClaimController {
+     private ClaimController() {
+     }
+ 
+-    record ClaimInput(String amount, String date, String note, String corrects, String ref) {
++    record ClaimInput(String amount, String date, String note, String corrects, String ref, String tags) {
+ 
+         ClaimInput(String amount, String date, String note, String corrects) {
+-            this(amount, date, note, corrects, null);
++            this(amount, date, note, corrects, null, null);
++        }
++
++        ClaimInput(String amount, String date, String note, String corrects, String ref) {
++            this(amount, date, note, corrects, ref, null);
+         }
+     }
+ 
+@@ -76,7 +85,7 @@ public final class ClaimController {
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
+-            String lockedBy, boolean lateEntry, String reminded, String ref) {
++            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags) {
+     }
+ 
+     /**
+@@ -116,14 +125,19 @@ public final class ClaimController {
+ 
+     /** corrects: the number of the settled claim a correction (negative amount) corrects; null otherwise. */
+     /** ref: the claim's external reference (trimmed), null when none was given. */
+-    record Valid(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
++    /** tags: the claim's tags, normalised and sorted (empty when none). */
++    record Valid(BigDecimal amount, LocalDate date, String note, String corrects, String ref, List<String> tags) {
++
++        Valid(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
++            this(amount, date, note, corrects, ref, List.of());
++        }
+ 
+         Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
+-            this(amount, date, note, corrects, null);
++            this(amount, date, note, corrects, null, List.of());
+         }
+ 
+         Valid(BigDecimal amount, LocalDate date, String note) {
+-            this(amount, date, note, null, null);
++            this(amount, date, note, null, null, List.of());
+         }
+     }
+ 
+@@ -169,7 +183,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -186,7 +200,8 @@ public final class ClaimController {
+                             logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14),
+                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
+                             rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
+-                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21)));
++                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
++                            tagList(rs.getString(22))));
+                 }
+             }
+         }
+@@ -201,7 +216,7 @@ public final class ClaimController {
+         Valid in = valid(ctx, sheet);
+         try (Connection c = Database.dataSource().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+@@ -211,6 +226,7 @@ public final class ClaimController {
+                 ps.setString(6, in.corrects());
+                 ps.setString(8, in.ref());
+                 ps.setString(9, refKey(in.ref()));
++                ps.setString(10, tagsText(in.tags()));
+                 long id;
+                 LocalDate dueBy;
+                 synchronized (Audit.class) {
+@@ -228,8 +244,9 @@ public final class ClaimController {
+                         id = keys.getLong(1);
+                     }
+                     log(c, sheet, user, id);
++                    keepTags(c, sheet, in.tags());
+                     boolean late = PeriodController.markLateEntry(c, sheet, id);
+-                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null) + refField(in));
++                    Audit.record(claimLine("CLAIM_ADDED", sheet, user, person, in, null) + refField(in) + tagsField(in));
+                     if (late) {
+                         Audit.record(claimLine("LATE_ENTRY", sheet, user, person, in, null));
+                     }
+@@ -286,7 +303,7 @@ public final class ClaimController {
+                 throw new ConflictResponse("the claim is being edited by " + lockedBy);
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, locked_by = NULL "
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL "
+                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
+                 ps.setBigDecimal(1, in.amount());
+                 ps.setDate(2, Date.valueOf(in.date()));
+@@ -294,9 +311,10 @@ public final class ClaimController {
+                 ps.setString(4, in.corrects());
+                 ps.setString(5, in.ref());
+                 ps.setString(6, refKey(in.ref()));
+-                ps.setLong(7, claimId);
+-                ps.setString(8, sheet);
+-                ps.setString(9, user);
++                ps.setString(7, tagsText(in.tags()));
++                ps.setLong(8, claimId);
++                ps.setString(9, sheet);
++                ps.setString(10, user);
+                 synchronized (Audit.class) {
+                     String person = personName(c, sheet, personId);
+                     // its period is its due-by's, which an edit leaves as it is
+@@ -308,6 +326,7 @@ public final class ClaimController {
+                     if (ps.executeUpdate() == 0) {
+                         throw new ConflictResponse("the claim is no longer a draft, or another user is editing it");
+                     }
++                    keepTags(c, sheet, in.tags());
+                     Audit.record(claimLine("CLAIM_EDITED", sheet, user, person, in, number));
+                     Rollup.record(c, sheet, user, before);
+                 }
+@@ -1143,8 +1162,9 @@ public final class ClaimController {
+                     newNumber = nextNumber(c, sheet, dueBy);
+                     try (PreparedStatement ps = c.prepareStatement(
+                             "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, "
+-                                    + "claim_number, opened_by, split_from, late_entry) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, "
+-                                    + "(SELECT o.late_entry FROM claim o WHERE o.id = ? AND o.sheet_id = ?))",
++                                    + "claim_number, opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, "
++                                    + "(SELECT o.late_entry FROM claim o WHERE o.id = ? AND o.sheet_id = ?), "
++                                    + "(SELECT o.tags FROM claim o WHERE o.id = ? AND o.sheet_id = ?))",
+                             Statement.RETURN_GENERATED_KEYS)) {
+                         ps.setString(1, sheet);
+                         ps.setLong(2, personId);
+@@ -1158,6 +1178,9 @@ public final class ClaimController {
+                         // a split is judged by the original claim alone: it is a late entry as that one is
+                         ps.setLong(10, claimId);
+                         ps.setString(11, sheet);
++                        // a split carries the original's tags
++                        ps.setLong(12, claimId);
++                        ps.setString(13, sheet);
+                         ps.executeUpdate();
+                         try (ResultSet keys = ps.getGeneratedKeys()) {
+                             keys.next();
+@@ -1313,7 +1336,70 @@ public final class ClaimController {
+         if (refText.length() > 600) {
+             throw new BadRequestResponse("a reference is at most 600 characters");
+         }
+-        return new Valid(value, date, note, corrects, refText.isEmpty() ? null : refText);
++        List<String> tags = tagList(in == null ? null : in.tags());
++        for (String t : tags) {
++            if (t.length() > 600) {
++                throw new BadRequestResponse("a tag is at most 600 characters");
++            }
++        }
++        if (tagsText(tags) != null && tagsText(tags).length() > 2000) {
++            throw new BadRequestResponse("the tags are at most 2000 characters together");
++        }
++        return new Valid(value, date, note, corrects, refText.isEmpty() ? null : refText, tags);
++    }
++
++    /** Tags as given (comma separated): each trimmed and lower-cased, blanks and repeats dropped, sorted. */
++    static List<String> tagList(String text) {
++        if (text == null) {
++            return List.of();
++        }
++        java.util.TreeSet<String> set = new java.util.TreeSet<>();
++        for (String t : text.split(",")) {
++            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
++            if (!tag.isEmpty()) {
++                set.add(tag);
++            }
++        }
++        return List.copyOf(set);
++    }
++
++    /** The tags as stored: comma joined, sorted; null for none. */
++    static String tagsText(List<String> tags) {
++        return tags.isEmpty() ? null : String.join(",", tags);
++    }
++
++    /** The ` tags=<tags>` CLAIM_ADDED ends with when the claim has tags; empty otherwise. */
++    static String tagsField(Valid in) {
++        return in.tags().isEmpty() ? "" : " tags=" + tagsText(in.tags());
++    }
++
++    /** Keeps tags as used on the sheet, for its per-tag due-totals. */
++    static void keepTags(Connection c, String sheet, List<String> tags) throws SQLException {
++        for (String t : tags) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, t);
++                ps.executeUpdate();
++            }
++        }
++    }
++
++    /** GET /api/sheets/{id}/tags -> every tag ever used on the sheet, sorted. */
++    public static void tags(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        List<String> tags = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    tags.add(rs.getString(1));
++                }
++            }
++        }
++        ctx.json(tags);
+     }
+ 
+     /** The key a reference is compared by (without regard to case); null for no reference. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index 3a71eacc..f2826411 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -41,6 +41,7 @@ final class SheetHistory {
+             {"sheet_setting_dated", "sheet_id = ?"},
+             {"sheet_delegation", "sheet_id = ?"},
+             {"holiday", "sheet_id = ?"},
++            {"sheet_tag", "sheet_id = ?"},
+     };
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V46__claim_tags.sql b/src/main/resources/db/migration/V46__claim_tags.sql
+new file mode 100644
+index 00000000..211a7c5d
+--- /dev/null
++++ b/src/main/resources/db/migration/V46__claim_tags.sql
+@@ -0,0 +1,8 @@
++-- A claim's tags: trimmed, lower-cased, repeats dropped, sorted and comma joined (null when none).
++ALTER TABLE claim ADD COLUMN tags VARCHAR(2000);
++-- Every tag ever used on a sheet: the sheet shows a due-total for each.
++CREATE TABLE sheet_tag (
++    sheet_id VARCHAR(200) NOT NULL,
++    tag VARCHAR(600) NOT NULL,
++    PRIMARY KEY (sheet_id, tag)
++);
