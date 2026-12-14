@@ -1,0 +1,159 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 43373382..5c8ff486 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError } from '../api/http';
+   import { cents, claims, counts, money } from '../claims.svelte';
+   import { people } from '../people.svelte';
+-  import { addPeriod, closePeriod, periods, type Period } from '../periods.svelte';
++  import { addPeriod, closePeriod, reopenPeriod, periods, type Period } from '../periods.svelte';
+   import { claimDueCents } from '../rates.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+@@ -31,6 +31,23 @@
+     }
+   }
+ 
++  async function reopen(p: Period): Promise<void> {
++    if (closing[p.id]) return;
++    rowErrors[p.id] = '';
++    closing[p.id] = true;
++    try {
++      await reopenPeriod(sheet, p.id);
++    } catch (e) {
++      rowErrors[p.id] = e instanceof HttpError && e.status === 403
++        ? 'Only a steward can reopen a period.'
++        : e instanceof HttpError && e.status === 409
++          ? 'That period is not closed.'
++          : 'Could not reopen that period.';
++    } finally {
++      closing[p.id] = false;
++    }
++  }
++
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+   /** A period's due-total: fixed when it was closed; while open, the figures of the claims that count whose date falls in it (n/a skipped). */
+@@ -101,6 +118,9 @@
+                 Close
+               </button>
+             {/if}
++            <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>
++              Reopen
++            </button>
+             {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
+           </td>
+         </tr>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index d1190741..1548ab89 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -1,7 +1,8 @@
+ // The active sheet's periods, by from-date. Re-read from the store whenever a sheet is loaded. Each
+ // has a name unique on the sheet and a from and to date, inclusive; no two overlap. A claim belongs
+ // to the period whose dates contain its date, or to none. A closed period's due-total was fixed when
+-// it was closed; no claim dated inside it can be added, edited, opened, settled or voided.
++// it was closed; no claim dated inside it can be added, edited, opened, settled or voided. A steward
++// can reopen a closed period, making its due-total live again.
+ import { getJson, postJson } from './api/http';
+ 
+ /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open). */
+@@ -38,3 +39,11 @@ export async function closePeriod(sheet: string, id: number): Promise<void> {
+   const i = periods.list.findIndex((x) => x.id === p.id);
+   if (i >= 0) periods.list[i] = p;
+ }
++
++/** Reopens a closed period (a steward only): its due-total is live again. */
++export async function reopenPeriod(sheet: string, id: number): Promise<void> {
++  const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {});
++  if (periods.sheet !== sheet) return;
++  const i = periods.list.findIndex((x) => x.id === p.id);
++  if (i >= 0) periods.list[i] = p;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 37427496..620a5555 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
++            config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 36a2a2cd..080b07ae 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -21,7 +22,8 @@ import java.util.List;
+  * Which period a claim belongs to, and each open period's due-total, the screen works out from the
+  * periods and claims it loads. A period can be closed: closing fixes its due-total at that moment
+  * (later rate changes do not alter it), and no claim dated inside a closed period can be added,
+- * edited, opened, settled or voided.
++ * edited, opened, settled or voided. A steward can reopen a closed period: its due-total is live
++ * again and its claims can be changed again.
+  */
+ public final class PeriodController {
+ 
+@@ -163,6 +165,51 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/periods/{periodId}/reopen -> period. Makes a closed period's due-total
++     * live again (its fixed figure is dropped) and lets its claims be changed again. Refused (403)
++     * unless the user is a steward, (409) when the period is not closed.
++     */
++    public static void reopen(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                String name;
++                LocalDate from;
++                LocalDate to;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, periodId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such period");
++                        }
++                        if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                            throw new ForbiddenResponse("only a steward can reopen a period");
++                        }
++                        if (!rs.getBoolean(4)) {
++                            throw new ConflictResponse("the period is not closed");
++                        }
++                        name = rs.getString(1);
++                        from = rs.getDate(2).toLocalDate();
++                        to = rs.getDate(3).toLocalDate();
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, periodId);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
++                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null));
++            }
++        }
++    }
++
+     /** The due-total of the claims that count dated from..to, as the screen works it out. */
+     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to)
+             throws SQLException {
