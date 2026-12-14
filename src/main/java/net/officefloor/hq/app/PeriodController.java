@@ -142,7 +142,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close -> period. Fixes the period's due-total as it
-     * stands now: the figures of its OPEN and SETTLED claims (settled due, otherwise stated due,
+     * stands now: the figures of its claims that were OPEN, PENDING or SETTLED at the end of its last day (settled due, otherwise stated due,
      * otherwise live at the grade's rate; n/a skipped), and each person's share of it (every person
      * on the sheet, 0.00 with none). Refused (409) when already closed.
      */
@@ -251,7 +251,35 @@ public final class PeriodController {
     }
 
     /**
-     * Each person's due-total of their claims that count dated from..to, as the screen works it out:
+     * The columns on claim (unaliased) a claim's counting toward a period is decided by: the status it
+     * had at the end of the period's last day (the one parameter) as its status log records it (null
+     * when it was added after), whether it is deferred now, and whether it is dated within one of its
+     * person's holds.
+     */
+    private static final String AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = claim.id"
+            + " AND (l.on_date IS NULL OR l.on_date <= ?) ORDER BY l.id DESC LIMIT 1), " + ClaimController.DEFERRED
+            + ", EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
+            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))";
+
+    /**
+     * Whether a claim counts toward a period by the status it had at the end of the period's last
+     * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN then and dated
+     * within one of its person's holds that no statement binds, as the live rules say.
+     */
+    private static boolean countsAtEnd(String status, boolean deferred, boolean held, boolean stated) {
+        if (status == null || deferred) {
+            return false;
+        }
+        return switch (status) {
+            case "SETTLED", "PENDING" -> true;
+            case "OPEN" -> stated || !held;
+            default -> false;
+        };
+    }
+
+    /**
+     * Each person's due-total of the claims dated from..to that count as of the end of to (see
+     * countsAtEnd), each at its figure as shown now, as the screen works it out:
      * every person on the sheet, by id in the order they were added (0.00 with none).
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
@@ -268,13 +296,17 @@ public final class PeriodController {
         SettingController.Late late = SettingController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na FROM claim "
-                        + "WHERE sheet_id = ? AND " + Rollup.COUNTS + " AND claim_date BETWEEN ? AND ?")) {
-            ps.setString(1, sheet);
-            ps.setDate(2, Date.valueOf(from));
-            ps.setDate(3, Date.valueOf(to));
+                        + ", due_by, stated, stated_na, " + AT_END + " FROM claim "
+                        + "WHERE sheet_id = ? AND claim_date BETWEEN ? AND ?")) {
+            ps.setDate(1, Date.valueOf(to));
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setDate(4, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    if (!countsAtEnd(rs.getString(11), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9))) {
+                        continue;
+                    }
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
                     BigDecimal figure = settled != null ? settled

@@ -1,6 +1,6 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, overdue } from './claims.svelte';
+import { claims, claimsOf, cents, counts, countsAt, overdue } from './claims.svelte';
 import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { type Period } from './periods.svelte';
 import { claimDueCents, rateOn } from './rates.svelte';
@@ -49,15 +49,15 @@ function personUncappedDueCents(p: Person): number | null {
 }
 
 /** A person's due-total for a period in cents: fixed for everyone on the sheet when it was closed
- *  (0 for a person added since); while open, the figures of their claims that count whose date
- *  falls in it (n/a skipped). */
+ *  (0 for a person added since); while open, the figures as shown now of their claims dated in it
+ *  that counted by the status they had at the end of its last day (n/a skipped). */
 export function personPeriodDueCents(person: Person, p: Period): number {
   if (p.closed) {
     const fixed = p.closedTotals[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
   return claimsOf(person.id)
-    .filter((c) => counts(c) && p.from <= c.date && c.date <= p.to)
+    .filter((c) => p.from <= c.date && c.date <= p.to && countsAt(c, p.to))
     .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
 }
 

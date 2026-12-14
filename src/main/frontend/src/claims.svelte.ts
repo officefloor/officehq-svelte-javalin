@@ -77,6 +77,28 @@ export function counts(c: Claim): boolean {
   const p = people.list.find((x) => x.id === c.personId);
   return p === undefined || !heldOn(p, c.date);
 }
+/** The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it: its last
+ *  line made on or before that day (a line with no date counts as before it); null when the claim
+ *  was added after it. */
+export function statusAt(c: Claim, day: string): ClaimStatus | null {
+  let status: ClaimStatus | null = null;
+  for (const l of c.log) {
+    if (l.on === null || l.on <= day) status = l.status;
+  }
+  return status;
+}
+
+/** Whether a claim counts toward a period ending on `day`: by the status it had at the end of that
+ *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN then and is dated
+ *  within one of its person's holds with no statement binding it, as the live rules say. */
+export function countsAt(c: Claim, day: string): boolean {
+  const status = statusAt(c, day);
+  if (status === 'SETTLED' || status === 'PENDING') return !deferred(c);
+  if (status !== 'OPEN' || deferred(c)) return false;
+  if (c.stated) return true;
+  const p = people.list.find((x) => x.id === c.personId);
+  return p === undefined || !heldOn(p, c.date);
+}
 /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {
   return c.dueBy;
