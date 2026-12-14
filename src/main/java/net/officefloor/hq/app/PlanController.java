@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,10 @@ import java.util.regex.Pattern;
  * the plan's amount and an empty note for each plan date (the start, then every N days) up to the end
  * and the sheet's today that has none yet, dated that day, by the claim form's rules: a date the
  * form refuses is skipped and tried again on the next generate. A plan shows how many claims it has
- * made so far.
+ * made so far. A plan may instead run monthly on a day of the month (1 to 31): its plan dates are
+ * that day in every month from the start's month, a day beyond the month's length falling on its
+ * last day, the dates before the start left out (PLAN_ADDED then ends day=&lt;day&gt; end=&lt;date&gt;
+ * instead of every=).
  */
 public final class PlanController {
 
@@ -34,11 +38,15 @@ public final class PlanController {
     private PlanController() {
     }
 
-    record PlanInput(String amount, String start, String every, String end) {
+    record PlanInput(String amount, String start, String every, String day, String end) {
     }
 
-    /** A plan as the client sees it: dates yyyy-mm-dd, generated the claims it has made so far. */
-    record Plan(long id, long personId, String amount, String start, int every, String end, int generated) {
+    /**
+     * A plan as the client sees it: dates yyyy-mm-dd, every its N days or day its day of the month
+     * (the other null), generated the claims it has made so far.
+     */
+    record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+            int generated) {
     }
 
     /** GET /api/sheets/{id}/plans -> [plan] in the order added. */
@@ -50,7 +58,7 @@ public final class PlanController {
         }
     }
 
-    /** POST /api/sheets/{id}/people/{personId}/plans {amount, start, every, end} -> plan. */
+    /** POST /api/sheets/{id}/people/{personId}/plans {amount, start, every | day, end} -> plan. */
     public static void add(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
@@ -66,10 +74,23 @@ public final class PlanController {
             throw new BadRequestResponse("start must be a date yyyy-mm-dd");
         }
         String everyText = in == null || in.every() == null ? "" : in.every().trim();
-        if (!EVERY.matcher(everyText).matches() || Integer.parseInt(everyText) < 1) {
-            throw new BadRequestResponse("every must be a whole number of days, at least 1");
+        String dayText = in == null || in.day() == null ? "" : in.day().trim();
+        Integer every = null;
+        Integer day = null;
+        if (!dayText.isEmpty()) {
+            if (!everyText.isEmpty()) {
+                throw new BadRequestResponse("a plan runs either every N days or on a day of the month, not both");
+            }
+            if (!EVERY.matcher(dayText).matches() || Integer.parseInt(dayText) < 1 || Integer.parseInt(dayText) > 31) {
+                throw new BadRequestResponse("day must be a day of the month, 1 to 31");
+            }
+            day = Integer.parseInt(dayText);
+        } else {
+            if (!EVERY.matcher(everyText).matches() || Integer.parseInt(everyText) < 1) {
+                throw new BadRequestResponse("every must be a whole number of days, at least 1");
+            }
+            every = Integer.parseInt(everyText);
         }
-        int every = Integer.parseInt(everyText);
         LocalDate end = SheetController.parseDate(in == null ? null : in.end());
         if (end == null) {
             throw new BadRequestResponse("end must be a date yyyy-mm-dd");
@@ -83,14 +104,16 @@ public final class PlanController {
             synchronized (Audit.class) {
                 String name = personName(c, sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date)"
+                                + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     ps.setBigDecimal(3, amount);
                     ps.setDate(4, Date.valueOf(start));
-                    ps.setInt(5, every);
-                    ps.setDate(6, Date.valueOf(end));
+                    ps.setObject(5, every, java.sql.Types.INTEGER);
+                    ps.setObject(6, day, java.sql.Types.INTEGER);
+                    ps.setDate(7, Date.valueOf(end));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -98,7 +121,7 @@ public final class PlanController {
                     }
                 }
                 Audit.record("PLAN_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " amount="
-                        + amount.toPlainString() + " start=" + start + " every=" + every + " end=" + end);
+                        + amount.toPlainString() + " start=" + start + (day != null ? " day=" + day : " every=" + every) + " end=" + end);
             }
             ctx.status(201).json(plans(c, sheet).stream().filter(p -> p.id() == id).findFirst().orElseThrow());
         }
@@ -118,7 +141,7 @@ public final class PlanController {
                     if (today.isBefore(last)) {
                         last = today;
                     }
-                    for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(p.every())) {
+                    for (LocalDate d : dates(p, start, last)) {
                         if (has(c, p.id(), d)) {
                             continue;
                         }
@@ -145,6 +168,24 @@ public final class PlanController {
         }
     }
 
+    /** The plan's dates from its start up to last, in order. */
+    private static List<LocalDate> dates(Plan p, LocalDate start, LocalDate last) {
+        List<LocalDate> out = new ArrayList<>();
+        if (p.day() != null) {
+            for (YearMonth m = YearMonth.from(start); !m.atDay(1).isAfter(last); m = m.plusMonths(1)) {
+                LocalDate d = m.atDay(Math.min(p.day(), m.lengthOfMonth()));
+                if (!d.isBefore(start) && !d.isAfter(last)) {
+                    out.add(d);
+                }
+            }
+        } else {
+            for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(p.every())) {
+                out.add(d);
+            }
+        }
+        return out;
+    }
+
     private static boolean has(Connection c, long planId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM plan_claim WHERE plan_id = ? AND plan_date = ?")) {
@@ -159,15 +200,15 @@ public final class PlanController {
     static List<Plan> plans(Connection c, String sheet) throws SQLException {
         List<Plan> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
+                "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
                         + " (SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = p.id)"
                         + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getInt(5),
-                            rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
+                            rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
                 }
             }
         }

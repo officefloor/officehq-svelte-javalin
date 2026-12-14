@@ -1,13 +1,15 @@
-// The active sheet's plans, in the order added: each a person's amount, start date, every N days and
-// end date, with how many claims it has made so far. Re-read whenever a sheet is loaded.
+// The active sheet's plans, in the order added: each a person's amount, start date, every N days or
+// a day of the month (monthly), and end date, with how many claims it has made so far. Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 import { refreshClaims } from './claims.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string;
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null;
+  /** The day of the month (1 to 31) of a monthly plan, else null. */
+  day: number | null; end: string;
   /** How many claims the plan has made so far. */
   generated: number };
 
-export type PlanInput = { amount: string; start: string; every: string; end: string };
+export type PlanInput = { amount: string; start: string; every: string; day: string; end: string };
 
 export const plans = $state<{ sheet: string | null; list: Plan[] }>({ sheet: null, list: [] });
 

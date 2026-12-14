@@ -6,6 +6,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -18,13 +19,23 @@
     error = '';
     const a = amount.trim();
     const e = every.trim();
+    const d = day.trim();
     const s = start.trim();
     const t = end.trim();
     if (!/^\d+(\.\d{1,2})?$/.test(a)) {
       error = 'Type the amount as a number 0.00 or more with up to two decimals.';
       return;
     }
-    if (!/^\d+$/.test(e) || Number(e) < 1) {
+    if (d !== '') {
+      if (e !== '') {
+        error = 'Type either every N days or a day of the month, not both.';
+        return;
+      }
+      if (!/^\d+$/.test(d) || Number(d) < 1 || Number(d) > 31) {
+        error = 'Type the day of the month as a whole number, 1 to 31.';
+        return;
+      }
+    } else if (!/^\d+$/.test(e) || Number(e) < 1) {
       error = 'Type every as a whole number of days, at least 1.';
       return;
     }
@@ -38,7 +49,7 @@
     }
     saving = true;
     try {
-      await addPlan(sheet, personId, { amount: a, start: s, every: e, end: t });
+      await addPlan(sheet, personId, { amount: a, start: s, every: e, day: d, end: t });
     } catch {
       error = 'Could not add the plan.';
     } finally {
@@ -52,7 +63,11 @@
     <div data-testid="plan-row-{p.id}">
       <span data-testid="plan-amount-shown">{p.amount}</span>
       from <span data-testid="plan-start">{p.start}</span>
-      every <span data-testid="plan-every">{p.every}</span> days
+      {#if p.day !== null}
+        monthly on day <span data-testid="plan-day">{p.day}</span>
+      {:else}
+        every <span data-testid="plan-every">{p.every}</span> days
+      {/if}
       to <span data-testid="plan-end">{p.end}</span>,
       made <span data-testid="plan-generated">{p.generated}</span>
     </div>
@@ -61,6 +76,7 @@
     <input data-testid="plan-form-amount" placeholder="amount" bind:value={amount} oninput={() => (error = '')} />
     <input data-testid="plan-form-start" placeholder="start yyyy-mm-dd" bind:value={start} oninput={() => (error = '')} />
     <input data-testid="plan-form-every" inputmode="numeric" placeholder="every N days" bind:value={every} oninput={() => (error = '')} />
+    <input data-testid="plan-form-day" inputmode="numeric" placeholder="or day of month" bind:value={day} oninput={() => (error = '')} />
     <input data-testid="plan-form-end" placeholder="end yyyy-mm-dd" bind:value={end} oninput={() => (error = '')} />
     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
