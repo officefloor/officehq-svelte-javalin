@@ -8,7 +8,11 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The due fixed when the claim was settled; null when not settled, or settled with no rate (stays live). */
   settledDue: string | null;
   /** The user who opened the claim; null when never opened. That user cannot settle it. */
-  openedBy: string | null };
+  openedBy: string | null;
+  /** Whether the claim is bound to the figure it had at its person's last statement. */
+  stated: boolean;
+  /** That bound figure; null when not stated, or stated with no figure (stays live). */
+  statedDue: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
@@ -75,6 +79,13 @@ export async function updateClaim(sheet: string, id: number, input: ClaimInput):
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
+}
+
+/** Replace a person's claims with the list the store now holds for them (newest first). */
+export function replacePersonClaims(sheet: string, personId: number, list: Claim[]): void {
+  if (claims.sheet !== sheet) return;
+  const byId = new Map(list.map((c) => [c.id, c]));
+  claims.list = claims.list.map((c) => byId.get(c.id) ?? c);
 }
 
 export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction): Promise<void> {

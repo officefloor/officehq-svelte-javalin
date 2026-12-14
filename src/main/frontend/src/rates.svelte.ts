@@ -49,11 +49,13 @@ export function dueCents(amountCents: number, grade: Grade, date: string): numbe
 }
 
 /**
- * A claim's due: the figure fixed when it was settled, otherwise live at its grade's rate in force
+ * A claim's due: the figure fixed when it was settled, otherwise the figure its person's last
+ * statement bound it to, otherwise live at its grade's rate in force
  * on the claim's date (also for a claim settled with no rate, which had no figure to fix).
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
+  if (c.statedDue !== null) return cents(c.statedDue);
   return dueCents(cents(c.amount), grade, c.date);
 }
 

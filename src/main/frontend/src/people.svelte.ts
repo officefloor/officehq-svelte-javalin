@@ -1,10 +1,13 @@
 // The people on the active sheet, in the order they were added. Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
+import { replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 /** `version` rises by one on every save; an edit names the version it loaded. */
-export type Person = { id: number; name: string; grade: Grade; version: number };
+export type Person = { id: number; name: string; grade: Grade; version: number;
+  /** How many statements the person has had; the last one's due-total and date (null with none). */
+  statementCount: number; statedTotal: string | null; statementDate: string | null };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -37,6 +40,13 @@ function replace(sheet: string, p: Person): void {
   if (people.sheet !== sheet) return;
   const i = people.list.findIndex((x) => x.id === p.id);
   if (i >= 0) people.list[i] = p;
+}
+
+/** Take the person's statement: binds their counting claims to their figures as of now. */
+export async function takeStatement(sheet: string, id: number): Promise<void> {
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {});
+  replacePersonClaims(sheet, id, r.claims);
+  replace(sheet, r.person);
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after

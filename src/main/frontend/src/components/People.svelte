@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, addPerson, updatePerson, takeStatement, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -15,19 +15,30 @@
   let grade = $state<Grade>('A');
   let error = $state('');
   let saving = $state(false);
+  /** A refused row action, per person id; cleared by the next action on that row. */
+  let personErrors = $state<Record<number, string>>({});
+
+  async function statement(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await takeStatement(sheet, p.id);
+    } catch {
+      personErrors[p.id] = 'Could not take that statement.';
+    }
+  }
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   /**
    * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
-   * none). n/a when their grade has no rate in force on the sheet's today, unless a settled claim
-   * keeps a figure: then the sum of the figures there are.
+   * none). n/a when their grade has no rate in force on the sheet's today, unless a settled or
+   * stated claim keeps a figure: then the sum of the figures there are.
    */
   const personDue = (p: Person): number | null => {
     const counted = claimsOf(p.id).filter(counts);
     const figures = counted.map((c) => claimDueCents(c, p.grade)).filter((f): f is number => f !== null);
     const sum = figures.reduce((a, b) => a + b, 0);
     const noRateToday = session.today === null || rateOn(p.grade, session.today) === null;
-    if (noRateToday && !counted.some((c) => c.status === 'SETTLED' && c.settledDue !== null)) return null;
+    if (noRateToday && !counted.some((c) => (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null)) return null;
     return sum;
   };
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
@@ -83,7 +94,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each people.list as p (p.id)}
@@ -92,8 +103,13 @@
             <td data-testid="person-grade">{p.grade}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
+            <td data-testid="person-statement-count">{p.statementCount}</td>
+            <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
+            <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td>
-              <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+              <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
+              <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+              {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
             <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>
           </tr>

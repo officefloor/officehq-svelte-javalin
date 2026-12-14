@@ -27,7 +27,24 @@ public final class PersonController {
     record PersonInput(String name, String grade, Integer version) {
     }
 
-    record Person(long id, String name, String grade, int version) {
+    /**
+     * statementCount is how many statements the person has had; statedTotal and statementDate the
+     * last one's due-total and the sheet's today when it was taken (null with none).
+     */
+    record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
+            String statementDate) {
+    }
+
+    /** The columns of a Person, read by {@link #person(ResultSet)}, from person p. */
+    private static final String PERSON_COLUMNS = "p.id, p.name, p.grade, p.version, "
+            + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
+            + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
+            + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1)";
+
+    private static Person person(ResultSet rs) throws SQLException {
+        java.sql.Date taken = rs.getDate(7);
+        return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                rs.getString(6), taken == null ? null : taken.toLocalDate().toString());
     }
 
     /** The body of a refused edit of a person someone else saved since it was loaded. */
@@ -41,11 +58,11 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT " + PERSON_COLUMNS + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                    people.add(person(rs));
                 }
             }
         }
@@ -75,7 +92,7 @@ public final class PersonController {
                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
             }
-            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0));
+            ctx.status(201).json(new Person(id, in.name(), in.grade(), 0, 0, null, null));
         }
     }
 
@@ -114,17 +131,17 @@ public final class PersonController {
                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade());
             }
+            ctx.json(find(c, sheet, personId));
         }
-        ctx.json(new Person(personId, in.name(), in.grade(), version + 1));
     }
 
-    private static Person find(Connection c, String sheet, long personId) throws SQLException {
+    static Person find(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT " + PERSON_COLUMNS + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)) : null;
+                return rs.next() ? person(rs) : null;
             }
         }
     }
