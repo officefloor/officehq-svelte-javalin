@@ -29,7 +29,9 @@ import java.util.regex.Pattern;
  * terms of its person's grade in force on its date; later changes to the terms or the claim's date do
  * not move it. An OPEN claim whose due-by is before the sheet's today is overdue.
  * late-pct: a percent with up to two decimals (kept with two); it starts at 0.00 and cannot be blank.
- * An overdue claim's due gains the late percent of its figure for every full 30 days it is overdue.
+ * An overdue claim's due gains, for every full 30 days it is overdue, the late percent in force on that
+ * boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded like the claim; a
+ * boundary whose percent is 0.00 adds nothing. A settled claim keeps the figure frozen when settled.
  * policy-date: a date yyyy-mm-dd, or blank for the sheet's today. A claim dated before the policy
  * date rounds half up; one dated on or after it rounds half to even (every rounding of its live
  * figures: the rate step and the late charge). A correction rounds by the date of the claim it
@@ -44,7 +46,7 @@ import java.util.regex.Pattern;
  * a save records its value from a from-date (blank: the sheet's today), keeping the values already
  * recorded (one with the same from-date is replaced). The value in force on a date is the one with the
  * latest from-date on or before it; before every from-date the key has its starting value (floor 1.00,
- * late-pct 0.00, terms 14; the others none). A claim's floor, late percent and the terms that fix its
+ * late-pct 0.00, terms 14; the others none). A claim's floor and the terms that fix its
  * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
  * sheet's today. policy-date and period-numbering-from are not dated.
  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
@@ -447,9 +449,9 @@ public final class SettingController {
     record Late(LocalDate today, Dated dated, LocalDate policy) {
 
         /**
-         * The late charge on an OPEN (or PENDING) claim's figure: the late percent in force on the claim's
-         * date of the figure for every full
-         * 30 days its due-by is before today, rounded to cents by the claim's date
+         * The late charge on an OPEN (or PENDING) claim's figure: for every full 30 days its due-by is
+         * before today, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days)
+         * of the figure, each rounded to cents by the claim's date
          * against the policy date (a correction has no late charge, so its own date serves). Zero
          * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
          * figure is below zero).
@@ -460,8 +462,15 @@ public final class SettingController {
             }
             long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
-            return figure.multiply(dated.latePct(claimDate)).multiply(BigDecimal.valueOf(periods))
-                    .divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate));
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (long n = 1; n <= periods; n++) {
+                BigDecimal pct = dated.latePct(dueBy.plusDays(30 * n));
+                if (pct.signum() == 0) {
+                    continue;
+                }
+                total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding(policy, claimDate)));
+            }
+            return total;
         }
 
         /** The figure with its late charge on top; null (no figure) stays null. */

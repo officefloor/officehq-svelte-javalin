@@ -18,7 +18,7 @@
 // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
 // (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
 // from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
-// 0.00, terms 14; the others none). A claim's floor and late percent are those in force on its date; the
+// 0.00, terms 14; the others none). A claim's floor is the one in force on its date (its late percent, that on each 30-day boundary); the
 // cap and the clerk limit those in force on the sheet's today. policy-date and period-numbering-from are
 // not dated.
 import { getJson, putJson } from './api/http';
@@ -115,7 +115,7 @@ export const DEFAULT_TERMS = '14';
 /** The late percent every sheet starts with. */
 export const DEFAULT_LATE_PCT = '0.00';
 
-/** The late percent in force on a claim's date, in hundredths of a percent. */
+/** The late percent in force on a date (a late-charge boundary), in hundredths of a percent. */
 export function latePctHundredths(date: string): number {
   const [whole, frac = ''] = (valueOn('late-pct', date) ?? DEFAULT_LATE_PCT).split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
