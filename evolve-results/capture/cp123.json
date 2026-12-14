@@ -1,0 +1,64 @@
+{
+  "checkpoint": 123,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp123_bulk-retire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b99042e6c79ad484ebaee3915165227d72486d77",
+  "reset_sha": "",
+  "preagent_sha": "7bbbd8b609d353bda21af7819d86b1286bf4785e",
+  "prev_sha": "7bbbd8b609d353bda21af7819d86b1286bf4785e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5773972,
+    "input_tokens": 26,
+    "output_tokens": 6502,
+    "cache_read_tokens": 480106,
+    "cache_creation_tokens": 43904,
+    "num_turns": 13,
+    "duration_ms": 174719,
+    "duration_api_ms": 67234,
+    "model": "claude-opus-5-5",
+    "session_id": "33598de5-62e7-47b2-a1bf-045a42e386b2",
+    "stop_reason": "success",
+    "result_text": "I added bulk retire: a date box and a \"Retire selected people\" button sit beside the bulk grade controls. `bin/e2e` passes all 4 tests in the spec.\n\n- **How it behaves:** each selected person is retired in list order, the same way the row's retire does it. That writes a `PERSON_RETIRED` line and then the rollup lines for each person. When it finishes, the number retired shows in `bulk-retired`, and that number disappears while the next press is running.\n- **Viewers and archived sheets:** the request goes through but retires no one and shows `0`, which is what the test expects. Bulk grade already works this way.\n- **Refusals:** if no one is selected, the date is bad or a person isn't on the sheet, it shows an error in `person-error` and changes nothing.\n- **Date:** if left blank, the date is the sheet's today.\n- **Shared error element:** bulk grade and bulk retire both report errors in the same `person-error` element (it was already there for bulk grade). Each action clears the other's old error, and so does changing the selection.\n\n**Code changes:**\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/retire`, in `PersonController.bulkRetire`. It is registered in `Application`, and I added it to the list of bulk endpoints in `RoleController` that a viewer is allowed to call.\n- **Front end:** a new `bulkRetirePeople` function in `people.svelte.ts`, and the new controls in `components/People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5773972,
+        "num_turns": 13,
+        "duration_ms": 174719,
+        "duration_api_ms": 67234,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp123.agent.jsonl",
+  "agent_diff_file": "cp123.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
