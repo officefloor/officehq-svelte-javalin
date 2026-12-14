@@ -257,6 +257,7 @@ public final class TransferController {
         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
+        update(c, "DELETE FROM person_snapshot WHERE person_id = ?", personId);
         if (movePerson) {
             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
         } // merged on arrival: the statements go with the merge

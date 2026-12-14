@@ -120,6 +120,18 @@ public final class SheetController {
                     }
                     // the sheet as it stands is how it stood at the end of the today it leaves
                     SheetHistory.keep(c, id, was);
+                    // and each person keeps their snapshot line
+                    try (PreparedStatement snap = c.prepareStatement(
+                            "INSERT INTO person_snapshot (person_id, sheet_id, snapshot_day, due_total) VALUES (?, ?, ?, ?)")) {
+                        for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                            snap.setLong(1, e.getKey());
+                            snap.setString(2, id);
+                            snap.setDate(3, Date.valueOf(was));
+                            snap.setString(4, e.getValue().dueTotal());
+                            snap.addBatch();
+                        }
+                        snap.executeBatch();
+                    }
                 }
                 if (ps.executeUpdate() == 0) {
                     throw new BadRequestResponse("no such sheet");

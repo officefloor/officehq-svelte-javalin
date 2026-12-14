@@ -57,13 +57,13 @@ public final class PersonController {
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            List<String> tags) {
+            List<String> tags, List<SnapshotLine> snapshots) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags);
+                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots);
         }
     }
 
@@ -76,6 +76,10 @@ public final class PersonController {
 
     /** A past retirement: from the date retired from to the sheet's today on which they were unretired. */
     record Retirement(String from, String to) {
+    }
+
+    /** A snapshot line: the day the sheet's today left and the person's due-total as it stood on it. */
+    record SnapshotLine(String day, String dueTotal) {
     }
 
     /**
@@ -144,7 +148,9 @@ public final class PersonController {
             + "(SELECT LISTAGG(a.alias, CHAR(31)) WITHIN GROUP (ORDER BY a.alias_key, a.alias)"
             + " FROM person_alias a WHERE a.person_id = p.id), p.origin_sheet, "
             + "(SELECT LISTAGG(CAST(r.from_date AS VARCHAR) || ':' || CAST(r.to_date AS VARCHAR), ',')"
-            + " WITHIN GROUP (ORDER BY r.id) FROM person_retirement r WHERE r.person_id = p.id), p.tags";
+            + " WITHIN GROUP (ORDER BY r.id) FROM person_retirement r WHERE r.person_id = p.id), p.tags, "
+            + "(SELECT LISTAGG(CAST(sn.snapshot_day AS VARCHAR) || ' ' || sn.due_total, ',')"
+            + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id)";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -155,7 +161,19 @@ public final class PersonController {
                 patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
-                rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)));
+                rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
+                snapshotLines(rs.getString(19)));
+    }
+
+    private static List<SnapshotLine> snapshotLines(String joined) {
+        List<SnapshotLine> lines = new ArrayList<>();
+        if (joined != null && !joined.isBlank()) {
+            for (String entry : joined.split(",")) {
+                int at = entry.indexOf(' ');
+                lines.add(new SnapshotLine(entry.substring(0, at).trim(), entry.substring(at + 1).trim()));
+            }
+        }
+        return lines;
     }
 
     private static List<Retirement> retirements(String joined) {
@@ -1181,6 +1199,7 @@ public final class PersonController {
         // dropped with the merged person
         update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person_snapshot WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
