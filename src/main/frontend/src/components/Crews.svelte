@@ -10,6 +10,7 @@
     sheet,
     people,
     dueOf,
+    nameOf,
     reload = 0,
     ondues,
     onchange,
@@ -19,6 +20,8 @@
     people: { id: number; name: string }[];
     /** A person's due-total in cents by id (null: n/a, or not on the sheet). */
     dueOf: (personId: number) => number | null;
+    /** A person's name as the screen shows it, with their grade in force today (null: not on the sheet). */
+    nameOf: (personId: number) => string | null;
     /** Goes up when the crews must be read again (a merge or transfer changed them). */
     reload?: number;
     /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
@@ -134,7 +137,7 @@
     {#each crews as crew (crew.name)}
       <li data-testid={`crew-row-${crew.name}`}>
         <strong data-testid="crew-name">{crew.name}</strong>
-        <span>Lead <strong data-testid="crew-lead">{crew.lead}</strong></span>
+        <span>Lead <strong data-testid="crew-lead">{crew.leadId === null ? crew.lead : (nameOf(crew.leadId) ?? crew.lead)}</strong></span>
         <span>Due <strong data-testid="crew-due-total">{figure(formatCents(crewDue(crew)))}</strong></span>
         <ul>
           {#each crew.members as m (m.personId)}

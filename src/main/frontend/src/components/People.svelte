@@ -108,6 +108,12 @@
     return found;
   }
 
+  /** A person's name as the screen shows it: "<name> (<grade in force today>)", the plain name with no grade. */
+  function shownName(person: Person): string {
+    const grade = gradeOn(person, session.today);
+    return grade === null ? person.name : `${person.name} (${grade})`;
+  }
+
   /** The rate for the person's grade in force on a date, at that grade's rate in force on it. */
   function personRateOn(person: Person, date: string | null, claimSeq?: number | null): string | null {
     const grade = gradeOn(person, date);
@@ -865,7 +871,7 @@
   function patronNames(person: Person): string {
     return patronShares(person)
       .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
-      .map(({ patron, share }) => `${patron.name} ${formatCents(share)}`)
+      .map(({ patron, share }) => `${shownName(patron)} ${formatCents(share)}`)
       .join(', ');
   }
 
@@ -1655,6 +1661,10 @@
     reload={poolsReload}
     onchange={() => crewsChanged++}
     ondues={(dues) => (crewDues = dues)}
+    nameOf={(id) => {
+      const p = people.find((x) => x.id === id);
+      return p ? shownName(p) : null;
+    }}
     dueOf={(id) => {
       const p = people.find((x) => x.id === id);
       return p ? dueTotal(p) : null;
@@ -1771,7 +1781,7 @@
       {#each sortedPeople as person (person.id)}
         <li data-testid="person-row-{person.id}">
           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
-          <span data-testid="person-name" style="white-space: pre">{person.name}</span>
+          <span data-testid="person-name" style="white-space: pre">{shownName(person)}</span>
           <span data-testid="person-origin" title="Transferred from">{person.origin ?? ''}</span>
           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>

@@ -90,7 +90,7 @@ public final class SheetController {
     /**
      * Every person, over the sheet and every other sheet of its tree, whose name or an alias contains
      * the typed text {@code q} (case ignored; blank: everyone), one line per person as
-     * {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then the other
+     * {@code <sheet id> <name> (<grade in force today>) <due-total>}: the sheet's own people first in list order, then the other
      * sheets' people by sheet id (each sheet's in its list order). Read as the sheets stand now.
      */
     public static void search(Context ctx) throws SQLException {
@@ -109,13 +109,16 @@ public final class SheetController {
             List<String> lines = new ArrayList<>();
             for (String sheet : sheets) {
                 Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
+                Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+                java.time.LocalDate today = today(c, sheet);
                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.snapshot(c, sheet).people().entrySet()) {
                     Rollup.Figures f = e.getValue();
                     boolean match = f.name().toLowerCase(java.util.Locale.ROOT).contains(text)
                             || aliases.getOrDefault(e.getKey(), List.of()).stream()
                                     .anyMatch(a -> a.toLowerCase(java.util.Locale.ROOT).contains(text));
                     if (match) {
-                        lines.add(sheet + " " + f.name() + " "
+                        String grade = PersonGrades.on(grades.getOrDefault(e.getKey(), List.of()), today);
+                        lines.add(sheet + " " + f.name() + (grade == null ? "" : " (" + grade + ")") + " "
                                 + (f.dueTotal() == null ? "n/a" : f.dueTotal().setScale(2).toPlainString()));
                     }
                 }
