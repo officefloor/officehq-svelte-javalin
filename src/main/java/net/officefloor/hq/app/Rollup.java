@@ -20,19 +20,23 @@ import java.util.Objects;
  * claimed-total and due-total. A change takes a {@link #snapshot} before it writes and hands it to
  * {@link #record} after its own audit lines, which appends a ROLLUP line per person whose figures
  * moved (people in the order they were added; a new person counts as moved) and, when the sheet's
- * totals moved, a TOTALS line. Call both inside {@code synchronized (Audit.class)}.
+ * totals moved, a TOTALS line. A person's figures include their overdue-total, so a change of the
+ * sheet's today that takes a claim into or out of overdue moves them too. Call both inside {@code synchronized (Audit.class)}.
  */
 public final class Rollup {
 
     private Rollup() {
     }
 
-    /** A person's figures: claimed with two decimals, due-total with two decimals or n/a. */
-    record Figures(String name, String claimed, String dueTotal) {
+    /**
+     * A person's figures: claimed with two decimals, due-total with two decimals or n/a, and
+     * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals.
+     */
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
     /** The sheet's figures: each person's by id in the order they were added, and the totals. */
-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
     }
 
     /**
@@ -107,6 +111,7 @@ public final class Rollup {
         }
         Map<Long, BigDecimal> claimed = new HashMap<>();
         Map<Long, BigDecimal> due = new HashMap<>();
+        Map<Long, BigDecimal> overdue = new HashMap<>();
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
@@ -132,6 +137,12 @@ public final class Rollup {
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
+                        // overdue: OPEN or PENDING with its due-by before the sheet's today
+                        String status = rs.getString(6);
+                        if (today != null && ("OPEN".equals(status) || "PENDING".equals(status))
+                                && rs.getDate(8).toLocalDate().isBefore(today)) {
+                            overdue.merge(personId, figure, BigDecimal::add);
+                        }
                     }
                     // a figure fixed, or worked out under a grade other than the one in force on
                     // the sheet's today, or under a rate in force on a date up to today (one since
@@ -148,6 +159,7 @@ public final class Rollup {
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO;
         BigDecimal dueTotal = BigDecimal.ZERO;
+        BigDecimal overdueTotal = BigDecimal.ZERO;
         for (PersonRow p : people) {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
             boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
@@ -157,10 +169,12 @@ public final class Rollup {
             if (personDue != null) {
                 dueTotal = dueTotal.add(personDue);
             }
+            BigDecimal personOverdue = overdue.getOrDefault(p.id(), BigDecimal.ZERO);
+            overdueTotal = overdueTotal.add(personOverdue);
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
-                    personDue == null ? "n/a" : money(personDue)));
+                    personDue == null ? "n/a" : money(personDue), money(personOverdue)));
         }
-        return new Snapshot(figures, money(claimedTotal), money(dueTotal));
+        return new Snapshot(figures, money(claimedTotal), money(dueTotal), money(overdueTotal));
     }
 
     /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
@@ -174,14 +188,17 @@ public final class Rollup {
             Figures now = e.getValue();
             Figures was = before.people().get(e.getKey());
             if (was == null || !Objects.equals(was.claimed(), now.claimed())
-                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
+                    || !Objects.equals(was.dueTotal(), now.dueTotal())
+                    || !Objects.equals(was.overdueTotal(), now.overdueTotal())) {
                 Audit.record("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
-                        + " claimed=" + now.claimed() + " due-total=" + now.dueTotal());
+                        + " claimed=" + now.claimed() + " due-total=" + now.dueTotal()
+                        + " overdue-total=" + now.overdueTotal());
             }
         }
-        if (!before.claimedTotal().equals(after.claimedTotal()) || !before.dueTotal().equals(after.dueTotal())) {
+        if (!before.claimedTotal().equals(after.claimedTotal()) || !before.dueTotal().equals(after.dueTotal())
+                || !before.overdueTotal().equals(after.overdueTotal())) {
             Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
-                    + " due-total=" + after.dueTotal());
+                    + " due-total=" + after.dueTotal() + " overdue-total=" + after.overdueTotal());
         }
     }
 
