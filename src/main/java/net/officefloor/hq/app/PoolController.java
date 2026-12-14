@@ -20,7 +20,7 @@ import java.util.Map;
  * The sheet's pools: each a name (trimmed, not blank, unique on the sheet) with members, each a
  * person of the sheet with a share percent (at most two decimals, more than 0.00, at most 100.00).
  * A person is in a pool at most once, but may be in several. A pool's total share counts a retired
- * member's share (one with a retirement date set, whatever the date) as 0.00; it is balanced when the
+ * member's share (one with a retirement date set, whatever the date) as given; it is balanced when the
  * total is exactly 100.00. A membership may carry a from-date and a to-date (both optional and
  * inclusive; a to-date before the from-date is refused): a member whose dates do not include the
  * sheet's today is left out of its pool entirely — not in the total share, not in the balance.
@@ -346,7 +346,7 @@ public final class PoolController {
         for (Map.Entry<String, List<Member>> e : members.entrySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (Member m : e.getValue()) {
-                if (!m.retired() && (today == null || m.on(today))) {
+                if (today == null || m.on(today)) {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }

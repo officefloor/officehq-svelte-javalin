@@ -56,11 +56,11 @@ function retired(m: PoolMember): boolean {
   return p ? p.retiredFrom !== null : m.retired;
 }
 
-/** A pool's total share, a retired member's share counting as 0.00 and a member whose dates do not
+/** A pool's total share, a retired member's share counting as given and a member whose dates do not
  *  include the sheet's today left out; balanced at exactly 100.00. */
 export function poolTotal(pool: Pool): { total: string; balanced: boolean } {
   const cents = pool.members
-    .filter((m) => !retired(m) && inForce(m))
+    .filter(inForce)
     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
   return { total: (cents / 100).toFixed(2), balanced: cents === 10000 };
 }
@@ -83,11 +83,13 @@ function heldToday(m: PoolMember): boolean {
   return p !== undefined && heldOn(p, session.today);
 }
 
-/** Each member's cut of the pool's pot, by member key (memberKey). A retired member, or a person with a
- *  hold in force on the sheet's today, gets 0.00; every other member (one with a cut) gets the pot
+/** Each member's cut of the pool's pot, by member key (memberKey). A retired member is left out of the
+ *  cuts, as is a person with a hold in force on the sheet's today: each shows 0.00, their share spread
+ *  over the others in proportion to theirs; every other member (one with a cut) gets the pot
  *  times their share divided by the shares of the members with a cut added up, rounded half to even
  *  to two decimals, the remainder going to the member with a cut with the largest share (the earliest
- *  added on a tie) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00.
+ *  added on a tie) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00 — but a pool whose every
+ *  member is retired shows no cuts at all.
  *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
  *  in that pool as its pot. A member whose dates do not include the sheet's today is left out
  *  entirely: no cut shown at all. Empty for an unbalanced pool, or with no pot. */
@@ -99,6 +101,7 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
   const potCents = cents(pot);
   const raw = new Map<string, bigint>();
   const present = pool.members.filter(inForce);
+  if (present.length > 0 && present.every(retired)) return out;
   const cutting = present.filter((m) => !retired(m) && !heldToday(m));
   for (const m of present) raw.set(memberKey(m), 0n);
   const shares = cutting.reduce((sum, m) => sum + cents(m.share), 0n);
