@@ -669,12 +669,12 @@ public final class SettingController {
          * before today, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days)
          * of the figure plus the charges of the boundaries before it (compounding), each rounded to cents by the claim's date
          * against the policy date (a correction has no late charge, so its own date serves). Zero
-         * when the claim is not OPEN or PENDING, not overdue, or has no figure, and for a correction (whose
-         * figure is below zero).
+         * when the claim is not OPEN or PENDING, not overdue, or has no figure, for a claim whose late
+         * charge a steward waived, and for a correction (whose figure is below zero).
          */
-        BigDecimal charge(String status, long personId, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+        BigDecimal charge(String status, boolean waived, long personId, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
             dueBy = lateFrom(personId, claimDate, dueBy);
-            if (figure == null || today == null || !("OPEN".equals(status) || "PENDING".equals(status)) || figure.signum() < 0) {
+            if (waived || figure == null || today == null || !("OPEN".equals(status) || "PENDING".equals(status)) || figure.signum() < 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(dueBy, today);
@@ -695,9 +695,9 @@ public final class SettingController {
          * figure, or the figure a statement bound) with its late charge on top, the charge worked out
          * on that figure alone. A correction has no floor (and no charge); null (no figure) stays null.
          */
-        BigDecimal withCharge(String status, long personId, BigDecimal amount, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
+        BigDecimal withCharge(String status, boolean waived, long personId, BigDecimal amount, LocalDate claimDate, LocalDate dueBy, BigDecimal figure) {
             return figure == null ? null
-                    : SettingController.floored(amount, figure.add(charge(status, personId, claimDate, dueBy, figure)), dated.floor(claimDate));
+                    : SettingController.floored(amount, figure.add(charge(status, waived, personId, claimDate, dueBy, figure)), dated.floor(claimDate));
         }
 
         /** A figure raised to the floor in force on the claim's date (no late charge); a correction has no floor. */

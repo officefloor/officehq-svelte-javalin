@@ -136,10 +136,10 @@ export function addDays(date: string, days: number): string {
  * An overdue claim's late charge on its figure: for every full 30 days it is overdue (past its due-by,
  * up to the sheet's today), the late percent in force on that boundary date (due-by plus 30, 60, 90 ...
  * days) of the figure plus the charges of the boundaries before it (compounding), each rounded to cents by the claim's date against the policy date, added up.
- * Never bound by a statement; 0 for a claim that is not overdue.
+ * Never bound by a statement; 0 for a claim that is not overdue, or whose late charge a steward waived.
  */
 export function lateCents(c: Claim, figureCents: number): number {
-  if (!overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
+  if (c.waived || !overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
   const due = lateFrom(c); // the due-by plus its grade's grace
   const periods = Math.floor(daysBetween(due, session.today) / 30);
   let total = 0;

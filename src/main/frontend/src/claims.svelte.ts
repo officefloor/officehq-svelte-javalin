@@ -60,7 +60,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  rate was saved before it (see rates.svelte.ts). */
   added: number;
   /** Its review day: the sheet's today when it last went to REVIEW (yyyy-mm-dd); null when it never did. */
-  reviewOn: string | null };
+  reviewOn: string | null;
+  /** Whether a steward waived its late charge: it bears none from then on, whatever its overdue state. */
+  waived: boolean };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */
@@ -362,6 +364,14 @@ export async function redateClaim(sheet: string, id: number, date: string): Prom
 /** Reminds an OPEN or PENDING claim (once per sheet-today); the store answers with it as it is now. */
 export async function remindClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Waives an OPEN or PENDING claim's late charge (a steward only, once); the store answers with it as it is now. */
+export async function waiveClaim(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/waive`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
