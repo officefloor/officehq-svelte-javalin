@@ -448,10 +448,17 @@
       rowErrors[claim.id] = 'Choose a reason from the list to void the claim.';
       return;
     }
+    const settleOn = action === 'settle' ? (settleDates[claim.id] ?? '').trim() : '';
+    if (settleOn !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(settleOn)) {
+      rowErrors[claim.id] = 'Give the date to settle the claim as of (YYYY-MM-DD).';
+      return;
+    }
     changing = claim.id;
     try {
-      const body = action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason } : {};
+      const body = action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason }
+        : settleOn !== '' ? { on: settleOn } : {};
       onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, body));
+      if (action === 'settle') delete settleDates[claim.id];
       if (action === 'reject') delete rejectReasons[claim.id];
       if (action === 'void') delete voidChoices[claim.id];
     } catch (err) {
@@ -478,6 +485,10 @@
           ? 'Only a DRAFT claim can be deleted.'
           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
           ? `The claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`
+          : err instanceof HttpError && err.status === 400 && action === 'settle' && settleOn !== ''
+          ? 'A claim cannot be settled as of a date after today.'
+          : err instanceof HttpError && err.status === 409 && action === 'settle' && settleOn !== '' && claim.status === 'OPEN'
+          ? `The claim did not exist on ${settleOn}.`
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
           : err instanceof HttpError && err.status === 403
@@ -491,6 +502,8 @@
   }
 
   /** Re-settle a SETTLED claim at today's figure; only a steward may, and not in a closed period. */
+  /** The date typed to settle each claim as of, by claim id ('' or absent: the sheet's today). */
+  let settleDates = $state<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   let deferDates = $state<Record<number, string>>({});
   /** The kind chosen for each claim's next proof ('' or absent: none chosen, a receipt). */
@@ -1075,6 +1088,9 @@
         oninput={(e) => { settlePartAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-settle-part" disabled={changing === claim.id} onclick={() => settlePart(claim)}>Settle part</button>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
+      <input data-testid="claim-settle-date" aria-label="Settle as of" placeholder="YYYY-MM-DD"
+        value={settleDates[claim.id] ?? ''}
+        oninput={(e) => { settleDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" disabled={changing === claim.id} onclick={() => resettle(claim)}>Re-settle</button>
       <button type="button" data-testid="claim-review" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'review')}>Review</button>

@@ -1023,10 +1023,22 @@ public final class ClaimController {
             ReasonForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReasonForm.class);
             reason = form == null || form.reason() == null || form.reason().trim().isEmpty() ? null : form.reason().trim();
         }
+        LocalDate on = null;
+        if (action == Action.SETTLE && !ctx.body().isBlank()) {
+            SettleForm form = ctx.bodyAsClass(SettleForm.class);
+            if (form.on() != null && !form.on().isBlank()) {
+                try {
+                    on = LocalDate.parse(form.on().trim());
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+                }
+            }
+        }
         String why = reason;
+        LocalDate settleOn = on;
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            ctx.json(change(c, sheet, user, id, action, why));
+            ctx.json(change(c, sheet, user, id, action, why, false, settleOn));
         });
     }
 
@@ -1252,7 +1264,34 @@ public final class ClaimController {
     /** Move one claim to a new status with its audit records; refused by an HTTP exception. */
     private static Claim change(Connection c, String sheet, String user, long id, Action action,
             String reason) throws SQLException {
-        return change(c, sheet, user, id, action, reason, false);
+        return change(c, sheet, user, id, action, reason, false, null);
+    }
+
+    private static Claim change(Connection c, String sheet, String user, long id, Action action,
+            String reason, boolean partOf) throws SQLException {
+        return change(c, sheet, user, id, action, reason, partOf, null);
+    }
+
+    /** The settle form: the date the claim is settled as of (blank: the sheet's today, live). */
+    public record SettleForm(String on) {
+    }
+
+    /**
+     * The due a claim had at the end of a day, as the as-of view works it out (the sheet as it stood
+     * then, that day as its today); refused (409) when the claim did not exist then.
+     */
+    private static BigDecimal dueAsOf(String sheet, long id, LocalDate on) throws SQLException {
+        return AsOf.readAsOf(sheet, on, () -> {
+            try (Connection v = Database.dataSource().getConnection()) {
+                Claim then;
+                try {
+                    then = one(v, sheet, id);
+                } catch (NotFoundResponse e) {
+                    throw new ConflictResponse("The claim did not exist on " + on);
+                }
+                return due(v, sheet, PersonGrades.of(v, sheet, then.personId()), then);
+            }
+        });
     }
 
     /** Refuse a settle (or approve) of the claim by its opener or its last editor: the four-eyes rules. */
@@ -1305,7 +1344,7 @@ public final class ClaimController {
      * (partOf), so they are not judged here.
      */
     private static Claim change(Connection c, String sheet, String user, long id, Action action,
-            String reason, boolean partOf) throws SQLException {
+            String reason, boolean partOf, LocalDate on) throws SQLException {
         {
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
@@ -1402,6 +1441,15 @@ public final class ClaimController {
             if (!partOf) {
                 refuseWithoutProof(c, sheet, id, current, grades, action);
             }
+            // a settle as of a date freezes the due the claim had at the end of that day; a date after
+            // the sheet's today, or one before the claim existed, is refused
+            BigDecimal dueThen = null;
+            if (action == Action.SETTLE && on != null) {
+                if (on.isAfter(SheetController.today(c, sheet))) {
+                    throw new BadRequestResponse("A claim cannot be settled as of a date after today");
+                }
+                dueThen = dueAsOf(sheet, id, on);
+            }
             // a claim whose due is above the note threshold in force on its date cannot be opened with
             // an empty note
             if (action == Action.OPEN && (current.note() == null || current.note().trim().isEmpty())) {
@@ -1457,7 +1505,7 @@ public final class ClaimController {
             // rate applies. Approving fixes the pending claim's figure (its statement's bound figure, as for any
             // other claim)
             // a voided settled claim keeps its frozen figure, which leaves every total with it
-            BigDecimal settledDue = to.equals("SETTLED") ? due(c, sheet, grades, current)
+            BigDecimal settledDue = to.equals("SETTLED") ? (on != null ? dueThen : due(c, sheet, grades, current))
                     : voidSettled && current.settledDue() != null ? new BigDecimal(current.settledDue()) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
@@ -1503,6 +1551,8 @@ public final class ClaimController {
                         current.note(), to, null, null, openedBy, current.stated(), current.statedDue(),
                         current.corrects(), current.dueBy()));
                 audit(Action.OPEN.event, sheet, user, person, claim);
+            } else if (on != null && to.equals("SETTLED")) {
+                audit(event, sheet, user, person, claim, reason, "on=" + on);
             } else {
                 audit(event, sheet, user, person, claim, reason);
             }
