@@ -223,16 +223,56 @@ public final class PeriodController {
         ctx.json(generateMonths(sheet, user, first, first.plusMonths(11)));
     }
 
+    record GenerateQuartersInput(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-quarters {year} -> {made, periods}. Makes the four
+     * calendar quarters of the year, named yyyy-Q1 to yyyy-Q4 (Q1 January to March, and so on), each
+     * as the period form adds it and written as PERIOD_ADDED; a quarter whose name is taken or whose
+     * days overlap a period is left out. Refused (400) unless the year is four digits.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        GenerateQuartersInput in = ctx.bodyAsClass(GenerateQuartersInput.class);
+        String text = in == null || in.year() == null ? "" : in.year().trim();
+        if (!YEAR.matcher(text).matches()) {
+            throw new BadRequestResponse("a year is yyyy");
+        }
+        SheetController.today(sheet); // refuses an unknown sheet
+        int year = Integer.parseInt(text);
+        List<Range> quarters = new ArrayList<>();
+        for (int q = 1; q <= 4; q++) {
+            YearMonth start = YearMonth.of(year, q * 3 - 2);
+            quarters.add(new Range(year + "-Q" + q, start.atDay(1), start.plusMonths(2).atEndOfMonth()));
+        }
+        ctx.json(generateRanges(sheet, user, quarters));
+    }
+
+    /** A period to generate: its name and its first and last days. */
+    private record Range(String name, LocalDate first, LocalDate last) {
+    }
+
     /** Makes one period per month from first to last (see generate). */
     private static Generated generateMonths(String sheet, String user, YearMonth firstMonth, YearMonth lastMonth)
             throws SQLException {
+        List<Range> months = new ArrayList<>();
+        for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
+            months.add(new Range(m.toString(), m.atDay(1), m.atEndOfMonth()));
+        }
+        return generateRanges(sheet, user, months);
+    }
+
+    /** Makes a period for each range in order, leaving out one whose name is taken or whose days overlap a period. */
+    private static Generated generateRanges(String sheet, String user, List<Range> ranges) throws SQLException {
         List<Period> made = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
-                for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
-                    String name = m.toString();
-                    LocalDate first = m.atDay(1);
-                    LocalDate last = m.atEndOfMonth();
+                for (Range r : ranges) {
+                    String name = r.name();
+                    LocalDate first = r.first();
+                    LocalDate last = r.last();
                     try (PreparedStatement ps = c.prepareStatement(
                             "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND (name_key = LOWER(?)"
                                     + " OR (from_date <= ? AND to_date >= ?))")) {

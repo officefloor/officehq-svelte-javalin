@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -140,6 +140,28 @@
     }
   }
 
+  let quarterYear = $state('');
+
+  async function generateQuarterly(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = quarterYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Generating quarters needs a year, yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateQuarters(sheet, y);
+    } catch {
+      genError = 'Could not generate those quarters.';
+    } finally {
+      generating = false;
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   const dueTotal = (p: Period): number => periodDueCents(p, people.list);
@@ -270,5 +292,14 @@
         oninput={() => (genError = '')} />
     </label>
     <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
+  </form>
+
+  <form data-testid="period-generate-quarters-form" onsubmit={generateQuarterly}>
+    <label>
+      Quarters of year
+      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="yyyy" bind:value={quarterYear}
+        oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate-quarters" disabled={generating}>Generate quarters</button>
   </form>
 </section>

@@ -61,6 +61,17 @@ export async function generateFiscalYear(sheet: string, year: string): Promise<n
   return r.made;
 }
 
+/** Generates the four calendar quarters of `year`, named <yyyy>-Q1 to <yyyy>-Q4, as the period form
+ *  adds them (one whose name is taken or whose days overlap a period is left out); resolves to how many were made. */
+export async function generateQuarters(sheet: string, year: string): Promise<number> {
+  const r = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-quarters`, { year });
+  if (periods.sheet === sheet) {
+    const fresh = r.periods.filter((p) => !periods.list.some((x) => x.id === p.id));
+    periods.list = [...periods.list, ...fresh].sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return r.made;
+}
+
 /** Closes a period, fixing its due-total as it stands now. */
 export async function closePeriod(sheet: string, id: number): Promise<void> {
   const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {});
