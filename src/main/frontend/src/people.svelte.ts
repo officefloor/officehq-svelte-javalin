@@ -1,7 +1,7 @@
 // The people on the active sheet, in the order they were added. Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
-import { addLoadedClaim, replacePersonClaims, type Claim } from './claims.svelte';
+import { addLoadedClaim, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 /** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
@@ -147,6 +147,18 @@ export async function addPatron(sheet: string, id: number, patronId: number): Pr
  *  name or alias on the sheet. */
 export async function addAlias(sheet: string, id: number, alias: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias }));
+}
+
+/** Merge the person into another (a steward only): their claims, aliases, patrons and pool
+ *  memberships move to the other, and they leave the list. Re-reads the people and claims the
+ *  server changed (the caller re-reads the pools). */
+export async function mergePerson(sheet: string, id: number, intoId: number): Promise<void> {
+  await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId });
+  const [list] = await Promise.all([getJson<Person[]>(base(sheet)), refreshClaims(sheet)]);
+  if (people.sheet !== sheet) return;
+  people.list = list;
+  personSelection.ids = personSelection.ids.filter((x) => list.some((p) => p.id === x));
+  watches.ids = watches.ids.filter((x) => list.some((p) => p.id === x));
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after

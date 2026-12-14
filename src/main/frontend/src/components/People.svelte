@@ -1,10 +1,11 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, mergePerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods } from '../periods.svelte';
+  import { refreshPools } from '../pools.svelte';
   import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -121,6 +122,25 @@
       delete aliasInputs[p.id];
     } catch {
       personErrors[p.id] = 'That alias is already a name or alias on this sheet.';
+    }
+  }
+
+  /** The person picked on each row to merge it into (a person id). */
+  let mergePicks = $state<Record<number, string>>({});
+
+  async function merge(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    const into = Number(mergePicks[p.id] ?? '');
+    if (!into || into === p.id) {
+      personErrors[p.id] = 'Pick another person to merge into.';
+      return;
+    }
+    try {
+      await mergePerson(sheet, p.id, into);
+      await refreshPools(sheet);
+      delete mergePicks[p.id];
+    } catch {
+      personErrors[p.id] = 'Could not merge that person.';
     }
   }
 
@@ -467,6 +487,15 @@
                 oninput={() => delete personErrors[p.id]}
               />
               <button type="button" data-testid="person-alias-add" onclick={() => alias(p)}>Add alias</button>
+              <select
+                data-testid="person-merge-into"
+                bind:value={mergePicks[p.id]}
+                onchange={() => delete personErrors[p.id]}
+              >
+                <option value="">Merge into…</option>
+                {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
+              </select>
+              <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
               {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>

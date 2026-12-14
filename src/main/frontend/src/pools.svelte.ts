@@ -85,6 +85,12 @@ export async function loadPools(sheet: string): Promise<void> {
   if (pools.sheet === sheet) pools.list = list;
 }
 
+/** Re-reads the sheet's pools in place, after a change the server applied to their members. */
+export async function refreshPools(sheet: string): Promise<void> {
+  const list = await getJson<Pool[]>(`${base(sheet)}/pools`);
+  if (pools.sheet === sheet) pools.list = list;
+}
+
 function replace(sheet: string, p: Pool): void {
   if (pools.sheet !== sheet) return;
   const i = pools.list.findIndex((x) => x.name === p.name);
