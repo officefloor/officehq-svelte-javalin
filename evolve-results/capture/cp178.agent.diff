@@ -1,0 +1,159 @@
+diff --git a/src/main/frontend/src/components/StewardDashboard.svelte b/src/main/frontend/src/components/StewardDashboard.svelte
+new file mode 100644
+index 00000000..231d8d9a
+--- /dev/null
++++ b/src/main/frontend/src/components/StewardDashboard.svelte
+@@ -0,0 +1,15 @@
++<script lang="ts">
++  import { stewardDashboard } from '../figures.svelte';
++  import { roles } from '../roles.svelte';
++
++  /** Shown only to a user acting as a steward (as of the screen's as-of date, the role they had then). */
++  const steward = $derived(roles.mine === 'steward');
++  const dash = $derived(stewardDashboard());
++</script>
++
++<section data-testid="steward-dashboard">
++  <h3>Steward's dashboard</h3>
++  <span>Pending <strong data-testid="dash-pending-count">{steward ? dash.pending : ''}</strong></span>
++  <span>Review <strong data-testid="dash-review-count">{steward ? dash.review : ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? dash.overdue : ''}</strong></span>
++</section>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 62d0e254..70f1e55b 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -230,3 +230,13 @@ export function classicPeriodDueCents(p: Period, list: Person[]): number {
+ export function classicSheetDueCents(): number {
+   return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
+ }
++
++/** The steward's dashboard over the sheet: how many claims are PENDING, how many are REVIEW, and how
++ *  many overdue claims count. */
++export function stewardDashboard(): { pending: number; review: number; overdue: number } {
++  return {
++    pending: claims.list.filter((c) => c.status === 'PENDING').length,
++    review: claims.list.filter((c) => c.status === 'REVIEW').length,
++    overdue: sheetOverdue().count,
++  };
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index aed17368..def7fb19 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -16,6 +16,7 @@
+   import Summary from '../components/Summary.svelte';
+   import ClassicSummary from '../components/ClassicSummary.svelte';
+   import Counters from '../components/Counters.svelte';
++  import StewardDashboard from '../components/StewardDashboard.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import UserLocale from '../components/UserLocale.svelte';
+@@ -219,6 +220,7 @@
+       </form>
+       {#key session.sheet}
+         <Counters />
++        <StewardDashboard />
+         <Rates sheet={session.sheet} />
+         <Periods sheet={session.sheet} />
+         <Roles sheet={session.sheet} />
+diff --git a/src/main/frontend/src/roles.svelte.ts b/src/main/frontend/src/roles.svelte.ts
+index fb638d7c..036d26b8 100644
+--- a/src/main/frontend/src/roles.svelte.ts
++++ b/src/main/frontend/src/roles.svelte.ts
+@@ -8,7 +8,11 @@ export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+ export type RoleName = (typeof ROLES)[number];
+ export type Role = { user: string; role: RoleName };
+ 
+-export const roles = $state<{ sheet: string | null; list: Role[] }>({ sheet: null, list: [] });
++export const roles = $state<{ sheet: string | null; list: Role[]; mine: RoleName | null }>({
++  sheet: null,
++  list: [],
++  mine: null,
++});
+ 
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}/roles`;
+@@ -21,10 +25,18 @@ export function validRole(text: string): text is RoleName {
+ export async function loadRoles(sheet: string): Promise<void> {
+   roles.sheet = sheet;
+   roles.list = [];
+-  const list = await getJson<Role[]>(base(sheet));
++  roles.mine = null;
++  const [list] = await Promise.all([getJson<Role[]>(base(sheet)), loadMyRole(sheet)]);
+   if (roles.sheet === sheet) roles.list = list;
+ }
+ 
++/** Re-reads the role the signed-in user acts in on the sheet (a delegation counts; as of the
++ *  screen's as-of date when it has one). */
++export async function loadMyRole(sheet: string): Promise<void> {
++  const r = await getJson<Role>(`${base(sheet)}/mine`);
++  if (roles.sheet === sheet) roles.mine = r.role;
++}
++
+ /** Assigns a user name its role on the sheet. */
+ export async function setRole(sheet: string, user: string, role: RoleName): Promise<void> {
+   const r = await putJson<Role>(base(sheet), { user, role });
+@@ -32,4 +44,5 @@ export async function setRole(sheet: string, user: string, role: RoleName): Prom
+   const i = roles.list.findIndex((x) => x.user === r.user);
+   if (i >= 0) roles.list[i] = r;
+   else roles.list = [...roles.list, r].sort((a, b) => a.user.localeCompare(b.user));
++  await loadMyRole(sheet).catch(() => {});
+ }
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index aacee90b..340fe1a3 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -7,7 +7,7 @@ import { loadClaims, releaseLocks } from './claims.svelte';
+ import { loadRates } from './rates.svelte';
+ import { loadPeriods } from './periods.svelte';
+ import { loadOpenings } from './openings.svelte';
+-import { loadRoles } from './roles.svelte';
++import { loadRoles, loadMyRole } from './roles.svelte';
+ import { loadDelegations } from './delegations.svelte';
+ import { loadHolidays } from './holidays.svelte';
+ import { loadSettings } from './settings.svelte';
+@@ -86,6 +86,8 @@ export async function setToday(today: string): Promise<void> {
+   if (res.id !== session.sheet) return;
+   if (res.today !== session.today) releaseLocks(res.id);
+   session.today = res.today;
++  // a delegation may start or end with the new today
++  await loadMyRole(res.id).catch(() => {});
+ }
+ 
+ /** A steward archives the active sheet: from then on every change to it is refused. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8e8fd399..8376e1a4 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -115,6 +115,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/inherited", AsOfView.wrap(RateController::inherited));
+             config.routes.get("/api/sheets/{id}/roles", AsOfView.wrap(RoleController::list));
+             config.routes.put("/api/sheets/{id}/roles", RoleController::set);
++            config.routes.get("/api/sheets/{id}/roles/mine", AsOfView.wrap(RoleController::mine));
+             config.routes.get("/api/sheets/{id}/delegations", AsOfView.wrap(DelegationController::list));
+             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
+             config.routes.get("/api/sheets/{id}/settings", AsOfView.wrap(SettingController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index 299388de..bd48b1d8 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -58,6 +58,18 @@ public final class RoleController {
+         ctx.json(roles);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/roles/mine -> {user, role}: the role the signed-in user acts in on the sheet
++     * ({@link #roleOf}); under an as-of date, the role they acted in then.
++     */
++    public static void mine(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(new Role(user, roleOf(c, sheet, user)));
++        }
++    }
++
+     /** PUT /api/sheets/{id}/roles {user, role} -> {user, role}: assigns a user name its role. */
+     public static void set(Context ctx) throws SQLException {
+         String by = SessionController.user(ctx);

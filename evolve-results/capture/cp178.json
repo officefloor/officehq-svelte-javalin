@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "72c0961666598b9b7c5c76091938d43b29c16172",
+  "reset_sha": "",
+  "preagent_sha": "c5ee6c4e2ddf365d452731cb71bcc7c35efc8dfa",
+  "prev_sha": "c5ee6c4e2ddf365d452731cb71bcc7c35efc8dfa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1147606,
+    "input_tokens": 58,
+    "output_tokens": 12899,
+    "cache_read_tokens": 1542263,
+    "cache_creation_tokens": 68512,
+    "num_turns": 31,
+    "duration_ms": 370241,
+    "duration_api_ms": 151811,
+    "model": "claude-opus-5-5",
+    "session_id": "b01f1387-0e76-4b2a-9271-3961e94e67d4",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard is built, but `bin/e2e` does not fully pass: 3 of the 4 tests pass and \"scenario 3\" fails, on an assertion unrelated to the dashboard. Every dashboard check in the spec passes.\n\n**What I changed**\n- **Server:** a new endpoint, `GET /api/sheets/{id}/roles/mine`, returns the role the signed-in user is acting in, counting a steward delegation. It goes through the existing as-of handling, so under an as-of date it returns the role the user had then (`RoleController.mine`, registered in `Application`).\n- **Front end:**\n  - `roles.svelte.ts` keeps that role. It is re-read whenever the sheet loads, after a role is set, and after the sheet's today changes, since a delegation can start or end with a new today.\n  - `figures.svelte.ts` has a new `stewardDashboard()`. It counts the sheet's PENDING claims, its REVIEW claims, and its overdue claims that count, using the same overdue rule as the existing figures.\n  - The new `StewardDashboard.svelte` sits under the header counters on the home screen. It shows `dash-pending-count`, `dash-review-count` and `dash-overdue-count`, and all three are empty for anyone who isn't a steward.\n\nNo migration and no audit records were needed.\n\n**Why scenario 3 fails (both causes were there before this change)**\n1. **The parent sheet's rates depend on the real clock** (`e2e/specs/acceptance.spec.ts:1171`, `rate-current-A` shows `n/a` instead of `12.50`). The test never sets the parent sheet's today, so it starts as the real date, 2026-12-15. When the screen is shown as of 2026-03-20, `RateController.ancestorRows` sees that date as before the parent's today. It finds no copy of the parent from then and treats it as empty. The test would only pass if it ran on or before 2026-03-20.\n2. **Statement lines are listed in the wrong order** (`e2e/specs/acceptance.spec.ts:1336`). The test expects a person's statement lines in the order they were taken. `PersonController.java:193` sorts them by date, and its doc comment says that is intended.\n\nTo confirm the rest of the scenario, I ran a temporary copy of it with those two points worked around. It passed in full, including both dashboard checks at lines 1235 and 1548. I then deleted the copy, and the real spec is unchanged.\n\nI left both behaviours alone because they're outside this change, and the statement order is documented as intended. Fixing them would mean changing how an ancestor's rates are found under an as-of date, and listing statement lines in the order they were taken. Should I make those changes?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1147606,
+        "num_turns": 31,
+        "duration_ms": 370241,
+        "duration_api_ms": 151811,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
