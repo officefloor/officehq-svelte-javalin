@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { addClaim, updateClaim, claimsOf, validAmount, type Claim } from '../claims.svelte';
+  import { addClaim, updateClaim, claimsOf, validAmount, cents, type Claim } from '../claims.svelte';
+  import { dueCents, dueText } from '../rates.svelte';
+  import type { Grade } from '../people.svelte';
 
-  let { sheet, personId }: { sheet: string; personId: number } = $props();
+  let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
 
   const list = $derived(claimsOf(personId));
 
@@ -57,7 +59,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr>
+        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -65,6 +67,7 @@
             <td data-testid="claim-amount">{c.amount}</td>
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
+            <td data-testid="claim-due">{dueText(dueCents(cents(c.amount), grade))}</td>
             <td>
               {#if editingId === c.id}
                 <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
