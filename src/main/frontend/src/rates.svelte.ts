@@ -157,8 +157,8 @@ export function lateCents(c: Claim, figureCents: number): number {
  * figure as shown that its person's last statement bound it to (its late charge in it, no longer
  * following the sheet's today; n/a when it bound n/a), otherwise live at the rate in force on the
  * claim's date of the person's grade in force on that date (a claim settled with no rate stays n/a);
- * an overdue claim's late charge on that figure goes on top, and the result is raised to the floor in
- * force on the claim's date (the floor applies last). A live due of n/a stays n/a. A
+ * it is raised to the floor in force on the claim's date, and an overdue claim's late charge on that
+ * floored figure goes on top (the floor applies first). A live due of n/a stays n/a. A
  * correction (a negative amount) has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverride | null = null): number | null {
@@ -173,9 +173,9 @@ export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverr
     figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override, c.added);
   }
   if (figure === null) return null;
-  // the late charge on the figure alone, then the floor in force on the claim's date (not a correction)
-  const charged = figure + lateCents(c, figure);
-  return cents(c.amount) < 0 ? charged : Math.max(charged, floorCents(c.date));
+  // the floor in force on the claim's date first (not a correction), then the late charge on that floored figure
+  const floored = cents(c.amount) < 0 ? figure : Math.max(figure, floorCents(c.date));
+  return floored + lateCents(c, floored);
 }
 
 /**
