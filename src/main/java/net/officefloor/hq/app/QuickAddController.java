@@ -123,7 +123,7 @@ public final class QuickAddController {
     private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
             LocalDate dueBy) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, terms) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -131,6 +131,7 @@ public final class QuickAddController {
             ps.setDate(4, Date.valueOf(claim.date()));
             ps.setString(5, claim.note());
             ps.setDate(6, Date.valueOf(dueBy));
+            ps.setInt(7, SettingController.termsOf(c, sheet, personId, claim.date()));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

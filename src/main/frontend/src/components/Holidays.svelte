@@ -34,7 +34,7 @@
 
 <section data-testid="holidays">
   <h3>Holidays</h3>
-  <p>A claim's due-by that falls on a holiday moves to the next day that is not one.</p>
+  <p>A claim's due-by counts business days past holidays. Adding one works out again the due-by of every claim not settled or void that is due on or after it.</p>
   <ul data-testid="holidays-list">
     {#each holidays.list as h (h.date)}
       <li data-testid="holiday-row-{h.date}">{h.date}</li>

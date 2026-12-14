@@ -435,7 +435,7 @@ public final class SettingController {
     }
 
     /** The terms a claim of the person dated on the date is fixed with. */
-    private static int termsOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+    static int termsOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer personTerms = PersonController.terms(c, personId);
         if (personTerms != null) {
             return personTerms;

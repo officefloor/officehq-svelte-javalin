@@ -142,7 +142,7 @@ public final class PasteController {
     private static long insertClaim(Connection c, String sheet, long personId, ClaimController.Valid claim,
             LocalDate dueBy) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, ref, ref_key, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -152,6 +152,7 @@ public final class PasteController {
             ps.setDate(6, Date.valueOf(dueBy));
             ps.setString(7, claim.ref());
             ps.setString(8, ClaimController.refKey(claim.ref()));
+            ps.setInt(9, SettingController.termsOf(c, sheet, personId, claim.date()));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

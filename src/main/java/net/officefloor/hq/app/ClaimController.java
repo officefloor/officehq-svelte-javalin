@@ -239,7 +239,7 @@ public final class ClaimController {
         Valid in = valid(ctx, sheet);
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -260,6 +260,7 @@ public final class ClaimController {
                     refuseUnlessCorrectable(c, sheet, personId, in);
                     refuseIfRefUsed(c, sheet, in.ref(), null);
                     ps.setDate(7, Date.valueOf(dueBy));
+                    ps.setInt(11, SettingController.termsOf(c, sheet, personId, in.date()));
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1262,9 +1263,9 @@ public final class ClaimController {
                     newNumber = nextNumber(c, sheet, dueBy);
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, "
-                                    + "claim_number, opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, "
+                                    + "claim_number, opened_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, "
                                     + "(SELECT o.late_entry FROM claim o WHERE o.id = ? AND o.sheet_id = ?), "
-                                    + "(SELECT o.tags FROM claim o WHERE o.id = ? AND o.sheet_id = ?))",
+                                    + "(SELECT o.tags FROM claim o WHERE o.id = ? AND o.sheet_id = ?), ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
@@ -1281,6 +1282,7 @@ public final class ClaimController {
                         // a split carries the original's tags
                         ps.setLong(12, claimId);
                         ps.setString(13, sheet);
+                        ps.setInt(14, SettingController.termsOf(c, sheet, personId, claim.date()));
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();

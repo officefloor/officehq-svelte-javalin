@@ -225,6 +225,12 @@ export async function loadClaims(sheet: string): Promise<void> {
   }
 }
 
+/** Re-reads the sheet's claims in place (keeping the selection), after a change the server applied to many of them. */
+export async function refreshClaims(sheet: string): Promise<void> {
+  const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
+  if (claims.sheet === sheet) claims.list = list;
+}
+
 export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
   addLoadedClaim(sheet, await postJson<Claim>(`${sheetBase(sheet)}/people/${personId}/claims`, input));
 }
