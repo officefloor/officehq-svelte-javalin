@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0caddbd8..5b29f78d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -10,7 +10,8 @@
+   import { voidReasons } from '../voidReasons.svelte';
+   import { periods, periodOf } from '../periods.svelte';
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+-  import { refreshCrews } from '../crews.svelte';
++  import { refreshCrews, crewmateIds } from '../crews.svelte';
++  import { roles } from '../roles.svelte';
+   import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+@@ -499,7 +500,14 @@
+     }
+   }
+ 
+-  const listedPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
++  /** The people this user may see on the list: everyone, or for a restricted user only their own
++   *  person and their crews' people. Every figure still counts everyone. */
++  const visiblePeople = $derived.by(() => {
++    if (roles.mine !== 'restricted') return people.list;
++    const ids = crewmateIds(session.user ?? '');
++    return people.list.filter((p) => ids.has(p.id));
++  });
++  const listedPeople = $derived(peopleView.showRetired ? visiblePeople : visiblePeople.filter((p) => !isRetired(p)));
+ 
+   /** Compares two people by the screen's sort key; 0 for equal keys (the sort is stable, so they
+    *  keep list order). A due-total of n/a goes last. */
+diff --git a/src/main/frontend/src/components/Roles.svelte b/src/main/frontend/src/components/Roles.svelte
+index dfa270f1..44a70e13 100644
+--- a/src/main/frontend/src/components/Roles.svelte
++++ b/src/main/frontend/src/components/Roles.svelte
+@@ -19,7 +19,7 @@
+       return;
+     }
+     if (!validRole(r)) {
+-      error = 'A role is clerk, steward or viewer.';
++      error = 'A role is clerk, steward, viewer or restricted.';
+       return;
+     }
+     saving = true;
+@@ -37,7 +37,7 @@
+ 
+ <section data-testid="roles">
+   <h3>Roles</h3>
+-  <p>Any name without a role here is a clerk. A viewer sees everything and changes nothing.</p>
++  <p>Any name without a role here is a clerk. A viewer sees everything and changes nothing. A restricted user sees on the people list only their own person and the people of their crews.</p>
+   <table data-testid="roles-list">
+     <thead>
+       <tr><th>User</th><th>Role</th></tr>
+@@ -58,9 +58,9 @@
+     </label>
+     <label>
+       Role
+-      <input data-testid="role-form-role" list="role-names" placeholder="clerk, steward or viewer" bind:value={role}
++      <input data-testid="role-form-role" list="role-names" placeholder="clerk, steward, viewer or restricted" bind:value={role}
+         oninput={() => (error = '')} />
+-      <datalist id="role-names"><option value="clerk"></option><option value="steward"></option><option value="viewer"></option></datalist>
++      <datalist id="role-names"><option value="clerk"></option><option value="steward"></option><option value="viewer"></option><option value="restricted"></option></datalist>
+     </label>
+     <button type="submit" data-testid="role-form-submit" disabled={saving}>Set role</button>
+     {#if error}<p data-testid="role-form-error" role="alert">{error}</p>{/if}
+diff --git a/src/main/frontend/src/crews.svelte.ts b/src/main/frontend/src/crews.svelte.ts
+index 36590f3c..f94f88cc 100644
+--- a/src/main/frontend/src/crews.svelte.ts
++++ b/src/main/frontend/src/crews.svelte.ts
+@@ -64,3 +64,17 @@ export function crewDueCents(w: Crew): number {
+   }
+   return sum;
+ }
++
++/** The people a user's own person (the person named as the user) sees with them: that person, and the
++ *  lead and members of every crew they lead or belong to. Empty when no person has the user's name. */
++export function crewmateIds(user: string): Set<number> {
++  const ids = new Set<number>();
++  const own = people.list.filter((p) => p.name === user).map((p) => p.id);
++  for (const id of own) ids.add(id);
++  for (const w of crews.list) {
++    const inCrew = [w.leadId, ...w.members.map((m) => m.personId)];
++    if (!own.some((id) => inCrew.includes(id))) continue;
++    for (const id of inCrew) if (id !== null) ids.add(id);
++  }
++  return ids;
++}
+diff --git a/src/main/frontend/src/roles.svelte.ts b/src/main/frontend/src/roles.svelte.ts
+index 036d26b8..d344f059 100644
+--- a/src/main/frontend/src/roles.svelte.ts
++++ b/src/main/frontend/src/roles.svelte.ts
+@@ -1,10 +1,11 @@
+-// The active sheet's roles: a user name is a clerk (the default for any name), a steward or a viewer.
++// The active sheet's roles: a user name is a clerk (the default for any name), a steward, a viewer or
++// restricted (a clerk who sees on the people list only their own person and their crews' people).
+ // Re-read from the store whenever a sheet is loaded. A clerk settles a claim only when its due is
+ // within the sheet's clerk limit (settings.svelte.ts); a steward settles anything; a viewer sees
+ // everything and changes nothing (the server refuses each change, and reports bulk items refused).
+ import { getJson, putJson } from './api/http';
+ 
+-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
++export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
+ export type RoleName = (typeof ROLES)[number];
+ export type Role = { user: string; role: RoleName };
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index f0a7d186..f280c694 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -13,7 +13,8 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /**
+- * The sheet's roles: each user name is a clerk (the default for any name), a steward or a viewer. A
++ * The sheet's roles: each user name is a clerk (the default for any name), a steward, a viewer or
++ * restricted (a clerk who sees on the people list only their own person and their crews' people). A
+  * clerk may settle a claim only when its due is within the sheet's clerk limit (SettingController); a
+  * steward settles anything. A viewer sees everything and changes nothing: {@link #refuseViewer} refuses
+  * every change a viewer asks for, except the bulk actions, which go through with every item refused.
+@@ -23,7 +24,10 @@ public final class RoleController {
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     static final String VIEWER = "viewer";
+-    static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
++    /** Sees on the people list only their own person and the people of the crews it leads or is in;
++     *  in every rule of what may be done, a clerk. */
++    static final String RESTRICTED = "restricted";
++    static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     /** The roles the permission matrix may grant an action to: a viewer is never granted one. */
+     static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
+     /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk,
+@@ -81,7 +85,7 @@ public final class RoleController {
+             throw new BadRequestResponse("user is required");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("role must be clerk, steward or viewer");
++            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
+         }
+         SheetController.today(sheet); // refuses an unknown sheet
+         try (Connection c = Database.dataSource().getConnection()) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 7ee226a4..0a309431 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -567,7 +567,9 @@ public final class SettingController {
+     static boolean permitted(Connection c, String sheet, String user, String action) throws SQLException {
+         String v = value(c, sheet, PERM_PREFIX + action);
+         List<String> roles = v == null ? STANDING_PERMS.get(action) : List.of(v.split(","));
+-        return roles.contains(RoleController.roleOf(c, sheet, user));
++        String role = RoleController.roleOf(c, sheet, user);
++        // a restricted user acts as a clerk
++        return roles.contains(RoleController.RESTRICTED.equals(role) ? RoleController.CLERK : role);
+     }
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V96__role_restricted.sql b/src/main/resources/db/migration/V96__role_restricted.sql
+new file mode 100644
+index 00000000..6e82936c
+--- /dev/null
++++ b/src/main/resources/db/migration/V96__role_restricted.sql
+@@ -0,0 +1,4 @@
++-- A fourth role, restricted: sees on the people list only the people of the crews they lead or belong
++-- to (by a person with the user's name) and that person; acts as a clerk otherwise.
++ALTER TABLE sheet_role DROP CONSTRAINT sheet_role_role;
++ALTER TABLE sheet_role ADD CONSTRAINT sheet_role_role CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted'));
