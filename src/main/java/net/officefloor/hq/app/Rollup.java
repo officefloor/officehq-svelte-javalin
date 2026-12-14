@@ -105,7 +105,6 @@ public final class Rollup {
         Map<Long, BigDecimal> heldParts = parts.held();
         Map<Long, BigDecimal> givenParts = parts.given();
         Map<Long, BigDecimal> cuts = Pools.personCuts(c, sheet);
-        BigDecimal cap = SettingsController.cap(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
@@ -126,6 +125,8 @@ public final class Rollup {
                     BigDecimal openTotal = parts.heldOpen().getOrDefault(id, BigDecimal.ZERO);
                     int overdueCount = 0;
                     boolean figured = false;
+                    // the person's cap is the one in force on the date of their latest claim that counts
+                    LocalDate latest = null;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // a held claim still counts in claimed; only its due leaves the totals
                         // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
@@ -134,6 +135,10 @@ public final class Rollup {
                         }
                         if (!claim.countsLive(holds, retired)) {
                             continue;
+                        }
+                        LocalDate claimDate = LocalDate.parse(claim.date());
+                        if (latest == null || claimDate.isAfter(latest)) {
+                            latest = claimDate;
                         }
                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
                         // an overdue claim takes 5 off the score, with a figure or not
@@ -167,7 +172,8 @@ public final class Rollup {
                         figured = true;
                     }
                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
-                    BigDecimal dueTotal = SettingsController.capped(rateToday || figured ? due.setScale(2) : null, cap,
+                    BigDecimal dueTotal = SettingsController.capped(rateToday || figured ? due.setScale(2) : null,
+                            SettingsController.capFor(c, sheet, latest),
                             cuts.get(id));
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
                             overdue.setScale(2), score(settled, overdueCount), overdueCount,

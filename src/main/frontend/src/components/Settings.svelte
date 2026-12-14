@@ -86,7 +86,18 @@
     history: Record<string, DatedValue[]>;
     /** The permission matrix: each action's roles as a comma separated list ('' when blank: the
      *  standing rule, open, settle, void and close by clerk and steward; reassign and reopen by steward). */
-    permissions: Record<string, string> };
+    permissions: Record<string, string>;
+    /** The policy versions (a change to rounding, floor, cap, terms, late-pct or clerk-limit each), in
+     *  the order made, numbered from 1; `from` is the date it holds from (null: always). */
+    policyVersions?: PolicyVersion[] };
+
+  /** A policy version: its number, the setting it changed and its from-date (null: counts always). */
+  export type PolicyVersion = { version: number; key: string; from: string | null };
+
+  /** The policy version in force on a date: how many versions hold from on or before it (one with no from-date counts always). */
+  export function policyVersionOn(settings: SheetSettings | null, date: string | null): number {
+    return (settings?.policyVersions ?? []).filter((v) => v.from === null || (date !== null && v.from <= date)).length;
+  }
 
   /** A dated setting's value recorded from a date (null: blank). */
   export type DatedValue = { from: string; value: string | null };
@@ -1266,6 +1277,7 @@
   <p>Pending SLA <strong data-testid="setting-pending-sla-current">{settings.pendingSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+  <p>Policy version <strong data-testid="policy-version">{(settings.policyVersions ?? []).length}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{figure(current.proofThreshold)}</strong></p>
   {#each GRADES as grade (grade)}

@@ -1554,14 +1554,14 @@ public final class ClaimController {
                     throw new HttpResponseException(422, "A claim with a due above the note threshold needs a note to be opened");
                 }
             }
-            // a clerk settling a claim whose due is above the clerk limit (its person's grade's on the
-            // sheet's today when set, else the sheet's; n/a is within any) sends it to PENDING, for a
-            // steward to approve
+            // a clerk settling a claim whose due is above the clerk limit in force on the claim's date
+            // (its person's grade's when set, else the sheet's; n/a is within any) sends it to PENDING,
+            // for a steward to approve
             String to = action.to;
             String event = action.event;
             if (action == Action.SETTLE && !steward) {
                 BigDecimal limit = SettingsController.clerkLimitFor(c, sheet,
-                        PersonGrades.on(grades, SheetController.today(c, sheet)));
+                        PersonGrades.on(grades, SheetController.today(c, sheet)), LocalDate.parse(current.date()));
                 BigDecimal due = due(c, sheet, grades, current);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     to = "PENDING";

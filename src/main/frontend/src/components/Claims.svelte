@@ -241,6 +241,7 @@
     rateFor,
     floorOn,
     latePctOn,
+    policyOn,
     graceFor,
     reviewSla,
     pendingSla = null,
@@ -272,6 +273,8 @@
     floorOn: (date: string) => string;
     /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
     latePctOn: (date: string) => string;
+    /** The policy version in force on a date: how many policy versions hold from on or before it. */
+    policyOn?: (date: string) => number;
     /** A claim's grace in days: that of its person's grade in force on its date, in force on that date (0: none). */
     graceFor: (claim: Claim) => number;
     /** The sheet's review SLA in days (null: none): a REVIEW claim past it shows review-late. */
@@ -1193,6 +1196,7 @@
       <span data-testid="claim-amount">{figure(claim.amount)}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
+      <span>Policy <span data-testid="claim-policy">{policyOn?.(claim.date) ?? 0}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
       <ol data-testid="claim-lines">
         {#each lines[claim.id] ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}

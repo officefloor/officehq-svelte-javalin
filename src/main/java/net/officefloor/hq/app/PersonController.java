@@ -632,6 +632,8 @@ public final class PersonController {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean figured = false;
             int counted = 0;
+            // the person's cap is the one in force on the date of their latest claim that counts
+            LocalDate latest = null;
             try (PreparedStatement bind = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : current.claims()) {
@@ -639,6 +641,10 @@ public final class PersonController {
                             : statedAsOf(c, sheet, grades, holds, retired, claim, asOf);
                     if (stated.counts()) {
                         counted++;
+                        LocalDate claimDate = LocalDate.parse(claim.date());
+                        if (latest == null || claimDate.isAfter(latest)) {
+                            latest = claimDate;
+                        }
                         if (stated.due() != null) {
                             total = total.add(stated.due());
                         }
@@ -675,10 +681,10 @@ public final class PersonController {
             BigDecimal sum = rateOnDay || figured ? total : null;
             BigDecimal dueTotal;
             if (asOf == null) {
-                dueTotal = SettingsController.capped(sum, SettingsController.cap(c, sheet),
+                dueTotal = SettingsController.capped(sum, SettingsController.capFor(c, sheet, latest),
                         Pools.personCuts(c, sheet).get(id));
             } else {
-                BigDecimal cap = History.moneyOn(c, sheet, "cap", asOf, asOf, null);
+                BigDecimal cap = History.moneyOn(c, sheet, "cap", latest != null ? latest : asOf, asOf, null);
                 dueTotal = sum != null && cap != null && sum.compareTo(cap) > 0 ? cap : sum;
             }
             try (PreparedStatement ps = c.prepareStatement(

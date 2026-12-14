@@ -38,9 +38,13 @@ import java.util.regex.Pattern;
  * <p>
  * Every setting that carries a figure is dated: a save records its value from a from-date (the
  * sheet's today when none is given). A claim's floor, late percent and terms are those in force on
- * its date; the clerk limit and the cap those in force on the sheet's today. And the clerk limit per
- * grade (two decimals, or blank: none; dated, clerk-limit-A..C): the limit for a claim is its person's
- * grade's (the grade on the sheet's today) in force on the sheet's today when one is set, else the sheet's.
+ * its date, and so is its clerk limit; a person's cap is the one in force on the date of their latest claim
+ * that counts. And the clerk limit per grade (two decimals, or blank: none; dated, clerk-limit-A..C): the
+ * limit for a claim is its person's grade's (the grade on the sheet's today) in force on the claim's date
+ * when one is set, else the sheet's.
+ * <p>
+ * The policy settings (rounding, floor, cap, terms, late-pct, clerk-limit) are versioned together: every
+ * change to one of them is a new policy version (see {@link #POLICY}), numbered from 1 in the order made.
  * <p>
  * And the parent (a sheet id, or blank: none; not dated): a grade with no rate in force on a date on
  * this sheet takes the parent's rate for it, then the parent's parent's, up to three levels up (see
@@ -90,6 +94,8 @@ public final class SettingsController {
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold",
             "note-threshold", "rounding", "review-threshold");
+    /** The policy settings: versioned together, every change to one of them a new policy version. */
+    static final Set<String> POLICY = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
     /** The rounding modes a sheet may set (dated; blank: none, the policy date decides). */
     private static final Map<String, RoundingMode> ROUNDING_MODES = Map.of("half-up", RoundingMode.HALF_UP,
             "half-even", RoundingMode.HALF_EVEN);
@@ -185,7 +191,11 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
-            String maxOpen, String pendingSla) {
+            String maxOpen, String pendingSla, List<PolicyVersion> policyVersions) {
+    }
+
+    /** A policy version: its number, the setting it changed and the from-date it holds from (null: always). */
+    public record PolicyVersion(int version, String key, String from) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -761,6 +771,18 @@ public final class SettingsController {
             ps.executeUpdate();
         }
         History.setting(c, sheet, key, from, value);
+        if (POLICY.contains(key)) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting)"
+                            + " SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, key);
+                ps.setDate(3, Date.valueOf(from));
+                ps.setString(4, value);
+                ps.setString(5, sheet);
+                ps.executeUpdate();
+            }
+        }
         if (given != null) {
             Audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (value == null ? "" : value),
                     "from=" + given);
@@ -1126,9 +1148,38 @@ public final class SettingsController {
         }
     }
 
-    /** The cap in force on the sheet's today, or null when there is none: a person's due-total is at most it. */
+    /** The cap in force on the sheet's today, or null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
-        return moneyOn(c, sheet, "cap", SheetController.today(c, sheet), null);
+        return cap(c, sheet, SheetController.today(c, sheet));
+    }
+
+    /** The cap in force on a date, or null when there is none. */
+    static BigDecimal cap(Connection c, String sheet, LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "cap", date, null);
+    }
+
+    /**
+     * A person's cap: the one in force on the date of their latest claim that counts (the sheet's
+     * today when none counts); null when there is none. A person's due-total is at most it.
+     */
+    static BigDecimal capFor(Connection c, String sheet, LocalDate latestClaim) throws SQLException {
+        return cap(c, sheet, latestClaim != null ? latestClaim : SheetController.today(c, sheet));
+    }
+
+    /** The policy versions, in the order made. */
+    static List<PolicyVersion> policyVersions(Connection c, String sheet) throws SQLException {
+        List<PolicyVersion> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT version, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString()));
+                }
+            }
+        }
+        return out;
     }
 
     /** A due-total held to the sheet's cap; n/a (null) is not capped. */
@@ -1193,13 +1244,12 @@ public final class SettingsController {
     }
 
     /**
-     * The clerk limit in force on the sheet's today for a claim of a person of a grade: the grade's own
-     * when set, else the sheet's; null when there is none.
+     * The clerk limit for a claim of a date of a person of a grade: the grade's own in force on the
+     * claim's date when set, else the sheet's in force on it; null when there is none.
      */
-    static BigDecimal clerkLimitFor(Connection c, String sheet, String grade) throws SQLException {
-        LocalDate today = SheetController.today(c, sheet);
-        BigDecimal own = grade == null ? null : gradeClerkLimit(c, sheet, grade, today);
-        return own != null ? own : moneyOn(c, sheet, "clerk-limit", today, null);
+    static BigDecimal clerkLimitFor(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        BigDecimal own = grade == null ? null : gradeClerkLimit(c, sheet, grade, date);
+        return own != null ? own : moneyOn(c, sheet, "clerk-limit", date, null);
     }
 
     private static Settings settings(Connection c, String sheet) throws SQLException {
@@ -1275,7 +1325,7 @@ public final class SettingsController {
                 scoreMid == null ? "" : String.valueOf(scoreMid),
                 scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "",
                 maxOpen == null ? "" : String.valueOf(maxOpen),
-                pendingSla == null ? "" : String.valueOf(pendingSla));
+                pendingSla == null ? "" : String.valueOf(pendingSla), policyVersions(c, sheet));
     }
 
     private static String roundingName(RoundingMode mode) {

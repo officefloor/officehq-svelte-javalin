@@ -16,7 +16,7 @@
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
   import Header from './Header.svelte';
   import PersonPlans, { type Plan } from './PersonPlans.svelte';
-  import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
+  import Settings, { policyVersionOn, settingOn, type SheetSettings } from './Settings.svelte';
   import { session, COLUMNS, type Column, figureDay } from '../session.svelte';
 
   /** A hold: its from-date and to-date (YYYY-MM-DD, both inclusive; `to` null: open ended). */
@@ -129,8 +129,22 @@
   }
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
   let policyDate = $state('');
-  /** The cap in force on the sheet's today ('' when blank: none): a person's due-total is at most it. */
-  const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', figureDay(), ''));
+  /**
+   * A person's cap ('' when blank: none): the one in force on the date of their latest claim that
+   * counts (the sheet's today when none counts). Their due-total is at most it.
+   */
+  function capOf(person: Person): string {
+    if (sheetSettings === null) return '';
+    let latest: string | null = null;
+    for (const c of person.claims) {
+      if (countsLive(person, c) && (latest === null || c.date > latest)) latest = c.date;
+    }
+    return settingOn(sheetSettings, 'cap', latest ?? figureDay(), '');
+  }
+  /** The policy version in force on a date. */
+  function policyOn(date: string): number {
+    return policyVersionOn(sheetSettings, date);
+  }
   /** The sheet's review SLA in days (null when blank: none; not dated). */
   const reviewSla = $derived(sheetSettings === null || (sheetSettings.reviewSla ?? '') === '' ? null : Number(sheetSettings.reviewSla));
   const pendingSla = $derived(sheetSettings === null || (sheetSettings.pendingSla ?? '') === '' ? null : Number(sheetSettings.pendingSla));
@@ -348,6 +362,7 @@
    */
   function dueTotal(person: Person): number | null {
     const sum = figuresTotal(person);
+    const cap = capOf(person);
     if (sum === null || cap === '') return sum;
     return Math.min(sum, Math.max(0, cents(cap) - (personCuts[person.id] ?? 0)));
   }
@@ -355,6 +370,7 @@
   /** How far a person's figures plus their cut total are above the cap, in cents; 0 when not (or no cap, or n/a). */
   function excess(person: Person): number {
     const sum = figuresTotal(person);
+    const cap = capOf(person);
     if (sum === null || cap === '') return 0;
     return Math.max(0, sum + (personCuts[person.id] ?? 0) - cents(cap));
   }
@@ -2394,7 +2410,7 @@
           <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id} onclick={() => undoTransfer(person)}>Undo transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {pendingSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} {policyOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {pendingSla} {policyDate} {roundingOn} today={figureDay()} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} shares={claimShares} onshared={(id, shares) => (claimShares[id] = shares)} />
         </li>
       {/each}
     </ul>

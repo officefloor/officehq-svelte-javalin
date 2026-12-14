@@ -86,7 +86,7 @@ public final class SheetClone {
         Remap toSheet = (col, v) -> col.equals("SHEET_ID") ? to : v;
 
         // the sheet's own lists
-        for (String table : List.of("sheet_role", "setting_value", "setting_history", "sheet_permission",
+        for (String table : List.of("sheet_role", "setting_value", "setting_history", "policy_version", "sheet_permission",
                 "grade_rate", "grade_rate_version", "rate_history", "holiday", "sheet_tag", "added_grade")) {
             rows(c, table, "sheet_id = ?", "", sheet, toSheet);
         }
