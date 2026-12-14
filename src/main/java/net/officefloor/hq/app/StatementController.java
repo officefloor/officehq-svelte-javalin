@@ -14,7 +14,8 @@ import java.util.List;
 
 /**
  * A person's statement: records their due-total at that moment and binds each of their claims that
- * counts (OPEN, PENDING or SETTLED, but not OPEN or PENDING while the person is on hold) to the figure it has then; their other claims are unbound (live again).
+ * counts (see {@link Rollup#COUNTS}: an OPEN claim dated within one of the person's holds counts only
+ * while a statement already binds it) to the figure it has then; their other claims are unbound (live again).
  */
 public final class StatementController {
 
@@ -50,7 +51,7 @@ public final class StatementController {
                     SettingController.Late late = SettingController.late(c, sheet);
                     try (PreparedStatement read = c.prepareStatement(
                             "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
-                                    + ", due_by FROM claim "
+                                    + ", due_by, " + Rollup.COUNTS + " FROM claim "
                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
                             PreparedStatement bind = c.prepareStatement(
                                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
@@ -59,8 +60,7 @@ public final class StatementController {
                         try (ResultSet rs = read.executeQuery()) {
                             while (rs.next()) {
                                 String status = rs.getString(4);
-                                boolean counts = "SETTLED".equals(status)
-                                        || (("OPEN".equals(status) || "PENDING".equals(status)) && !person.held());
+                                boolean counts = rs.getBoolean(9);
                                 BigDecimal figure = null;
                                 if (counts) {
                                     counted++;

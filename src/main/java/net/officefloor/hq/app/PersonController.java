@@ -40,7 +40,14 @@ public final class PersonController {
      */
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
-            List<GradeFrom> grades) {
+            List<GradeFrom> grades, List<Hold> holds) {
+    }
+
+    /** A hold from a date to an optional to-date (null: no end), both inclusive. */
+    record Hold(String from, String to) {
+    }
+
+    record HoldInput(String from, String to) {
     }
 
     /**
@@ -93,11 +100,13 @@ public final class PersonController {
             + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
             + "(SELECT s.due_total FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
             + "(SELECT s.taken_on FROM statement s WHERE s.person_id = p.id ORDER BY s.id DESC LIMIT 1), "
-            + "p.retired_from, p.held, "
+            + "p.retired_from, EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = p.id), "
             + "(SELECT LISTAGG(COALESCE(CAST(g.from_date AS VARCHAR), '') || ':' || g.grade, ',')"
-            + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id)";
+            + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id), "
+            + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
+            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id)";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -105,7 +114,19 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
-                patronIds(rs.getString(10)), grades(rs.getString(11)));
+                patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)));
+    }
+
+    private static List<Hold> holds(String joined) {
+        List<Hold> holds = new ArrayList<>();
+        if (joined != null && !joined.isBlank()) {
+            for (String entry : joined.split(",")) {
+                int at = entry.indexOf(':');
+                String to = entry.substring(at + 1).trim();
+                holds.add(new Hold(entry.substring(0, at).trim(), to.isEmpty() ? null : to));
+            }
+        }
+        return holds;
     }
 
     private static List<GradeFrom> grades(String joined) {
@@ -286,30 +307,54 @@ public final class PersonController {
     }
 
     /**
-     * POST /api/sheets/{id}/people/{personId}/hold -> person. Toggles the person's hold: puts them on
-     * hold when they are not, and takes them off it when they are. While held, their OPEN claims
-     * count in no live total; their SETTLED claims still count.
+     * POST /api/sheets/{id}/people/{personId}/hold {from, to} -> person. Adds a hold to the person
+     * from a date (blank takes the sheet's today) to an optional to-date (blank: no end), both
+     * inclusive; refused (400) for a bad date or a to-date before the from-date. Only the person's
+     * OPEN claims dated within a hold, and not bound by a statement, are left out of the live
+     * totals. A hold ends on its to-date: there is no release.
      */
-    public static void toggleHold(Context ctx) throws SQLException {
+    public static void hold(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        HoldInput in = ctx.bodyAsClass(HoldInput.class);
+        String fromText = in == null || in.from() == null ? "" : in.from().trim();
+        String toText = in == null || in.to() == null ? "" : in.to().trim();
+        LocalDate from = fromText.isEmpty() ? SheetController.today(sheet) : SheetController.parseDate(fromText);
+        if (from == null) {
+            throw new BadRequestResponse("from must be yyyy-mm-dd");
+        }
+        LocalDate to = null;
+        if (!toText.isEmpty()) {
+            to = SheetController.parseDate(toText);
+            if (to == null) {
+                throw new BadRequestResponse("to must be yyyy-mm-dd");
+            }
+            if (to.isBefore(from)) {
+                throw new BadRequestResponse("to must not be before from");
+            }
+        }
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET held = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
             synchronized (Audit.class) {
                 Person p = find(c, sheet, personId);
                 if (p == null) {
                     throw new NotFoundResponse("no such person");
                 }
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                boolean held = !p.held();
-                ps.setBoolean(1, held);
-                ps.setLong(2, personId);
-                ps.setString(3, sheet);
+                ps.setLong(1, personId);
+                ps.setDate(2, java.sql.Date.valueOf(from));
+                ps.setDate(3, to == null ? null : java.sql.Date.valueOf(to));
                 ps.executeUpdate();
-                Audit.record((held ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user
-                        + " name=" + p.name());
+                try (PreparedStatement v = c.prepareStatement(
+                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    v.setLong(1, personId);
+                    v.setString(2, sheet);
+                    v.executeUpdate();
+                }
+                Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user
+                        + " name=" + p.name() + " from=" + from);
                 Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, personId));

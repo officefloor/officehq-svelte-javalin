@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
   import { claimDueCents, dueText } from '../rates.svelte';
   import { gradeNow, personDueCents } from '../figures.svelte';
@@ -30,12 +30,18 @@
     }
   }
 
+  /** The hold from- and to-dates typed on each row (blank: the sheet's today; no end). */
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
+
   async function hold(p: Person): Promise<void> {
     delete personErrors[p.id];
     try {
-      await toggleHold(sheet, p.id);
+      await addHold(sheet, p.id, (holdFroms[p.id] ?? '').trim(), (holdTos[p.id] ?? '').trim());
+      delete holdFroms[p.id];
+      delete holdTos[p.id];
     } catch {
-      personErrors[p.id] = p.held ? 'Could not release that person.' : 'Could not hold that person.';
+      personErrors[p.id] = 'Could not hold that person.';
     }
   }
 
@@ -237,7 +243,12 @@
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
-            <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+            <td>
+              <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span>
+              {#each p.holds as h, i (i)}
+                <div data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</div>
+              {/each}
+            </td>
             <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
             <td data-testid="person-backing">{money(backing(p))}</td>
             <td>
@@ -250,7 +261,19 @@
                 oninput={() => delete personErrors[p.id]}
               />
               <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
-              <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
+              <input
+                data-testid="person-hold-from"
+                placeholder="hold from yyyy-mm-dd"
+                bind:value={holdFroms[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <input
+                data-testid="person-hold-to"
+                placeholder="hold to (blank: no end)"
+                bind:value={holdTos[p.id]}
+                oninput={() => delete personErrors[p.id]}
+              />
+              <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
               <select
                 data-testid="person-patron-select"
                 bind:value={patronPicks[p.id]}

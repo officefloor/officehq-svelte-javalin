@@ -1,6 +1,6 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
-import { people } from './people.svelte';
+import { people, heldOn } from './people.svelte';
 import { session } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -53,11 +53,14 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
   return ALLOWED_FROM[action].includes(c.status);
 }
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a held
- *  person's OPEN and PENDING claims do not. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; an OPEN
+ *  claim dated within one of its person's holds does not, unless a statement binds it. */
 export function counts(c: Claim): boolean {
-  if (c.status === 'SETTLED') return true;
-  return isOpen(c) && !people.list.some((p) => p.id === c.personId && p.held);
+  if (c.status === 'SETTLED' || c.status === 'PENDING') return true;
+  if (c.status !== 'OPEN') return false;
+  if (c.stated) return true;
+  const p = people.list.find((x) => x.id === c.personId);
+  return p === undefined || !heldOn(p, c.date);
 }
 /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {

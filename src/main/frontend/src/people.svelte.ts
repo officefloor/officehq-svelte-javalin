@@ -4,6 +4,8 @@ import { HttpError, getJson, postJson, putJson } from './api/http';
 import { addLoadedClaim, replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
+/** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
+export type Hold = { from: string; to: string | null };
 /** A grade a person has from a date (yyyy-mm-dd); `from` null applies from the beginning of time. */
 export type GradeFrom = { grade: Grade; from: string | null };
 /** `version` rises by one on every save; an edit names the version it loaded. */
@@ -14,8 +16,11 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
+   *  bound by a statement) are left out of the live totals. */
+  holds: Hold[];
   /** The ids of the other people on the sheet the person has named as their patrons. */
   patronIds: number[] };
 
@@ -80,9 +85,14 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
 }
 
-/** Put the person on hold, or take them off it when they are held. */
-export async function toggleHold(sheet: string, id: number): Promise<void> {
-  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, {}));
+/** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */
+export function heldOn(p: Person, date: string): boolean {
+  return p.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+}
+
+/** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: no end). */
+export async function addHold(sheet: string, id: number, from: string, to: string): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to }));
 }
 
 /** Name another person on the sheet as the person's patron. */
