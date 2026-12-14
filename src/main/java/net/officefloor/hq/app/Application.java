@@ -63,6 +63,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/grade-totals", SheetController::gradeTotals);
             config.routes.get("/api/sheets/{id}/search", SheetController::search);
+            config.routes.get("/api/sheets/{id}/tree-export", SheetController::treeExport);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);

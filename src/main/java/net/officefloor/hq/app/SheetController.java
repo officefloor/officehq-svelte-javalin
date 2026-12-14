@@ -236,13 +236,8 @@ public final class SheetController {
         AsOf.live();
         try (Connection c = Database.dataSource().getConnection()) {
             ensure(c, id, user);
-            List<String> others = new ArrayList<>(treeSheets(c, id));
-            others.remove(id);
-            java.util.Collections.sort(others);
-            List<String> sheets = new ArrayList<>(List.of(id));
-            sheets.addAll(others);
             List<String> lines = new ArrayList<>();
-            for (String sheet : sheets) {
+            for (String sheet : treeSheetsFrom(c, id)) {
                 Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
                 Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
                 java.time.LocalDate today = today(c, sheet);
@@ -260,6 +255,43 @@ public final class SheetController {
             }
             ctx.json(Map.of("lines", lines));
         }
+    }
+
+    /**
+     * Every person of the sheet's tree, one row per person as {@code [sheet id, name, grade in force on
+     * that sheet's today (blank: none), due-total (n/a: none)]}: the sheet's own people first in list
+     * order, then the other sheets' people by sheet id (each sheet's in its list order). Read as the
+     * sheets stand now. It reads; it records nothing.
+     */
+    public static void treeExport(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String id = sheetId(ctx);
+        AsOf.live();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ensure(c, id, user);
+            List<List<String>> rows = new ArrayList<>();
+            for (String sheet : treeSheetsFrom(c, id)) {
+                Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+                java.time.LocalDate today = today(c, sheet);
+                for (Map.Entry<Long, Rollup.Figures> e : Rollup.snapshot(c, sheet).people().entrySet()) {
+                    Rollup.Figures f = e.getValue();
+                    String grade = PersonGrades.on(grades.getOrDefault(e.getKey(), List.of()), today);
+                    rows.add(List.of(sheet, f.name(), grade == null ? "" : grade,
+                            f.dueTotal() == null ? "n/a" : f.dueTotal().setScale(2).toPlainString()));
+                }
+            }
+            ctx.json(Map.of("rows", rows));
+        }
+    }
+
+    /** The sheets of the sheet's tree: the sheet itself first, then the others by sheet id. */
+    private static List<String> treeSheetsFrom(Connection c, String id) throws SQLException {
+        List<String> others = new ArrayList<>(treeSheets(c, id));
+        others.remove(id);
+        java.util.Collections.sort(others);
+        List<String> sheets = new ArrayList<>(List.of(id));
+        sheets.addAll(others);
+        return sheets;
     }
 
     /** The sheet's descendants, nearest first; the sheet itself is never one of them. */

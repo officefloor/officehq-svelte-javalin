@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getJson } from '../api/http';
+  import { csvValue, downloadCsv } from '../csv';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -29,6 +30,25 @@
       searching = false;
     }
   }
+
+  let exportError = $state('');
+  let exporting = $state(false);
+
+  /** Download every person of the sheet's tree as a CSV file: this sheet first, then the others by sheet id. */
+  async function exportTree(): Promise<void> {
+    if (exporting) return;
+    exportError = '';
+    exporting = true;
+    try {
+      const res = await getJson<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet)}/tree-export`);
+      const lines = ['sheet,name,grade,due-total', ...res.rows.map((r) => r.map(csvValue).join(','))];
+      downloadCsv(lines, `tree-${sheet}.csv`);
+    } catch {
+      exportError = 'The tree could not be exported.';
+    } finally {
+      exporting = false;
+    }
+  }
 </script>
 
 <section data-testid="tree-search">
@@ -39,6 +59,8 @@
     Found <strong data-testid="search-count">{count}</strong>
     {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
   </form>
+  <button type="button" data-testid="export-tree" disabled={exporting} onclick={exportTree}>Export tree CSV</button>
+  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
   <ul>
     {#each lines as line, i (i)}
       <li data-testid="search-line">{line}</li>
