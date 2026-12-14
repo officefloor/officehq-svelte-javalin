@@ -184,14 +184,14 @@ public final class PersonController {
     record Stale(String error, Person current) {
     }
 
-    /** GET /api/sheets/{id}/people -> [{id, name, grade, version}] in the order they were added. */
+    /** GET /api/sheets/{id}/people -> [{id, name, grade, version}] in their list positions (a new person goes to the end). */
     public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = sheetId(ctx);
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT " + PERSON_COLUMNS + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                        "SELECT " + PERSON_COLUMNS + " FROM person p WHERE p.sheet_id = ? ORDER BY p.position")) {
             ps.setString(1, sheet);
             Set<String> tree = treeKeys(sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -516,10 +516,15 @@ public final class PersonController {
             ctx.json(new BulkGradeResult(0, List.of())); // a viewer, or an archived sheet, changes nothing
             return;
         }
-        List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(in.ids())); // list order: the order added
+        Set<Long> selected = new java.util.HashSet<>(in.ids());
+        selected.remove(null);
         List<Person> changed = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                List<Long> ids = inListOrder(c, sheet, selected);
+                if (ids.size() < selected.size()) {
+                    throw new NotFoundResponse("no such person");
+                }
                 List<Person> was = new ArrayList<>();
                 for (long id : ids) {
                     Person p = find(c, sheet, id);
@@ -556,6 +561,96 @@ public final class PersonController {
             }
         }
         ctx.json(new BulkGradeResult(changed.size(), changed));
+    }
+
+    /** The given people on the sheet, in their list positions (ids not on the sheet left out). */
+    private static List<Long> inListOrder(Connection c, String sheet, Set<Long> selected) throws SQLException {
+        List<Long> ordered = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (selected.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return ordered;
+    }
+
+    record MoveInput(String direction) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move {direction: up|down} -> [people in list order].
+     * Swaps the person's position with the neighbour's above (up) or below (down) and records
+     * PERSON_MOVED with the person's new position counting from 1. The top person cannot move up nor
+     * the bottom one down: refused (409), changing nothing.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        MoveInput in = ctx.bodyAsClass(MoveInput.class);
+        String direction = in == null || in.direction() == null ? "" : in.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("direction must be up or down");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                List<long[]> order = new ArrayList<>(); // {id, position}
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, position, name FROM person WHERE sheet_id = ? ORDER BY position")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            order.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                            names.add(rs.getString(3));
+                        }
+                    }
+                }
+                int at = -1;
+                for (int i = 0; i < order.size(); i++) {
+                    if (order.get(i)[0] == personId) {
+                        at = i;
+                    }
+                }
+                if (at < 0) {
+                    throw new NotFoundResponse("no such person");
+                }
+                int to = direction.equals("up") ? at - 1 : at + 1;
+                if (to < 0) {
+                    throw new ConflictResponse("the first person cannot move up");
+                }
+                if (to >= order.size()) {
+                    throw new ConflictResponse("the last person cannot move down");
+                }
+                long[] mover = order.get(at);
+                long[] other = order.get(to);
+                c.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE person SET position = ? WHERE id = ?")) {
+                        ps.setLong(1, other[1]);
+                        ps.setLong(2, mover[0]);
+                        ps.executeUpdate();
+                        ps.setLong(1, mover[1]);
+                        ps.setLong(2, other[0]);
+                        ps.executeUpdate();
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Audit.record("PERSON_MOVED sheet=" + sheet + " by=" + user
+                        + " name=" + names.get(at) + " position=" + (to + 1));
+            }
+        }
+        list(ctx);
     }
 
     /**

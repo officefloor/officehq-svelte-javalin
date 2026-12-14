@@ -456,12 +456,12 @@ public final class PeriodController {
     /**
      * Each person's due-total of the claims due by a date from..to that count as of the end of to (see
      * countsAtEnd), each at its figure as shown now, as the screen works it out:
-     * every person on the sheet, by id in the order they were added (0.00 with none).
+     * every person on the sheet, in their list positions (0.00 with none).
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

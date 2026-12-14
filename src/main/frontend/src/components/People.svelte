@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -195,6 +195,18 @@
       delete patronPicks[p.id];
     } catch {
       patronErrors[p.id] = 'Could not add that patron.';
+    }
+  }
+
+  /** Move the person up or down the list, swapping them with their neighbour. */
+  async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await movePerson(sheet, p.id, direction);
+    } catch {
+      personErrors[p.id] = direction === 'up'
+        ? 'The first person in the list cannot move up.'
+        : 'The last person in the list cannot move down.';
     }
   }
 
@@ -436,7 +448,8 @@
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
-          <tr data-testid="person-row-{p.id}">
+          <!-- the next action taken on the row, its claims' included, clears the row's last error -->
+          <tr data-testid="person-row-{p.id}" onclickcapture={() => delete personErrors[p.id]} onchangecapture={() => delete personErrors[p.id]}>
             <td>
               <input
                 type="checkbox"
@@ -483,6 +496,8 @@
             <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
             <td data-testid="person-backing">{money(backing(p))}</td>
             <td>
+              <button type="button" data-testid="person-move-up" onclick={() => move(p, 'up')}>Up</button>
+              <button type="button" data-testid="person-move-down" onclick={() => move(p, 'down')}>Down</button>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <input
                 data-testid="person-statement-asof"

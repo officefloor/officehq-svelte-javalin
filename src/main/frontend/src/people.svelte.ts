@@ -1,4 +1,4 @@
-// The people on the active sheet, in the order they were added. Re-read from the store whenever
+// The people on the active sheet, in their list positions (a new person goes to the end). Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
 import { addLoadedClaim, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
@@ -130,6 +130,13 @@ export async function cancelStatement(sheet: string, id: number): Promise<void> 
 /** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */
 export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
+}
+
+/** Swap the person with the one above (up) or below (down) in the list; the store refuses moving
+ *  the top person up or the bottom one down. Resolves once the list shows the store's new order. */
+export async function movePerson(sheet: string, id: number, direction: 'up' | 'down'): Promise<void> {
+  const list = await postJson<Person[]>(`${base(sheet)}/${id}/move`, { direction });
+  if (people.sheet === sheet) people.list = list;
 }
 
 /** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */

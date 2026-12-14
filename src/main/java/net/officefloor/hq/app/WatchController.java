@@ -31,7 +31,7 @@ public final class WatchController {
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
                         "SELECT w.person_id FROM person_watch w JOIN person p ON p.id = w.person_id "
-                                + "WHERE p.sheet_id = ? AND w.user_name = ? ORDER BY w.person_id")) {
+                                + "WHERE p.sheet_id = ? AND w.user_name = ? ORDER BY p.position")) {
             ps.setString(1, sheet);
             ps.setString(2, user);
             try (ResultSet rs = ps.executeQuery()) {

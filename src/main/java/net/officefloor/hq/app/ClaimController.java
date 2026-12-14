@@ -587,7 +587,7 @@ public final class ClaimController {
             synchronized (Audit.class) {
                 List<Long> ordered = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_order DESC")) {
+                        "SELECT cl.id FROM claim cl JOIN person p ON p.id = cl.person_id WHERE cl.sheet_id = ? ORDER BY p.position, cl.list_order DESC")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -1518,7 +1518,7 @@ public final class ClaimController {
     private static List<Long> listOrder(Connection c, String sheet, java.util.Set<Long> selected) throws SQLException {
         List<Long> ordered = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_order DESC")) {
+                "SELECT cl.id FROM claim cl JOIN person p ON p.id = cl.person_id WHERE cl.sheet_id = ? ORDER BY p.position, cl.list_order DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

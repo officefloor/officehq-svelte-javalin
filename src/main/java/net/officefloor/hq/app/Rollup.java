@@ -19,7 +19,7 @@ import java.util.Objects;
  * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
  * claimed-total and due-total. A change takes a {@link #snapshot} before it writes and hands it to
  * {@link #record} after its own audit lines, which appends a ROLLUP line per person whose figures
- * moved (people in the order they were added; a new person counts as moved) and, when the sheet's
+ * moved (people in their list positions; a new person counts as moved) and, when the sheet's
  * totals moved, a TOTALS line. A person's figures include their overdue-total, so a change of the
  * sheet's today that takes a claim into or out of overdue moves them too. Call both inside {@code synchronized (Audit.class)}.
  */
@@ -35,7 +35,7 @@ public final class Rollup {
     record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
-    /** The sheet's figures: each person's by id in the order they were added, and the totals. */
+    /** The sheet's figures: each person's in their list positions, and the totals. */
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
     }
 
@@ -83,7 +83,7 @@ public final class Rollup {
         LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
