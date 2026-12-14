@@ -461,11 +461,12 @@ public final class PeriodController {
             ps.executeBatch();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, pool_cuts = ? WHERE id = ? AND sheet_id = ?")) {
             ps.setBoolean(1, soft);
             ps.setBigDecimal(2, total);
-            ps.setLong(3, id);
-            ps.setString(4, sheet);
+            ps.setString(3, Pools.frozenCuts(c, sheet, name));
+            ps.setLong(4, id);
+            ps.setString(5, sheet);
             ps.executeUpdate();
         }
         if (soft) {
@@ -544,7 +545,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, pool_cuts = NULL WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 ps.executeUpdate();

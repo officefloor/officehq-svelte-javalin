@@ -23,6 +23,7 @@
     people,
     pot,
     reload = 0,
+    periods = [],
     ready = true,
     oncuts,
   }: {
@@ -33,6 +34,8 @@
     pot: string;
     /** Goes up when the pools must be read again (a merge moved their members). */
     reload?: number;
+    /** The sheet's periods: their cuts are read again when one is added, closed or reopened. */
+    periods?: unknown[];
     /** The people and the sheet's settings (its pot) are loaded for the sheet as shown. */
     ready?: boolean;
     /** Told each person's cut total in cents, by person id: their cuts across every pool they are in. */
@@ -177,13 +180,17 @@
     oncuts?.(personCuts);
   });
 
-  /** Every period ended by today, with the pools as they stood at its end. */
+  /**
+   * Every period ended by today or closed, with the pools as they stood at its end (a closed or
+   * soft-closed period: as they stood when it was closed, its cuts fixed then).
+   */
   let history = $state<PeriodPools[]>([]);
   let historyAsked = 0;
 
   $effect(() => {
     const at = `${url}/history`;
     void reload;
+    void periods;
     void pools;
     void people;
     void pot;

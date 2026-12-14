@@ -123,7 +123,7 @@ public final class SheetClone {
         rows(c, "period", "sheet_id = ?", "x.from_date, x.id", sheet, (col, v) -> switch (col) {
             case "SHEET_ID" -> to;
             case "CLOSED", "SOFT", "LOCKED" -> false;
-            case "CLOSED_TOTAL" -> null;
+            case "CLOSED_TOTAL", "POOL_CUTS" -> null;
             default -> v;
         });
 

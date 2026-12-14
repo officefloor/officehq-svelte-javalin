@@ -1,5 +1,8 @@
 package net.officefloor.hq.app;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
@@ -80,52 +83,88 @@ public final class Pools {
     }
 
     /**
-     * For every period whose to-date is on or before the sheet's today (in from-date order), the
-     * pools, people and pot as they stood at the end of its to-date.
+     * For every period whose to-date is on or before the sheet's today, or which is closed or
+     * soft-closed (in from-date order), the pools, people and pot its cuts are worked out from: for
+     * a closed or soft-closed period, as they stood at the moment it was closed (its cuts fixed
+     * then, with the sheet's today then as today); for an open one, as they stood at the end of its
+     * to-date.
      */
     public static void history(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
-        List<String[]> periods = new ArrayList<>();
+        record Ended(String name, String to, String frozen) {
+        }
+        List<Ended> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.ensure(c, sheet, user);
             LocalDate today = SheetController.today(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                    "SELECT name, to_date, CASE WHEN closed THEN pool_cuts END FROM period WHERE sheet_id = ?"
+                            + " AND (to_date <= ? OR (closed AND pool_cuts IS NOT NULL)) ORDER BY from_date, id")) {
                 ps.setString(1, sheet);
                 ps.setObject(2, today);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        periods.add(new String[] {rs.getString(1), rs.getDate(2).toLocalDate().toString()});
+                        periods.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+                                rs.getString(3)));
                     }
                 }
             }
         }
         List<PeriodPools> out = new ArrayList<>();
-        for (String[] period : periods) {
-            LocalDate to = LocalDate.parse(period[1]);
+        for (Ended period : periods) {
+            if (period.frozen() != null) {
+                PeriodPools fixed;
+                try {
+                    fixed = JSON.readValue(period.frozen(), PeriodPools.class);
+                } catch (JsonProcessingException e) {
+                    throw new IllegalStateException(e);
+                }
+                out.add(new PeriodPools(period.name(), fixed.today(), fixed.pot(), fixed.pools(), fixed.people()));
+                continue;
+            }
+            LocalDate to = LocalDate.parse(period.to());
             out.add(AsOf.readAsOf(sheet, to, () -> {
                 try (Connection c = Database.dataSource().getConnection()) {
-                    BigDecimal pot = SettingsController.pot(c, sheet);
-                    Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
-                    List<PersonThen> people = new ArrayList<>();
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
-                        ps.setString(1, sheet);
-                        try (ResultSet rs = ps.executeQuery()) {
-                            while (rs.next()) {
-                                java.sql.Date r = rs.getDate(2);
-                                people.add(new PersonThen(rs.getLong(1), r == null ? null : r.toLocalDate().toString(),
-                                        holds.getOrDefault(rs.getLong(1), List.of())));
-                            }
-                        }
-                    }
-                    return new PeriodPools(period[0], period[1], pot == null ? "" : pot.toPlainString(),
-                            of(c, sheet), people);
+                    return basis(c, sheet, period.name(), period.to());
                 }
             }));
         }
         ctx.json(out);
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    /** The pools, the people and the pot as they stand in the connection, with the day given as today. */
+    private static PeriodPools basis(Connection c, String sheet, String period, String today) throws SQLException {
+        BigDecimal pot = SettingsController.pot(c, sheet);
+        Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
+        List<PersonThen> people = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date r = rs.getDate(2);
+                    people.add(new PersonThen(rs.getLong(1), r == null ? null : r.toLocalDate().toString(),
+                            holds.getOrDefault(rs.getLong(1), List.of())));
+                }
+            }
+        }
+        return new PeriodPools(period, today, pot == null ? "" : pot.toPlainString(), of(c, sheet), people);
+    }
+
+    /**
+     * What every pool member's cut is worked out from at this moment (the pools, the people, the pot
+     * and the sheet's today), as JSON: what a period's close fixes its cuts as.
+     */
+    static String frozenCuts(Connection c, String sheet, String period) throws SQLException {
+        try {
+            return JSON.writeValueAsString(basis(c, sheet, period, SheetController.today(c, sheet).toString()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Add a pool (trimmed); a blank name (400) or one already used (409) is refused. */

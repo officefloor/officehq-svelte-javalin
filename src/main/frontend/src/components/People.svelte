@@ -1847,7 +1847,7 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
-  <Pools {sheet} {people} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload + crewsChanged} oncuts={(byPerson) => (personCuts = byPerson)} />
+  <Pools {sheet} {people} {periods} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload + crewsChanged} oncuts={(byPerson) => (personCuts = byPerson)} />
   <Crews
     {sheet}
     {people}
