@@ -1,6 +1,6 @@
 <script lang="ts">
   import { claims, money } from '../claims.svelte';
-  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
+  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
   import { periods } from '../periods.svelte';
 
@@ -14,6 +14,9 @@
 
   /** Per status: how many of the sheet's claims have it. */
   const statuses = $derived(statusCounts());
+
+  /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
+  const tags = $derived(tagDueTotals());
 </script>
 
 <section data-testid="summary">
@@ -49,6 +52,17 @@
         <tr>
           <td>{s.status}</td>
           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table data-testid="summary-tags">
+    <thead><tr><th>Tag</th><th>Due total</th></tr></thead>
+    <tbody>
+      {#each tags as t (t.tag)}
+        <tr>
+          <td>{t.tag}</td>
+          <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
         </tr>
       {/each}
     </tbody>

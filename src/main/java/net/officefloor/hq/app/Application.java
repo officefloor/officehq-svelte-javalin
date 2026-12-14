@@ -58,6 +58,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.get("/api/sheets/{id}/claims", AsOfView.wrap(ClaimController::list));
+            config.routes.get("/api/sheets/{id}/tags", AsOfView.wrap(ClaimController::tags));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/paste", PasteController::paste);

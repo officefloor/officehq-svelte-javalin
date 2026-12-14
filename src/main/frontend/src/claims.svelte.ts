@@ -45,7 +45,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
   reminded: string | null;
   /** Its external reference (unique on the sheet, without regard to case); null when it has none. */
-  ref: string | null };
+  ref: string | null;
+  /** Its tags: trimmed, lower-cased, repeats dropped, sorted (empty when none). A split carries the original's. */
+  tags: string[] };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -138,9 +140,24 @@ export function overdue(c: Claim): boolean {
   return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
+/** tags: comma separated text. */
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+
+/** Every tag ever used on the active sheet (as the store keeps them), sorted. */
+export const sheetTags = $state<{ list: string[] }>({ list: [] });
+
+/** A claim's tags as shown: comma and space separated. */
+export function tagsText(c: Claim): string {
+  return c.tags.join(', ');
+}
+
+/** Note tags just given to a claim as used on the sheet. */
+function keepTags(c: Claim): void {
+  const fresh = c.tags.filter((t) => !sheetTags.list.includes(t));
+  if (fresh.length > 0) sheetTags.list = [...sheetTags.list, ...fresh].sort();
+}
 
 function sheetBase(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -182,8 +199,15 @@ export async function loadClaims(sheet: string): Promise<void> {
   claims.sheet = sheet;
   claims.list = [];
   claimSelection.ids = [];
-  const list = await getJson<Claim[]>(`${sheetBase(sheet)}/claims`);
-  if (claims.sheet === sheet) claims.list = list;
+  sheetTags.list = [];
+  const [list, tags] = await Promise.all([
+    getJson<Claim[]>(`${sheetBase(sheet)}/claims`),
+    getJson<string[]>(`${sheetBase(sheet)}/tags`),
+  ]);
+  if (claims.sheet === sheet) {
+    claims.list = list;
+    sheetTags.list = tags;
+  }
 }
 
 export async function addClaim(sheet: string, personId: number, input: ClaimInput): Promise<void> {
@@ -192,12 +216,16 @@ export async function addClaim(sheet: string, personId: number, input: ClaimInpu
 
 /** Show a claim the store has just added (newest first), unless it is already shown. */
 export function addLoadedClaim(sheet: string, c: Claim): void {
-  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
+  if (claims.sheet === sheet && !claims.list.some((x) => x.id === c.id)) {
+    claims.list.unshift(c);
+    keepTags(c);
+  }
 }
 
 export async function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<void> {
   const c = await putJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
   if (claims.sheet !== sheet) return;
+  keepTags(c);
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
 }

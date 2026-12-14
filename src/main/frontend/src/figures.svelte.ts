@@ -1,6 +1,6 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, countsAt, overdue } from './claims.svelte';
+import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags } from './claims.svelte';
 import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { type Period } from './periods.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
@@ -151,4 +151,17 @@ export function sheetSplit(): { settled: number; open: number } {
     (a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }),
     { settled: 0, open: 0 },
   );
+}
+
+/** Per tag ever used on the sheet: the dues in cents of the claims that count which carry it
+ *  (n/a skipped; a claim with two tags counts in both). */
+export function tagDueTotals(): { tag: string; due: number }[] {
+  return sheetTags.list.map((tag) => ({
+    tag,
+    due: claims.list.reduce((sum, c) => {
+      if (!c.tags.includes(tag) || !counts(c)) return sum;
+      const p = people.list.find((x) => x.id === c.personId);
+      return sum + (p === undefined ? 0 : claimDueCents(c, p.grades) ?? 0);
+    }, 0),
+  }));
 }

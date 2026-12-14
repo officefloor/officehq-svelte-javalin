@@ -19,6 +19,7 @@
     actionAllowed,
     claimsOf,
     dueBy,
+    tagsText,
     logText,
     overdue,
     validAmount,
@@ -44,6 +45,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let error = $state('');
   let saving = $state(false);
   /** The refused status change, per claim id; cleared by the next action on that claim. */
@@ -246,6 +248,7 @@
     note = c.note;
     corrects = c.corrects ?? '';
     ref = c.ref ?? '';
+    tags = c.tags.join(', ');
     error = '';
   }
 
@@ -291,7 +294,7 @@
       return;
     }
     try {
-      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '' });
+      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number, ref: c.ref ?? '', tags: c.tags.join(',') });
       delete inlineAmounts[c.id];
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
@@ -326,6 +329,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     error = '';
   }
 
@@ -356,7 +360,7 @@
       return;
     }
     saving = true;
-    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number, ref: ref.trim(), tags };
     try {
       if (editingId === null) await addClaim(sheet, personId, input);
       else await updateClaim(sheet, editingId, input);
@@ -373,7 +377,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Status</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Ref</th><th>Tags</th><th>Status</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -411,6 +415,7 @@
               <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
             </td>
             <td data-testid="claim-ref">{c.ref ?? ''}</td>
+            <td data-testid="claim-tags">{tagsText(c)}</td>
             <td>
               <span data-testid="claim-status">{c.status}</span>
               {#each ACTIONS as a (a.action)}
@@ -509,6 +514,10 @@
     <label>
       Reference
       <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}
