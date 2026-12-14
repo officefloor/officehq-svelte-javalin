@@ -1269,9 +1269,35 @@
     overdueTotal: number;
     gradeDueTotals: Record<string, number>;
     statusCounts: Record<string, number>;
+    /** Each person's due-total in cents (null: n/a), overdue-total in cents and the names they go by. */
+    members: TreeMember[];
   };
 
-  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {} };
+  type TreeMember = { dueTotal: number | null; overdueTotal: number; names: string[] };
+
+  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, members: [] };
+
+  function membersFrom(loaded: { dueTotal: string | null; overdueTotal: string; names: string[] }[] | undefined): TreeMember[] {
+    return (loaded ?? []).map((m) => ({
+      dueTotal: m.dueTotal === null ? null : cents(m.dueTotal), overdueTotal: cents(m.overdueTotal), names: m.names,
+    }));
+  }
+
+  /** How many people the members are, counting once those whose names or aliases match (as names are compared). */
+  function distinctPeople(members: TreeMember[]): number {
+    const parent = members.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    const byKey = new Map<string, number>();
+    members.forEach((m, i) => {
+      for (const name of m.names) {
+        const key = nameKey(name);
+        const at = byKey.get(key);
+        if (at === undefined) byKey.set(key, i);
+        else parent[find(i)] = find(at);
+      }
+    });
+    return new Set(members.map((_, i) => find(i))).size;
+  }
 
   /** The figures of the sheet's descendants added up. */
   let descendants = $state<TreeFigures>(NO_FIGURES);
@@ -1294,16 +1320,20 @@
       gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>;
       ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
       ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>;
+      members: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
+      ownMembers: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
     }>(url)
       .then((loaded) => {
         if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
           descendants = {
             peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal),
             gradeDueTotals: centsByKey(loaded.gradeDueTotals), statusCounts: loaded.statusCounts ?? {},
+            members: membersFrom(loaded.members),
           };
           own = {
             peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal),
             gradeDueTotals: centsByKey(loaded.ownGradeDueTotals), statusCounts: loaded.ownStatusCounts ?? {},
+            members: membersFrom(loaded.ownMembers),
           };
         }
       })
@@ -1346,13 +1376,18 @@
         overdueTotal: overdueTotalAll,
         gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
         statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
+        members: people.map((p) => ({ dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), names: [p.name, ...p.aliases] })),
       });
+
+  /** Every person of the tree: the sheet's own and its descendants'. */
+  const treeMembers = $derived([...ownShown.members, ...descendants.members]);
 
   /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
   const consolidated = $derived({
-    peopleCount: ownShown.peopleCount + descendants.peopleCount,
-    dueTotal: ownShown.dueTotal + descendants.dueTotal,
-    overdueTotal: ownShown.overdueTotal + descendants.overdueTotal,
+    // each person once across the tree; the trim applies once over all people of the tree
+    peopleCount: distinctPeople(treeMembers),
+    dueTotal: trimmedTotal(treeMembers.map((m) => m.dueTotal).filter((d): d is number => d !== null)),
+    overdueTotal: trimmedTotal(treeMembers.map((m) => m.overdueTotal)),
     grades: GRADES.map((grade) => ({
       grade,
       dueTotal: (ownShown.gradeDueTotals[grade] ?? 0) + (descendants.gradeDueTotals[grade] ?? 0),
