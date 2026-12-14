@@ -53,7 +53,8 @@ public final class Rollup {
 
     /**
      * The condition on claim (unaliased) for a claim on hold: held itself (see ClaimController.hold), or
-     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live total.
+     * dated within one of its person's holds. An OPEN one that no statement binds counts in no live due
+     * total, though its amount still counts toward claimed (see {@link #COUNTS_CLAIMED}).
      */
     static final String HELD = "(claim.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id"
             + " AND h.from_date <= claim.claim_date AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))";
@@ -67,6 +68,15 @@ public final class Rollup {
     static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
             + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
             + " AND (stated OR (NOT " + RETIRED_REACHED + " AND NOT " + HELD + "))))";
+
+    /**
+     * The condition on claim (unaliased) for the claims whose amounts count toward claimed: as
+     * {@link #COUNTS}, except that a hold does not leave a claim out (only its due leaves the totals
+     * while held).
+     */
+    static final String COUNTS_CLAIMED = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+            + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
 
     private record PersonRow(long id, String name) {
     }
@@ -119,8 +129,8 @@ public final class Rollup {
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na, corrects, added_seq, waived FROM claim "
-                        + "WHERE sheet_id = ? AND " + COUNTS)) {
+                        + ", due_by, stated, stated_na, corrects, added_seq, waived, " + COUNTS + " FROM claim "
+                        + "WHERE sheet_id = ? AND " + COUNTS_CLAIMED)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -131,6 +141,10 @@ public final class Rollup {
                     // claimed leaves out corrections (claims that correct another); due still takes them
                     if (rs.getString(11) == null) {
                         claimed.merge(personId, amount, BigDecimal::add);
+                    }
+                    // a held claim counts toward claimed only; its due leaves every total while held
+                    if (!rs.getBoolean(14)) {
+                        continue;
                     }
                     // a SETTLED claim keeps the figure frozen when it was settled; one settled with no figure (n/a) stays live
                     boolean frozen = settled != null;

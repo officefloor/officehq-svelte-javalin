@@ -66,7 +66,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** How many of its proofs are photos; the rest are receipts. */
   proofPhotos: number;
   /** Whether the claim itself is on hold: while held, an OPEN claim no statement binds counts in no
-   *  total, exactly as one dated within one of its person's holds. */
+   *  due total (its amount still counts toward claimed), exactly as one dated within one of its person's holds. */
   held: boolean };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
@@ -132,13 +132,23 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
  *  claim does not, nor does an OPEN claim held or dated within one of its person's holds, nor an OPEN or PENDING
  *  claim of a person whose retirement date the sheet's today has reached, unless a statement binds it. */
 export function counts(c: Claim): boolean {
+  return countsIgnoringHolds(c) && (c.status !== 'OPEN' || c.stated || !onHold(c));
+}
+/** Whether an OPEN claim is on hold: held itself, or dated within one of its person's holds. */
+function onHold(c: Claim): boolean {
+  if (c.held) return true;
+  const p = people.list.find((x) => x.id === c.personId);
+  return p !== undefined && heldOn(p, c.date);
+}
+/** As `counts`, except that a hold does not leave a claim out: a held claim's amount still counts
+ *  toward claimed; only its due leaves the totals while held. */
+function countsIgnoringHolds(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
   const p = people.list.find((x) => x.id === c.personId);
   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
   if (c.status !== 'OPEN' || deferred(c)) return false;
   if (c.stated) return true;
-  if (c.held) return false;
-  return p === undefined || (!heldOn(p, c.date) && !retiredReached(p));
+  return p === undefined || !retiredReached(p);
 }
 /** Whether the sheet's today has reached the person's retirement date (on or after it). */
 function retiredReached(p: { retiredFrom: string | null }): boolean {
@@ -260,9 +270,10 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether a claim adds to claimed: it counts and is not a correction of another claim. */
+/** Whether a claim adds to claimed: it counts (a hold does not take it out of claimed) and is not a
+ *  correction of another claim. */
 export function countsClaimed(c: Claim): boolean {
-  return counts(c) && (c.corrects ?? '') === '';
+  return countsIgnoringHolds(c) && (c.corrects ?? '') === '';
 }
 
 /** A person's claimed: the amounts of their claims that count, leaving out corrections. */
