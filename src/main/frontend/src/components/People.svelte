@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -34,6 +34,43 @@
       await toggleHold(sheet, p.id);
     } catch {
       personErrors[p.id] = p.held ? 'Could not release that person.' : 'Could not hold that person.';
+    }
+  }
+
+  /** The patron picked on each row (a person id), and a refused patron add per person id. */
+  let patronPicks = $state<Record<number, string>>({});
+  let patronErrors = $state<Record<number, string>>({});
+
+  /** The people a person may still name as a patron: everyone else not already their patron. */
+  const patronChoices = (p: Person): Person[] =>
+    people.list.filter((x) => x.id !== p.id && !p.patronIds.includes(x.id));
+
+  const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  /** A person's patrons' names, sorted. */
+  const patronNames = (p: Person): string[] =>
+    p.patronIds
+      .map((id) => people.list.find((x) => x.id === id)?.name)
+      .filter((n): n is string => n !== undefined)
+      .sort(byName);
+  /** A person's backing: their patrons' due-totals added up, skipping n/a (0 with no patrons). */
+  const backing = (p: Person): number =>
+    p.patronIds.reduce((sum, id) => {
+      const patron = people.list.find((x) => x.id === id);
+      return sum + (patron ? (personDue(patron) ?? 0) : 0);
+    }, 0);
+
+  async function patron(p: Person): Promise<void> {
+    delete patronErrors[p.id];
+    const pick = Number(patronPicks[p.id] ?? '');
+    if (!pick || pick === p.id || p.patronIds.includes(pick)) {
+      patronErrors[p.id] = 'Pick another person who is not already a patron.';
+      return;
+    }
+    try {
+      await addPatron(sheet, p.id, pick);
+      delete patronPicks[p.id];
+    } catch {
+      patronErrors[p.id] = 'Could not add that patron.';
     }
   }
 
@@ -146,7 +183,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -163,6 +200,8 @@
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
             <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+            <td data-testid="person-patrons">{patronNames(p).join(', ')}</td>
+            <td data-testid="person-backing">{money(backing(p))}</td>
             <td>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
@@ -174,6 +213,16 @@
               />
               <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
               <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
+              <select
+                data-testid="person-patron-select"
+                bind:value={patronPicks[p.id]}
+                onchange={() => delete patronErrors[p.id]}
+              >
+                <option value="">Patron…</option>
+                {#each patronChoices(p) as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
+              </select>
+              <button type="button" data-testid="person-patron-add" onclick={() => patron(p)}>Add patron</button>
+              {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
             <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>

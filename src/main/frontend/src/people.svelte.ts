@@ -11,7 +11,9 @@ export type Person = { id: number; name: string; grade: Grade; version: number;
   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
   retiredFrom: string | null;
   /** Whether the person is on hold: their OPEN claims then count in no live total. */
-  held: boolean };
+  held: boolean;
+  /** The ids of the other people on the sheet the person has named as their patrons. */
+  patronIds: number[] };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -67,6 +69,11 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
 /** Put the person on hold, or take them off it when they are held. */
 export async function toggleHold(sheet: string, id: number): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, {}));
+}
+
+/** Name another person on the sheet as the person's patron. */
+export async function addPatron(sheet: string, id: number, patronId: number): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }));
 }
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
