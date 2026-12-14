@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, showAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, showAsOf } from '../session.svelte';
   import { loadPeriods } from '../periods.svelte';
   import { settings } from '../settings.svelte';
   import People from '../components/People.svelte';
@@ -24,6 +24,9 @@
   let todayInput = $state('');
   let savingToday = $state(false);
   let archiving = $state(false);
+  let cloneInput = $state('');
+  let cloning = $state(false);
+  let clonedTo = $state('');
   let asOfInput = $state('');
   let asOfError = $state('');
   let showingAsOf = $state(false);
@@ -61,6 +64,26 @@
       sheetError = 'Could not archive the sheet: only a steward can, and only once.';
     } finally {
       archiving = false;
+    }
+  }
+
+  async function submitClone(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (cloning) return;
+    sheetError = '';
+    clonedTo = '';
+    const to = cloneInput.trim();
+    if (to === '') {
+      sheetError = 'Type the sheet id to clone to.';
+      return;
+    }
+    cloning = true;
+    try {
+      clonedTo = await cloneSheet(to);
+    } catch {
+      sheetError = 'Could not clone the sheet: only a steward can, and only to a sheet id never used.';
+    } finally {
+      cloning = false;
     }
   }
 
@@ -181,6 +204,14 @@
           Archive sheet
         </button>
       </p>
+      <form data-testid="sheet-clone-form" onsubmit={submitClone}>
+        <label>
+          Clone to
+          <input data-testid="sheet-clone-to" bind:value={cloneInput} oninput={() => (sheetError = '')} />
+        </label>
+        <button type="submit" data-testid="sheet-clone" disabled={cloning}>Clone sheet</button>
+        Last clone <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+      </form>
       {#key session.sheet}
         <Counters />
         <Rates sheet={session.sheet} />

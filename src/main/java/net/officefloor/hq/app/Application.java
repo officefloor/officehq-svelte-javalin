@@ -45,6 +45,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+            config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/people", AsOfView.wrap(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);

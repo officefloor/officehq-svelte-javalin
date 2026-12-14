@@ -88,3 +88,13 @@ export async function archiveSheet(): Promise<void> {
   const res = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {});
   if (res.id === session.sheet) session.archived = res.archived;
 }
+
+/** A steward clones the active sheet to another id, one never used; resolves to the clone's id. */
+export async function cloneSheet(to: string): Promise<string> {
+  if (session.sheet === null) throw new Error('no sheet loaded');
+  const res = await postJson<{ from: string; to: string }>(
+    `/api/sheets/${encodeURIComponent(session.sheet)}/clone`,
+    { to },
+  );
+  return res.to;
+}
