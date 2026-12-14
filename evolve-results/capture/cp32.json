@@ -1,0 +1,85 @@
+{
+  "checkpoint": 32,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp32_rounding-policy-date",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    7,
+    12,
+    15,
+    16,
+    20,
+    21,
+    23,
+    26,
+    27
+  ],
+  "replaced_tests": [
+    "cp07_rates-and-due.spec.ts::rates and due",
+    "cp12_half-even.spec.ts::half even",
+    "cp15_statements.spec.ts::statements",
+    "cp16_rollup-audit.spec.ts::rollup audit scenario 3",
+    "cp20_open-claims-immutable.spec.ts::open claims immutable scenario 1",
+    "cp21_retire.spec.ts::retire scenario 2",
+    "cp23_roles-and-clerk-limit.spec.ts::roles and clerk limit",
+    "cp26_late-charge.spec.ts::late charge",
+    "cp26_late-charge.spec.ts::late charge scenario 2",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2"
+  ],
+  "request": {
+    "spec": "The sheet has a policy date (settings, SETTING_CHANGED key=policy-date value=<date>); when it is\nblank the policy date is the sheet's today. A claim dated before the policy date rounds half up;\na claim dated on or after it rounds half to even. This decides every rounding of that claim's live\nfigures (the rate step and the late charge). A correction rounds by the date of the claim it\ncorrects, not its own. Settled figures stay frozen and figures bound by a statement stay bound.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a policy date (settings, SETTING_CHANGED key=policy-date value=<date>); when it is\nblank the policy date is the sheet's today. A claim dated before the policy date rounds half up;\na claim dated on or after it rounds half to even. This decides every rounding of that claim's live\nfigures (the rate step and the late charge). A correction rounds by the date of the claim it\ncorrects, not its own. Settled figures stay frozen and figures bound by a statement stay bound.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cf449fcee62db3528c7dd9873c970f0db16bbe3a",
+  "reset_sha": "",
+  "preagent_sha": "77643dc980cfa8318e51d6d84d0b2c1b4c2ba323",
+  "prev_sha": "77643dc980cfa8318e51d6d84d0b2c1b4c2ba323",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8443108,
+    "input_tokens": 28,
+    "output_tokens": 11215,
+    "cache_read_tokens": 628774,
+    "cache_creation_tokens": 61768,
+    "num_turns": 16,
+    "duration_ms": 154908,
+    "duration_api_ms": 104009,
+    "model": "claude-opus-5-5",
+    "session_id": "07eead31-c023-4308-84b7-58f0e7ec3b5f",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a policy date setting that picks the rounding for each claim, and all 4 acceptance tests pass under `bin/e2e`.\n\n**How it behaves**\n- **The setting:** `policy-date` is a new field in the Settings panel. It takes a date (yyyy-mm-dd) or blank, and blank means the sheet's today. Saving it writes `SETTING_CHANGED \u2026 key=policy-date value=<date>` to the audit file. Because it moves live figures, saving it also writes the ROLLUP and TOTALS lines like any other figure-moving setting. A malformed date is refused with the usual settings error.\n- **The rule:** a claim dated before the policy date rounds half up, and one dated on or after it rounds half to even. This covers both roundings of a live figure: the rate step and the late charge.\n- **Corrections:** a correction rounds by the date of the claim it corrects, not its own date. A correction never gets a late charge, so only its rate step is affected.\n- **Frozen figures:** settled figures and figures bound by a statement are stored values, so they don't change. Only live figures are recalculated.\n\n**Where the changes are**\n- **Server:** `SettingController` holds the rounding rule and the policy date. Everything that calculates figures now uses it: claim settling (`ClaimController.currentDue`), statements, period totals and the rollup.\n- **Front end:** `settings.svelte.ts` and `rates.svelte.ts` apply the same rule, so the screen's figures match the server's. The new field is in `Settings.svelte`.\n\nNo database migration was needed, because the setting is stored in the existing per-sheet settings table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8443108,
+        "num_turns": 16,
+        "duration_ms": 154908,
+        "duration_api_ms": 104009,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp32.agent.jsonl",
+  "agent_diff_file": "cp32.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
