@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 4dec6bed..97cc45b3 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -13,7 +13,7 @@
+     openedBy: string | null;
+     /** Whether the person's last statement bound this claim; then it shows and totals `statedDue`. */
+     stated: boolean;
+-    /** The figure the last statement bound this claim to (null when that was n/a). */
++    /** The due (late charge included) the last statement bound this claim to (null when that was n/a). */
+     statedDue: string | null;
+     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
+     corrects: string | null;
+@@ -156,7 +156,7 @@
+   /**
+    * An overdue claim's late charge in cents: for every full 30 days past its due-by plus its grace, the late percent
+    * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure plus the charges
+-   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
++   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. It follows the sheet's today until a statement binds the claim's due.
+    */
+   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
+     // a correction never gains a late charge
+@@ -182,7 +182,8 @@
+   export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
+       rounding: Rounding): number | null {
+     const figure = claimDueCents(claim, rate, rounding);
+-    if (figure === null || claim.settledDue !== null) return figure;
++    // a settled claim's frozen due stands, as does the due a statement bound it to (late charge included)
++    if (figure === null || claim.settledDue !== null || claim.stated) return figure;
+     // a correction's due has no floor and no late charge
+     if (claim.corrects !== null) return figure;
+     return Math.max(cents(floor), figure + lateChargeCents(claim, figure, late, rounding));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 79fb6c92..d3dad202 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2440,7 +2440,7 @@ public final class ClaimController {
+ 
+     /**
+      * The due figure a claim has now (as the screen shows it): the figure fixed when it was settled,
+-     * else the figure its statement bound it to, else its amount at the rate of the grade in force on its
++     * else the due its statement bound it to (late charge included), else its amount at the rate of the grade in force on its
+      * date, at that grade's rate in force on it (no floor: that is applied last, in {@link #due}). Null
+      * when that is n/a.
+      */
+@@ -2493,8 +2493,8 @@ public final class ClaimController {
+ 
+     /**
+      * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
+-     * plus its late charge (a settled claim's frozen due stands as it is; a correction has no floor and
+-     * no charge). Null when the figure is n/a.
++     * plus its late charge (a settled claim's frozen due stands as it is, as does the due a statement
++     * bound a claim to, late charge included; a correction has no floor and no charge). Null when the figure is n/a.
+      */
+     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
+             throws SQLException {
+@@ -2505,7 +2505,8 @@ public final class ClaimController {
+     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim,
+             String overGrade, BigDecimal overRate) throws SQLException {
+         BigDecimal figure = figure(c, sheet, grades, claim, overGrade, overRate);
+-        if (figure == null || claim.settledDue() != null) {
++        // a settled claim's frozen due stands; a statement binds the due as shown, late charge included
++        if (figure == null || claim.settledDue() != null || claim.bound()) {
+             return figure;
+         }
+         if (claim.correction()) {
+@@ -2518,7 +2519,7 @@ public final class ClaimController {
+     /**
+      * An overdue claim's late charge: for every full 30 days past its due-by, the late percent in force
+      * on that boundary date of its figure plus the charges of the boundaries before it (compounding), rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
+-     * today. Never bound by a statement: it keeps following the sheet's today. Zero for a claim that is not overdue.
++     * today. A claim a statement binds bears none beyond what the statement bound (see {@link #due}). Zero for a claim that is not overdue.
+      */
+     static BigDecimal lateCharge(Connection c, String sheet, Claim claim, BigDecimal figure) throws SQLException {
+         BigDecimal zero = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3722212d..57259a63 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -620,9 +620,10 @@ public final class PersonController {
+         if (!claim.countsLive(person.holds(), retired)) {
+             return new Stated(false, null, null);
+         }
+-        // the statement binds the figure under the claim; its late charge stays live
+-        return new Stated(true, ClaimController.figure(c, sheet, person.grades(), claim),
+-                ClaimController.due(c, sheet, person.grades(), claim));
++        // the statement binds the claim's due as shown, late charge included (an already bound one
++        // stays at the figure it was bound to)
++        BigDecimal due = ClaimController.due(c, sheet, person.grades(), claim);
++        return new Stated(true, due, due);
+     }
+ 
+     /**
+@@ -650,7 +651,8 @@ public final class PersonController {
+             return new Stated(false, null, null);
+         }
+         BigDecimal figure = figureAsOf(c, sheet, grades, then, day);
+-        return new Stated(true, figure, dueAsOf(c, sheet, grades, then, figure, day));
++        BigDecimal due = dueAsOf(c, sheet, grades, then, figure, day);
++        return new Stated(true, due, due);
+     }
+ 
+     /** {@link ClaimController#figure} as it stood at the end of a day. */
+@@ -676,7 +678,7 @@ public final class PersonController {
+     private static BigDecimal dueAsOf(Connection c, String sheet, List<PersonGrades.GradeFrom> grades,
+             ClaimController.Claim claim, BigDecimal figure,
+             LocalDate day) throws SQLException {
+-        if (figure == null || claim.settledDue() != null || claim.correction()) {
++        if (figure == null || claim.settledDue() != null || claim.bound() || claim.correction()) {
+             return figure;
+         }
+         BigDecimal floor = History.moneyOn(c, sheet, "floor", LocalDate.parse(claim.date()), day,
+diff --git a/src/main/resources/db/migration/V97__statement_binds_late_charge.sql b/src/main/resources/db/migration/V97__statement_binds_late_charge.sql
+new file mode 100644
+index 00000000..b14124e3
+--- /dev/null
++++ b/src/main/resources/db/migration/V97__statement_binds_late_charge.sql
+@@ -0,0 +1,4 @@
++-- A statement now binds a claim's due as shown, late charge included: stated_due holds that due and,
++-- while the claim is bound, it shows and totals that figure (no floor or late charge added on top,
++-- so the late charge no longer follows the sheet's today). A settled claim's settled_due still wins.
++COMMENT ON COLUMN claim.stated_due IS 'The due a statement bound the claim to, late charge included (null: n/a)';
