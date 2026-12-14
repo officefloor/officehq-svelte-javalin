@@ -66,6 +66,9 @@ import java.util.regex.Pattern;
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
  * approved while its proofs count is 0 (see ClaimController).
+ * proof-threshold-A, proof-threshold-B, proof-threshold-C (dated): a grade's proof threshold, an amount
+ * like proof-threshold; blank means none. For a claim, the threshold in force is that of its person's
+ * grade in force on the claim's date, by the value in force on that date, when one is set; else the sheet's.
  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
  * while its note is empty (see ClaimController).
@@ -95,6 +98,9 @@ public final class SettingController {
     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
     static final String PROOF_THRESHOLD = "proof-threshold";
     static final String NOTE_THRESHOLD = "note-threshold";
+    /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
+    static final List<String> GRADE_PROOF_THRESHOLD = List.of(PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B",
+            PROOF_THRESHOLD + "-C");
     /** The permission matrix's actions; each has the undated key perm-<action>. */
     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The roles each action allows while its perm-<action> setting is blank. */
@@ -108,7 +114,8 @@ public final class SettingController {
     static final String PERM_PREFIX = "perm-";
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
-            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C");
+            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C",
+            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -164,7 +171,7 @@ public final class SettingController {
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key)) {
+                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {
@@ -324,6 +331,15 @@ public final class SettingController {
         BigDecimal proofThreshold(LocalDate date) {
             String v = on(PROOF_THRESHOLD, date);
             return v == null ? null : new BigDecimal(v).setScale(2);
+        }
+
+        /**
+         * The proof threshold in force for a claim of a grade on a date: the grade's own when one is
+         * set, else the sheet's; null with none.
+         */
+        BigDecimal proofThreshold(String grade, LocalDate date) {
+            String v = grade == null ? null : on(PROOF_THRESHOLD + "-" + grade, date);
+            return v == null ? proofThreshold(date) : new BigDecimal(v).setScale(2);
         }
 
         /** The note threshold in force on a date; null with none. */

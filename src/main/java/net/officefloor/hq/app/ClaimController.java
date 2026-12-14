@@ -652,7 +652,8 @@ public final class ClaimController {
             // A claim whose due is above the proof threshold in force on its date needs a proof to be
             // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
             if ("SETTLED".equals(t.to()) && settledDue != null && proofs == 0) {
-                BigDecimal threshold = SettingController.dated(c, sheet).proofThreshold(claim.date());
+                BigDecimal threshold = SettingController.dated(c, sheet)
+                        .proofThreshold(PersonController.gradeOn(c, personId, claim.date()), claim.date());
                 if (threshold != null && settledDue.compareTo(threshold) > 0) {
                     throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof first");
                 }

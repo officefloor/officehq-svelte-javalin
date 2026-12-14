@@ -20,6 +20,9 @@
 // cap: the most a person's due-total can be, two decimals; blank means no cap.
 // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
+// proof-threshold-A, proof-threshold-B, proof-threshold-C: a grade's own proof threshold, two decimals, or blank
+// for none (dated). For a claim, the threshold in force is its person's grade's in force on the claim's date when
+// one is set, else the sheet's.
 // note-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be opened while its note is empty (the server refuses it).
 // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
@@ -32,7 +35,7 @@ import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
-  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -57,9 +60,15 @@ export const GRADE_GRACE_KEYS = ['grace-A', 'grace-B', 'grace-C'] as const;
 function isGradeGrace(key: SettingKey): boolean {
   return (GRADE_GRACE_KEYS as readonly string[]).includes(key);
 }
+/** The per-grade proof threshold keys (dated): a grade's own proof threshold, or blank for the sheet's. */
+export const GRADE_PROOF_THRESHOLD_KEYS = ['proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
+function isGradeProofThreshold(key: SettingKey): boolean {
+  return (GRADE_PROOF_THRESHOLD_KEYS as readonly string[]).includes(key);
+}
 export type SettingKey = (typeof SETTING_KEYS)[number];
 /** The dated keys: each value is recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C',
+  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 export function isDated(key: SettingKey): key is DatedKey {
   return (DATED_KEYS as readonly string[]).includes(key);
@@ -80,7 +89,7 @@ export const settings = $state<{
 /** The starting value of a dated key, in force before every from-date; null for a key with none. */
 const STARTING: Record<DatedKey, string | null> = {
   'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'grace-A': null, 'grace-B': null, 'grace-C': null, 'late-pct': '0.00', cap: null,
-  'proof-threshold': null, 'note-threshold': null,
+  'proof-threshold': null, 'proof-threshold-A': null, 'proof-threshold-B': null, 'proof-threshold-C': null, 'note-threshold': null,
 };
 
 /** A dated key's value in force on a date: the latest from-date on or before it, else its starting value. */
@@ -155,7 +164,7 @@ function validDate(t: string): boolean {
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key);
+  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
