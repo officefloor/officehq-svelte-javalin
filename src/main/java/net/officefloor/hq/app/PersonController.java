@@ -506,6 +506,60 @@ public final class PersonController {
         });
     }
 
+    /** The grade merge form: the grade merged and the grade it is merged into. */
+    public record GradeMergeForm(String from, String into) {
+    }
+
+    /** How many people a grade merge moved. */
+    public record GradeMergeResult(int merged) {
+    }
+
+    /**
+     * Merge a grade into another: every person whose grade in force on the sheet's today is the
+     * merged grade is given the other from the sheet's today, each in list order saved exactly as the
+     * person form would save them, with the same PERSON_EDITED and rollup records, after one
+     * GRADE_MERGED record. Refused (400) for a grade not A, B or C or the same grade twice, (403) for
+     * anyone but a steward; a refusal changes nothing.
+     */
+    public static void mergeGrade(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        GradeMergeForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(GradeMergeForm.class);
+        String from = form == null || form.from() == null ? "" : form.from().trim();
+        String into = form == null || form.into() == null ? "" : form.into().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("A grade is one of A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("A grade cannot be merged into itself");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can merge grades");
+            }
+            RetiredGrades.refuseIfRetired(c, sheet, into);
+            LocalDate today = SheetController.today(c, sheet);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            Audit.change("GRADE_MERGED", sheet, user, "from=" + from, "into=" + into);
+            int merged = 0;
+            for (Person current : people(c, sheet)) {
+                if (!from.equals(PersonGrades.on(PersonGrades.of(c, sheet, current.id()), today))) {
+                    continue;
+                }
+                Person latest = person(c, sheet, current.id());
+                if (save(c, sheet, user, latest, new ValidForm(latest.name(), into, null,
+                        latest.version(), latest.terms(), latest.contact())) == null) {
+                    throw new ConflictResponse("A person changed while the grade was merged");
+                }
+                merged++;
+            }
+            // then the figures the merge as a whole moved
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(new GradeMergeResult(merged));
+        });
+    }
+
     /**
      * Take the person's statement: record their due-total now, and bind every claim of theirs that
      * counts to the figure it has now (unbinding the ones that do not count). Their due-total is the

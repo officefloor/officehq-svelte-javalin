@@ -82,6 +82,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasons::add);
             config.routes.get("/api/sheets/{id}/grades", RetiredGrades::list);
             config.routes.post("/api/sheets/{id}/grades/retire", RetiredGrades::retire);
+            config.routes.post("/api/sheets/{id}/grades/merge", PersonController::mergeGrade);
             config.routes.get("/api/sheets/{id}/pools", Pools::list);
             config.routes.get("/api/sheets/{id}/pools/history", Pools::history);
             config.routes.post("/api/sheets/{id}/pools", Pools::add);
