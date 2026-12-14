@@ -338,9 +338,9 @@
     return sharedPartTotal(person, isOpen) + (shareParts.held[person.id]?.open ?? 0);
   }
 
-  /** The sheet's settled-total and open-total: everyone's figure added up, not trimmed. */
-  const settledTotalAll = $derived(people.reduce((sum, p) => sum + settledTotal(p), 0));
-  const openTotalAll = $derived(people.reduce((sum, p) => sum + openTotal(p), 0));
+  /** The sheet's settled-total and open-total: everyone's figure, trimmed. */
+  const settledTotalAll = $derived(trimmedTotal(people.map(settledTotal)));
+  const openTotalAll = $derived(trimmedTotal(people.map(openTotal)));
 
   /**
    * A person's due-total in cents: the sum of their figures, held to the sheet's cap less their cut
@@ -937,7 +937,8 @@
   let crewsChanged = $state(0);
   /** Each person's cut total in cents, by id, as the pools work it out. */
   let personCuts = $state<Record<number, number>>({});
-  const cutTotalAll = $derived(Object.values(personCuts).reduce((sum, c) => sum + c, 0));
+  /** The sheet's cut total: everyone's cut total (none: 0.00), trimmed. */
+  const cutTotalAll = $derived(trimmedTotal(people.map((p) => personCuts[p.id] ?? 0)));
 
   /** Merge the person into the picked one; the sheet's people are read again. */
   async function mergePerson(person: Person): Promise<void> {
@@ -1551,17 +1552,23 @@
     statusCounts: Record<string, number>;
     /** How many overdue claims count. */
     overdueCount: number;
-    /** Each person's due-total in cents (null: n/a), overdue-total in cents and the names they go by. */
+    /** Each person's due-total in cents (null: n/a), overdue-, settled-, open- and cut total in cents and the names they go by. */
     members: TreeMember[];
   };
 
-  type TreeMember = { dueTotal: number | null; overdueTotal: number; names: string[] };
+  type TreeMember = {
+    dueTotal: number | null; overdueTotal: number; settledTotal: number; openTotal: number; cutTotal: number; names: string[];
+  };
+  type LoadedMember = {
+    dueTotal: string | null; overdueTotal: string; settledTotal: string; openTotal: string; cutTotal: string; names: string[];
+  };
 
   const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, overdueCount: 0, members: [] };
 
-  function membersFrom(loaded: { dueTotal: string | null; overdueTotal: string; names: string[] }[] | undefined): TreeMember[] {
+  function membersFrom(loaded: LoadedMember[] | undefined): TreeMember[] {
     return (loaded ?? []).map((m) => ({
-      dueTotal: m.dueTotal === null ? null : cents(m.dueTotal), overdueTotal: cents(m.overdueTotal), names: m.names,
+      dueTotal: m.dueTotal === null ? null : cents(m.dueTotal), overdueTotal: cents(m.overdueTotal),
+      settledTotal: cents(m.settledTotal), openTotal: cents(m.openTotal), cutTotal: cents(m.cutTotal), names: m.names,
     }));
   }
 
@@ -1602,8 +1609,8 @@
       gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>; overdueCount: number;
       ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
       ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>; ownOverdueCount: number;
-      members: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
-      ownMembers: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
+      members: LoadedMember[];
+      ownMembers: LoadedMember[];
     }>(url)
       .then((loaded) => {
         if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
@@ -1659,7 +1666,10 @@
         gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
         statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
         overdueCount: overdueCountAll,
-        members: people.map((p) => ({ dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), names: [p.name, ...p.aliases] })),
+        members: people.map((p) => ({
+          dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), settledTotal: settledTotal(p), openTotal: openTotal(p),
+          cutTotal: personCuts[p.id] ?? 0, names: [p.name, ...p.aliases],
+        })),
       });
 
   /** Every person of the tree: the sheet's own and its descendants'. */
@@ -1671,6 +1681,9 @@
     peopleCount: distinctPeople(treeMembers),
     dueTotal: trimmedTotal(treeMembers.map((m) => m.dueTotal).filter((d): d is number => d !== null)),
     overdueTotal: trimmedTotal(treeMembers.map((m) => m.overdueTotal)),
+    settledTotal: trimmedTotal(treeMembers.map((m) => m.settledTotal)),
+    openTotal: trimmedTotal(treeMembers.map((m) => m.openTotal)),
+    cutTotal: trimmedTotal(treeMembers.map((m) => m.cutTotal)),
     grades: gradeCodes.map((grade) => ({
       grade,
       dueTotal: (ownShown.gradeDueTotals[grade] ?? 0) + (descendants.gradeDueTotals[grade] ?? 0),
@@ -1970,7 +1983,10 @@
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
-    overdue <strong data-testid="consolidated-overdue-total">{figure(formatCents(consolidated.overdueTotal))}</strong>
+    overdue <strong data-testid="consolidated-overdue-total">{figure(formatCents(consolidated.overdueTotal))}</strong>,
+    settled <strong data-testid="consolidated-settled-total">{figure(formatCents(consolidated.settledTotal))}</strong>,
+    open <strong data-testid="consolidated-open-total">{figure(formatCents(consolidated.openTotal))}</strong>,
+    cut <strong data-testid="consolidated-cut-total">{figure(formatCents(consolidated.cutTotal))}</strong>
   </p>
   <p data-testid="consolidated-grades">
     Due by grade:

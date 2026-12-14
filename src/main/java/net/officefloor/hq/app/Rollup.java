@@ -27,7 +27,8 @@ public final class Rollup {
     }
 
     /** A person's figures: claimed, due-total (null: n/a) and overdue-total, their score, and how many overdue claims count. */
-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score, int overdueCount) {
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, long score, int overdueCount,
+            BigDecimal settledTotal, BigDecimal openTotal, BigDecimal cutTotal) {
     }
 
     /** The sheet's figures, per person id in the order they were added, and its three totals. */
@@ -36,7 +37,8 @@ public final class Rollup {
     }
 
     /** Shared claims' parts of their due: by holder's person id (held) and by claim id (given away). */
-    record SharedParts(Map<Long, BigDecimal> held, Map<Long, BigDecimal> given) {
+    record SharedParts(Map<Long, BigDecimal> held, Map<Long, BigDecimal> given, Map<Long, BigDecimal> heldSettled,
+            Map<Long, BigDecimal> heldOpen) {
     }
 
     /** Every counting shared claim's parts of its due as the sheet stands on {@code today}. */
@@ -50,6 +52,8 @@ public final class Rollup {
             Map<Long, List<PersonHolds.Hold>> holdsBySheet, Map<Long, LocalDate> retiredBySheet) throws SQLException {
         Map<Long, BigDecimal> heldParts = new java.util.HashMap<>();
         Map<Long, BigDecimal> givenParts = new java.util.HashMap<>();
+        Map<Long, BigDecimal> heldSettled = new java.util.HashMap<>();
+        Map<Long, BigDecimal> heldOpen = new java.util.HashMap<>();
         Map<Long, List<ClaimShares.Share>> shares = ClaimShares.bySheet(c, sheet);
         if (!shares.isEmpty()) {
             for (Map.Entry<Long, List<ClaimController.Claim>> owner : claims.entrySet()) {
@@ -76,11 +80,17 @@ public final class Rollup {
                         }
                         heldParts.merge(share.personId(), part, BigDecimal::add);
                         givenParts.merge(claim.id(), part, BigDecimal::add);
+                        if ("SETTLED".equals(claim.status())) {
+                            heldSettled.merge(share.personId(), part, BigDecimal::add);
+                        }
+                        if (claim.open()) {
+                            heldOpen.merge(share.personId(), part, BigDecimal::add);
+                        }
                     }
                 }
             }
         }
-        return new SharedParts(heldParts, givenParts);
+        return new SharedParts(heldParts, givenParts, heldSettled, heldOpen);
     }
 
     /** The sheet's figures as stored now. */
@@ -112,6 +122,8 @@ public final class Rollup {
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     BigDecimal settled = BigDecimal.ZERO.setScale(2);
+                    BigDecimal settledTotal = parts.heldSettled().getOrDefault(id, BigDecimal.ZERO);
+                    BigDecimal openTotal = parts.heldOpen().getOrDefault(id, BigDecimal.ZERO);
                     int overdueCount = 0;
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
@@ -133,7 +145,15 @@ public final class Rollup {
                             settled = settled.add(figure);
                         }
                         if (figure != null) {
-                            due = due.add(figure.subtract(givenParts.getOrDefault(claim.id(), BigDecimal.ZERO)));
+                            BigDecimal own = figure.subtract(givenParts.getOrDefault(claim.id(), BigDecimal.ZERO));
+                            due = due.add(own);
+                            // the settled-total and open-total: the person's own part of each such claim (not capped)
+                            if ("SETTLED".equals(claim.status())) {
+                                settledTotal = settledTotal.add(own);
+                            }
+                            if (claim.open()) {
+                                openTotal = openTotal.add(own);
+                            }
                             // an open claim past its due-by (plus its grade's grace) is overdue; its due (not capped) adds to the overdue-total
                             if (claim.open() && ClaimController.overdueFrom(c, sheet, grades, claim).isBefore(today)) {
                                 overdue = overdue.add(figure);
@@ -150,7 +170,9 @@ public final class Rollup {
                     BigDecimal dueTotal = SettingsController.capped(rateToday || figured ? due.setScale(2) : null, cap,
                             cuts.get(id));
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
-                            overdue.setScale(2), score(settled, overdueCount), overdueCount));
+                            overdue.setScale(2), score(settled, overdueCount), overdueCount,
+                            settledTotal.setScale(2), openTotal.setScale(2),
+                            cuts.getOrDefault(id, BigDecimal.ZERO).setScale(2)));
                     claimedTotal = claimedTotal.add(claimed);
                 }
             }

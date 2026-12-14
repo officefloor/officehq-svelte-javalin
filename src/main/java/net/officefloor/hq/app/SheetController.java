@@ -133,7 +133,7 @@ public final class SheetController {
 
     /**
      * The sheet's people as the consolidated figures need them, in list order: each one's due-total
-     * (null: n/a), overdue-total and the names they go by (name, then aliases).
+     * (null: n/a), overdue-total, settled-total, open-total, cut total and the names they go by (name, then aliases).
      */
     private static List<Map<String, Object>> members(Connection c, String sheet, Rollup.Snapshot snapshot)
             throws SQLException {
@@ -146,6 +146,9 @@ public final class SheetController {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             m.put("dueTotal", f.dueTotal() == null ? null : f.dueTotal().setScale(2).toPlainString());
             m.put("overdueTotal", f.overdueTotal().setScale(2).toPlainString());
+            m.put("settledTotal", f.settledTotal().toPlainString());
+            m.put("openTotal", f.openTotal().toPlainString());
+            m.put("cutTotal", f.cutTotal().toPlainString());
             m.put("names", names);
             out.add(m);
         }
