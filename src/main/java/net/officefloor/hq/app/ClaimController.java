@@ -276,6 +276,15 @@ public final class ClaimController {
         }
 
         /**
+         * Whether the claim counts in claimed (a person's claimed and the claimed-total): as in a live
+         * total, except that a hold (the person's or the claim's own) does not take it out; only its
+         * due leaves the totals while held.
+         */
+        boolean countsClaimed(boolean retired) {
+            return counts() && !deferred && !(open() && !bound() && retired);
+        }
+
+        /**
          * The status the claim had at the end of a day, as its status log records it (each line dated
          * with the sheet's today when written): the last line dated on or before it; null when the
          * claim was added after that day.

@@ -59,12 +59,13 @@ public final class Rollup {
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        // a held claim still counts in claimed; only its due leaves the totals
+                        // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
+                        if (claim.countsClaimed(retired) && claim.corrects() == null) {
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         if (!claim.countsLive(holds, retired)) {
                             continue;
-                        }
-                        // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
-                        if (claim.corrects() == null) {
-                            claimed = claimed.add(new BigDecimal(claim.amount()));
                         }
                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
                         if (figure != null) {

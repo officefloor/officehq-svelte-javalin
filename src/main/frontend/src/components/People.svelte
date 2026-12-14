@@ -172,10 +172,19 @@
     return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
   }
 
-  /** A person's claimed in cents: the amounts of the claims that count, leaving out corrections. */
+  /**
+   * Whether the person's claim counts in claimed: as in a live total, except that a hold (the
+   * person's or the claim's own) does not take it out; only its due leaves the totals while held.
+   */
+  function countsClaimed(person: Person, claim: Claim): boolean {
+    const out = !claim.stated && isOpen(claim) && retiredOn(person, session.today);
+    return counts(claim) && !deferred(claim, session.today) && !out;
+  }
+
+  /** A person's claimed in cents: the amounts of the claims that count in claimed, leaving out corrections. */
   function claimed(person: Person): number {
     return person.claims.reduce(
-      (sum, c) => sum + (countsLive(person, c) && c.corrects === null ? cents(c.amount) : 0),
+      (sum, c) => sum + (countsClaimed(person, c) && c.corrects === null ? cents(c.amount) : 0),
       0,
     );
   }
