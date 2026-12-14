@@ -5,19 +5,34 @@ import { gradeOn, people, type Grade, type Person } from './people.svelte';
 import { type Period } from './periods.svelte';
 import { claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
+import { capCents } from './settings.svelte';
 
 /** The grade in force on the sheet's today. */
 export function gradeNow(p: Person): Grade {
   return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
 }
 
+/** A person's due-total in cents, held to the sheet's cap (n/a is not capped). */
+export function personDueCents(p: Person): number | null {
+  const sum = personUncappedDueCents(p);
+  const cap = capCents();
+  return sum === null || cap === null ? sum : Math.min(sum, cap);
+}
+
+/** How far the sum of a person's figures is above the cap, in cents (0 when it is not, or n/a). */
+export function personExcessCents(p: Person): number {
+  const sum = personUncappedDueCents(p);
+  const cap = capCents();
+  return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
+}
+
 /**
- * A person's due-total in cents: the sum of the already-rounded figures of their claims that count
+ * The sum of the already-rounded figures of their claims that count
  * (0 with none). null (n/a) when their grade in force on the sheet's today has no rate in force
  * then, unless a settled or stated claim, or one whose figure comes from another grade or from a
  * rate in force on a date up to today (one since ended), keeps a figure: then the sum of the figures there are.
  */
-export function personDueCents(p: Person): number | null {
+function personUncappedDueCents(p: Person): number | null {
   const counted = claimsOf(p.id).filter(counts);
   const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
   const sum = figures.reduce((a, b) => a + b, 0);

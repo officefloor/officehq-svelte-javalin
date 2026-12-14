@@ -33,6 +33,9 @@ import java.util.regex.Pattern;
  * corrects.
  * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
  * is on or after it, a claim opened is numbered within its period (see ClaimController).
+ * cap: the most a person's due-total can be, an amount 0.00 or more with up to two decimals (kept with
+ * two); blank means no cap. A due-total above it shows the cap (n/a is not capped), and every sum of
+ * due-totals adds the capped figure. Changing it moves the figures, so it records the rollup.
  */
 public final class SettingController {
 
@@ -47,6 +50,7 @@ public final class SettingController {
     static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    static final String CAP = "cap";
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -74,6 +78,7 @@ public final class SettingController {
             settings.put(LATE_PCT, latePct(c, sheet).toPlainString());
             settings.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             settings.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+            settings.put(CAP, value(c, sheet, CAP));
         }
         ctx.json(settings);
     }
@@ -86,13 +91,13 @@ public final class SettingController {
         String key = in == null || in.key() == null ? "" : in.key().trim();
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
-        if (CLERK_LIMIT.equals(key)) {
+        if (CLERK_LIMIT.equals(key) || CAP.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {
                 value = new BigDecimal(text).setScale(2).toPlainString();
             } else {
-                throw new BadRequestResponse("clerk-limit must be an amount 0.00 or more with up to two decimals, or blank");
+                throw new BadRequestResponse(key + " must be an amount 0.00 or more with up to two decimals, or blank");
             }
         } else if (FLOOR.equals(key)) {
             if (AMOUNT.matcher(text).matches()) {
@@ -169,6 +174,17 @@ public final class SettingController {
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, CLERK_LIMIT);
         return v == null ? null : new BigDecimal(v);
+    }
+
+    /** The sheet's cap: the most a person's due-total can be; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, CAP);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** A due-total held to the cap; no cap (null) leaves it as it is. */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return cap == null ? dueTotal : dueTotal.min(cap);
     }
 
     /** The sheet's floor: the least a claim's live due can be (1.00 until set). */

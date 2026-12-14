@@ -4,8 +4,8 @@
   let { sheet }: { sheet: string } = $props();
 
   // Each field starts at the value in force; saving writes only the fields typed into since.
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', cap: '' });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false });
   let error = $state('');
   let saving = $state(false);
 
@@ -19,6 +19,7 @@
     'late-pct': 'A late percent is a percent 0.00 or more with up to two decimals.',
     'policy-date': 'A policy date is a date yyyy-mm-dd, or blank for the sheet\'s today.',
     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
+    cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
   };
 
   const DEFAULTS: Record<SettingKey, string> = {
@@ -31,6 +32,7 @@
     'late-pct': DEFAULT_LATE_PCT,
     'policy-date': '',
     'period-numbering-from': '',
+    cap: '',
   };
 
   /** Show the values in force (on load, and after each save). */
@@ -45,8 +47,9 @@
       'late-pct': settings.values['late-pct'] ?? DEFAULT_LATE_PCT,
       'policy-date': settings.values['policy-date'] ?? '',
       'period-numbering-from': settings.values['period-numbering-from'] ?? '',
+      cap: settings.values.cap ?? '',
     };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, cap: false };
   });
 
   function typed(key: SettingKey): void {
@@ -129,6 +132,12 @@
       <span data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</span>
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={inputs['period-numbering-from']}
         oninput={() => typed('period-numbering-from')} onkeydown={(e) => erasing(e, 'period-numbering-from')} />
+    </label>
+    <label>
+      Cap (the most a person's due-total can be)
+      <span data-testid="setting-cap-current">{settings.values.cap ?? ''}</span>
+      <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: no cap" bind:value={inputs.cap}
+        oninput={() => typed('cap')} onkeydown={(e) => erasing(e, 'cap')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}

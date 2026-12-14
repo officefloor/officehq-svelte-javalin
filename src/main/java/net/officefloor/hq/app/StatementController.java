@@ -103,7 +103,8 @@ public final class StatementController {
                         bind.executeBatch();
                     }
                     boolean rateToday = ClaimController.currentDue(c, sheet, personId, BigDecimal.ONE, today, today) != null;
-                    dueTotal = !rateToday && !fixedFigure ? "n/a" : ClaimController.money(sum);
+                    dueTotal = !rateToday && !fixedFigure ? "n/a"
+                            : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet)));
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, taken_by) "
                                     + "VALUES (?, ?, ?, ?, ?)")) {

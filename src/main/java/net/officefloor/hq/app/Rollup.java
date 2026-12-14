@@ -79,6 +79,7 @@ public final class Rollup {
             }
         }
         BigDecimal floor = SettingController.floor(c, sheet);
+        BigDecimal cap = SettingController.cap(c, sheet);
         SettingController.Late late = SettingController.late(c, sheet);
         LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
@@ -151,7 +152,7 @@ public final class Rollup {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
             boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
-                    : due.getOrDefault(p.id(), BigDecimal.ZERO);
+                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {
                 dueTotal = dueTotal.add(personDue);

@@ -3,7 +3,7 @@
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, claimedCents, cents, counts, money } from '../claims.svelte';
   import { dueText } from '../rates.svelte';
-  import { gradeNow, personDueCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
+  import { gradeNow, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
@@ -213,7 +213,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -222,6 +222,7 @@
             <td data-testid="person-grade">{gradeNow(p)}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
+            <td data-testid="person-excess">{money(personExcessCents(p))}</td>
             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
             <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
             <td data-testid="person-statement-count">{p.statementCount}</td>

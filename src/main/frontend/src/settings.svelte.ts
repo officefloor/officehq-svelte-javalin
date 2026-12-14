@@ -10,11 +10,12 @@
 // dated on or after it half to even; a correction rounds by the date of the claim it corrects.
 // period-numbering-from: yyyy-mm-dd, or blank for off. While it is a date and the sheet's today is on or
 // after it, a claim opened is numbered within its period (<period name>-<n>, or X-<n> in no period).
+// cap: the most a person's due-total can be, two decimals; blank means no cap.
 import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
-  'period-numbering-from'] as const;
+  'period-numbering-from', 'cap'] as const;
 /** The per-grade terms keys. */
 export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;
 function isGradeTerms(key: SettingKey): boolean {
@@ -37,6 +38,14 @@ export const DEFAULT_FLOOR = '1.00';
 /** The sheet's floor in cents. */
 export function floorCents(): number {
   const [whole, frac = ''] = (settings.values.floor ?? DEFAULT_FLOOR).split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** The sheet's cap in cents; null when there is none. */
+export function capCents(): number | null {
+  const v = settings.values.cap;
+  if (v === null || v === undefined) return null;
+  const [whole, frac = ''] = v.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
@@ -74,7 +83,7 @@ function validDate(t: string): boolean {
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
-  if (t === '') return key === 'clerk-limit' || key === 'policy-date' || key === 'period-numbering-from' || isGradeTerms(key);
+  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'policy-date' || key === 'period-numbering-from' || isGradeTerms(key);
   if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
   if (key === 'terms' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
