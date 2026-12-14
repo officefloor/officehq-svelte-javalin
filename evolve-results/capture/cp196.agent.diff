@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 6a611b33..b56cebc9 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -181,7 +181,7 @@
+ 
+   /**
+    * The due a claim shows now, in cents: the greater of the floor in force on its date and its figure
+-   * ({@link claimDueCents}) plus its late charge. A settled claim's fixed due stands as it is; a
++   * ({@link claimDueCents}), plus the late charge worked out on that floored figure. A settled claim's fixed due stands as it is; a
+    * correction has no floor and no charge. Null when the figure is n/a.
+    */
+   export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late,
+@@ -191,7 +191,9 @@
+     if (figure === null || claim.settledDue !== null || claim.stated) return figure;
+     // a correction's due has no floor and no late charge
+     if (claim.corrects !== null) return figure;
+-    return Math.max(cents(floor), figure + lateChargeCents(claim, figure, late, rounding));
++    // the floor applies to the figure first; the late charge is worked out on that floored figure
++    const floored = Math.max(cents(floor), figure);
++    return floored + lateChargeCents(claim, floored, late, rounding);
+   }
+ </script>
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 9c5d4636..c49fced1 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2773,7 +2773,7 @@ public final class ClaimController {
+ 
+     /**
+      * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
+-     * plus its late charge (a settled claim's frozen due stands as it is, as does the due a statement
++     * (the floored figure), plus the late charge worked out on that floored figure (a settled claim's frozen due stands as it is, as does the due a statement
+      * bound a claim to, late charge included; a correction has no floor and no charge). Null when the figure is n/a.
+      */
+     static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
+@@ -2792,8 +2792,9 @@ public final class ClaimController {
+         if (claim.correction()) {
+             return figure;
+         }
+-        return figure.add(lateCharge(c, sheet, claim, figure))
+-                .max(SettingsController.floor(c, sheet, LocalDate.parse(claim.date())));
++        // the floor applies to the rate figure first; the late charge is worked out on that floored figure
++        BigDecimal floored = figure.max(SettingsController.floor(c, sheet, LocalDate.parse(claim.date())));
++        return floored.add(lateCharge(c, sheet, claim, floored));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 14a209f1..70b4827f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -698,7 +698,8 @@ public final class PersonController {
+         }
+         BigDecimal floor = History.moneyOn(c, sheet, "floor", LocalDate.parse(claim.date()), day,
+                 new BigDecimal("1.00"));
+-        return figure.add(lateChargeAsOf(c, sheet, grades, claim, figure, day)).max(floor);
++        BigDecimal floored = figure.max(floor);
++        return floored.add(lateChargeAsOf(c, sheet, grades, claim, floored, day));
+     }
+ 
+     /** {@link ClaimController#lateCharge} with the day standing in for the sheet's today. */
+diff --git a/src/main/resources/db/migration/V105__floor_before_late_charge.sql b/src/main/resources/db/migration/V105__floor_before_late_charge.sql
+new file mode 100644
+index 00000000..3a9f7c73
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__floor_before_late_charge.sql
+@@ -0,0 +1,4 @@
++-- The floor is applied before the late charge again: a claim's live due is its rate figure raised to the
++-- floor, plus the late charge worked out on that floored figure. A statement binds that due (the floored
++-- figure with its late charge); a settled claim's settled_due stays frozen; a correction has no floor or charge.
++COMMENT ON COLUMN claim.stated_due IS 'The due a statement bound the claim to: the floored figure plus its late charge (null: n/a)';
