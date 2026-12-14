@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 504aacf1..0efb17fe 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1193,6 +1193,32 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  /**
++   * Download the policy versions as a CSV file, oldest first: each with its from-date (start when it
++   * holds from always), the setting it changed and its value, how many of the sheet's claims it is the
++   * policy version of, and the due of those of them that count, added up.
++   */
++  async function exportPolicy(): Promise<void> {
++    await until(() => figuresReady);
++    const versions = sheetSettings?.policyVersions ?? [];
++    const claims = versions.map(() => 0);
++    const dues = versions.map(() => 0);
++    for (const p of people) {
++      for (const c of p.claims) {
++        const on = policyOn(c.date);
++        if (on === 0) continue;
++        claims[on - 1]++;
++        if (countsLive(p, c)) dues[on - 1] += claimDue(p, c) ?? 0;
++      }
++    }
++    const lines = ['version,from,key,value,claims,due-total'];
++    versions.forEach((v, i) => {
++      lines.push([String(v.version), v.from ?? 'start', v.key, v.value ?? '', String(claims[i]), formatCents(dues[i])]
++        .map(csvValue).join(','));
++    });
++    downloadCsv(lines, `policy-${sheet}.csv`);
++  }
++
+   /**
+    * Download the period figures as a CSV file: one line per person (list order, retired included)
+    * and period (in the order added), with each figure and carried figure as the person's row shows it.
+@@ -2159,6 +2185,7 @@
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
++  <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button>
+ 
+   <div data-testid="bulk-people">
+     <label>Grade
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6fdefe6c..d28fe289 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -91,8 +91,8 @@
+      *  the order made, numbered from 1; `from` is the date it holds from (null: always). */
+     policyVersions?: PolicyVersion[] };
+ 
+-  /** A policy version: its number, the setting it changed and its from-date (null: counts always). */
+-  export type PolicyVersion = { version: number; key: string; from: string | null };
++  /** A policy version: its number, the setting it changed, its from-date (null: counts always) and the value it set ('' when blank). */
++  export type PolicyVersion = { version: number; key: string; from: string | null; value: string };
+ 
+   /** The policy version in force on a date: how many versions hold from on or before it (one with no from-date counts always). */
+   export function policyVersionOn(settings: SheetSettings | null, date: string | null): number {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 71094aa8..322ca270 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -194,8 +194,11 @@ public final class SettingsController {
+             String maxOpen, String pendingSla, List<PolicyVersion> policyVersions) {
+     }
+ 
+-    /** A policy version: its number, the setting it changed and the from-date it holds from (null: always). */
+-    public record PolicyVersion(int version, String key, String from) {
++    /**
++     * A policy version: its number, the setting it changed, the from-date it holds from (null: always)
++     * and the value it set ('' when blank).
++     */
++    public record PolicyVersion(int version, String key, String from, String value) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -1219,12 +1222,14 @@ public final class SettingsController {
+     static List<PolicyVersion> policyVersions(Connection c, String sheet) throws SQLException {
+         List<PolicyVersion> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT version, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
++                "SELECT version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date from = rs.getDate(3);
+-                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString()));
++                    String value = rs.getString(4);
++                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString(),
++                            value == null ? "" : value));
+                 }
+             }
+         }
