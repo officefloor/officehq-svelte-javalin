@@ -61,8 +61,10 @@
     }
   }
 
+  /** A changed candidate clears the error and the preview shown for the one before. */
   function previewChanged(): void {
     previewError = '';
+    preview = null;
   }
 
   /** Every rate, by grade, undated first, then by from-date. */

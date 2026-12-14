@@ -11,7 +11,17 @@ export type PoolMember = {
   name: string;
   share: string;
   retired: boolean;
+  /** The membership's from- and to-dates (yyyy-mm-dd, inclusive), or null for none. */
+  from: string | null;
+  to: string | null;
 };
+
+/** Whether a membership's dates include the sheet's today (no dates: always). */
+export function inForce(m: PoolMember): boolean {
+  const today = session.today;
+  if (today === null) return true;
+  return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
+}
 
 /** A member's key within its pool: the person id, or pool-<name> for a pool. */
 export function memberKey(m: PoolMember): string {
@@ -46,10 +56,11 @@ function retired(m: PoolMember): boolean {
   return p ? p.retiredFrom !== null : m.retired;
 }
 
-/** A pool's total share, a retired member's share counting as 0.00; balanced at exactly 100.00. */
+/** A pool's total share, a retired member's share counting as 0.00 and a member whose dates do not
+ *  include the sheet's today left out; balanced at exactly 100.00. */
 export function poolTotal(pool: Pool): { total: string; balanced: boolean } {
   const cents = pool.members
-    .filter((m) => !retired(m))
+    .filter((m) => !retired(m) && inForce(m))
     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
   return { total: (cents / 100).toFixed(2), balanced: cents === 10000 };
 }
@@ -78,7 +89,8 @@ function heldToday(m: PoolMember): boolean {
  *  to two decimals, the remainder going to the member with a cut with the largest share (the earliest
  *  added on a tie) so the cuts total exactly the pot. With no member left with a cut, each shows 0.00.
  *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
- *  in that pool as its pot. Empty for an unbalanced pool, or with no pot. */
+ *  in that pool as its pot. A member whose dates do not include the sheet's today is left out
+ *  entirely: no cut shown at all. Empty for an unbalanced pool, or with no pot. */
 export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
   const out = new Map<string, string>();
   const parent = depth < 10 ? parentPool(pool.name) : undefined;
@@ -86,8 +98,9 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
   if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
   const potCents = cents(pot);
   const raw = new Map<string, bigint>();
-  const cutting = pool.members.filter((m) => !retired(m) && !heldToday(m));
-  for (const m of pool.members) raw.set(memberKey(m), 0n);
+  const present = pool.members.filter(inForce);
+  const cutting = present.filter((m) => !retired(m) && !heldToday(m));
+  for (const m of present) raw.set(memberKey(m), 0n);
   const shares = cutting.reduce((sum, m) => sum + cents(m.share), 0n);
   let sum = 0n;
   let top: PoolMember | null = null;
@@ -130,15 +143,18 @@ export async function addPool(sheet: string, name: string): Promise<void> {
   replace(sheet, await postJson<Pool>(`${base(sheet)}/pools`, { name }));
 }
 
-/** Adds a person, or another pool, to a pool with a share; a person already in it, a bad share, a
+/** Adds a person, or another pool, to a pool with a share and optional from- and to-dates (blank:
+ *  none); a to-date before the from-date, a person already in it, a bad share, a
  *  pool already in one, one that would contain itself, or a chain over three deep is refused. */
 export async function addPoolMember(
   sheet: string,
   pool: string,
   member: { personId: number } | { memberPool: string },
   share: string,
+  from = '',
+  to = '',
 ): Promise<void> {
-  replace(sheet, await postJson<Pool>(`${base(sheet)}/pool-members`, { pool, ...member, share }));
+  replace(sheet, await postJson<Pool>(`${base(sheet)}/pool-members`, { pool, ...member, share, from, to }));
 }
 
 /** A person's cut total: their cuts across every pool they are a member of, added up (a pool that

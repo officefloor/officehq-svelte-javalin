@@ -11,6 +11,8 @@
   // Per pool: the member form's chosen member (a person id, or pool:<name>), typed share and error.
   let chosen = $state<Record<string, string>>({});
   let shares = $state<Record<string, string>>({});
+  let froms = $state<Record<string, string>>({});
+  let tos = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
   let adding = $state<Record<string, boolean>>({});
 
@@ -54,6 +56,17 @@
       errors[pool.name] = 'A share is more than 0.00 and at most 100.00, with at most two decimals.';
       return;
     }
+    const from = (froms[pool.name] ?? '').trim();
+    const to = (tos[pool.name] ?? '').trim();
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    if ((from !== '' && !iso.test(from)) || (to !== '' && !iso.test(to))) {
+      errors[pool.name] = 'A from- or to-date is yyyy-mm-dd, or blank for none.';
+      return;
+    }
+    if (from !== '' && to !== '' && to < from) {
+      errors[pool.name] = 'The to-date cannot be before the from-date.';
+      return;
+    }
     if (memberPool === null && pool.members.some((m) => m.personId === personId)) {
       errors[pool.name] = 'That person is already in the pool.';
       return;
@@ -64,8 +77,10 @@
     }
     adding[pool.name] = true;
     try {
-      await addPoolMember(sheet, pool.name, memberPool === null ? { personId } : { memberPool }, share);
+      await addPoolMember(sheet, pool.name, memberPool === null ? { personId } : { memberPool }, share, from, to);
       shares[pool.name] = '';
+      froms[pool.name] = '';
+      tos[pool.name] = '';
     } catch {
       errors[pool.name] = memberPool === null
         ? 'Could not add that member.'
@@ -91,6 +106,9 @@
             <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
               <span>{m.memberPool !== null ? `pool:${m.name}` : m.name}</span>
               <span data-testid="pool-share">{m.share}</span>
+              {#if m.from !== null || m.to !== null}
+                <span>{m.from ?? '…'} – {m.to ?? '…'}</span>
+              {/if}
               <span data-testid="pool-cut">{cuts.get(memberKey(m)) ?? ''}</span>
             </li>
           {/each}
@@ -114,6 +132,24 @@
             <input
               data-testid="pool-member-share"
               bind:value={shares[pool.name]}
+              oninput={() => (errors[pool.name] = '')}
+            />
+          </label>
+          <label>
+            From
+            <input
+              data-testid="pool-member-from"
+              placeholder="yyyy-mm-dd"
+              bind:value={froms[pool.name]}
+              oninput={() => (errors[pool.name] = '')}
+            />
+          </label>
+          <label>
+            To
+            <input
+              data-testid="pool-member-to"
+              placeholder="yyyy-mm-dd"
+              bind:value={tos[pool.name]}
               oninput={() => (errors[pool.name] = '')}
             />
           </label>
