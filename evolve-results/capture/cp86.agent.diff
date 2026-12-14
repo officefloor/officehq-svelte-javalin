@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index a6dbccac..888bc15a 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -263,6 +263,40 @@
+     }
+   }
+ 
++  /** The inline amount entered on each claim's row, by claim id. */
++  let inlineAmounts = $state<Record<number, string>>({});
++
++  /** The row's save button: changes a DRAFT claim's amount, keeping its date, note and corrects —
++   *  the claim form's rules and the store's refusals apply exactly as for the editor's save. */
++  async function saveInline(c: Claim): Promise<void> {
++    delete claimErrors[c.id];
++    const value = (inlineAmounts[c.id] ?? '').trim();
++    const number = (c.corrects ?? '').trim();
++    if (!validAmount(value)) {
++      claimErrors[c.id] = 'An amount is a number with up to two decimals (below zero for a correction).';
++      return;
++    }
++    if (isCorrection(value) && number === '') {
++      claimErrors[c.id] = 'A negative amount is a correction: name the number of the settled claim it corrects.';
++      return;
++    }
++    if (!isCorrection(value) && number !== '') {
++      claimErrors[c.id] = 'Only a correction (a negative amount) corrects a claim.';
++      return;
++    }
++    if (c.status !== 'DRAFT') {
++      claimErrors[c.id] = `A ${c.status} claim cannot be edited. To change it, void it and add a new one.`;
++      return;
++    }
++    try {
++      await updateClaim(sheet, c.id, { amount: value, date: c.date, note: c.note, corrects: number });
++      delete inlineAmounts[c.id];
++    } catch (e) {
++      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
++      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That amount was refused.';
++    }
++  }
++
+   /** The cancel button: closes the editor and releases the claim's lock. */
+   async function cancel(c: Claim): Promise<void> {
+     delete claimErrors[c.id];
+@@ -435,6 +469,15 @@
+               {:else}
+                 <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+               {/if}
++              <input
++                data-testid="claim-inline-amount"
++                placeholder="amount"
++                aria-label="New amount"
++                inputmode="decimal"
++                value={inlineAmounts[c.id] ?? ''}
++                oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
++              />
++              <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(c)}>Save</button>
+             </td>
+           </tr>
+         {/each}
