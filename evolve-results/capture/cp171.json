@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "76fd01f6439d18ac2da40fce6adb4109f2a623fc",
+  "reset_sha": "",
+  "preagent_sha": "815a4359f02f3cee289f23e270a13fbdf1d1805b",
+  "prev_sha": "815a4359f02f3cee289f23e270a13fbdf1d1805b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9286987999999999,
+    "input_tokens": 42,
+    "output_tokens": 9811,
+    "cache_read_tokens": 1051274,
+    "cache_creation_tokens": 65257,
+    "num_turns": 21,
+    "duration_ms": 207975,
+    "duration_api_ms": 107390,
+    "model": "claude-opus-5-5",
+    "session_id": "f8f2706e-97db-450e-bb52-9be8278ab66e",
+    "stop_reason": "success",
+    "result_text": "I added the review SLA, and all 4 acceptance tests pass on `bin/e2e`.\n\n**How it works:**\n- **New setting.** `review-sla` is a whole number of days, 0 or more, and is not dated. Leaving it blank means there is no SLA. Saving it writes `SETTING_CHANGED key=review-sla value=<days>` to the audit file, the same way other settings do. The settings screen has a new input and shows the current value.\n- **Stored review day.** A new migration, `V81__claim_review_on.sql`, adds a `review_on` date column to claims. When a claim goes to REVIEW, its `review_on` is set to the sheet's today; the server sends it with each claim as `reviewOn`.\n- **Lateness.** A claim shows `claim-review-late` \"yes\" when it is in REVIEW, an SLA is set, and its review day plus the SLA days is before the sheet's today. Otherwise it shows \"no\". For example, with an SLA of 2, a claim sent to review on 03-10 is still \"no\" on 03-12 and becomes \"yes\" on 03-13.\n- **Summary.** A new \"Review late\" row, `summary-review-late-count`, counts those claims.\n\n**Changes by file:**\n- **Server:** the setting is added in `SettingController.java`, and `ClaimController.java` writes `review_on` and returns `reviewOn`.\n- **Front end:**\n  - `settings.svelte.ts` and `Settings.svelte` hold the setting and its input.\n  - `claims.svelte.ts` has the lateness logic.\n  - `PersonClaims.svelte` shows the claim's review-late cell.\n  - `Summary.svelte` shows the count.\n\nThe lateness check runs in the browser, next to the existing overdue check. If a claim goes to REVIEW more than once, its review day is reset each time.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9286987999999999,
+        "num_turns": 21,
+        "duration_ms": 207975,
+        "duration_api_ms": 107390,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
