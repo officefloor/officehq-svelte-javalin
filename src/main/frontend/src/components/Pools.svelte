@@ -1,6 +1,7 @@
 <script lang="ts">
   import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
+  import { downloadCsv } from '../csv';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -15,6 +16,18 @@
   let tos = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
   let adding = $state<Record<string, boolean>>({});
+
+  /** Download every pool's members: pools in the order added, members in the order added, a pool
+   *  member as pool:<name>, the cut as shown (empty when none). */
+  function exportPools(): void {
+    const lines = [['pool', 'member', 'share', 'cut'],
+      ...pools.list.flatMap((pool) => {
+        const cuts = poolCuts(pool);
+        return pool.members.map((m) => [pool.name, m.memberPool !== null ? `pool:${m.name}` : m.name,
+          m.share, cuts.get(memberKey(m)) ?? '']);
+      })];
+    downloadCsv(lines, `pools-${sheet}.csv`);
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -93,6 +106,7 @@
 
 <section data-testid="pools">
   <h3>Pools</h3>
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
   <ul data-testid="pools-list">
     {#each pools.list as pool (pool.name)}
       {@const t = poolTotal(pool)}

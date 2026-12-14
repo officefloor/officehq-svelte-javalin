@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
@@ -418,10 +419,6 @@
   /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
   const splitTotals = $derived(sheetSplit());
 
-  /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote
-   *  or a line break. */
-  const csvField = (v: string): string => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
-
   /** Download everyone, retired people included, in list order, as the row shows them. */
   function exportPeople(): void {
     const lines = [['name', 'grade', 'retired-from', 'due-total'],
@@ -437,16 +434,6 @@
         p.name, c.number == null ? '' : String(c.number), c.date, c.amount,
         dueText(claimDueCents(c, p.grades)), c.status, periodOf(c.dueBy)?.name ?? '']))];
     downloadCsv(lines, `claims-${sheet}.csv`);
-  }
-
-  function downloadCsv(lines: string[][], filename: string): void {
-    const csv = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function openEditor(p: Person): void {
