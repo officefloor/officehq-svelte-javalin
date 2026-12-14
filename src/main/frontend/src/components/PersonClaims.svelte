@@ -8,7 +8,7 @@
     dueBy,
     overdue,
     validAmount,
-    cents,
+    isCorrection,
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
@@ -26,6 +26,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let error = $state('');
   let saving = $state(false);
   /** The refused status change, per claim id; cleared by the next action on that claim. */
@@ -65,6 +66,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
 
@@ -73,6 +75,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     error = '';
   }
 
@@ -81,7 +84,21 @@
     if (saving) return; // a second submit before the first has answered stores nothing
     error = '';
     if (!validAmount(amount)) {
-      error = 'An amount is a number 0.00 or more, with up to two decimals.';
+      error = 'An amount is a number with up to two decimals (below zero for a correction).';
+      return;
+    }
+    const correction = isCorrection(amount);
+    const number = corrects.trim();
+    if (number !== '' && !/^\d{1,9}$/.test(number)) {
+      error = 'Corrects is the number of a settled claim.';
+      return;
+    }
+    if (correction && number === '') {
+      error = 'A negative amount is a correction: name the number of the settled claim it corrects.';
+      return;
+    }
+    if (!correction && number !== '') {
+      error = 'Only a correction (a negative amount) corrects a claim.';
       return;
     }
     if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
@@ -89,7 +106,7 @@
       return;
     }
     saving = true;
-    const input = { amount: amount.trim(), date: date.trim(), note };
+    const input = { amount: amount.trim(), date: date.trim(), note, corrects: number };
     try {
       if (editingId === null) await addClaim(sheet, personId, input);
       else await updateClaim(sheet, editingId, input);
@@ -106,7 +123,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Corrects</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -120,6 +137,7 @@
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+            <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-status">{c.status}</span>
@@ -153,6 +171,10 @@
     <label>
       Note
       <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Corrects
+      <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="settled claim no." bind:value={corrects} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}

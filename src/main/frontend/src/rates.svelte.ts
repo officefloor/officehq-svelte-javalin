@@ -43,11 +43,17 @@ export function rateOn(grade: Grade, date: string): string | null {
 export function dueCents(amountCents: number, grade: Grade, date: string): number | null {
   const rate = rateOn(grade, date);
   if (rate === null) return null;
-  const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
-  let q = product / 10000n;
-  const r = product % 10000n;
+  return halfEven(BigInt(amountCents) * BigInt(cents(rate))); // cents x hundredths of a percent
+}
+
+/** A product in ten-thousandths of a cent, rounded half to even to whole cents (symmetric about zero). */
+function halfEven(product: bigint): number {
+  const negative = product < 0n;
+  const p = negative ? -product : product;
+  let q = p / 10000n;
+  const r = p % 10000n;
   if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
-  return Number(q);
+  return Number(negative ? -q : q);
 }
 
 /** Whole days from one yyyy-mm-dd date to a later one. */
@@ -61,20 +67,17 @@ function daysBetween(from: string, to: string): number {
  * Never bound by a statement; 0 for a claim that is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number): number {
-  if (!overdue(c) || session.today === null) return 0;
+  if (!overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  const product = BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods);
-  let q = product / 10000n;
-  const r = product % 10000n;
-  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
-  return Number(q);
+  return halfEven(BigInt(figureCents) * BigInt(latePctHundredths()) * BigInt(periods));
 }
 
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
  * figure its person's last statement bound it to, otherwise live at the rate in force on the
  * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
- * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a.
+ * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a. A
+ * correction (a negative amount) has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
@@ -83,7 +86,8 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   else {
     const grade = gradeOn(grades, c.date);
     const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date);
-    figure = live === null ? null : Math.max(live, floorCents());
+    const amountCents = cents(c.amount);
+    figure = live === null ? null : amountCents < 0 ? live : Math.max(live, floorCents());
   }
   return figure === null ? null : figure + lateCents(c, figure);
 }

@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * A person's claims: an amount (required, a number with up to two decimals, 0.00 or more), a date
+ * A person's claims: an amount (required, a number with up to two decimals), a date
  * (blank takes the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID). SETTLED and VOID are final. Opening a claim gives it the sheet's next number (no
@@ -28,15 +28,22 @@ import java.util.regex.Pattern;
  * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
  * the sheet's clerk limit (409); a steward can. A claim dated inside a closed period cannot be added,
  * edited (from or to such a date), opened, settled or voided (409).
+ *
+ * <p>A claim with a negative amount is a correction: it is allowed only when the form names, by
+ * number (corrects), a SETTLED claim of the same person; otherwise it is refused (400 when no number
+ * is given, 409 when the number names no settled claim of the person). Only a correction names a
+ * claim it corrects. A correction's due is its amount times the rate, rounded like any claim, with
+ * no floor and no late charge. It is numbered, opened and settled like any claim and counts in every
+ * total.
  */
 public final class ClaimController {
 
-    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+    private static final Pattern AMOUNT = Pattern.compile("-?\\d+(\\.\\d{1,2})?");
 
     private ClaimController() {
     }
 
-    record ClaimInput(String amount, String date, String note) {
+    record ClaimInput(String amount, String date, String note, String corrects) {
     }
 
     /**
@@ -44,9 +51,10 @@ public final class ClaimController {
      * fixed when the claim was settled (null when not settled, or settled with no rate). openedBy is
      * the user who opened it (null when never opened). stated is whether the claim is bound to the
      * figure it had at its person's last statement, statedDue that figure (null when it had none).
+     * corrects is the number of the settled claim a correction corrects (null for an ordinary claim).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, Integer number,
-            String settledDue, String openedBy, boolean stated, String statedDue) {
+            String settledDue, String openedBy, boolean stated, String statedDue, Integer corrects) {
     }
 
     /** A status change: the action, the statuses it may start from, the status it ends in, its audit event. */
@@ -58,7 +66,12 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
 
-    record Valid(BigDecimal amount, LocalDate date, String note) {
+    /** corrects: the number of the settled claim a correction (negative amount) corrects; null otherwise. */
+    record Valid(BigDecimal amount, LocalDate date, String note, Integer corrects) {
+
+        Valid(BigDecimal amount, LocalDate date, String note) {
+            this(amount, date, note, null);
+        }
     }
 
     /** GET /api/sheets/{id}/claims -> [{id, personId, amount, date, note, status}] newest first. */
@@ -75,7 +88,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "ORDER BY id DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -85,7 +98,8 @@ public final class ClaimController {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                             (Integer) rs.getObject(7, Integer.class), moneyOrNull(rs.getBigDecimal(8)),
-                            rs.getString(9), rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11))));
+                            rs.getString(9), rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)),
+                            (Integer) rs.getObject(12, Integer.class)));
                 }
             }
         }
@@ -100,18 +114,20 @@ public final class ClaimController {
         Valid in = valid(ctx, sheet);
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 ps.setBigDecimal(3, in.amount());
                 ps.setDate(4, Date.valueOf(in.date()));
                 ps.setString(5, in.note());
+                ps.setObject(6, in.corrects());
                 long id;
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
                     PeriodController.refuseIfClosed(c, sheet, in.date());
                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
+                    refuseUnlessCorrectable(c, sheet, personId, in);
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -122,7 +138,7 @@ public final class ClaimController {
                     Rollup.record(c, sheet, user, before);
                 }
                 ctx.status(201).json(new Claim(id, personId, money(in.amount()),
-                        in.date().toString(), in.note(), "DRAFT", null, null, null, false, null));
+                        in.date().toString(), in.note(), "DRAFT", null, null, null, false, null, in.corrects()));
             }
         }
     }
@@ -166,18 +182,20 @@ public final class ClaimController {
                 throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? "
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? "
                             + "AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, in.amount());
                 ps.setDate(2, Date.valueOf(in.date()));
                 ps.setString(3, in.note());
-                ps.setLong(4, claimId);
-                ps.setString(5, sheet);
+                ps.setObject(4, in.corrects());
+                ps.setLong(5, claimId);
+                ps.setString(6, sheet);
                 synchronized (Audit.class) {
                     String person = personName(c, sheet, personId);
                     PeriodController.refuseIfClosed(c, sheet, oldDate);
                     PeriodController.refuseIfClosed(c, sheet, in.date());
                     PersonController.refuseIfRetired(c, sheet, personId, in.date());
+                    refuseUnlessCorrectable(c, sheet, personId, in);
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim is no longer a draft");
@@ -187,7 +205,7 @@ public final class ClaimController {
                 }
             }
             ctx.json(new Claim(claimId, personId, money(in.amount()), in.date().toString(), in.note(), status, number,
-                    moneyOrNull(settledDue), openedBy, stated, moneyOrNull(statedDue)));
+                    moneyOrNull(settledDue), openedBy, stated, moneyOrNull(statedDue), in.corrects()));
         }
     }
 
@@ -213,7 +231,8 @@ public final class ClaimController {
                 boolean stated;
                 BigDecimal statedDue;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due "
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
+                                + "corrects "
                                 + "FROM claim "
                                 + "WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, claimId);
@@ -223,7 +242,8 @@ public final class ClaimController {
                             throw new NotFoundResponse("no such claim");
                         }
                         personId = rs.getLong(1);
-                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4));
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getObject(10, Integer.class));
                         status = rs.getString(5);
                         number = rs.getObject(6, Integer.class);
                         openedBy = rs.getString(7);
@@ -298,7 +318,7 @@ public final class ClaimController {
                 Rollup.record(c, sheet, user, before);
                 ctx.json(new Claim(claimId, personId, money(claim.amount()), claim.date().toString(),
                         claim.note(), t.to(), newNumber, moneyOrNull(settledDue), openedBy, stated,
-                        moneyOrNull(statedDue)));
+                        moneyOrNull(statedDue), claim.corrects()));
             }
         }
     }
@@ -324,7 +344,46 @@ public final class ClaimController {
             SheetController.today(sheet); // refuses an unknown sheet
         }
         String note = in == null || in.note() == null ? "" : in.note().trim();
-        return new Valid(new BigDecimal(amount).setScale(2), date, note);
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        String correctsText = in == null || in.corrects() == null ? "" : in.corrects().trim();
+        Integer corrects = null;
+        if (!correctsText.isEmpty()) {
+            if (!correctsText.matches("\\d{1,9}")) {
+                throw new BadRequestResponse("corrects must be the number of a settled claim");
+            }
+            corrects = Integer.valueOf(correctsText);
+        }
+        if (isCorrection(value) && corrects == null) {
+            throw new BadRequestResponse("a negative amount is a correction and must name the settled claim it corrects");
+        }
+        if (!isCorrection(value) && corrects != null) {
+            throw new BadRequestResponse("only a correction (a negative amount) corrects a claim");
+        }
+        return new Valid(value, date, note, corrects);
+    }
+
+    /** Whether an amount makes its claim a correction: it is below zero. */
+    static boolean isCorrection(BigDecimal amount) {
+        return amount.signum() < 0;
+    }
+
+    /** A correction is refused (409) unless the number it corrects is a SETTLED claim of the same person. */
+    private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, Valid in)
+            throws SQLException {
+        if (in.corrects() == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setInt(3, in.corrects());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new ConflictResponse("claim " + in.corrects() + " is not a settled claim of this person");
+                }
+            }
+        }
     }
 
     /** The current name of a person on the sheet; refused (404) when there is no such person. */
@@ -344,7 +403,8 @@ public final class ClaimController {
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
      * one with the latest from-date on or before it) / 100, rounded half to even to cents, and at
-     * least the sheet's floor; null when no rate of the grade applies on that date.
+     * least the sheet's floor (a correction has no floor); null when no rate of the grade applies on
+     * that date.
      */
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date) throws SQLException {
@@ -361,7 +421,7 @@ public final class ClaimController {
                 if (!rs.next()) {
                     return null;
                 }
-                return SettingController.floored(
+                return SettingController.floored(amount,
                         amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN),
                         SettingController.floor(c, sheet));
             }

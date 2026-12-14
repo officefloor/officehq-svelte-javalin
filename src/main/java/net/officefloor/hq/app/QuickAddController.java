@@ -41,7 +41,7 @@ public final class QuickAddController {
         }
         // Blank date and note: the sheet's today, an empty note (refuses an unknown sheet).
         ClaimController.Valid claim = ClaimController.valid(
-                new ClaimController.ClaimInput(in.amount(), "", ""), sheet);
+                new ClaimController.ClaimInput(in.amount(), "", "", null), sheet);
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 PeriodController.refuseIfClosed(c, sheet, claim.date());
@@ -77,7 +77,7 @@ public final class QuickAddController {
                 Rollup.record(c, sheet, user, afterPerson);
                 ctx.status(201).json(new QuickAdded(person,
                         new ClaimController.Claim(claimId, personId, ClaimController.money(claim.amount()),
-                                claim.date().toString(), claim.note(), "DRAFT", null, null, null, false, null),
+                                claim.date().toString(), claim.note(), "DRAFT", null, null, null, false, null, null),
                         personAdded));
             }
         }

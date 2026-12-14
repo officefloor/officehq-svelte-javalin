@@ -15,7 +15,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether the claim is bound to the figure it had at its person's last statement. */
   stated: boolean;
   /** That bound figure; null when not stated, or stated with no figure (stays live). */
-  statedDue: string | null };
+  statedDue: string | null;
+  /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
+  corrects: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
@@ -46,7 +48,8 @@ export function dueBy(c: Claim): string {
 export function overdue(c: Claim): boolean {
   return c.status === 'OPEN' && session.today !== null && dueBy(c) < session.today;
 }
-export type ClaimInput = { amount: string; date: string; note: string };
+/** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
 
@@ -54,20 +57,28 @@ function sheetBase(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
 }
 
-/** An amount as entered: a number with up to two decimals, 0.00 or more. */
+/** An amount as entered: a number with up to two decimals; below zero it is a correction. */
 export function validAmount(text: string): boolean {
-  return /^\d+(\.\d{1,2})?$/.test(text.trim());
+  return /^-?\d+(\.\d{1,2})?$/.test(text.trim());
+}
+
+/** Whether an amount as entered is a correction: below zero. */
+export function isCorrection(amount: string): boolean {
+  return validAmount(amount) && cents(amount.trim()) < 0;
 }
 
 /** An amount's value in cents, so sums carry no floating-point error. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const c = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  return negative ? -c : c;
 }
 
-/** Cents shown with two decimals. */
+/** Cents shown with two decimals (a leading minus below zero). */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
 export function claimsOf(personId: number): Claim[] {

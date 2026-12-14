@@ -158,10 +158,11 @@ public final class SettingController {
         /**
          * The late charge on an OPEN claim's figure: the late percent of the figure for every full
          * 30 days its due-by (date plus terms) is before today, rounded half to even to cents. Zero
-         * when the claim is not OPEN, not overdue, or has no figure.
+         * when the claim is not OPEN, not overdue, or has no figure, and for a correction (whose
+         * figure is below zero).
          */
         BigDecimal charge(String status, LocalDate claimDate, BigDecimal figure) {
-            if (figure == null || today == null || !"OPEN".equals(status)) {
+            if (figure == null || today == null || !"OPEN".equals(status) || figure.signum() < 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(claimDate.plusDays(terms), today);
@@ -190,9 +191,9 @@ public final class SettingController {
         return new Late(today, terms(c, sheet), latePct(c, sheet));
     }
 
-    /** A live due raised to the floor; null (no rate) stays null. */
-    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
-        return due == null ? null : due.max(floor);
+    /** A live due raised to the floor; null (no rate) stays null. A correction's due has no floor. */
+    static BigDecimal floored(BigDecimal amount, BigDecimal due, BigDecimal floor) {
+        return due == null || ClaimController.isCorrection(amount) ? due : due.max(floor);
     }
 
     private static String sheetId(Context ctx) {
