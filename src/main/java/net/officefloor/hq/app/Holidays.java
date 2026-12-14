@@ -21,6 +21,7 @@ import java.util.Set;
  * and holiday on the list then; the claim keeps the terms it was fixed with. Adding a holiday re-fixes the
  * due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after the new
  * holiday: worked out again from the claim's date, with its kept terms, over the holidays now on the list.
+ * A due-by a steward set directly stays as set.
  * Figures that move as a result are recorded after HOLIDAY_ADDED as ROLLUP/TOTALS lines.
  */
 public final class Holidays {
@@ -82,7 +83,7 @@ public final class Holidays {
         List<Row> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID', 'DELETED')"
-                        + " AND due_by >= ?")) {
+                        + " AND due_by >= ? AND NOT due_by_set")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {

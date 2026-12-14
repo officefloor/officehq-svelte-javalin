@@ -2289,6 +2289,80 @@ public final class ClaimController {
         }
     }
 
+    public record DueByForm(String date) {
+    }
+
+    /**
+     * Set the due-by of a DRAFT, OPEN or PENDING claim directly; only a steward may. A due-by set this
+     * way stays as set (a holiday added later does not move it); overdue, the late charge, grace and the
+     * claim's period follow it. Refused (400) for a missing or bad date, (403) for a user who is not a
+     * steward, (409) for a claim in any other status, (423) when its due-by now or the new one is in a
+     * closed period. Written as CLAIM_DUE_BY_SET naming the claim, ending old=&lt;due-by&gt; new=&lt;due-by&gt;.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        DueByForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByForm.class);
+        String text = form == null || form.date() == null ? "" : form.date().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("A new due-by for the claim is required");
+        }
+        LocalDate date;
+        try {
+            date = LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can set a claim's due-by");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
+                            + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString());
+                    person = rs.getString(6);
+                }
+            }
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
+                throw new ConflictResponse("Only a DRAFT, OPEN or PENDING claim can have its due-by set");
+            }
+            LocalDate old = LocalDate.parse(current.dueBy());
+            PeriodController.refuseIfClosed(c, sheet, old);
+            PeriodController.refuseIfClosed(c, sheet, date);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim's status was changed meanwhile");
+                }
+            }
+            audit("CLAIM_DUE_BY_SET", sheet, user, person, current, null, "old=" + old, "new=" + date);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(one(c, sheet, id));
+        });
+    }
+
     public record BulkRedateForm(List<Long> claimIds, String date) {
     }
 

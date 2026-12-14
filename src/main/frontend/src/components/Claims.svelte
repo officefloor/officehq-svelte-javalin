@@ -765,6 +765,37 @@
     }
   }
 
+  /** The new due-by typed for each claim, by claim id. */
+  let dueByDates = $state<Record<number, string>>({});
+
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly; only a steward may. It stays as set. */
+  async function setDueBy(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const date = (dueByDates[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowErrors[claim.id] = 'Give the new due-by of the claim (YYYY-MM-DD).';
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/due-by`, { date }));
+      delete dueByDates[claim.id];
+    } catch (err) {
+      error = '';
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward can set a claim\'s due-by.'
+          : err instanceof HttpError && err.status === 423
+          ? 'The due-by is in a closed period.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only a DRAFT, OPEN or PENDING claim can have its due-by set.'
+          : 'The due-by could not be set.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The amount typed to split off each claim, by claim id. */
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -1185,6 +1216,10 @@
       <span>Pending late <span data-testid="claim-pending-late">{pendingLate(claim, today, pendingSla) ? 'yes' : 'no'}</span></span>
       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
+      <input data-testid="claim-due-by-new" aria-label="New due-by" placeholder="YYYY-MM-DD"
+        value={dueByDates[claim.id] ?? ''}
+        oninput={(e) => { dueByDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-set-due-by" disabled={changing === claim.id} onclick={() => setDueBy(claim)}>Set due-by</button>
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
       <span>Waived <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span></span>
       <button type="button" data-testid="claim-waive" disabled={changing === claim.id} onclick={() => waive(claim)}>Waive late charge</button>
