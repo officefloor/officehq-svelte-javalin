@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "checkpoint_id": "cp188_clone-source-rates",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "c7a30b7205a189b1005101a5dcda14c5bab8a523",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T12:23:00",
+  "seconds": 120,
+  "build_log_file": "cp188.test.log",
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp188_clone-source-rates.spec.ts::clone source rates": true,
+      "cp188_clone-source-rates.spec.ts::clone source rates scenario 1": true,
+      "cp188_clone-source-rates.spec.ts::clone source rates scenario 2": true,
+      "cp188_clone-source-rates.spec.ts::clone source rates scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp188_clone-source-rates.spec.ts::clone source rates",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6564,
+        "failure": ""
+      },
+      {
+        "test_id": "cp188_clone-source-rates.spec.ts::clone source rates scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 54385,
+        "failure": ""
+      },
+      {
+        "test_id": "cp188_clone-source-rates.spec.ts::clone source rates scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18437,
+        "failure": ""
+      },
+      {
+        "test_id": "cp188_clone-source-rates.spec.ts::clone source rates scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14222,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

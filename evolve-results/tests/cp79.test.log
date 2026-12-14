@@ -1,0 +1,55 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp79-2blul3bi
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp79_entry-date.spec.ts:6:7 › entry date › entry date (10.7s)
+  ✘  2 [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 (18.3s)
+  ✘  3 [chromium] › cp79_entry-date.spec.ts:357:7 › entry date › entry date scenario 2 (14.2s)
+  ✓  4 [chromium] › cp79_entry-date.spec.ts:699:7 › entry date › entry date scenario 3 (17.3s)
+
+
+  1) [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 ────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      152 |     expect(await ui.claimEditOpen(pg_wes, c_ben_0)).toBe(true);
+      153 |     await ui.refresh(pg_vic);
+    > 154 |     expect(await ui.bulkGrade(pg_vic, [p_ben, p_cam], {"grade": "C"})).toBe(0);
+          |                                                                        ^
+      155 |     expect(await ui.setRate(pg_vic, {"grade": "C", "pct": "20.00"})).toBe(false);
+      156 |     await ui.refresh(pg_vic);
+      157 |     await expect(pg_vic.getByTestId("person-row-" + p_ben).getByTestId("person-claimed")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp79_entry-date.spec.ts:154:72
+
+  2) [chromium] › cp79_entry-date.spec.ts:357:7 › entry date › entry date scenario 2 ───────────────
+
+    Error: save person: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp79_entry-date.spec.ts:447:12
+
+  2 failed
+    [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 ─────────────────
+    [chromium] › cp79_entry-date.spec.ts:357:7 › entry date › entry date scenario 2 ────────────────
+  2 passed (1.1m)

@@ -1,0 +1,66 @@
+{
+  "checkpoint": 151,
+  "checkpoint_id": "cp151_rounding-mode",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "831ffdd8b4abbb7ad036c072cbe0b2f1761da7b4",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T07:20:28",
+  "seconds": 117,
+  "build_log_file": "cp151.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp151_rounding-mode.spec.ts::rounding mode": true,
+      "cp151_rounding-mode.spec.ts::rounding mode scenario 1": true,
+      "cp151_rounding-mode.spec.ts::rounding mode scenario 2": true,
+      "cp151_rounding-mode.spec.ts::rounding mode scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp151_rounding-mode.spec.ts::rounding mode",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9588,
+        "failure": ""
+      },
+      {
+        "test_id": "cp151_rounding-mode.spec.ts::rounding mode scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14048,
+        "failure": ""
+      },
+      {
+        "test_id": "cp151_rounding-mode.spec.ts::rounding mode scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21473,
+        "failure": ""
+      },
+      {
+        "test_id": "cp151_rounding-mode.spec.ts::rounding mode scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 47504,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

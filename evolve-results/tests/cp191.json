@@ -1,0 +1,66 @@
+{
+  "checkpoint": 191,
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "dc14ecf69ecff85b028da329a251cd2b6123f297",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T14:03:56",
+  "seconds": 126,
+  "build_log_file": "cp191.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade": true,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 1": false,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2": true,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12870,
+        "failure": ""
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 1",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 26957,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  221 |     expect(await ui.claimAction(pg_uma, c_cam_1, \"open\")).toBe(false);\n  222 |     await ui.refresh(pg_vic);\n> 223 |     expect(await ui.reassign(pg_vic, c_cam_1, \"Ben\")).toBe(true);\n      |                                                       ^\n  224 |     await ui.setAsOf(pg_vic, \"2026-03-09\");\n  225 |     await ui.refresh(pg_vic);\n  226 |     await expect(pg_vic.getByTestId(\"sheet-archived\")).toHaveText(\"no\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp191_clerk-limit-per-grade.spec.ts:223:55 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21475,
+        "failure": ""
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24236,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

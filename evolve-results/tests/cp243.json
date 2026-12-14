@@ -1,0 +1,66 @@
+{
+  "checkpoint": 243,
+  "checkpoint_id": "cp243_person-export",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "0b8a4a74e5f6f88f1d53f76f46d42aa12fd5db33",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T03:02:38",
+  "seconds": 95,
+  "build_log_file": "cp243.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp243_person-export.spec.ts::person export": true,
+      "cp243_person-export.spec.ts::person export scenario 1": true,
+      "cp243_person-export.spec.ts::person export scenario 2": true,
+      "cp243_person-export.spec.ts::person export scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp243_person-export.spec.ts::person export",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 3210,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28853,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27642,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16233,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

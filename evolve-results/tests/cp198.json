@@ -1,0 +1,66 @@
+{
+  "checkpoint": 198,
+  "checkpoint_id": "cp198_duplicate-claims",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "fec90d2c5500a84721ab8b50574cb59235bec315",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T14:18:25",
+  "seconds": 145,
+  "build_log_file": "cp198.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp198_duplicate-claims.spec.ts::duplicate claims": true,
+      "cp198_duplicate-claims.spec.ts::duplicate claims scenario 1": true,
+      "cp198_duplicate-claims.spec.ts::duplicate claims scenario 2": true,
+      "cp198_duplicate-claims.spec.ts::duplicate claims scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp198_duplicate-claims.spec.ts::duplicate claims",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11530,
+        "failure": ""
+      },
+      {
+        "test_id": "cp198_duplicate-claims.spec.ts::duplicate claims scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 52469,
+        "failure": ""
+      },
+      {
+        "test_id": "cp198_duplicate-claims.spec.ts::duplicate claims scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27925,
+        "failure": ""
+      },
+      {
+        "test_id": "cp198_duplicate-claims.spec.ts::duplicate claims scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18915,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

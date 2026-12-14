@@ -1,0 +1,66 @@
+{
+  "checkpoint": 186,
+  "checkpoint_id": "cp186_quarterly-periods",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "64591bf9864d177d8bdeaf76384942aeb0543511",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T12:19:14",
+  "seconds": 133,
+  "build_log_file": "cp186.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp186_quarterly-periods.spec.ts::quarterly periods": true,
+      "cp186_quarterly-periods.spec.ts::quarterly periods scenario 1": false,
+      "cp186_quarterly-periods.spec.ts::quarterly periods scenario 2": true,
+      "cp186_quarterly-periods.spec.ts::quarterly periods scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp186_quarterly-periods.spec.ts::quarterly periods",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6052,
+        "failure": ""
+      },
+      {
+        "test_id": "cp186_quarterly-periods.spec.ts::quarterly periods scenario 1",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 27678,
+        "failure": "Error: audit line 33\n  expected: CLAIM_OPENED sheet=smxmrkgn1fqh6 by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-2\n  actual:   CLAIM_OPENED sheet=smxmrkgn1fqh6 by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-1\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n   at ../support/ui.ts:1613\n\n  1611 |     const e = expected[i];\n  1612 |     const ok = line === e || line.startsWith(e + ' ');\n> 1613 |     expect(ok, `audit line ${i + 1}\\n  expected: ${e}\\n  actual:   ${line}`).toBe(true);\n       |                                                                              ^\n  1614 |   });\n  1615 | }\n  1616 |\n\n    at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)\n    at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp186_quarterly-periods.spec.ts:281:14 | Error: audit line 33\n  expected: CLAIM_OPENED sheet=smxmrkgn1fqh6 by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-2\n  actual:   CLAIM_OPENED sheet=smxmrkgn1fqh6 by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-1\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
+      },
+      {
+        "test_id": "cp186_quarterly-periods.spec.ts::quarterly periods scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22589,
+        "failure": ""
+      },
+      {
+        "test_id": "cp186_quarterly-periods.spec.ts::quarterly periods scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 47353,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

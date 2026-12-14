@@ -1,0 +1,66 @@
+{
+  "checkpoint": 158,
+  "checkpoint_id": "cp158_column-chooser",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "50a7b9605825f2702d8b7b20e89820d22850d8e7",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T07:33:56",
+  "seconds": 120,
+  "build_log_file": "cp158.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp158_column-chooser.spec.ts::column chooser": true,
+      "cp158_column-chooser.spec.ts::column chooser scenario 1": true,
+      "cp158_column-chooser.spec.ts::column chooser scenario 2": true,
+      "cp158_column-chooser.spec.ts::column chooser scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp158_column-chooser.spec.ts::column chooser",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8188,
+        "failure": ""
+      },
+      {
+        "test_id": "cp158_column-chooser.spec.ts::column chooser scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16837,
+        "failure": ""
+      },
+      {
+        "test_id": "cp158_column-chooser.spec.ts::column chooser scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24023,
+        "failure": ""
+      },
+      {
+        "test_id": "cp158_column-chooser.spec.ts::column chooser scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 47265,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

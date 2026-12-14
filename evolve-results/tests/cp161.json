@@ -1,0 +1,66 @@
+{
+  "checkpoint": 161,
+  "checkpoint_id": "cp161_as-of-exports",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "2fbd9609d2b2f7aff8bc9c3df3a921c5121f0495",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T08:47:58",
+  "seconds": 112,
+  "build_log_file": "cp161.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp161_as-of-exports.spec.ts::as of exports": true,
+      "cp161_as-of-exports.spec.ts::as of exports scenario 1": true,
+      "cp161_as-of-exports.spec.ts::as of exports scenario 2": true,
+      "cp161_as-of-exports.spec.ts::as of exports scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp161_as-of-exports.spec.ts::as of exports",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 4494,
+        "failure": ""
+      },
+      {
+        "test_id": "cp161_as-of-exports.spec.ts::as of exports scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 50258,
+        "failure": ""
+      },
+      {
+        "test_id": "cp161_as-of-exports.spec.ts::as of exports scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13796,
+        "failure": ""
+      },
+      {
+        "test_id": "cp161_as-of-exports.spec.ts::as of exports scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23346,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

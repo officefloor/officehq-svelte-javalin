@@ -1,0 +1,66 @@
+{
+  "checkpoint": 166,
+  "checkpoint_id": "cp166_crews",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "05d4e84a9a1beeedcbb6c3055f133c7603ac3d66",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T08:58:48",
+  "seconds": 133,
+  "build_log_file": "cp166.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp166_crews.spec.ts::crews": true,
+      "cp166_crews.spec.ts::crews scenario 1": true,
+      "cp166_crews.spec.ts::crews scenario 2": true,
+      "cp166_crews.spec.ts::crews scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp166_crews.spec.ts::crews",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13513,
+        "failure": ""
+      },
+      {
+        "test_id": "cp166_crews.spec.ts::crews scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12626,
+        "failure": ""
+      },
+      {
+        "test_id": "cp166_crews.spec.ts::crews scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 34277,
+        "failure": ""
+      },
+      {
+        "test_id": "cp166_crews.spec.ts::crews scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 51328,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

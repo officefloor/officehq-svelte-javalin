@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp238-xbhfv4p5
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp238_merge-undo.spec.ts:6:7 › merge undo › merge undo (15.3s)
+  ✓  2 [chromium] › cp238_merge-undo.spec.ts:138:7 › merge undo › merge undo scenario 1 (20.3s)
+  ✓  3 [chromium] › cp238_merge-undo.spec.ts:874:7 › merge undo › merge undo scenario 2 (18.4s)
+  ✓  4 [chromium] › cp238_merge-undo.spec.ts:1465:7 › merge undo › merge undo scenario 3 (23.2s)
+
+
+  1) [chromium] › cp238_merge-undo.spec.ts:6:7 › merge undo › merge undo ───────────────────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-1').getByTestId('claim-amount')
+    Expected string: [32m"[7m2[27m0.00"[39m
+    Received string: [31m"[7m1[27m0.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-1').getByTestId('claim-amount')[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <td data-testid="claim-amount">10.00</td>[22m
+    [2m  -   unexpected value "10.00"[22m
+
+
+      55 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-number")).toHaveText("");
+      56 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-status")).toHaveText("OPEN");
+    > 57 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-amount")).toHaveText("20.00");
+         |                                                                                          ^
+      58 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-number")).toHaveText("");
+      59 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-status")).toHaveText("OPEN");
+      60 |     await expect(pg_vic.getByTestId("rollup-claimed-total")).toHaveText("60.00");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp238_merge-undo.spec.ts:57:90
+
+  1 failed
+    [chromium] › cp238_merge-undo.spec.ts:6:7 › merge undo › merge undo ────────────────────────────
+  3 passed (1.3m)

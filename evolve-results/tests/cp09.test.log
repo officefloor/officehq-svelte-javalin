@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp09-8mljfucd
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp09_numbering.spec.ts:6:7 › numbering › numbering (2.6s)
+  ✓  2 [chromium] › cp09_numbering.spec.ts:34:7 › numbering › numbering scenario 1 (5.6s)
+  ✓  3 [chromium] › cp09_numbering.spec.ts:172:7 › numbering › numbering scenario 2 (10.8s)
+  ✓  4 [chromium] › cp09_numbering.spec.ts:309:7 › numbering › numbering scenario 3 (4.9s)
+
+  Slow test file: [chromium] › cp09_numbering.spec.ts (23.9s)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (25.0s)

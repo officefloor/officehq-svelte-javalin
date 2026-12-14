@@ -1,0 +1,66 @@
+{
+  "checkpoint": 227,
+  "checkpoint_id": "cp227_preview-exports",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "4224d4d3810ea582d32519389cff65b98ee703f1",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T22:38:01",
+  "seconds": 114,
+  "build_log_file": "cp227.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp227_preview-exports.spec.ts::preview exports": true,
+      "cp227_preview-exports.spec.ts::preview exports scenario 1": true,
+      "cp227_preview-exports.spec.ts::preview exports scenario 2": true,
+      "cp227_preview-exports.spec.ts::preview exports scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp227_preview-exports.spec.ts::preview exports",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 2810,
+        "failure": ""
+      },
+      {
+        "test_id": "cp227_preview-exports.spec.ts::preview exports scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15484,
+        "failure": ""
+      },
+      {
+        "test_id": "cp227_preview-exports.spec.ts::preview exports scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 55399,
+        "failure": ""
+      },
+      {
+        "test_id": "cp227_preview-exports.spec.ts::preview exports scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18069,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

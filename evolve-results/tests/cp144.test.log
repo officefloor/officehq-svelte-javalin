@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp144-q7_80fjw
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:6:7 › numbering per fiscal year › numbering per fiscal year (9.5s)
+  ✓  2 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:151:7 › numbering per fiscal year › numbering per fiscal year scenario 1 (22.9s)
+  ✓  3 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:585:7 › numbering per fiscal year › numbering per fiscal year scenario 2 (16.2s)
+  ✓  4 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:1312:7 › numbering per fiscal year › numbering per fiscal year scenario 3 (19.8s)
+
+  Slow test file: [chromium] › cp144_numbering-per-fiscal-year.spec.ts (1.1m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.2m)

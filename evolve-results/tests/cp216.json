@@ -1,0 +1,71 @@
+{
+  "checkpoint": 216,
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202612111-sj/just-solve/chain3",
+  "commit_sha": "a41f6d9aa87c610a9a99ef168e3fec9b19b190e5",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-14T20:27:34",
+  "seconds": 118,
+  "build_log_file": "cp216.test.log",
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close": true,
+      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 1": true,
+      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 2": true,
+      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 4501,
+        "failure": ""
+      },
+      {
+        "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18002,
+        "failure": ""
+      },
+      {
+        "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 55284,
+        "failure": ""
+      },
+      {
+        "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20514,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

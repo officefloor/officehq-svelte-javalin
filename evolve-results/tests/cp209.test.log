@@ -1,0 +1,40 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp209-cf36stty
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp209_score.spec.ts:6:7 › score › score (5.6s)
+  ✓  2 [chromium] › cp209_score.spec.ts:74:7 › score › score scenario 1 (41.5s)
+  ✓  3 [chromium] › cp209_score.spec.ts:525:7 › score › score scenario 2 (48.7s)
+  ✘  4 [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 (18.5s)
+
+
+  1) [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 ────────────────────────────
+
+    Error: quick add: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.quickAdd (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1140:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp209_score.spec.ts:1077:29
+
+  Slow test file: [chromium] › cp209_score.spec.ts (1.9m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 ─────────────────────────────
+  3 passed (1.9m)
