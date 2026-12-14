@@ -77,6 +77,9 @@ import java.util.regex.Pattern;
  * proof-threshold-A, proof-threshold-B, proof-threshold-C (dated): a grade's proof threshold, an amount
  * like proof-threshold; blank means none. For a claim, the threshold in force is that of its person's
  * grade in force on the claim's date, by the value in force on that date, when one is set; else the sheet's.
+ * clerk-limit-A, clerk-limit-B, clerk-limit-C (dated): a grade's clerk limit, an amount like
+ * clerk-limit; blank means none. For a claim, the limit in force is that of its person's grade on the
+ * sheet's today, by the value in force on that day, when one is set; else the sheet's.
  * proof-kinds (not dated): the proof kinds a claim above the proof threshold must each have at least one
  * proof of before it can be settled or approved, a comma separated list of receipt and photo (kept
  * trimmed, without repeats, in the order given); blank means none (any one proof will do).
@@ -149,6 +152,8 @@ public final class SettingController {
     /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
     static final List<String> GRADE_PROOF_THRESHOLD = List.of(PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B",
             PROOF_THRESHOLD + "-C");
+    /** The per-grade clerk limit keys: clerk-limit-A, -B, -C (dated). */
+    static final List<String> GRADE_CLERK_LIMIT = List.of(CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
     /** The permission matrix's actions; each has the undated key perm-<action>. */
     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The roles each action allows while its perm-<action> setting is blank. */
@@ -168,7 +173,8 @@ public final class SettingController {
     /** The dated keys: each value is recorded from a from-date. */
     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
             LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, "grace-A", "grace-B", "grace-C",
-            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING);
+            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING,
+            CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -232,7 +238,7 @@ public final class SettingController {
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
+                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || GRADE_CLERK_LIMIT.contains(key) || POT.equals(key)
                 || ALERT_THRESHOLD.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
@@ -483,6 +489,15 @@ public final class SettingController {
             String v = on(CLERK_LIMIT, date);
             return v == null ? null : new BigDecimal(v);
         }
+
+        /**
+         * The clerk limit in force for a claim of a grade on a date: the grade's own when one is set,
+         * else the sheet's; null with none.
+         */
+        BigDecimal clerkLimit(String grade, LocalDate date) {
+            String v = grade == null ? null : on(CLERK_LIMIT + "-" + grade, date);
+            return v == null ? clerkLimit(date) : new BigDecimal(v);
+        }
     }
 
     /** The sheet's dated settings as they stand in the store now. */
@@ -556,9 +571,14 @@ public final class SettingController {
         return roles.contains(RoleController.roleOf(c, sheet, user));
     }
 
-    /** The clerk limit in force on the sheet's today; null when there is none. */
-    static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
-        return dated(c, sheet).clerkLimit(today(c, sheet));
+    /**
+     * The clerk limit in force for a person's claim on the sheet's today: their grade's (in force on
+     * today) when one is set, else the sheet's; null when there is none.
+     */
+    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate today = today(c, sheet);
+        String grade = today == null ? null : PersonController.gradeOn(c, personId, today);
+        return dated(c, sheet).clerkLimit(grade, today);
     }
 
     /** The cap in force on the sheet's today: the most a person's due-total can be; null when there is none. */

@@ -889,10 +889,10 @@ public final class ClaimController {
                     }
                 }
             }
-            // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
+            // A clerk settles only a claim whose due is within the clerk limit (its person's grade's, else the sheet's; a due of
             // n/a is within any limit); above it the claim goes PENDING for a steward to approve.
             if ("settle".equals(t.action()) && settledDue != null && !steward) {
-                BigDecimal limit = SettingController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingController.clerkLimit(c, sheet, personId);
                 if (limit != null && settledDue.compareTo(limit) > 0) {
                     t = PENDING;
                     settledDue = null;
