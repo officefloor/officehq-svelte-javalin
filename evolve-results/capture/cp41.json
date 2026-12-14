@@ -1,0 +1,64 @@
+{
+  "checkpoint": 41,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp41_header-counters",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0a9ec81b372770dcc1d031679b41e7dc0ca8690f",
+  "reset_sha": "",
+  "preagent_sha": "9b84412f1468c5c79234668780ffcaf366eb14b4",
+  "prev_sha": "9b84412f1468c5c79234668780ffcaf366eb14b4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.37804920000000003,
+    "input_tokens": 24,
+    "output_tokens": 4157,
+    "cache_read_tokens": 340146,
+    "cache_creation_tokens": 28348,
+    "num_turns": 12,
+    "duration_ms": 93723,
+    "duration_api_ms": 47441,
+    "model": "claude-opus-5-5",
+    "session_id": "65b71ba8-8ccf-4513-b1ea-5288e3b425c9",
+    "stop_reason": "success",
+    "result_text": "I added the header with counters, and `bin/e2e` passes (all 4 tests). `svelte-check` also reports 0 errors and 0 warnings.\n\nThe header appears at the top of the sheet whenever one is loaded. It shows:\n- **People:** everyone on the sheet, retired people included.\n- **Claims per status:** one count each for DRAFT, OPEN, PENDING, SETTLED and VOID.\n- **Due total and overdue total:** the sheet's two totals.\n\nTo make the counters always match the figures they repeat, they don't do their own sums. I moved the sheet's due-total, its overdue figures and the per-status claim counts into the shared module `figures.svelte.ts`. The new header (`components/Counters.svelte`), the people list's totals (`People.svelte`) and the summary (`Summary.svelte`) now all read from that one place.\n\nThe change is front-end only: the server and stored data already had everything needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.37804920000000003,
+        "num_turns": 12,
+        "duration_ms": 93723,
+        "duration_api_ms": 47441,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp41.agent.jsonl",
+  "agent_diff_file": "cp41.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

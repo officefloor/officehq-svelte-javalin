@@ -1,0 +1,167 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+new file mode 100644
+index 00000000..5d3772c1
+--- /dev/null
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -0,0 +1,20 @@
++<script lang="ts">
++  import { money } from '../claims.svelte';
++  import { sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
++  import { people } from '../people.svelte';
++
++  /** Everyone on the sheet, retired people included. */
++  const peopleCount = $derived(people.list.length);
++  const statuses = $derived(statusCounts());
++  const dueTotal = $derived(sheetDueCents());
++  const overdueTotal = $derived(sheetOverdue().total);
++</script>
++
++<header data-testid="header-counters">
++  <span>People <strong data-testid="header-people-count">{peopleCount}</strong></span>
++  {#each statuses as s (s.status)}
++    <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
++  {/each}
++  <span>Due <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
++  <span>Overdue <strong data-testid="header-overdue-total">{money(overdueTotal)}</strong></span>
++</header>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4243469f..0f67b063 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,9 +1,9 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claims, claimSelection, bulkOpenClaims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
+-  import { claimDueCents, dueText } from '../rates.svelte';
+-  import { gradeNow, personDueCents } from '../figures.svelte';
++  import { claims, claimSelection, bulkOpenClaims, claimedCents, cents, counts, money } from '../claims.svelte';
++  import { dueText } from '../rates.svelte';
++  import { gradeNow, personDueCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+ 
+@@ -130,23 +130,9 @@
+ 
+   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+   const personDue = personDueCents;
+-  /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
+-  const personOverdue = (p: Person): { count: number; total: number } => {
+-    const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
+-    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grades) ?? 0), 0);
+-    return { count: list.length, total };
+-  };
+-  const overdueTotals = $derived(
+-    people.list.reduce(
+-      (acc, p) => {
+-        const o = personOverdue(p);
+-        return { count: acc.count + o.count, total: acc.total + o.total };
+-      },
+-      { count: 0, total: 0 },
+-    ),
+-  );
++  const overdueTotals = $derived(sheetOverdue());
+   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+-  const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
++  const dueTotal = $derived(sheetDueCents());
+ 
+   /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote
+    *  or a line break. */
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 1daf379b..5d942572 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,12 +1,9 @@
+ <script lang="ts">
+   import { claims, money } from '../claims.svelte';
+-  import { gradeNow, periodDueCents, personDueCents } from '../figures.svelte';
++  import { gradeNow, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
+   import { GRADES, isRetired, people } from '../people.svelte';
+   import { periods } from '../periods.svelte';
+ 
+-  /** Every status a claim is shown with; one no claim has counts 0. */
+-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+-
+   /** Per grade: the people not retired on it today, and their due-totals added up (n/a skipped). */
+   const grades = $derived(
+     GRADES.map((grade) => {
+@@ -16,9 +13,7 @@
+   );
+ 
+   /** Per status: how many of the sheet's claims have it. */
+-  const statuses = $derived(
+-    STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length })),
+-  );
++  const statuses = $derived(statusCounts());
+ </script>
+ 
+ <section data-testid="summary">
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 365ca4e6..457657d7 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -1,7 +1,7 @@
+ // The figures the screen shows, worked out in one place so the people list, the periods list and
+ // the summary panel always agree.
+-import { claims, claimsOf, cents, counts } from './claims.svelte';
+-import { gradeOn, type Grade, type Person } from './people.svelte';
++import { claims, claimsOf, cents, counts, overdue } from './claims.svelte';
++import { gradeOn, people, type Grade, type Person } from './people.svelte';
+ import { type Period } from './periods.svelte';
+ import { claimDueCents, rateOn } from './rates.svelte';
+ import { session } from './session.svelte';
+@@ -44,3 +44,34 @@ export function periodDueCents(p: Period, people: Person[]): number {
+   }
+   return sum;
+ }
++
++/** A person's overdue claims that count, and the sum of their dues in cents (skipping n/a). */
++export function personOverdue(p: Person): { count: number; total: number } {
++  const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
++  const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grades) ?? 0), 0);
++  return { count: list.length, total };
++}
++
++/** The sheet's overdue claims and their dues in cents: everyone's added up. */
++export function sheetOverdue(): { count: number; total: number } {
++  return people.list.reduce(
++    (acc, p) => {
++      const o = personOverdue(p);
++      return { count: acc.count + o.count, total: acc.total + o.total };
++    },
++    { count: 0, total: 0 },
++  );
++}
++
++/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a. */
++export function sheetDueCents(): number {
++  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
++}
++
++/** Every status a claim is shown with; one no claim has counts 0. */
++export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++/** Per status: how many of the sheet's claims have it. */
++export function statusCounts(): { status: (typeof STATUSES)[number]; count: number }[] {
++  return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 6bcfa765..f4ad18c9 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -6,6 +6,7 @@
+   import Roles from '../components/Roles.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Counters from '../components/Counters.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -105,6 +106,7 @@
+         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+       </form>
+       {#key session.sheet}
++        <Counters />
+         <Rates sheet={session.sheet} />
+         <Periods sheet={session.sheet} />
+         <Roles sheet={session.sheet} />
