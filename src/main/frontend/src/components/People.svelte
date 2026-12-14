@@ -1,9 +1,9 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, gradeOn, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
-  import { claimDueCents, dueText, rateOn } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { claimDueCents, dueText } from '../rates.svelte';
+  import { gradeNow, personDueCents } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
@@ -96,32 +96,10 @@
 
   /** The people listed: everyone, or only those not retired unless retired people are shown.
    *  Totals always count everyone. */
-  /** The grade in force on the sheet's today. */
-  const gradeNow = (p: Person): Grade =>
-    (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
-
   const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
-  /**
-   * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
-   * none). n/a when their grade in force on the sheet's today has no rate in force then, unless a
-   * settled or stated claim, or one whose figure comes from another grade, keeps a figure: then the
-   * sum of the figures there are.
-   */
-  const personDue = (p: Person): number | null => {
-    const counted = claimsOf(p.id).filter(counts);
-    const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
-    const sum = figures.reduce((a, b) => a + b, 0);
-    const today = session.today;
-    const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
-    // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
-    const keeps = (c: (typeof counted)[number]): boolean =>
-      (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
-      || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
-    if (noRateToday && !counted.some(keeps)) return null;
-    return sum;
-  };
+  const personDue = personDueCents;
   /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
   const personOverdue = (p: Person): { count: number; total: number } => {
     const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));

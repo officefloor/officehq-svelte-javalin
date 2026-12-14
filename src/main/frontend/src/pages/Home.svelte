@@ -5,6 +5,7 @@
   import Periods from '../components/Periods.svelte';
   import Roles from '../components/Roles.svelte';
   import Settings from '../components/Settings.svelte';
+  import Summary from '../components/Summary.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -109,6 +110,7 @@
         <Roles sheet={session.sheet} />
         <Settings sheet={session.sheet} />
         <People sheet={session.sheet} />
+        <Summary />
       {/key}
     </section>
   {:else}
