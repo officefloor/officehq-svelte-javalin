@@ -5,11 +5,12 @@
    * sheet's today and on or before the end, comma and space separated (none while paused). Exactly one of
    * `every` and `day` is set. `paused`: paused and not yet resumed; dates while paused are skipped.
    * `changes`: the amount's changes, oldest first, each as `<date> amount=<amount>`.
+   * `sheet`: the descendant sheet whose same-named person gets its claims, or null for this sheet.
    */
   export type Plan = {
     id: number; personId: number; amount: string; start: string;
     every: number | null; day: number | null; end: string; generated: number; nextDates: string; paused: boolean;
-    changes: string[];
+    changes: string[]; sheet: string | null;
   };
 </script>
 
@@ -78,6 +79,8 @@
   /** Blank: the plan runs every N days instead. */
   let day = $state('');
   let end = $state('');
+  /** Blank: this sheet; otherwise one of its descendants. */
+  let planSheet = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -89,16 +92,17 @@
     saving = true;
     try {
       const saved = await postJson<Plan>(
-        `/api/sheets/${encodeURIComponent(sheet)}/people/${personId}/plans`, { amount, start, every, day, end });
+        `/api/sheets/${encodeURIComponent(sheet)}/people/${personId}/plans`, { amount, start, every, day, end, sheet: planSheet });
       onadd(saved);
       amount = '';
       start = '';
       every = '';
       day = '';
       end = '';
+      planSheet = '';
     } catch (e) {
       error = e instanceof HttpError && e.status === 400
-        ? 'A plan needs an amount (up to two decimals, more than 0), every N days (a whole number, at least 1) or a day of the month (1 to 31), and an end on or after its start.'
+        ? 'A plan needs an amount (up to two decimals, more than 0), every N days (a whole number, at least 1) or a day of the month (1 to 31), an end on or after its start, and a sheet (if any) that is a descendant of this one.'
         : 'The plan could not be added.';
     } finally {
       saving = false;
@@ -111,7 +115,7 @@
     {#each plans as plan (plan.id)}
       <li data-testid="plan-row-{plan.id}">
         <span data-testid="plan-amount-shown">{figure(plan.amount)}</span> from {plan.start}
-        {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
+        {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end}{#if plan.sheet} on sheet <span data-testid="plan-sheet">{plan.sheet}</span>{/if};
         made <strong data-testid="plan-generated">{plan.generated}</strong>;
         next <span data-testid="plan-next-dates">{plan.nextDates}</span>;
         paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
@@ -133,6 +137,7 @@
     <label>every <input data-testid="plan-form-every" placeholder="days" bind:value={every} oninput={() => (error = '')} /></label>
     <label>or monthly on day <input data-testid="plan-form-day" placeholder="1-31" bind:value={day} oninput={() => (error = '')} /></label>
     <label>to <input data-testid="plan-form-end" placeholder="YYYY-MM-DD" bind:value={end} oninput={() => (error = '')} /></label>
+    <label>for sheet <input data-testid="plan-form-sheet" placeholder="descendant (blank: this sheet)" bind:value={planSheet} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
   </form>
