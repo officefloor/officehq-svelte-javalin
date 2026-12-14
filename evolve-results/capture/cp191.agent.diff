@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index b21541eb..49e0717b 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,19 +1,20 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
++  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+-  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+   const MESSAGES: Record<SettingKey, string> = {
+     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
++    ...Object.fromEntries(GRADE_CLERK_LIMIT_KEYS.map((k) => [k, `Grade ${k.slice('clerk-limit-'.length)} clerk limit is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_CLERK_LIMIT_KEYS)[number], string>,
+     floor: 'A floor is an amount 0.00 or more with up to two decimals.',
+     terms: 'Terms are a whole number of days, 0 or more.',
+     'terms-A': 'Grade A terms are a whole number of days, 0 or more, or blank for the sheet\'s terms.',
+@@ -65,6 +66,7 @@
+     'proof-threshold-A': '',
+     'proof-threshold-B': '',
+     'proof-threshold-C': '',
++    'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '',
+     'note-threshold': '', 'review-threshold': '',
+     pot: '',
+     'alert-threshold': '',
+@@ -84,8 +86,8 @@
+     const next = {} as Record<SettingKey, string>;
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+-    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -141,6 +143,16 @@
+       <input data-testid="setting-clerk-limit-from" placeholder="from: the sheet's today" bind:value={froms['clerk-limit']}
+         oninput={() => typed('clerk-limit')} onkeydown={(e) => erasing(e, 'clerk-limit')} />
+     </label>
++    {#each GRADE_CLERK_LIMIT_KEYS as key (key)}
++      <label>
++        Grade {key.slice('clerk-limit-'.length)} clerk limit
++        <span data-testid="setting-{key}-current">{fig(current(key) ?? '')}</span>
++        <input data-testid="setting-{key}" inputmode="decimal" placeholder="blank: the sheet's"
++          bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
++        <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
++          oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
++      </label>
++    {/each}
+     <label>
+       Floor
+       <span data-testid="setting-floor-current">{fig(current('floor') ?? '')}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 7cdbc003..5a7db003 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -27,6 +27,9 @@
+ // proof-threshold-A, proof-threshold-B, proof-threshold-C: a grade's own proof threshold, two decimals, or blank
+ // for none (dated). For a claim, the threshold in force is its person's grade's in force on the claim's date when
+ // one is set, else the sheet's.
++// clerk-limit-A, clerk-limit-B, clerk-limit-C: a grade's own clerk limit, two decimals, or blank for none
++// (dated). For a claim, the limit in force is its person's grade's on the sheet's today when one is set,
++// else the sheet's (the server decides).
+ // note-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
+ // date cannot be opened while its note is empty (the server refuses it).
+ // review-threshold: two decimals; blank means none (dated). A claim whose due is above the threshold in force on
+@@ -57,7 +60,7 @@ import { session } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -91,10 +94,15 @@ export const GRADE_PROOF_THRESHOLD_KEYS = ['proof-threshold-A', 'proof-threshold
+ function isGradeProofThreshold(key: SettingKey): boolean {
+   return (GRADE_PROOF_THRESHOLD_KEYS as readonly string[]).includes(key);
+ }
++/** The per-grade clerk limit keys (dated): a grade's own clerk limit, or blank for the sheet's. */
++export const GRADE_CLERK_LIMIT_KEYS = ['clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C'] as const;
++function isGradeClerkLimit(key: SettingKey): boolean {
++  return (GRADE_CLERK_LIMIT_KEYS as readonly string[]).includes(key);
++}
+ export type SettingKey = (typeof SETTING_KEYS)[number];
+ /** The dated keys: each value is recorded from a from-date. */
+ export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'grace-A', 'grace-B', 'grace-C',
+-  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
++  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C'] as const;
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ export function isDated(key: SettingKey): key is DatedKey {
+   return (DATED_KEYS as readonly string[]).includes(key);
+@@ -116,6 +124,7 @@ export const settings = $state<{
+ const STARTING: Record<DatedKey, string | null> = {
+   'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'grace-A': null, 'grace-B': null, 'grace-C': null, 'late-pct': '0.00', cap: null,
+   'proof-threshold': null, 'proof-threshold-A': null, 'proof-threshold-B': null, 'proof-threshold-C': null, 'note-threshold': null, 'review-threshold': null, rounding: null,
++  'clerk-limit-A': null, 'clerk-limit-B': null, 'clerk-limit-C': null,
+ };
+ 
+ /** A dated key's value in force on a date: the latest from-date on or before it, else its starting value. */
+@@ -202,7 +211,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
+   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
+   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
+   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key) || isGradeClerkLimit(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+   if (key === 'terms' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2fab6e8c..e66ab92f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -889,10 +889,10 @@ public final class ClaimController {
+                     }
+                 }
+             }
+-            // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
++            // A clerk settles only a claim whose due is within the clerk limit (its person's grade's, else the sheet's; a due of
+             // n/a is within any limit); above it the claim goes PENDING for a steward to approve.
+             if ("settle".equals(t.action()) && settledDue != null && !steward) {
+-                BigDecimal limit = SettingController.clerkLimit(c, sheet);
++                BigDecimal limit = SettingController.clerkLimit(c, sheet, personId);
+                 if (limit != null && settledDue.compareTo(limit) > 0) {
+                     t = PENDING;
+                     settledDue = null;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 660fefc8..b1052372 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -77,6 +77,9 @@ import java.util.regex.Pattern;
+  * proof-threshold-A, proof-threshold-B, proof-threshold-C (dated): a grade's proof threshold, an amount
+  * like proof-threshold; blank means none. For a claim, the threshold in force is that of its person's
+  * grade in force on the claim's date, by the value in force on that date, when one is set; else the sheet's.
++ * clerk-limit-A, clerk-limit-B, clerk-limit-C (dated): a grade's clerk limit, an amount like
++ * clerk-limit; blank means none. For a claim, the limit in force is that of its person's grade on the
++ * sheet's today, by the value in force on that day, when one is set; else the sheet's.
+  * proof-kinds (not dated): the proof kinds a claim above the proof threshold must each have at least one
+  * proof of before it can be settled or approved, a comma separated list of receipt and photo (kept
+  * trimmed, without repeats, in the order given); blank means none (any one proof will do).
+@@ -149,6 +152,8 @@ public final class SettingController {
+     /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
+     static final List<String> GRADE_PROOF_THRESHOLD = List.of(PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B",
+             PROOF_THRESHOLD + "-C");
++    /** The per-grade clerk limit keys: clerk-limit-A, -B, -C (dated). */
++    static final List<String> GRADE_CLERK_LIMIT = List.of(CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
+     /** The permission matrix's actions; each has the undated key perm-<action>. */
+     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+     /** The roles each action allows while its perm-<action> setting is blank. */
+@@ -168,7 +173,8 @@ public final class SettingController {
+     /** The dated keys: each value is recorded from a from-date. */
+     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
+             LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, "grace-A", "grace-B", "grace-C",
+-            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING);
++            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING,
++            CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+@@ -232,7 +238,7 @@ public final class SettingController {
+         String text = in == null || in.value() == null ? "" : in.value().trim();
+         String value;
+         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+-                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
++                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || GRADE_CLERK_LIMIT.contains(key) || POT.equals(key)
+                 || ALERT_THRESHOLD.equals(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+@@ -483,6 +489,15 @@ public final class SettingController {
+             String v = on(CLERK_LIMIT, date);
+             return v == null ? null : new BigDecimal(v);
+         }
++
++        /**
++         * The clerk limit in force for a claim of a grade on a date: the grade's own when one is set,
++         * else the sheet's; null with none.
++         */
++        BigDecimal clerkLimit(String grade, LocalDate date) {
++            String v = grade == null ? null : on(CLERK_LIMIT + "-" + grade, date);
++            return v == null ? clerkLimit(date) : new BigDecimal(v);
++        }
+     }
+ 
+     /** The sheet's dated settings as they stand in the store now. */
+@@ -556,9 +571,14 @@ public final class SettingController {
+         return roles.contains(RoleController.roleOf(c, sheet, user));
+     }
+ 
+-    /** The clerk limit in force on the sheet's today; null when there is none. */
+-    static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+-        return dated(c, sheet).clerkLimit(today(c, sheet));
++    /**
++     * The clerk limit in force for a person's claim on the sheet's today: their grade's (in force on
++     * today) when one is set, else the sheet's; null when there is none.
++     */
++    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
++        LocalDate today = today(c, sheet);
++        String grade = today == null ? null : PersonController.gradeOn(c, personId, today);
++        return dated(c, sheet).clerkLimit(grade, today);
+     }
+ 
+     /** The cap in force on the sheet's today: the most a person's due-total can be; null when there is none. */

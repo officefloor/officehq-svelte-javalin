@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "62fc0f53675d6edbeb0623a6ec5d853736b88635",
+  "reset_sha": "",
+  "preagent_sha": "9979fe97c96a5cc2f42cacb46082820642410cdc",
+  "prev_sha": "9979fe97c96a5cc2f42cacb46082820642410cdc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7235688,
+    "input_tokens": 24,
+    "output_tokens": 6810,
+    "cache_read_tokens": 538364,
+    "cache_creation_tokens": 59950,
+    "num_turns": 14,
+    "duration_ms": 187182,
+    "duration_api_ms": 70936,
+    "model": "claude-opus-5-5",
+    "session_id": "424a0781-4b04-434e-a14a-1ba3f1611586",
+    "stop_reason": "success",
+    "result_text": "The clerk limit can now be set per grade, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- There are three new dated settings, `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C`. They work like the floor: a value is in force from a from-date (blank means the sheet's today), and blank means no limit for that grade.\n- Each save writes `SETTING_CHANGED key=clerk-limit-<grade> value=<amount>`, with `from=` added only when a from-date was typed.\n- When a clerk settles a claim, the limit used is the one set for the person's grade on the sheet's today, looked up by that day's value. If the grade has none, the sheet's `clerk-limit` applies.\n\n**What changed**\n- **Server:** `SettingController` treats the three keys as dated amount settings. It also has a clerk-limit lookup that takes the person's grade into account. `ClaimController`'s settle check passes the claim's person to it.\n- **Front end:** `settings.svelte.ts` knows the new keys, their validation and their starting value of none. `Settings.svelte` has a row for each grade with the testids `setting-clerk-limit-<grade>`, `-from` and `-current`.\n- **Database:** no migration was needed, because dated settings already live in the general `sheet_setting_dated` table.\n\nI copied the pattern already used for the per-grade proof thresholds, with one difference the request asks for. The proof threshold looks up the grade on the claim's date, but the clerk limit looks it up on the sheet's today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7235688,
+        "num_turns": 14,
+        "duration_ms": 187182,
+        "duration_api_ms": 70936,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
