@@ -1,0 +1,165 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b9f41d0e..ad226402 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1269,9 +1269,35 @@
+     overdueTotal: number;
+     gradeDueTotals: Record<string, number>;
+     statusCounts: Record<string, number>;
++    /** Each person's due-total in cents (null: n/a), overdue-total in cents and the names they go by. */
++    members: TreeMember[];
+   };
+ 
+-  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {} };
++  type TreeMember = { dueTotal: number | null; overdueTotal: number; names: string[] };
++
++  const NO_FIGURES: TreeFigures = { peopleCount: 0, dueTotal: 0, overdueTotal: 0, gradeDueTotals: {}, statusCounts: {}, members: [] };
++
++  function membersFrom(loaded: { dueTotal: string | null; overdueTotal: string; names: string[] }[] | undefined): TreeMember[] {
++    return (loaded ?? []).map((m) => ({
++      dueTotal: m.dueTotal === null ? null : cents(m.dueTotal), overdueTotal: cents(m.overdueTotal), names: m.names,
++    }));
++  }
++
++  /** How many people the members are, counting once those whose names or aliases match (as names are compared). */
++  function distinctPeople(members: TreeMember[]): number {
++    const parent = members.map((_, i) => i);
++    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++    const byKey = new Map<string, number>();
++    members.forEach((m, i) => {
++      for (const name of m.names) {
++        const key = nameKey(name);
++        const at = byKey.get(key);
++        if (at === undefined) byKey.set(key, i);
++        else parent[find(i)] = find(at);
++      }
++    });
++    return new Set(members.map((_, i) => find(i))).size;
++  }
+ 
+   /** The figures of the sheet's descendants added up. */
+   let descendants = $state<TreeFigures>(NO_FIGURES);
+@@ -1294,16 +1320,20 @@
+       gradeDueTotals: Record<string, string>; statusCounts: Record<string, number>;
+       ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string;
+       ownGradeDueTotals: Record<string, string>; ownStatusCounts: Record<string, number>;
++      members: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
++      ownMembers: { dueTotal: string | null; overdueTotal: string; names: string[] }[];
+     }>(url)
+       .then((loaded) => {
+         if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
+           descendants = {
+             peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal),
+             gradeDueTotals: centsByKey(loaded.gradeDueTotals), statusCounts: loaded.statusCounts ?? {},
++            members: membersFrom(loaded.members),
+           };
+           own = {
+             peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal),
+             gradeDueTotals: centsByKey(loaded.ownGradeDueTotals), statusCounts: loaded.ownStatusCounts ?? {},
++            members: membersFrom(loaded.ownMembers),
+           };
+         }
+       })
+@@ -1346,13 +1376,18 @@
+         overdueTotal: overdueTotalAll,
+         gradeDueTotals: Object.fromEntries(gradeSummary.map((g) => [g.grade, g.dueTotal])),
+         statusCounts: Object.fromEntries(statusSummary.map((s) => [s.status, s.count])),
++        members: people.map((p) => ({ dueTotal: dueTotal(p), overdueTotal: overdueTotal(p), names: [p.name, ...p.aliases] })),
+       });
+ 
++  /** Every person of the tree: the sheet's own and its descendants'. */
++  const treeMembers = $derived([...ownShown.members, ...descendants.members]);
++
+   /** The consolidated figures: the sheet's own and its descendants' (every sheet as of the as-of date while one is shown). */
+   const consolidated = $derived({
+-    peopleCount: ownShown.peopleCount + descendants.peopleCount,
+-    dueTotal: ownShown.dueTotal + descendants.dueTotal,
+-    overdueTotal: ownShown.overdueTotal + descendants.overdueTotal,
++    // each person once across the tree; the trim applies once over all people of the tree
++    peopleCount: distinctPeople(treeMembers),
++    dueTotal: trimmedTotal(treeMembers.map((m) => m.dueTotal).filter((d): d is number => d !== null)),
++    overdueTotal: trimmedTotal(treeMembers.map((m) => m.overdueTotal)),
+     grades: GRADES.map((grade) => ({
+       grade,
+       dueTotal: (ownShown.gradeDueTotals[grade] ?? 0) + (descendants.gradeDueTotals[grade] ?? 0),
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index c67bf52f..fd07b606 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -57,10 +57,12 @@ public final class SheetController {
+         // the sheet's own figures, as of the date while one is shown
+         Rollup.Snapshot own;
+         Breakdown ownBreakdown;
++        List<Map<String, Object>> ownMembers;
+         try (Connection c = Database.dataSource().getConnection()) {
+             ensure(c, id, user);
+             own = Rollup.snapshot(c, id);
+             ownBreakdown = breakdown(c, id, own);
++            ownMembers = members(c, id, own);
+         }
+         AsOf.live();
+         List<String> sheets;
+@@ -71,6 +73,7 @@ public final class SheetController {
+         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+         Breakdown tree = new Breakdown();
++        List<Map<String, Object>> members = new ArrayList<>();
+         for (String sheet : sheets) {
+             SheetFigures f = asOf == null ? liveFigures(sheet) : AsOf.readAsOf(sheet, asOf, () -> liveFigures(sheet));
+             Rollup.Snapshot s = f.snapshot();
+@@ -78,6 +81,7 @@ public final class SheetController {
+             due = due.add(s.dueTotal());
+             overdue = overdue.add(s.overdueTotal());
+             tree.add(f.breakdown());
++            members.addAll(f.members());
+         }
+         Map<String, Object> out = new java.util.LinkedHashMap<>();
+         out.put("peopleCount", people);
+@@ -90,6 +94,8 @@ public final class SheetController {
+         out.put("ownOverdueTotal", own.overdueTotal().toPlainString());
+         out.put("ownGradeDueTotals", ownBreakdown.gradeDueTotalsJson());
+         out.put("ownStatusCounts", ownBreakdown.statusCounts);
++        out.put("members", members);
++        out.put("ownMembers", ownMembers);
+         ctx.json(out);
+     }
+ 
+@@ -97,7 +103,28 @@ public final class SheetController {
+     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+ 
+     /** A sheet's figures with its breakdown by grade and by status. */
+-    private record SheetFigures(Rollup.Snapshot snapshot, Breakdown breakdown) {
++    private record SheetFigures(Rollup.Snapshot snapshot, Breakdown breakdown, List<Map<String, Object>> members) {
++    }
++
++    /**
++     * The sheet's people as the consolidated figures need them, in list order: each one's due-total
++     * (null: n/a), overdue-total and the names they go by (name, then aliases).
++     */
++    private static List<Map<String, Object>> members(Connection c, String sheet, Rollup.Snapshot snapshot)
++            throws SQLException {
++        Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
++        List<Map<String, Object>> out = new ArrayList<>();
++        for (Map.Entry<Long, Rollup.Figures> e : snapshot.people().entrySet()) {
++            Rollup.Figures f = e.getValue();
++            List<String> names = new ArrayList<>(List.of(f.name()));
++            names.addAll(aliases.getOrDefault(e.getKey(), List.of()));
++            Map<String, Object> m = new java.util.LinkedHashMap<>();
++            m.put("dueTotal", f.dueTotal() == null ? null : f.dueTotal().setScale(2).toPlainString());
++            m.put("overdueTotal", f.overdueTotal().setScale(2).toPlainString());
++            m.put("names", names);
++            out.add(m);
++        }
++        return out;
+     }
+ 
+     /**
+@@ -156,7 +183,7 @@ public final class SheetController {
+     private static SheetFigures liveFigures(String sheet) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             Rollup.Snapshot s = Rollup.snapshot(c, sheet);
+-            return new SheetFigures(s, breakdown(c, sheet, s));
++            return new SheetFigures(s, breakdown(c, sheet, s), members(c, sheet, s));
+         }
+     }
+ 
