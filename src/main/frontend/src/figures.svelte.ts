@@ -14,8 +14,8 @@ export function gradeNow(p: Person): Grade {
 /**
  * A person's due-total in cents: the sum of the already-rounded figures of their claims that count
  * (0 with none). null (n/a) when their grade in force on the sheet's today has no rate in force
- * then, unless a settled or stated claim, or one whose figure comes from another grade, keeps a
- * figure: then the sum of the figures there are.
+ * then, unless a settled or stated claim, or one whose figure comes from another grade or from a
+ * rate in force on a date up to today (one since ended), keeps a figure: then the sum of the figures there are.
  */
 export function personDueCents(p: Person): number | null {
   const counted = claimsOf(p.id).filter(counts);
@@ -23,10 +23,12 @@ export function personDueCents(p: Person): number | null {
   const sum = figures.reduce((a, b) => a + b, 0);
   const today = session.today;
   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
-  // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
+  // a figure fixed, or worked out under a grade other than the one in force today or under a rate
+  // in force on a date up to today, keeps a figure
   const keeps = (c: (typeof counted)[number]): boolean =>
     (c.status === 'SETTLED' && c.settledDue !== null) || (c.statedDue !== null && c.status !== 'PENDING')
-    || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
+    || (today !== null && claimDueCents(c, p.grades) !== null
+      && (gradeOn(p.grades, c.date) !== gradeOn(p.grades, today) || c.date <= today));
   if (noRateToday && !counted.some(keeps)) return null;
   return sum;
 }

@@ -17,6 +17,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** That bound figure; null when not stated, or stated with no figure (stays live). A PENDING claim
    *  is not bound by it: it carries its live figure until approved or rejected. */
   statedDue: string | null;
+  /** Whether that statement bound it to n/a (the rate that would apply had ended): its due stays
+   *  n/a while stated, even once a later rate is set. Not while PENDING. */
+  statedNa: boolean;
   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
   corrects: string | null;
   /** The date it is due by (yyyy-mm-dd): fixed when the claim was created, from its date and the terms

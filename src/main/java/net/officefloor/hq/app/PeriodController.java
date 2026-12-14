@@ -217,7 +217,7 @@ public final class PeriodController {
         SettingController.Late late = SettingController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by FROM claim "
+                        + ", due_by, stated, stated_na FROM claim "
                         + "WHERE sheet_id = ? AND " + Rollup.COUNTS + " AND claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -228,6 +228,7 @@ public final class PeriodController {
                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
+                            : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
                     if (settled == null) {

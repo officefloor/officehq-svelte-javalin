@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
 // no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
 // claim's due is its amount times its grade's rate in force on the claim's date (the latest
-// from-date on or before it), divided by 100, rounded to two decimals by the sheet's policy date (half
+// from-date on or before it, through its to-date when it has one), divided by 100, rounded to two decimals by the sheet's policy date (half
 // up for a claim dated before it, half to even on or after; a correction rounds by the date of the
 // claim it corrects); with no rate in force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
@@ -10,8 +10,9 @@ import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { session } from './session.svelte';
 
-/** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
-export type Rate = { grade: Grade; rate: string; from: string | null };
+/** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time; `to` is
+ *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. */
+export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null };
 
 export const rates = $state<{ sheet: string | null; list: Rate[] }>({ sheet: null, list: [] });
 
@@ -31,12 +32,14 @@ export function ratesOf(grade: Grade): Rate[] {
     .sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
 }
 
-/** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it; null with none. */
+/** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, unless its
+ *  to-date is before the date; null with none. */
 export function rateOn(grade: Grade, date: string): string | null {
   let found: Rate | null = null;
   for (const r of ratesOf(grade)) {
     if (r.from === null || r.from <= date) found = r;
   }
+  if (found?.to != null && found.to < date) return null; // it ended before the date
   return found?.rate ?? null;
 }
 
@@ -85,7 +88,7 @@ export function lateCents(c: Claim, figureCents: number): number {
 
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
- * figure its person's last statement bound it to (not while PENDING), otherwise live at the rate in force on the
+ * figure its person's last statement bound it to (not while PENDING; n/a when it bound n/a), otherwise live at the rate in force on the
  * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
  * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a. A
  * correction (a negative amount) has no floor and no late charge.
@@ -94,6 +97,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
   if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
+  else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
   else {
     const grade = gradeOn(grades, c.date);
     const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
@@ -115,9 +119,10 @@ export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet === sheet) rates.list = list;
 }
 
-/** Sets a grade's rate from a date (blank: from the beginning of time), replacing one with that from-date. */
-export async function setRate(sheet: string, grade: Grade, rate: string, from: string): Promise<void> {
-  const r = await putJson<Rate>(base(sheet), { grade, rate, from });
+/** Sets a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
+ *  end), replacing one with that from-date. */
+export async function setRate(sheet: string, grade: Grade, rate: string, from: string, to: string): Promise<void> {
+  const r = await putJson<Rate>(base(sheet), { grade, rate, from, to });
   if (rates.sheet !== sheet) return;
   const i = rates.list.findIndex((x) => x.grade === r.grade && x.from === r.from);
   if (i >= 0) rates.list[i] = r;

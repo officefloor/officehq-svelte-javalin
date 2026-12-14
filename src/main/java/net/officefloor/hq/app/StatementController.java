@@ -51,10 +51,10 @@ public final class StatementController {
                     SettingController.Late late = SettingController.late(c, sheet);
                     try (PreparedStatement read = c.prepareStatement(
                             "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
-                                    + ", due_by, " + Rollup.COUNTS + " FROM claim "
+                                    + ", due_by, " + Rollup.COUNTS + ", stated, stated_na FROM claim "
                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
                             PreparedStatement bind = c.prepareStatement(
-                                    "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                                    "UPDATE claim SET stated = ?, stated_due = ?, stated_na = ? WHERE id = ?")) {
                         read.setString(1, sheet);
                         read.setLong(2, personId);
                         try (ResultSet rs = read.executeQuery()) {
@@ -62,31 +62,41 @@ public final class StatementController {
                                 String status = rs.getString(4);
                                 boolean counts = rs.getBoolean(9);
                                 BigDecimal figure = null;
+                                boolean na = false;
                                 if (counts) {
                                     counted++;
                                     BigDecimal settled = rs.getBigDecimal(5);
                                     // a PENDING claim is not bound: its live figure
                                     BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
+                                    boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
                                     figure = settled != null ? settled
                                             : stated != null ? stated
+                                            : boundNa ? null
                                             : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
                                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
+                                    // with no figure because the rate that would apply has
+                                    // ended, the statement binds n/a
+                                    na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
+                                            personId, rs.getDate(3).toLocalDate()));
                                     if (figure != null) {
                                         // the statement binds the figure; the late charge stays live
                                         sum = sum.add(settled != null ? figure
                                                 : late.withCharge(status, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
                                         // a figure fixed, or worked out under a grade other than
-                                        // the one in force today, keeps the due-total a figure
+                                        // the one in force today, or under a rate in force on a
+                                        // date up to today, keeps the due-total a figure
                                         fixedFigure |= settled != null || stated != null
                                                 || !java.util.Objects.equals(
                                                         PersonController.gradeOn(c, personId,
                                                                 rs.getDate(3).toLocalDate()),
-                                                        PersonController.gradeOn(c, personId, today));
+                                                        PersonController.gradeOn(c, personId, today))
+                                                || !rs.getDate(3).toLocalDate().isAfter(today);
                                     }
                                 }
                                 bind.setBoolean(1, counts);
                                 bind.setBigDecimal(2, figure);
-                                bind.setLong(3, rs.getLong(1));
+                                bind.setBoolean(3, na);
+                                bind.setLong(4, rs.getLong(1));
                                 bind.addBatch();
                             }
                         }

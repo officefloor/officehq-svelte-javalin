@@ -44,7 +44,7 @@ public final class Rollup {
             + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
             + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))))";
 
-    private record RateRow(String grade, BigDecimal rate, LocalDate from) {
+    private record RateRow(String grade, BigDecimal rate, LocalDate from, LocalDate to) {
     }
 
     private record PersonRow(long id, String name) {
@@ -67,13 +67,14 @@ public final class Rollup {
         }
         List<RateRow> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?")) {
+                "SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate()));
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
                 }
             }
         }
@@ -108,7 +109,7 @@ public final class Rollup {
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by FROM claim "
+                        + ", due_by, stated, stated_na FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -121,6 +122,7 @@ public final class Rollup {
                     claimed.merge(personId, amount, BigDecimal::add);
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
+                            : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : SettingController.floored(amount,
                                     due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
                                             SettingController.rounding(policy, rs.getDate(7).toLocalDate())), floor);
@@ -131,10 +133,12 @@ public final class Rollup {
                         due.merge(personId, figure, BigDecimal::add);
                     }
                     // a figure fixed, or worked out under a grade other than the one in force on
-                    // the sheet's today, keeps the person's due-total a figure
+                    // the sheet's today, or under a rate in force on a date up to today (one since
+                    // ended), keeps the person's due-total a figure
                     if (settled != null || stated != null || (figure != null && today != null
-                            && !Objects.equals(gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()),
-                                    gradeOn(gradesOf.get(personId), today)))) {
+                            && (!Objects.equals(gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()),
+                                    gradeOn(gradesOf.get(personId), today))
+                                    || !rs.getDate(3).toLocalDate().isAfter(today)))) {
                         fixed.put(personId, true);
                     }
                 }
@@ -204,7 +208,8 @@ public final class Rollup {
                 found = r;
             }
         }
-        return found == null ? null : found.rate();
+        // the rate that would apply has ended: no rate is in force on the date
+        return found == null || (found.to() != null && date.isAfter(found.to())) ? null : found.rate();
     }
 
     private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date,

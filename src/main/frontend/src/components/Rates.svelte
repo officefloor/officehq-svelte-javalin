@@ -8,6 +8,7 @@
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -28,11 +29,20 @@
       error = 'A from-date is yyyy-mm-dd, or blank to apply from the start.';
       return;
     }
+    if (to.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to.trim())) {
+      error = 'A to-date is yyyy-mm-dd, or blank for no end.';
+      return;
+    }
+    if (from.trim() !== '' && to.trim() !== '' && to.trim() < from.trim()) {
+      error = 'A to-date cannot be before the from-date.';
+      return;
+    }
     saving = true;
     try {
-      await setRate(sheet, grade, pct.trim(), from.trim());
+      await setRate(sheet, grade, pct.trim(), from.trim(), to.trim());
       pct = '';
       from = '';
+      to = '';
     } catch {
       error = 'Could not set that rate.';
     } finally {
@@ -60,13 +70,14 @@
 
   <table data-testid="rates-list">
     <thead>
-      <tr><th>Grade</th><th>From</th><th>Rate %</th></tr>
+      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr>
     </thead>
     <tbody>
       {#each list as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
           <td>{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? 'start'}</td>
+          <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{r.rate}</td>
         </tr>
       {/each}
@@ -87,6 +98,10 @@
     <label>
       From
       <input data-testid="rate-form-from" type="date" bind:value={from} oninput={() => (error = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="rate-form-to" type="date" bind:value={to} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}

@@ -55,13 +55,14 @@ public final class ClaimController {
      * fixed when the claim was settled (null when not settled, or settled with no rate). openedBy is
      * the user who opened it (null when never opened). stated is whether the claim is bound to the
      * figure it had at its person's last statement, statedDue that figure (null when it had none).
+     * statedNa is whether that statement bound it to n/a (the rate that would apply had ended).
      * corrects is the number of the settled claim a correction corrects (null for an ordinary claim).
      * dueBy is the date it is due by, fixed when the claim was created (see SettingController.dueBy).
      * log is its status log, oldest first.
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
-            List<LogLine> log) {
+            List<LogLine> log, boolean statedNa) {
     }
 
     /** A line of a claim's status log: the status, who made it, the sheet's today then, the due then (null: n/a). */
@@ -135,7 +136,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -149,7 +150,7 @@ public final class ClaimController {
                             rs.getString(7), moneyOrNull(rs.getBigDecimal(8)),
                             rs.getString(9), rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)),
                             rs.getString(12), rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of())));
+                            logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14)));
                 }
             }
         }
@@ -349,11 +350,12 @@ public final class ClaimController {
             String openedBy;
             boolean stated;
             BigDecimal statedDue;
+            boolean statedNa;
             LocalDate roundDate;
             LocalDate dueBy;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
-                            + "corrects, " + SettingController.ROUND_DATE + ", due_by "
+                            + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na "
                             + "FROM claim "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -372,6 +374,7 @@ public final class ClaimController {
                     statedDue = rs.getBigDecimal(9);
                     roundDate = rs.getDate(11).toLocalDate();
                     dueBy = rs.getDate(12).toLocalDate();
+                    statedNa = rs.getBoolean(13);
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, claim.date());
@@ -399,6 +402,7 @@ public final class ClaimController {
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
                     : SettingController.late(c, sheet).withCharge(status, claim.date(), dueBy,
                             statedDue != null && !"PENDING".equals(status) ? statedDue
+                                    : boundNa(status, stated, statedNa) ? null
                                     : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
             // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
             // n/a is within any limit); above it the claim goes PENDING for a steward to approve.
@@ -512,7 +516,7 @@ public final class ClaimController {
                 PersonController.refuseIfRetired(c, sheet, toId, claim.date());
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
                                 + "list_order = NEXT VALUE FOR claim_list_order "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
                     ps.setLong(1, toId);
@@ -611,15 +615,37 @@ public final class ClaimController {
 
     /**
      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
-     * one with the latest from-date on or before it) / 100, rounded to cents by roundDate against the
+     * one with the latest from-date on or before it, unless its to-date is before the date) / 100, rounded to cents by roundDate against the
      * sheet's policy date (half up before it, half to even on or after), and at
      * least the sheet's floor (a correction has no floor); null when no rate of the grade applies on
      * that date.
      */
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date, LocalDate roundDate) throws SQLException {
+        return rateOf(c, sheet, personId, amount, date, roundDate, false);
+    }
+
+    /**
+     * Whether the rate that would apply to a claim of the person dated date (the one with the latest
+     * from-date on or before it, of the grade in force then) ended before that date.
+     */
+    static boolean rateEnded(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return rateOf(c, sheet, personId, BigDecimal.ONE, date, date, true) != null;
+    }
+
+    /**
+     * Whether a statement binds the claim to n/a: it is stated, its statement found that the rate
+     * that would apply had ended, and it is not PENDING (a PENDING claim carries its live figure).
+     */
+    static boolean boundNa(String status, boolean stated, boolean statedNa) {
+        return stated && statedNa && !"PENDING".equals(status);
+    }
+
+    /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
+    private static BigDecimal rateOf(Connection c, String sheet, long personId, BigDecimal amount,
+            LocalDate date, LocalDate roundDate, boolean ended) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
+                "SELECT r.rate, r.to_date FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
                         + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " "
                         + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
                         + "ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
@@ -630,6 +656,11 @@ public final class ClaimController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
+                }
+                Date to = rs.getDate(2);
+                boolean over = to != null && date.isAfter(to.toLocalDate());
+                if (ended || over) {
+                    return ended && over ? BigDecimal.ONE : null; // the rate that would apply ended before the date
                 }
                 return SettingController.floored(amount,
                         amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
@@ -652,11 +683,12 @@ public final class ClaimController {
         String status;
         BigDecimal settledDue;
         BigDecimal statedDue;
+        boolean statedNa;
         LocalDate roundDate;
         LocalDate dueBy;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, status, settled_due, stated_due, "
-                        + SettingController.ROUND_DATE + ", due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+                        + SettingController.ROUND_DATE + ", due_by, stated, stated_na FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -671,11 +703,13 @@ public final class ClaimController {
                 statedDue = rs.getBigDecimal(6);
                 roundDate = rs.getDate(7).toLocalDate();
                 dueBy = rs.getDate(8).toLocalDate();
+                statedNa = boundNa(status, rs.getBoolean(9), rs.getBoolean(10));
             }
         }
         SettingController.Late late = SettingController.late(c, sheet);
         BigDecimal due = settledDue != null ? settledDue
                 : late.withCharge(status, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
+                        : statedNa ? null
                         : currentDue(c, sheet, personId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
