@@ -1,5 +1,6 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { loadPeriods } from '../periods.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -60,6 +61,8 @@
     savingToday = true;
     try {
       await setToday(date);
+      // A new today may close periods past their grace days; show them as the store holds them.
+      if (session.sheet !== null) await loadPeriods(session.sheet).catch(() => {});
     } catch {
       sheetError = 'Could not change the sheet\'s today.';
     } finally {

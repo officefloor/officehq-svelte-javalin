@@ -64,7 +64,9 @@ public final class SheetController {
                 if (ps.executeUpdate() == 0) {
                     throw new BadRequestResponse("no such sheet");
                 }
-                // Changing today has no audit line of its own; only the figures it moves.
+                // Changing today has no audit line of its own: only the periods it closes (past their
+                // grace days) and the figures it moves.
+                PeriodController.autoClose(c, id, user, date);
                 Rollup.record(c, id, user, before);
             }
         }

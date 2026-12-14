@@ -47,6 +47,9 @@ import java.util.regex.Pattern;
  * late-pct 0.00, terms 14; the others none). A claim's floor, late percent and the terms that fix its
  * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
  * sheet's today. policy-date and period-numbering-from are not dated.
+ * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
+ * every open period whose to-date plus the grace days is before the new today is closed (see
+ * PeriodController.autoClose).
  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
  * approved while its proofs count is 0 (see ClaimController).
@@ -70,6 +73,7 @@ public final class SettingController {
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     static final String CAP = "cap";
+    static final String GRACE_DAYS = "grace-days";
     static final String PROOF_THRESHOLD = "proof-threshold";
     /** The permission matrix's actions; each has the undated key perm-<action>. */
     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
@@ -117,6 +121,7 @@ public final class SettingController {
         try (Connection c = Database.dataSource().getConnection()) {
             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+            values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
             }
@@ -156,6 +161,14 @@ public final class SettingController {
                 value = String.valueOf(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
+            }
+        } else if (GRACE_DAYS.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (DAYS.matcher(text).matches()) {
+                value = String.valueOf(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse("grace-days must be a whole number of days, 0 or more, or blank");
             }
         } else if (GRADE_TERMS.contains(key)) {
             if (text.isEmpty()) {
@@ -375,6 +388,12 @@ public final class SettingController {
         Dated d = dated(c, sheet);
         String own = grade == null ? null : d.on(TERMS + "-" + grade, date);
         return date.plusDays(own != null ? Integer.parseInt(own) : d.terms(date));
+    }
+
+    /** The sheet's grace days; null when off. */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, GRACE_DAYS);
+        return v == null ? null : Integer.valueOf(v);
     }
 
     /** Whether period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */

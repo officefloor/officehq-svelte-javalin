@@ -10,6 +10,8 @@
 // dated on or after it half to even; a correction rounds by the date of the claim it corrects.
 // period-numbering-from: yyyy-mm-dd, or blank for off. While it is a date and the sheet's today is on or
 // after it, a claim opened is numbered within its period (<period name>-<n>, or X-<n> in no period).
+// grace-days: a whole number, or blank for off. When the sheet's today is changed, the server closes every
+// open period whose to-date plus the grace days is before the new today. Not dated.
 // cap: the most a person's due-total can be, two decimals; blank means no cap.
 // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
@@ -23,7 +25,7 @@ import { getJson, putJson } from './api/http';
 import { session } from './session.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'policy-date',
-  'period-numbering-from', 'cap', 'proof-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'grace-days', 'cap', 'proof-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -141,9 +143,9 @@ function validDate(t: string): boolean {
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'policy-date' || key === 'period-numbering-from' || isGradeTerms(key);
+  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'grace-days' || isGradeTerms(key);
   if (key === 'policy-date' || key === 'period-numbering-from') return validDate(t);
-  if (key === 'terms' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
+  if (key === 'terms' || key === 'grace-days' || isGradeTerms(key)) return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
