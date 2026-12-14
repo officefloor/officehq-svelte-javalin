@@ -134,6 +134,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/generate", Plans::generate);
             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", Plans::pause);
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", Plans::resume);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", Plans::changeAmount);
             config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);

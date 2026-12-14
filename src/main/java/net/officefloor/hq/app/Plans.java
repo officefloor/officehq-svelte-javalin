@@ -54,7 +54,7 @@ public final class Plans {
      * every and day is null.
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, String nextDates, boolean paused) {
+            int generated, String nextDates, boolean paused, List<String> changes) {
 
         /** How many next dates a plan shows. */
         static final int NEXT_DATES = 5;
@@ -217,7 +217,7 @@ public final class Plans {
                     "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
             ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every, day,
                     end.toString(), 0, Plan.nextDates(start.toString(), every, day, end.toString(),
-                            SheetController.today(c, sheet), List.of()), false));
+                            SheetController.today(c, sheet), List.of()), false, List.of()));
         });
     }
 
@@ -334,6 +334,80 @@ public final class Plans {
         });
     }
 
+    /** The amount form of a plan. */
+    public record AmountForm(String amount) {
+    }
+
+    /** Change the plan's amount on the sheet's today; a bad amount is refused (400). */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        AmountForm form = ctx.bodyAsClass(AmountForm.class);
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            long personId;
+            LocalDate start;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, start_date FROM plan WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, planId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such plan on this sheet");
+                    }
+                    personId = rs.getLong(1);
+                    start = rs.getDate(2).toLocalDate();
+                }
+            }
+            String person = personName(c, sheet, personId);
+            String amountText = text(form == null ? null : form.amount());
+            if (!AMOUNT.matcher(amountText).matches()) {
+                throw new BadRequestResponse("An amount is a number with up to two decimals");
+            }
+            BigDecimal amount = new BigDecimal(amountText).setScale(2);
+            if (amount.signum() <= 0) {
+                throw new BadRequestResponse("An amount is more than 0.00");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, amount);
+                ps.setLong(2, planId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, planId);
+                ps.setDate(3, Date.valueOf(today));
+                ps.setBigDecimal(4, amount);
+                ps.executeUpdate();
+            }
+            Audit.change("PLAN_CHANGED", sheet, user, "name=" + person, "start=" + start,
+                    "amount=" + amount.toPlainString());
+            for (Plan plan : of(c, sheet)) {
+                if (plan.id() == planId) {
+                    ctx.json(plan);
+                }
+            }
+        });
+    }
+
+    /** The plan's amount changes, oldest first, each as {@code <date> amount=<amount>}. */
+    private static List<String> changes(Connection c, long planId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getDate(1).toLocalDate() + " amount=" + rs.getBigDecimal(2).setScale(2).toPlainString());
+                }
+            }
+        }
+        return out;
+    }
+
     /** The plan's pauses, oldest first. */
     private static List<Pause> pauses(Connection c, long planId) throws SQLException {
         List<Pause> out = new ArrayList<>();
@@ -368,7 +442,7 @@ public final class Plans {
                     List<Pause> pauses = pauses(c, rs.getLong(1));
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, today, pauses),
-                            Pause.open(pauses)));
+                            Pause.open(pauses), changes(c, rs.getLong(1))));
                 }
             }
         }

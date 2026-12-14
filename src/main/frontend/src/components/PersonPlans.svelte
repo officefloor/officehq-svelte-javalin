@@ -4,10 +4,12 @@
    * up to its end; `generated` claims made so far; `nextDates` the first five plan dates after the
    * sheet's today and on or before the end, comma and space separated (none while paused). Exactly one of
    * `every` and `day` is set. `paused`: paused and not yet resumed; dates while paused are skipped.
+   * `changes`: the amount's changes, oldest first, each as `<date> amount=<amount>`.
    */
   export type Plan = {
     id: number; personId: number; amount: string; start: string;
     every: number | null; day: number | null; end: string; generated: number; nextDates: string; paused: boolean;
+    changes: string[];
   };
 </script>
 
@@ -41,6 +43,28 @@
     } catch (e) {
       rowErrors[plan.id] = e instanceof HttpError && e.status === 400
         ? (pause ? 'The plan is already paused.' : 'The plan is not paused.')
+        : 'The plan could not be changed.';
+    } finally {
+      busy[plan.id] = false;
+    }
+  }
+
+  /** Each plan's new-amount entry, by plan id. */
+  let newAmounts = $state<Record<number, string>>({});
+
+  /** Change the plan's amount from its entry, on the sheet's today. */
+  async function changeAmount(plan: Plan): Promise<void> {
+    if (busy[plan.id]) return;
+    rowErrors[plan.id] = '';
+    busy[plan.id] = true;
+    try {
+      const saved = await postJson<Plan>(
+        `/api/sheets/${encodeURIComponent(sheet)}/plans/${plan.id}/amount`, { amount: newAmounts[plan.id] ?? '' });
+      onchange(saved);
+      newAmounts[plan.id] = '';
+    } catch (e) {
+      rowErrors[plan.id] = e instanceof HttpError && e.status === 400
+        ? 'An amount is a number with up to two decimals, more than 0.'
         : 'The plan could not be changed.';
     } finally {
       busy[plan.id] = false;
@@ -93,6 +117,12 @@
         paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" disabled={busy[plan.id]} onclick={() => setPaused(plan, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" disabled={busy[plan.id]} onclick={() => setPaused(plan, false)}>Resume</button>
+        <label>New amount <input data-testid="plan-amount" value={newAmounts[plan.id] ?? ''}
+          oninput={(e) => { newAmounts[plan.id] = e.currentTarget.value; rowErrors[plan.id] = ''; }} /></label>
+        <button type="button" data-testid="plan-amount-save" disabled={busy[plan.id]} onclick={() => changeAmount(plan)}>Save amount</button>
+        <ul>
+          {#each plan.changes as change, i (i)}<li data-testid="plan-change-line">{change}</li>{/each}
+        </ul>
         {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
       </li>
     {/each}
