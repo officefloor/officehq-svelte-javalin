@@ -1,0 +1,34 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bdb4eb8f..ead2172e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -969,6 +969,21 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  /**
++   * Download the person's statement as a CSV file: each claim of theirs bound by their last statement,
++   * oldest first, with the bound figure as the claim shows it.
++   */
++  async function exportStatement(person: Person): Promise<void> {
++    delete rowErrors[person.id];
++    await until(() => figuresReady);
++    const lines = ['number,date,amount,figure,status'];
++    for (const c of [...person.claims].reverse()) {
++      if (!c.stated) continue;
++      lines.push([c.number ?? '', c.date, c.amount, showDue(claimDue(person, c)), c.status].map(csvValue).join(','));
++    }
++    downloadCsv(lines, `statement-${sheet}-${person.id}.csv`);
++  }
++
+   /** The people selected for a bulk action, by id. */
+   let selectedPeople = $state<Record<number, true>>({});
+   let bulkGradeValue = $state('A');
+@@ -1836,6 +1851,7 @@
+           </label>
+           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
+           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
++          <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement CSV</button>
+           {#if shows('statement-count')}<span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>{/if}
+           {#if shows('stated-total')}<span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>{/if}
+           {#if shows('statement-date')}<span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>{/if}
