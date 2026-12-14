@@ -1,0 +1,65 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 34fa038e..e8811ad3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -5,7 +5,7 @@
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods } from '../periods.svelte';
+-  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
++  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, sheetDueCents, sheetOverdue } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
+@@ -315,7 +315,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -339,6 +339,9 @@
+             <td data-testid="person-excess">{money(personExcessCents(p))}</td>
+             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
+             <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
++            <td data-testid="person-aged-0-30">{money(personAged(p).d0to30)}</td>
++            <td data-testid="person-aged-31-60">{money(personAged(p).d31to60)}</td>
++            <td data-testid="person-aged-61">{money(personAged(p).d61)}</td>
+             <td data-testid="person-statement-count">{p.statementCount}</td>
+             <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
+             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 0aaa3909..debe4388 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -84,6 +84,28 @@ export function personOverdue(p: Person): { count: number; total: number } {
+   return { count: list.length, total };
+ }
+ 
++/** Whole days from one yyyy-mm-dd date to another (negative when `to` is before `from`). */
++function daysBetween(from: string, to: string): number {
++  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
++}
++
++/** A person's OPEN and PENDING claims that count, their dues in cents (skipping n/a) split by the
++ *  claim's age on the sheet's today: 0 to 30 days (a claim dated after today included), 31 to 60, and 61 or more. */
++export function personAged(p: Person): { d0to30: number; d31to60: number; d61: number } {
++  const aged = { d0to30: 0, d31to60: 0, d61: 0 };
++  const today = session.today;
++  for (const c of claimsOf(p.id)) {
++    if ((c.status !== 'OPEN' && c.status !== 'PENDING') || !counts(c)) continue;
++    const due = claimDueCents(c, p.grades);
++    if (due === null) continue;
++    const age = today === null ? 0 : daysBetween(c.date, today);
++    if (age <= 30) aged.d0to30 += due;
++    else if (age <= 60) aged.d31to60 += due;
++    else aged.d61 += due;
++  }
++  return aged;
++}
++
+ /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+ export function trimmedSum(figures: number[]): number {
+   const sum = figures.reduce((a, b) => a + b, 0);
