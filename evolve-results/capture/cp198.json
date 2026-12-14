@@ -1,0 +1,64 @@
+{
+  "checkpoint": 198,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp198_duplicate-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3d32a6c75b03f511b46417a93c1af27a6ec5cd65",
+  "reset_sha": "",
+  "preagent_sha": "552ac3a54f9124fb8767220fa0622710c35e4dc5",
+  "prev_sha": "552ac3a54f9124fb8767220fa0622710c35e4dc5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39136380000000004,
+    "input_tokens": 22,
+    "output_tokens": 4397,
+    "cache_read_tokens": 320439,
+    "cache_creation_tokens": 29906,
+    "num_turns": 12,
+    "duration_ms": 164819,
+    "duration_api_ms": 49964,
+    "model": "claude-opus-5-5",
+    "session_id": "74261ecd-c914-46ed-b7d2-30290b55d613",
+    "stop_reason": "success",
+    "result_text": "The duplicate-claims list is in place, and all 4 acceptance tests pass under `bin/e2e`.\n\nOn the sheet's screen there is now a \"Duplicate claims\" section with a Show button. Pressing it lists one line per person, date and amount that has two or more claims, in the form `<name> <date> <amount> x<count>` (for example `Ada 2026-03-01 9.00 x2`). VOID and DELETED claims are not counted. Lines are ordered by the people's order in the list, then by date, then by amount.\n\n- **Server:** a new `DuplicateController.java` serves `GET /api/sheets/{id}/duplicates`. It works the list out from the store each time, so it shows changes another user made, such as a merge. It is registered in `Application.java` alongside the other read-only endpoints, so it also works when the screen is viewing the sheet as of an earlier date.\n- **Front end:** a new `Duplicates.svelte` component, added to `Home.svelte`, built the same way as the existing Activity section. It uses the test ids the spec expects: `dups-show` for the button and `dup-line` for each line. There is also a `dups-error` element for when the list can't be read.\n\nNo schema change was needed, and showing the list writes nothing to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39136380000000004,
+        "num_turns": 12,
+        "duration_ms": 164819,
+        "duration_api_ms": 49964,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp198.agent.jsonl",
+  "agent_diff_file": "cp198.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
