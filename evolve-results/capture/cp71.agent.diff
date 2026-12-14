@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ccbd184b..3370bc6a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, addPatron, isWatched, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -35,6 +35,15 @@
+     }
+   }
+ 
++  async function unstate(p: Person): Promise<void> {
++    delete personErrors[p.id];
++    try {
++      await cancelStatement(sheet, p.id);
++    } catch {
++      personErrors[p.id] = 'Could not cancel that statement.';
++    }
++  }
++
+   async function watch(p: Person): Promise<void> {
+     delete personErrors[p.id];
+     try {
+@@ -305,6 +314,7 @@
+             <td>
+               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
+               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
++              <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
+               <input
+                 data-testid="person-retire-date"
+                 placeholder="yyyy-mm-dd"
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 34e433ee..10f7c403 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -102,6 +102,13 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
+   replace(sheet, r.person);
+ }
+ 
++/** Cancel the person's last statement (a steward only): the claims it bound become live again. */
++export async function cancelStatement(sheet: string, id: number): Promise<void> {
++  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement/cancel`, {});
++  replacePersonClaims(sheet, id, r.claims);
++  replace(sheet, r.person);
++}
++
+ /** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */
+ export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
+   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }));
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1a1b0002..94d20d03 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -51,6 +51,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 132e12db..f171c836 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -352,7 +352,7 @@ public final class PeriodController {
+         }
+         List<Due> due = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed "
++                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed AND NOT soft_closed "
+                         + "AND DATEADD('DAY', ?, to_date) < ? ORDER BY to_date")) {
+             ps.setString(1, sheet);
+             ps.setInt(2, grace);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 06e4e566..7b84b5ea 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -53,7 +53,7 @@ import java.util.regex.Pattern;
+  * due-by are those in force on the claim's date; the clerk limit and the cap those in force on the
+  * sheet's today. policy-date and period-numbering-from are not dated.
+  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
+- * every open period whose to-date plus the grace days is before the new today is closed (see
++ * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
+  * PeriodController.autoClose).
+  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 67743296..0524e126 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -1,7 +1,9 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -130,4 +132,72 @@ public final class StatementController {
+             }
+         }
+     }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/statement/cancel -> {person, claims}: a steward cancels
++     * the person's last statement. The claims bound now are those the last statement bound (each
++     * statement rebinds); they become live again, and a figure an earlier statement bound is not
++     * restored. Refused (403) for anyone but a steward, (409) when the person has no statement.
++     */
++    public static void cancel(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        SheetController.today(sheet); // refuses an unknown sheet
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward can cancel a statement");
++                }
++                PersonController.Person person = PersonController.find(c, sheet, personId);
++                if (person == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                long statementId;
++                String dueTotal;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
++                                + "ORDER BY id DESC LIMIT 1")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new ConflictResponse("the person has no statement");
++                        }
++                        statementId = rs.getLong(1);
++                        dueTotal = rs.getString(2);
++                    }
++                }
++                c.setAutoCommit(false);
++                try {
++                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
++                        ps.setLong(1, statementId);
++                        ps.executeUpdate();
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE claim SET stated = FALSE, stated_due = NULL, stated_na = FALSE "
++                                    + "WHERE sheet_id = ? AND person_id = ?")) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, personId);
++                        ps.executeUpdate();
++                    }
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
++                }
++                Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + person.name()
++                        + " due-total=" + dueTotal);
++                Rollup.record(c, sheet, user, before);
++                ctx.json(new Result(PersonController.find(c, sheet, personId),
++                        ClaimController.claimsOf(c, sheet, personId)));
++            }
++        }
++    }
+ }
