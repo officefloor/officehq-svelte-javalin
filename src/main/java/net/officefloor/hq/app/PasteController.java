@@ -26,7 +26,7 @@ import java.util.Objects;
  * refuses the whole paste.
  *
  * <p>Pasted claims arrive OPEN: each line's claim is added (CLAIM_ADDED) and then opened by the
- * signed-in user exactly as the open button would (numbered in paste order, CLAIM_OPENED, then the
+ * signed-in user exactly as the open button would (unnumbered until settled, CLAIM_OPENED, then the
  * ROLLUP/TOTALS lines). A line naming a person, date and note that match one of their claims as it
  * stood before the paste (never one an earlier line added; VOID and DELETED claims never match)
  * updates that claim instead: the newest such DRAFT is edited to the line's amount (CLAIM_EDITED

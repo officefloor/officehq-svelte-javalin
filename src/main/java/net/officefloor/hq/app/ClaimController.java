@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
  * (blank takes the sheet's entry date while it is set, else the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
- * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the next number (FY<yyyy>-<n>, restarting each fiscal year) of its tree's shared sheet-wide sequence (no
- * gaps, never reused), or while period numbering is on the next number in its period; a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
+ * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Settling (or approving) a claim gives it the next number (FY<yyyy>-<n>, restarting each fiscal year) of its tree's shared sheet-wide sequence (no
+ * gaps, never reused), or while period numbering is on the next number in its period; a DRAFT, OPEN, PENDING or REVIEW claim has no number (one numbered before keeps it) and a voided claim keeps its. Only a DRAFT claim can be
  * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
  * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
  * the sheet's clerk limit: their settle leaves it PENDING (CLAIM_PENDING) instead; a steward settles
@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  * only be restored to DRAFT (CLAIM_RESTORED), on the sheet's today it was deleted. A steward may re-settle a SETTLED claim, freezing its due again (see resettle).
  * A claim whose live due is above the review threshold in force on its date goes to REVIEW when
  * opened (CLAIM_REVIEW, unnumbered, recording its opener); a steward's review makes it OPEN
- * (CLAIM_REVIEWED, then CLAIM_OPENED with its number). A REVIEW claim counts in no total, cannot be
+ * (CLAIM_REVIEWED, then CLAIM_OPENED). A REVIEW claim counts in no total, cannot be
  * edited, settled or split, and can be voided. A bulk open counts it as opened.
  *
  * <p>A claim with a negative amount is a correction: it is allowed only when the form names, by
@@ -156,7 +156,7 @@ public final class ClaimController {
 
     /**
      * An open of a claim whose live due is above the review threshold in force on its date: it waits,
-     * unnumbered, for a steward's review (which numbers it and makes it OPEN).
+     * unnumbered, for a steward's review (which makes it OPEN).
      */
     private static final Transition TO_REVIEW = new Transition("open", List.of("DRAFT"), "REVIEW", "CLAIM_REVIEW");
 
@@ -890,7 +890,7 @@ public final class ClaimController {
                 }
             }
             String person = personName(c, sheet, personId);
-            // The number the audit line carries: a new one on opening, the one it had otherwise.
+            // The number the audit line carries: a new one on settling or approving, the one it had otherwise.
             String auditNumber = number;
             String newNumber = number; // a voided claim keeps its number (never reused)
             // Settling fixes the due the claim has now: its statement's bound figure (late charge included), otherwise the person's grade's rate in force on
@@ -941,7 +941,8 @@ public final class ClaimController {
                 c.setAutoCommit(false);
             }
             try {
-                if ("OPEN".equals(t.to()) && ("open".equals(t.action()) || "review".equals(t.action()))) {
+                // a claim is numbered when it is settled or approved (one numbered before keeps its number)
+                if ("SETTLED".equals(t.to()) && number == null) {
                     newNumber = nextNumber(c, sheet, dueBy);
                     auditNumber = newNumber;
                 }
@@ -1939,7 +1940,7 @@ public final class ClaimController {
                 throw new ConflictResponse("the claim has changed");
             }
         }
-        newNumber = nextNumber(c, sheet, dueBy);
+        newNumber = null; // numbered when it is settled
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, "
                         + "claim_number, opened_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, "
@@ -1972,7 +1973,7 @@ public final class ClaimController {
         String splitNumber = newNumber;
         return new Split(newId, () -> {
             Audit.record(claimLine("CLAIM_SPLIT", sheet, user, person,
-                    new Valid(rest, claim.date(), claim.note()), number) + " into=" + splitNumber);
+                    new Valid(rest, claim.date(), claim.note()), number) + " into=" + (splitNumber == null ? "" : splitNumber));
             Audit.record(claimLine("CLAIM_OPENED", sheet, user, person,
                     new Valid(part, claim.date(), claim.note()), splitNumber));
             Rollup.record(c, sheet, user, before);
