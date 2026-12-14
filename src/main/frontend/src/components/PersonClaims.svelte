@@ -14,11 +14,11 @@
   } from '../claims.svelte';
   import { claimDueCents, dueText } from '../rates.svelte';
   import { periodOf } from '../periods.svelte';
-  import type { Grade } from '../people.svelte';
+  import type { GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
 
-  let { sheet, personId, grade }: { sheet: string; personId: number; grade: Grade } = $props();
+  let { sheet, personId, grades }: { sheet: string; personId: number; grades: GradeFrom[] } = $props();
 
   const list = $derived(claimsOf(personId));
 
@@ -116,7 +116,7 @@
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>
             <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
-            <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
+            <td data-testid="claim-due">{dueText(claimDueCents(c, grades))}</td>
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>

@@ -73,7 +73,13 @@ public final class StatementController {
                                         // the statement binds the figure; the late charge stays live
                                         sum = sum.add(settled != null ? figure
                                                 : late.withCharge(status, rs.getDate(3).toLocalDate(), figure));
-                                        fixedFigure |= settled != null || stated != null;
+                                        // a figure fixed, or worked out under a grade other than
+                                        // the one in force today, keeps the due-total a figure
+                                        fixedFigure |= settled != null || stated != null
+                                                || !java.util.Objects.equals(
+                                                        PersonController.gradeOn(c, personId,
+                                                                rs.getDate(3).toLocalDate()),
+                                                        PersonController.gradeOn(c, personId, today));
                                     }
                                 }
                                 bind.setBoolean(1, counts);

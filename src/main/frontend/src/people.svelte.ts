@@ -4,8 +4,12 @@ import { HttpError, getJson, postJson, putJson } from './api/http';
 import { addLoadedClaim, replacePersonClaims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
+/** A grade a person has from a date (yyyy-mm-dd); `from` null applies from the beginning of time. */
+export type GradeFrom = { grade: Grade; from: string | null };
 /** `version` rises by one on every save; an edit names the version it loaded. */
-export type Person = { id: number; name: string; grade: Grade; version: number;
+/** `grade` is the grade in force on the sheet's today when the person was read; `grades` every
+ *  grade they have, each from a date (the first one undated). */
+export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom[]; version: number;
   /** How many statements the person has had; the last one's due-total and date (null with none). */
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
@@ -23,6 +27,16 @@ export class StaleEdit extends Error {
   }
 }
 export const GRADES: Grade[] = ['A', 'B', 'C'];
+
+/** The grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it. */
+export function gradeOn(grades: GradeFrom[], date: string): Grade | null {
+  let found: GradeFrom | null = null;
+  for (const g of grades) {
+    if (g.from !== null && g.from > date) continue;
+    if (found === null || (g.from !== null && (found.from === null || g.from > found.from))) found = g;
+  }
+  return found?.grade ?? null;
+}
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
 
@@ -78,9 +92,12 @@ export async function addPatron(sheet: string, id: number, patronId: number): Pr
 
 /** Save an edit of the person at the version the editor loaded; rejects with StaleEdit (after
  *  showing the current person) when someone else has saved it since. */
-export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, version: number): Promise<void> {
+/** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the
+ *  grade as the row showed it, with a blank from-date, records no grade. */
+export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, gradeFrom: string,
+  version: number): Promise<void> {
   try {
-    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, version }));
+    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, version }));
   } catch (e) {
     const body = e instanceof HttpError && e.status === 409 ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {

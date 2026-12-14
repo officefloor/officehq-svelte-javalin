@@ -36,12 +36,12 @@
   /** A period's due-total: fixed when it was closed; while open, the figures of the claims that count whose date falls in it (n/a skipped). */
   function dueTotal(p: Period): number {
     if (p.closed && p.closedTotal !== null) return cents(p.closedTotal);
-    const grades = new Map(people.list.map((x) => [x.id, x.grade]));
+    const grades = new Map(people.list.map((x) => [x.id, x.grades]));
     let sum = 0;
     for (const c of claims.list) {
-      const grade = grades.get(c.personId);
-      if (!counts(c) || grade === undefined || c.date < p.from || c.date > p.to) continue;
-      sum += claimDueCents(c, grade) ?? 0;
+      const personGrades = grades.get(c.personId);
+      if (!counts(c) || personGrades === undefined || c.date < p.from || c.date > p.to) continue;
+      sum += claimDueCents(c, personGrades) ?? 0;
     }
     return sum;
   }

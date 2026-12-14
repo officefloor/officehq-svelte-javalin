@@ -45,7 +45,11 @@ public final class Rollup {
     private record RateRow(String grade, BigDecimal rate, LocalDate from) {
     }
 
-    private record PersonRow(long id, String name, String grade) {
+    private record PersonRow(long id, String name) {
+    }
+
+    /** A person's grade from a date (null: from the beginning of time). */
+    private record GradeRow(String grade, LocalDate from) {
     }
 
     /** The sheet's figures as they stand in the store now. */
@@ -75,21 +79,30 @@ public final class Rollup {
         SettingController.Late late = SettingController.late(c, sheet);
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    people.add(new PersonRow(rs.getLong(1), rs.getString(2)));
+                }
+            }
+        }
+        Map<Long, List<GradeRow>> gradesOf = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.person_id, g.grade, g.from_date FROM person_grade g JOIN person p ON p.id = g.person_id"
+                        + " WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    gradesOf.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new GradeRow(rs.getString(2), from == null ? null : from.toLocalDate()));
                 }
             }
         }
         Map<Long, BigDecimal> claimed = new HashMap<>();
         Map<Long, BigDecimal> due = new HashMap<>();
         Map<Long, Boolean> fixed = new HashMap<>();
-        Map<Long, String> gradeOf = new HashMap<>();
-        for (PersonRow p : people) {
-            gradeOf.put(p.id(), p.grade());
-        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
@@ -104,14 +117,18 @@ public final class Rollup {
                     BigDecimal figure = settled != null ? settled
                             : stated != null ? stated
                             : SettingController.floored(
-                                    due(rates, gradeOf.get(personId), amount, rs.getDate(3).toLocalDate()), floor);
+                                    due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate()), floor);
                     if (settled == null) {
                         figure = late.withCharge(rs.getString(6), rs.getDate(3).toLocalDate(), figure);
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
                     }
-                    if (settled != null || stated != null) {
+                    // a figure fixed, or worked out under a grade other than the one in force on
+                    // the sheet's today, keeps the person's due-total a figure
+                    if (settled != null || stated != null || (figure != null && today != null
+                            && !Objects.equals(gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()),
+                                    gradeOn(gradesOf.get(personId), today)))) {
                         fixed.put(personId, true);
                     }
                 }
@@ -122,7 +139,7 @@ public final class Rollup {
         BigDecimal dueTotal = BigDecimal.ZERO;
         for (PersonRow p : people) {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
-            boolean rateToday = today != null && rateOn(rates, p.grade(), today) != null;
+            boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
                     : due.getOrDefault(p.id(), BigDecimal.ZERO);
             claimedTotal = claimedTotal.add(personClaimed);
@@ -155,6 +172,20 @@ public final class Rollup {
             Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
                     + " due-total=" + after.dueTotal());
         }
+    }
+
+    /** The grade in force on a date: the one with the latest from-date on or before it; null with none. */
+    private static String gradeOn(List<GradeRow> grades, LocalDate date) {
+        GradeRow found = null;
+        for (GradeRow g : grades == null ? List.<GradeRow>of() : grades) {
+            if (g.from() != null && g.from().isAfter(date)) {
+                continue;
+            }
+            if (found == null || (g.from() != null && (found.from() == null || g.from().isAfter(found.from())))) {
+                found = g;
+            }
+        }
+        return found == null ? null : found.grade();
     }
 
     private static BigDecimal rateOn(List<RateRow> rates, String grade, LocalDate date) {

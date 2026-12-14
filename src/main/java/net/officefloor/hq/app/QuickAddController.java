@@ -97,15 +97,17 @@ public final class QuickAddController {
 
     private static long insertPerson(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+                "INSERT INTO person (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
-            ps.setString(3, NEW_GRADE);
             ps.executeUpdate();
+            long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                return keys.getLong(1);
+                id = keys.getLong(1);
             }
+            PersonController.recordGrade(c, id, null, NEW_GRADE);
+            return id;
         }
     }
 

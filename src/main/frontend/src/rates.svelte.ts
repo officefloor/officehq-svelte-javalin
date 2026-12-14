@@ -5,7 +5,7 @@
 // force on that date its due is n/a (null here).
 import { getJson, putJson } from './api/http';
 import { cents, dueBy, money, overdue, type Claim } from './claims.svelte';
-import type { Grade } from './people.svelte';
+import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -72,16 +72,17 @@ export function lateCents(c: Claim, figureCents: number): number {
 
 /**
  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
- * figure its person's last statement bound it to, otherwise live at its grade's rate in force
- * on the claim's date (also for a claim settled with no rate, which had no figure to fix), raised to
+ * figure its person's last statement bound it to, otherwise live at the rate in force on the
+ * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
  * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a.
  */
-export function claimDueCents(c: Claim, grade: Grade): number | null {
+export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   let figure: number | null;
   if (c.statedDue !== null) figure = cents(c.statedDue);
   else {
-    const live = dueCents(cents(c.amount), grade, c.date);
+    const grade = gradeOn(grades, c.date);
+    const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date);
     figure = live === null ? null : Math.max(live, floorCents());
   }
   return figure === null ? null : figure + lateCents(c, figure);

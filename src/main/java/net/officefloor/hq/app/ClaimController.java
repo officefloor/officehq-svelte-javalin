@@ -349,12 +349,14 @@ public final class ClaimController {
     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade "
+                "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
+                        + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " "
                         + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
                         + "ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
-            ps.setLong(1, personId);
-            ps.setString(2, sheet);
-            ps.setDate(3, Date.valueOf(date));
+            ps.setDate(1, Date.valueOf(date));
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.setDate(4, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;

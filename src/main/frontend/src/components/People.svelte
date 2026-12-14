@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, addPatron, StaleEdit, GRADES, gradeOn, type Grade, type Person } from '../people.svelte';
   import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -14,6 +14,8 @@
   let editingVersion = $state(0);
   let name = $state('');
   let grade = $state<Grade>('A');
+  /** The date the form's grade applies from; blank takes the sheet's today. */
+  let gradeFrom = $state('');
   let error = $state('');
   let saving = $state(false);
   /** A refused row action, per person id; cleared by the next action on that row. */
@@ -94,26 +96,36 @@
 
   /** The people listed: everyone, or only those not retired unless retired people are shown.
    *  Totals always count everyone. */
+  /** The grade in force on the sheet's today. */
+  const gradeNow = (p: Person): Grade =>
+    (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+
   const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   /**
    * A person's due-total: the sum of the already-rounded figures of their claims that count (0 with
-   * none). n/a when their grade has no rate in force on the sheet's today, unless a settled or
-   * stated claim keeps a figure: then the sum of the figures there are.
+   * none). n/a when their grade in force on the sheet's today has no rate in force then, unless a
+   * settled or stated claim, or one whose figure comes from another grade, keeps a figure: then the
+   * sum of the figures there are.
    */
   const personDue = (p: Person): number | null => {
     const counted = claimsOf(p.id).filter(counts);
-    const figures = counted.map((c) => claimDueCents(c, p.grade)).filter((f): f is number => f !== null);
+    const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
     const sum = figures.reduce((a, b) => a + b, 0);
-    const noRateToday = session.today === null || rateOn(p.grade, session.today) === null;
-    if (noRateToday && !counted.some((c) => (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null)) return null;
+    const today = session.today;
+    const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
+    // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
+    const keeps = (c: (typeof counted)[number]): boolean =>
+      (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
+      || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
+    if (noRateToday && !counted.some(keeps)) return null;
     return sum;
   };
   /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
   const personOverdue = (p: Person): { count: number; total: number } => {
     const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
-    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grade) ?? 0), 0);
+    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grades) ?? 0), 0);
     return { count: list.length, total };
   };
   const overdueTotals = $derived(
@@ -132,7 +144,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeNow(p);
+    gradeFrom = '';
     error = '';
   }
 
@@ -140,6 +153,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     error = '';
   }
 
@@ -151,17 +165,21 @@
       error = 'A person needs a name.';
       return;
     }
+    if (gradeFrom.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(gradeFrom.trim())) {
+      error = 'A grade\'s from-date is yyyy-mm-dd, or blank for the sheet\'s today.';
+      return;
+    }
     saving = true;
     try {
       if (editingId === null) await addPerson(sheet, name, grade);
-      else await updatePerson(sheet, editingId, name, grade, editingVersion);
+      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
         // the editor now shows (and holds) the person as it is stored
         editingVersion = e.current.version;
         name = e.current.name;
-        grade = e.current.grade;
+        grade = gradeNow(e.current);
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
       } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
@@ -189,7 +207,7 @@
         {#each shownPeople as p (p.id)}
           <tr data-testid="person-row-{p.id}">
             <td data-testid="person-name">{p.name}</td>
-            <td data-testid="person-grade">{p.grade}</td>
+            <td data-testid="person-grade">{gradeNow(p)}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
@@ -225,7 +243,7 @@
               {#if patronErrors[p.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[p.id]}</p>{/if}
               {#if personErrors[p.id]}<p data-testid="person-error" role="alert">{personErrors[p.id]}</p>{/if}
             </td>
-            <td><PersonClaims {sheet} personId={p.id} grade={p.grade} /></td>
+            <td><PersonClaims {sheet} personId={p.id} grades={p.grades} /></td>
           </tr>
         {/each}
       </tbody>
@@ -247,6 +265,10 @@
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (error = '')}>
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
+    </label>
+    <label>
+      Grade from
+      <input data-testid="person-form-grade-from" placeholder="yyyy-mm-dd" bind:value={gradeFrom} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add' : 'Save'}
