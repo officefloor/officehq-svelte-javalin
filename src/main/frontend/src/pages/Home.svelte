@@ -4,6 +4,7 @@
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import Activity from '../components/Activity.svelte';
+  import DuplicateClaims from '../components/DuplicateClaims.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import SheetNotes from '../components/SheetNotes.svelte';
 
@@ -266,6 +267,7 @@
       {#key session.asOf}
         <People sheet={session.sheet} />
         <SheetNotes sheet={session.sheet} />
+        <DuplicateClaims sheet={session.sheet} />
       {/key}
       {#key session.sheet}
         <AuditViewer sheet={session.sheet} />

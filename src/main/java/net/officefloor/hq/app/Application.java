@@ -101,6 +101,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
             config.routes.get("/api/sheets/{id}/comments", ClaimComments::list);
+            config.routes.get("/api/sheets/{id}/duplicate-claims", DuplicateClaims::list);
             config.routes.get("/api/sheets/{id}/claim-lines", ClaimLines::list);
             config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
