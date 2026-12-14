@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 91ffc4b4..06e64428 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -6,9 +6,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -26,6 +26,7 @@
+     'period-numbering-from': 'Period numbering from is a date yyyy-mm-dd, or blank for off.',
+     'entry-date': 'An entry date is a date yyyy-mm-dd, or blank for off.',
+     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
++    'escalate-after': 'An escalation gap is a whole number of days, 0 or more, or blank for off.',
+     'fiscal-start-month': 'A fiscal year start month is a whole number 1 to 12.',
+     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
+     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+@@ -54,6 +55,7 @@
+     'period-numbering-from': '',
+     'entry-date': '',
+     'grace-days': '',
++    'escalate-after': '',
+     'fiscal-start-month': DEFAULT_FISCAL_START_MONTH,
+     cap: '',
+     'proof-threshold': '',
+@@ -78,7 +80,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -208,6 +210,12 @@
+       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={inputs['grace-days']}
+         oninput={() => typed('grace-days')} onkeydown={(e) => erasing(e, 'grace-days')} />
+     </label>
++    <label>
++      Escalate after (a reminder this many days or more after the previous one escalates the claim, once)
++      <span data-testid="setting-escalate-after-current">{fig(current('escalate-after') ?? '')}</span>
++      <input data-testid="setting-escalate-after" inputmode="numeric" placeholder="blank: off" bind:value={inputs['escalate-after']}
++        oninput={() => typed('escalate-after')} onkeydown={(e) => erasing(e, 'escalate-after')} />
++    </label>
+     <label>
+       Fiscal year start month (1 to 12)
+       <span data-testid="setting-fiscal-start-month-current">{fig(current('fiscal-start-month') ?? DEFAULT_FISCAL_START_MONTH)}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 3f18379d..74ebdef2 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -14,6 +14,8 @@
+ // place of the sheet's today (the claim form, the quick-add bar, a pasted line, a correction). Not dated.
+ // grace-days: a whole number, or blank for off. When the sheet's today is changed, the server closes every
+ // open period whose to-date plus the grace days is before the new today. Not dated.
++// escalate-after: a whole number of days, or blank for off. Not dated. Reminding a claim whose previous
++// reminder was at least that many days before the sheet's today escalates it (ESCALATE), once per claim ever.
+ // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
+ // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
+ // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
+@@ -49,7 +51,7 @@ import { session } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -188,9 +190,9 @@ export function validSetting(key: SettingKey, text: string): boolean {
+   if (key === 'parent') return true;
+   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
+   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+-  if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
++  if (key === 'terms' || key === 'grace-days' || key === 'escalate-after' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7e12d97d..32843d5e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1054,7 +1054,9 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/remind -> the claim. Writes a reminder for an OPEN or PENDING
+      * claim: REMIND is audited (a claim line) and the claim's reminded date becomes the sheet's today.
+      * Refused (409, writing nothing) for a claim in any other status, or one already reminded on the
+-     * sheet's today.
++     * sheet's today. When the sheet's escalate-after is set and the previous reminder was at least that
++     * many days before the sheet's today, the claim is escalated: ESCALATE follows the REMIND line, once
++     * per claim ever.
+      */
+     public static void remind(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+@@ -1068,8 +1070,9 @@ public final class ClaimController {
+                 String status;
+                 String number;
+                 LocalDate reminded;
++                boolean escalated;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, reminded_on "
++                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, reminded_on, escalated "
+                                 + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                     ps.setLong(1, claimId);
+                     ps.setString(2, sheet);
+@@ -1083,6 +1086,7 @@ public final class ClaimController {
+                         status = rs.getString(5);
+                         number = rs.getString(6);
+                         reminded = rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate();
++                        escalated = rs.getBoolean(9);
+                     }
+                 }
+                 if (!REMINDABLE.contains(status)) {
+@@ -1104,7 +1108,21 @@ public final class ClaimController {
+                         throw new ConflictResponse("the claim has changed");
+                     }
+                 }
++                Integer gap = SettingController.escalateAfter(c, sheet);
++                boolean escalate = gap != null && !escalated && reminded != null
++                        && !reminded.plusDays(gap).isAfter(today);
++                if (escalate) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
++                        ps.setLong(1, claimId);
++                        ps.setString(2, sheet);
++                        ps.executeUpdate();
++                    }
++                }
+                 Audit.record(claimLine("REMIND", sheet, user, person, claim, number));
++                if (escalate) {
++                    Audit.record(claimLine("ESCALATE", sheet, user, person, claim, number));
++                }
+                 ctx.json(find(c, sheet, claimId));
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 1b17d54a..26cf5291 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -62,6 +62,9 @@ import java.util.regex.Pattern;
+  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
+  * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
+  * PeriodController.autoClose).
++ * escalate-after (not dated): a whole number of days 0 or more; blank means off. Reminding a claim whose
++ * previous reminder was at least that many days before the sheet's today escalates it: ESCALATE is written
++ * after the REMIND line, once per claim ever (see ClaimController.remind).
+  * grace-A, grace-B, grace-C (dated): a grade's grace days, a whole number 0 or more; blank means none.
+  * A claim whose person's grade in force on the claim's date has a grace in force on that date is
+  * overdue only when its due-by plus the grace days is before the sheet's today, and its late charge's
+@@ -120,6 +123,8 @@ public final class SettingController {
+     /** The due-total above which a person is alerted (not dated); blank means off. */
+     static final String ALERT_THRESHOLD = "alert-threshold";
+     static final String GRACE_DAYS = "grace-days";
++    /** The reminder gap, in days, at or beyond which a reminder escalates the claim (not dated); blank means off. */
++    static final String ESCALATE_AFTER = "escalate-after";
+     static final String FISCAL_START_MONTH = "fiscal-start-month";
+     static final int DEFAULT_FISCAL_START_MONTH = 1;
+     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
+@@ -181,6 +186,7 @@ public final class SettingController {
+             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
+             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
+             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
++            values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
+             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
+             values.put(POT, value(c, sheet, POT));
+             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
+@@ -228,13 +234,13 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
+             }
+-        } else if (GRACE_DAYS.equals(key)) {
++        } else if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+             } else if (DAYS.matcher(text).matches()) {
+                 value = String.valueOf(Integer.parseInt(text));
+             } else {
+-                throw new BadRequestResponse("grace-days must be a whole number of days, 0 or more, or blank");
++                throw new BadRequestResponse(key + " must be a whole number of days, 0 or more, or blank");
+             }
+         } else if (FISCAL_START_MONTH.equals(key)) {
+             int month = DAYS.matcher(text).matches() && text.length() <= 2 ? Integer.parseInt(text) : 0;
+@@ -547,6 +553,12 @@ public final class SettingController {
+         return v == null ? null : Integer.valueOf(v);
+     }
+ 
++    /** The sheet's escalation gap in days; null when off. */
++    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, ESCALATE_AFTER);
++        return v == null ? null : Integer.valueOf(v);
++    }
++
+     /** Whether period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
+     static boolean periodNumbering(Connection c, String sheet) throws SQLException {
+         String v = value(c, sheet, PERIOD_NUMBERING_FROM);
+diff --git a/src/main/resources/db/migration/V77__claim_escalated.sql b/src/main/resources/db/migration/V77__claim_escalated.sql
+new file mode 100644
+index 00000000..170b0bcf
+--- /dev/null
++++ b/src/main/resources/db/migration/V77__claim_escalated.sql
+@@ -0,0 +1,2 @@
++-- Whether a reminder has escalated the claim (ESCALATE); a claim is escalated at most once, ever.
++ALTER TABLE claim ADD COLUMN escalated BOOLEAN DEFAULT FALSE NOT NULL;
