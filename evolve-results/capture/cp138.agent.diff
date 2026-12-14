@@ -1,0 +1,178 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8ba54977..5294f9bc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -218,6 +218,18 @@
+   /** The retire-from date typed on each row (blank: the sheet's today). */
+   let retireDates = $state<Record<number, string>>({});
+ 
++  let inlineGrades = $state<Record<number, Grade>>({});
++
++  async function inlineGrade(p: Person): Promise<void> {
++    delete personErrors[p.id];
++    try {
++      await gradePerson(sheet, p.id, inlineGrades[p.id] ?? gradeNow(p));
++      delete inlineGrades[p.id];
++    } catch {
++      personErrors[p.id] = 'Could not change that person\'s grade.';
++    }
++  }
++
+   async function retire(p: Person): Promise<void> {
+     delete personErrors[p.id];
+     const date = (retireDates[p.id] ?? '').trim();
+@@ -588,6 +600,14 @@
+             <td>
+               <button type="button" data-testid="person-move-up" onclick={() => move(p, 'up')}>Up</button>
+               <button type="button" data-testid="person-move-down" onclick={() => move(p, 'down')}>Down</button>
++              <select
++                data-testid="person-inline-grade"
++                value={inlineGrades[p.id] ?? gradeNow(p)}
++                onchange={(e) => { delete personErrors[p.id]; inlineGrades[p.id] = e.currentTarget.value as Grade; }}
++              >
++                {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++              </select>
++              <button type="button" data-testid="person-inline-grade-save" onclick={() => inlineGrade(p)}>Save grade</button>
+               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
+               <input
+                 data-testid="person-statement-asof"
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 2dc65052..a5cca2d4 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -240,6 +240,11 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
+ 
+ /** Give the given people `grade` from `from` (blank: the sheet's today) together: each, in list
+  *  order, as the person form would. Resolves to how many were changed. */
++/** Give one person a grade from the sheet's today exactly as the person form would. */
++export async function gradePerson(sheet: string, id: number, grade: Grade): Promise<void> {
++  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade }));
++}
++
+ export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade, from: string): Promise<number> {
+   const r = await postJson<{ graded: number; people: Person[] }>(`${base(sheet)}/grade`, { ids, grade, from });
+   for (const p of r.people) replace(sheet, p);
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 5b2e7018..4fe073f3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::grade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 68f6ca25..8bdd6e3c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -561,35 +561,75 @@ public final class PersonController {
+                     was.add(p);
+                 }
+                 for (Person p : was) {
+-                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+-                    c.setAutoCommit(false);
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+-                        ps.setLong(1, p.id());
+-                        ps.setString(2, sheet);
+-                        ps.executeUpdate();
+-                        // as the person form: the grade unchanged with no from-date records no grade
+-                        if (from != null || !grade.equals(p.grade())) {
+-                            recordGrade(c, p.id(), from == null ? today : from, grade);
+-                        }
+-                        c.commit();
+-                    } catch (RuntimeException | SQLException e) {
+-                        c.rollback();
+-                        throw e;
+-                    } finally {
+-                        c.setAutoCommit(true);
+-                    }
+-                    Person now = find(c, sheet, p.id());
+-                    Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
+-                            + " name=" + now.name() + " grade=" + now.grade());
+-                    Rollup.record(c, sheet, user, before);
+-                    changed.add(now);
++                    changed.add(regrade(c, sheet, user, p, grade, from == null ? today : from, from != null));
+                 }
+             }
+         }
+         ctx.json(new BulkGradeResult(changed.size(), changed));
+     }
+ 
++    /**
++     * Gives the person the grade from the date exactly as the person form would, keeping their name
++     * and terms: bumps their version, records the grade (unless it is unchanged and no from-date was
++     * given), and writes PERSON_EDITED and the rollup. Call holding the Audit lock.
++     */
++    private static Person regrade(Connection c, String sheet, String user, Person p, String grade,
++            LocalDate from, boolean fromGiven) throws SQLException {
++        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++        c.setAutoCommit(false);
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, p.id());
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++            // as the person form: the grade unchanged with no from-date records no grade
++            if (fromGiven || !grade.equals(p.grade())) {
++                recordGrade(c, p.id(), from, grade);
++            }
++            c.commit();
++        } catch (RuntimeException | SQLException e) {
++            c.rollback();
++            throw e;
++        } finally {
++            c.setAutoCommit(true);
++        }
++        Person now = find(c, sheet, p.id());
++        Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
++                + " name=" + now.name() + " grade=" + now.grade());
++        Rollup.record(c, sheet, user, before);
++        return now;
++    }
++
++    record GradeInput(String grade) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/grade {grade} -> person. The row's inline grade: gives
++     * the person the grade from the sheet's today exactly as the person form would (PERSON_EDITED and
++     * the rollup). Refused (400/404), changing nothing, for a bad grade or a person not on the sheet;
++     * a viewer's or an archived sheet's request is refused before it reaches here.
++     */
++    public static void grade(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        GradeInput in = ctx.bodyAsClass(GradeInput.class);
++        String grade = in == null || in.grade() == null ? "" : in.grade().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        LocalDate today = SheetController.today(sheet);
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                Person was = find(c, sheet, personId);
++                if (was == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                ctx.json(regrade(c, sheet, user, was, grade, today, false));
++            }
++        }
++    }
++
+     /** The given people on the sheet, in their list positions (ids not on the sheet left out). */
+     private static List<Long> inListOrder(Connection c, String sheet, Set<Long> selected) throws SQLException {
+         List<Long> ordered = new ArrayList<>();
