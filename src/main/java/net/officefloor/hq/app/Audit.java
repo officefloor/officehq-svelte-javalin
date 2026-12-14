@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -84,6 +85,18 @@ public final class Audit {
             }
             Files.writeString(FILE, entry + System.lineSeparator(), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.SYNC);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Every line the audit file holds, in the order written (empty when there is no file yet). */
+    public static synchronized List<String> lines() {
+        try {
+            if (!Files.exists(FILE)) {
+                return List.of();
+            }
+            return Files.readAllLines(FILE, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

@@ -11,6 +11,7 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Counters from '../components/Counters.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -185,6 +186,7 @@
         <Settings sheet={session.sheet} />
         <People sheet={session.sheet} />
         <Summary />
+        <AuditViewer sheet={session.sheet} />
       {/key}
     </section>
   {:else}
