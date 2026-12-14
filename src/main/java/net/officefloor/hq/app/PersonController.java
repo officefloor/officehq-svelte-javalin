@@ -30,7 +30,8 @@ public final class PersonController {
 
     /** gradeFrom: the date the form's grade applies from; blank takes the sheet's today. */
     /** terms: the person's own terms in days, null for none. */
-    record PersonInput(String name, String grade, String gradeFrom, String terms, Integer version) {
+    /** contact: trimmed and lower-cased, null for none. */
+    record PersonInput(String name, String grade, String gradeFrom, String terms, Integer version, String contact) {
     }
 
     /** A grade a person has from a date (null: from the beginning of time). */
@@ -43,7 +44,7 @@ public final class PersonController {
      */
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
-            List<GradeFrom> grades, List<Hold> holds, Integer terms) {
+            List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact) {
     }
 
     /** A hold from a date to an optional to-date (null: no end), both inclusive. */
@@ -109,7 +110,7 @@ public final class PersonController {
             + "(SELECT LISTAGG(COALESCE(CAST(g.from_date AS VARCHAR), '') || ':' || g.grade, ',')"
             + " WITHIN GROUP (ORDER BY g.from_date NULLS FIRST) FROM person_grade g WHERE g.person_id = p.id), "
             + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
-            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms";
+            + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms, p.contact";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -118,7 +119,7 @@ public final class PersonController {
                 rs.getString(6), taken == null ? null : taken.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
                 patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
-                rs.getObject(13) == null ? null : rs.getInt(13));
+                rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14));
     }
 
     private static List<Hold> holds(String joined) {
@@ -185,11 +186,12 @@ public final class PersonController {
         SheetController.today(sheet); // refuses an unknown sheet
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms) VALUES (?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, in.name());
             ps.setObject(3, termsValue(in), java.sql.Types.INTEGER);
+            ps.setString(4, in.contact());
             long id;
             synchronized (Audit.class) {
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
@@ -211,7 +213,8 @@ public final class PersonController {
                 }
                 Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + in.grade()
-                        + (in.terms() == null ? "" : " terms=" + in.terms()));
+                        + (in.terms() == null ? "" : " terms=" + in.terms())
+                        + (in.contact() == null ? "" : " contact=" + in.contact()));
                 Rollup.record(c, sheet, user, before);
             }
             ctx.status(201).json(find(c, sheet, id));
@@ -236,13 +239,14 @@ public final class PersonController {
         LocalDate from = in.gradeFrom() == null ? null : SheetController.parseDate(in.gradeFrom());
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, terms = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, in.name());
             ps.setObject(2, termsValue(in), java.sql.Types.INTEGER);
-            ps.setLong(3, personId);
-            ps.setString(4, sheet);
-            ps.setInt(5, version);
+            ps.setString(3, in.contact());
+            ps.setLong(4, personId);
+            ps.setString(5, sheet);
+            ps.setInt(6, version);
             synchronized (Audit.class) {
                 Person was = find(c, sheet, personId);
                 if (was == null) {
@@ -271,7 +275,9 @@ public final class PersonController {
                 Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user
                         + " name=" + in.name() + " grade=" + now.grade()
                         + (java.util.Objects.equals(termsValue(in), was.terms()) ? ""
-                                : " terms=" + (in.terms() == null ? "" : in.terms())));
+                                : " terms=" + (in.terms() == null ? "" : in.terms()))
+                        + (java.util.Objects.equals(in.contact(), was.contact()) ? ""
+                                : " contact=" + (in.contact() == null ? "" : in.contact())));
                 Rollup.record(c, sheet, user, before);
                 ctx.json(now);
             }
@@ -547,8 +553,10 @@ public final class PersonController {
         if (!terms.isEmpty() && !terms.matches("\\d{1,6}")) {
             throw new BadRequestResponse("terms must be a whole number of days, 0 or more, or blank for none");
         }
+        String contact = in.contact() == null ? "" : in.contact().trim().toLowerCase(java.util.Locale.ROOT);
         return new PersonInput(name.trim(), grade, gradeFrom.isEmpty() ? null : gradeFrom,
-                terms.isEmpty() ? null : String.valueOf(Integer.parseInt(terms)), in.version());
+                terms.isEmpty() ? null : String.valueOf(Integer.parseInt(terms)), in.version(),
+                contact.isEmpty() ? null : contact);
     }
 
     private static Integer termsValue(PersonInput in) {
@@ -570,6 +578,9 @@ public final class PersonController {
         try {
             return ps.executeUpdate();
         } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()) && String.valueOf(e.getMessage()).toUpperCase().contains("PERSON_SHEET_CONTACT")) {
+                throw new ConflictResponse("that contact is already in use on this sheet");
+            }
             if ("23505".equals(e.getSQLState())) {
                 throw new ConflictResponse("that name is already in use on this sheet");
             }

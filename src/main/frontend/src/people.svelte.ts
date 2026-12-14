@@ -25,7 +25,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   patronIds: number[];
   /** The person's own terms in days (null for none): when set, a claim's due-by is fixed from them
    *  rather than from their grade's or the sheet's terms. */
-  terms: number | null };
+  terms: number | null;
+  /** The person's contact, trimmed and lower-cased (null for none); unique on the sheet. */
+  contact: string | null };
 
 /** An edit refused because someone else saved the person since it was loaded; `current` is the
  *  person as the store holds it now. */
@@ -92,9 +94,9 @@ export async function setWatched(sheet: string, id: number, watched: boolean): P
   watches.ids = r.watched ? [...rest, r.personId] : rest;
 }
 
-/** `terms` is the person's own terms in days, blank for none. */
-export async function addPerson(sheet: string, name: string, grade: Grade, terms: string): Promise<void> {
-  const p = await postJson<Person>(base(sheet), { name, grade, terms });
+/** `terms` is the person's own terms in days, blank for none; `contact` blank for none. */
+export async function addPerson(sheet: string, name: string, grade: Grade, terms: string, contact: string): Promise<void> {
+  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact });
   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
 }
 
@@ -144,9 +146,9 @@ export async function addPatron(sheet: string, id: number, patronId: number): Pr
 /** `gradeFrom` is the date the grade applies from (blank: the sheet's today); a save leaving the
  *  grade as the row showed it, with a blank from-date, records no grade. */
 export async function updatePerson(sheet: string, id: number, name: string, grade: Grade, gradeFrom: string,
-  terms: string, version: number): Promise<void> {
+  terms: string, contact: string, version: number): Promise<void> {
   try {
-    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, version }));
+    replace(sheet, await putJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, version }));
   } catch (e) {
     const body = e instanceof HttpError && e.status === 409 ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {

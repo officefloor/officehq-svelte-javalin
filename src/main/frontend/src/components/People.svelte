@@ -21,6 +21,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank for none. */
   let terms = $state('');
+  /** The person's contact; blank for none. */
+  let contact = $state('');
   let error = $state('');
   let saving = $state(false);
   /** A refused row action, per person id; cleared by the next action on that row. */
@@ -281,6 +283,7 @@
     grade = gradeNow(p);
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    contact = p.contact ?? '';
     error = '';
   }
 
@@ -290,6 +293,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     error = '';
   }
 
@@ -313,8 +317,8 @@
     }
     saving = true;
     try {
-      if (editingId === null) await addPerson(sheet, name, grade, terms.trim());
-      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), terms.trim(), editingVersion);
+      if (editingId === null) await addPerson(sheet, name, grade, terms.trim(), contact.trim());
+      else await updatePerson(sheet, editingId, name, grade, gradeFrom.trim(), terms.trim(), contact.trim(), editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -323,7 +327,11 @@
         name = e.current.name;
         grade = gradeNow(e.current);
         terms = e.current.terms === null ? '' : String(e.current.terms);
+        contact = e.current.contact ?? '';
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
+      } else if (e instanceof HttpError && e.status === 409
+        && String((e.body as { title?: string } | null)?.title ?? '').includes('contact')) {
+        error = 'That contact is already in use on this sheet.';
       } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
     } finally {
@@ -346,7 +354,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -362,6 +370,7 @@
             <td data-testid="person-name">{p.name}</td>
             <td data-testid="person-grade">{gradeNow(p)}</td>
             <td data-testid="person-terms">{p.terms ?? ''}</td>
+            <td data-testid="person-contact">{p.contact ?? ''}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
             <td data-testid="person-settled-total">{money(personSplit(p).settled)}</td>
@@ -501,6 +510,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" placeholder="none" bind:value={terms} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" placeholder="none" bind:value={contact} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add' : 'Save'}
