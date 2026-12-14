@@ -208,3 +208,11 @@ export async function bulkSettleClaims(sheet: string, ids: number[]): Promise<{ 
   }
   return { settled: r.settled, refused: r.refused };
 }
+
+/** Paste lines of name,amount,date,note: a DRAFT claim per line, in order, for the named person on
+ *  the sheet. All or nothing: a refused line stores nothing. Resolves to how many were added. */
+export async function pasteClaims(sheet: string, text: string): Promise<number> {
+  const r = await postJson<{ added: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/paste`, { text });
+  for (const c of r.claims) addLoadedClaim(sheet, c);
+  return r.added;
+}

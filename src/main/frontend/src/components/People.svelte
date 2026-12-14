@@ -7,6 +7,7 @@
   import { gradeNow, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
+  import PasteClaims from './PasteClaims.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -227,6 +228,7 @@
 <section data-testid="people">
   <h3>People</h3>
   <QuickAdd {sheet} />
+  <PasteClaims {sheet} />
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
     Show retired
