@@ -1208,6 +1208,28 @@
     downloadCsv(lines, `statement-${sheet}-${person.id}.csv`);
   }
 
+  /**
+   * Download the person's row as a CSV file: a cell,value header, then one line per cell, each
+   * with the value as the row shows it (computed the same way, whether or not its column is shown).
+   */
+  async function exportPerson(person: Person): Promise<void> {
+    delete rowErrors[person.id];
+    await until(() => figuresReady);
+    const cells: [string, string][] = [
+      ['person-name', shownName(person)],
+      ['person-grade', gradeOn(person, figureDay()) ?? ''],
+      ['person-claimed', figure(formatCents(claimed(person)))],
+      ['person-due-total', figure(showDue(dueTotal(person)))],
+      ['person-statement-count', String(person.statementCount)],
+      ['person-overdue-total', figure(formatCents(overdueTotal(person)))],
+      ['person-hold', person.held ? 'yes' : 'no'],
+      ['person-retired', person.retiredFrom !== null ? 'yes' : 'no'],
+      ['person-aliases', aliasList(person)],
+      ['person-score', String(score(person))],
+    ];
+    downloadCsv(['cell,value', ...cells.map((c) => c.map(csvValue).join(','))], `person-${sheet}-${person.id}.csv`);
+  }
+
   /** The people selected for a bulk action, by id. */
   let selectedPeople = $state<Record<number, true>>({});
   let bulkGradeValue = $state('A');
@@ -2262,6 +2284,7 @@
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
           <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement CSV</button>
+          <button type="button" data-testid="person-export" onclick={() => exportPerson(person)}>Export row CSV</button>
           {#if shows('statement-count')}<span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>{/if}
           {#if shows('stated-total')}<span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>{/if}
           {#if shows('statement-date')}<span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>{/if}
