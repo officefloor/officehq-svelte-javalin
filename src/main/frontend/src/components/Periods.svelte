@@ -285,6 +285,26 @@
     }
   }
 
+  /** Undo the last rollover (only by the steward who made it, on the sheet-today it was made). */
+  async function rolloverUndo(): Promise<void> {
+    if (rollingOver) return;
+    rolloverError = '';
+    rolloverMade = null;
+    rollingOver = true;
+    try {
+      const result = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/periods/rollover/undo`,
+        {},
+      );
+      onsaved(result.periods);
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: unknown } | null)?.title : undefined;
+      rolloverError = typeof title === 'string' && title ? title : 'The rollover could not be undone.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   let quarterYear = $state('');
 
   /** Generate the four calendar quarters of a year (yyyy-Q1 to yyyy-Q4), as the period form adds them. */
@@ -384,6 +404,7 @@
   <div data-testid="rollover-form">
     <label>Roll over fiscal year <input data-testid="rollover-year" placeholder="YYYY" bind:value={rolloverYear} oninput={() => (rolloverError = '')} /></label>
     <button type="button" data-testid="rollover" disabled={rollingOver} onclick={rollover}>Roll the year over</button>
+    <button type="button" data-testid="rollover-undo" disabled={rollingOver} onclick={rolloverUndo}>Undo the last rollover</button>
     {#if rolloverMade !== null}Made <span data-testid="rollover-made">{rolloverMade}</span>{/if}
     {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
   </div>

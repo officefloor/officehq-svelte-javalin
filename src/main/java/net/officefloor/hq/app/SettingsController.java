@@ -1067,6 +1067,10 @@ public final class SettingsController {
         if (parts.length == 6 && parts[4].equals("plans") && last.equals("generate")) {
             return;
         }
+        // generating monthly periods answers a viewer with none made: PeriodController.generate makes them none
+        if (parts.length == 6 && parts[4].equals("periods") && last.equals("generate")) {
+            return;
+        }
         String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
         String user = ctx.header("X-User");
         if (sheet.isEmpty() || user == null || user.isBlank()) {
