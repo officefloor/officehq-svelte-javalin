@@ -1,0 +1,199 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6fbce172..d5177dca 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,13 +1,13 @@
+ <script lang="ts">
+-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
++  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+-  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -26,6 +26,7 @@
+     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
+     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
+     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
++    ...Object.fromEntries(GRADE_PROOF_THRESHOLD_KEYS.map((k) => [k, `Grade ${k.slice('proof-threshold-'.length)} proof threshold is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_PROOF_THRESHOLD_KEYS)[number], string>,
+     'note-threshold': 'A note threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+     ...Object.fromEntries(PERM_KEYS.map((k) => [k, `The roles for ${k.slice('perm-'.length)} are a comma separated list of clerk and steward, or blank for the standing rule.`])) as Record<(typeof PERM_KEYS)[number], string>,
+   };
+@@ -47,6 +48,9 @@
+     'grace-days': '',
+     cap: '',
+     'proof-threshold': '',
++    'proof-threshold-A': '',
++    'proof-threshold-B': '',
++    'proof-threshold-C': '',
+     'note-threshold': '',
+     'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
+   };
+@@ -61,8 +65,8 @@
+     const next = {} as Record<SettingKey, string>;
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+-    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -200,6 +204,16 @@
+       <input data-testid="setting-proof-threshold-from" placeholder="from: the sheet's today" bind:value={froms['proof-threshold']}
+         oninput={() => typed('proof-threshold')} onkeydown={(e) => erasing(e, 'proof-threshold')} />
+     </label>
++    {#each GRADE_PROOF_THRESHOLD_KEYS as key (key)}
++      <label>
++        Grade {key.slice('proof-threshold-'.length)} proof threshold
++        <span data-testid="setting-{key}-current">{current(key) ?? ''}</span>
++        <input data-testid="setting-{key}" inputmode="decimal" placeholder="blank: the sheet's"
++          bind:value={inputs[key]} oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
++        <input data-testid="setting-{key}-from" placeholder="from: the sheet's today" bind:value={froms[key]}
++          oninput={() => typed(key)} onkeydown={(e) => erasing(e, key)} />
++      </label>
++    {/each}
+     <label>
+       Note threshold (above it, a claim needs a note to be opened)
+       <span data-testid="setting-note-threshold-current">{current('note-threshold') ?? ''}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index c32791ad..0fb4d958 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -20,6 +20,9 @@
+ // cap: the most a person's due-total can be, two decimals; blank means no cap.
+ // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
+ // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
++// proof-threshold-A, proof-threshold-B, proof-threshold-C: a grade's own proof threshold, two decimals, or blank
++// for none (dated). For a claim, the threshold in force is its person's grade's in force on the claim's date when
++// one is set, else the sheet's.
+ // note-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
+ // date cannot be opened while its note is empty (the server refuses it).
+ // The settings that carry a figure (DATED_KEYS) are dated: each save records its value from a from-date
+@@ -32,7 +35,7 @@ import { getJson, putJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -57,9 +60,15 @@ export const GRADE_GRACE_KEYS = ['grace-A', 'grace-B', 'grace-C'] as const;
+ function isGradeGrace(key: SettingKey): boolean {
+   return (GRADE_GRACE_KEYS as readonly string[]).includes(key);
+ }
++/** The per-grade proof threshold keys (dated): a grade's own proof threshold, or blank for the sheet's. */
++export const GRADE_PROOF_THRESHOLD_KEYS = ['proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
++function isGradeProofThreshold(key: SettingKey): boolean {
++  return (GRADE_PROOF_THRESHOLD_KEYS as readonly string[]).includes(key);
++}
+ export type SettingKey = (typeof SETTING_KEYS)[number];
+ /** The dated keys: each value is recorded from a from-date. */
+-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
++export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C',
++  'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ export function isDated(key: SettingKey): key is DatedKey {
+   return (DATED_KEYS as readonly string[]).includes(key);
+@@ -80,7 +89,7 @@ export const settings = $state<{
+ /** The starting value of a dated key, in force before every from-date; null for a key with none. */
+ const STARTING: Record<DatedKey, string | null> = {
+   'clerk-limit': null, floor: '1.00', terms: '14', 'terms-A': null, 'terms-B': null, 'terms-C': null, 'grace-A': null, 'grace-B': null, 'grace-C': null, 'late-pct': '0.00', cap: null,
+-  'proof-threshold': null, 'note-threshold': null,
++  'proof-threshold': null, 'proof-threshold-A': null, 'proof-threshold-B': null, 'proof-threshold-C': null, 'note-threshold': null,
+ };
+ 
+ /** A dated key's value in force on a date: the latest from-date on or before it, else its starting value. */
+@@ -155,7 +164,7 @@ function validDate(t: string): boolean {
+ export function validSetting(key: SettingKey, text: string): boolean {
+   const t = text.trim();
+   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8f105b8d..f9270352 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -652,7 +652,8 @@ public final class ClaimController {
+             // A claim whose due is above the proof threshold in force on its date needs a proof to be
+             // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
+             if ("SETTLED".equals(t.to()) && settledDue != null && proofs == 0) {
+-                BigDecimal threshold = SettingController.dated(c, sheet).proofThreshold(claim.date());
++                BigDecimal threshold = SettingController.dated(c, sheet)
++                        .proofThreshold(PersonController.gradeOn(c, personId, claim.date()), claim.date());
+                 if (threshold != null && settledDue.compareTo(threshold) > 0) {
+                     throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof first");
+                 }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 22ee5a59..77bc8a09 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -66,6 +66,9 @@ import java.util.regex.Pattern;
+  * proof-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+  * none. A claim whose due is above the threshold in force on the claim's date cannot be settled or
+  * approved while its proofs count is 0 (see ClaimController).
++ * proof-threshold-A, proof-threshold-B, proof-threshold-C (dated): a grade's proof threshold, an amount
++ * like proof-threshold; blank means none. For a claim, the threshold in force is that of its person's
++ * grade in force on the claim's date, by the value in force on that date, when one is set; else the sheet's.
+  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
+  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
+  * while its note is empty (see ClaimController).
+@@ -95,6 +98,9 @@ public final class SettingController {
+     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
+     static final String PROOF_THRESHOLD = "proof-threshold";
+     static final String NOTE_THRESHOLD = "note-threshold";
++    /** The per-grade proof threshold keys: proof-threshold-A, -B, -C (dated). */
++    static final List<String> GRADE_PROOF_THRESHOLD = List.of(PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B",
++            PROOF_THRESHOLD + "-C");
+     /** The permission matrix's actions; each has the undated key perm-<action>. */
+     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+     /** The roles each action allows while its perm-<action> setting is blank. */
+@@ -108,7 +114,8 @@ public final class SettingController {
+     static final String PERM_PREFIX = "perm-";
+     /** The dated keys: each value is recorded from a from-date. */
+     static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, TERMS + "-A", TERMS + "-B", TERMS + "-C",
+-            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C");
++            LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, "grace-A", "grace-B", "grace-C",
++            PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+@@ -164,7 +171,7 @@ public final class SettingController {
+         String text = in == null || in.value() == null ? "" : in.value().trim();
+         String value;
+         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+-                || NOTE_THRESHOLD.equals(key)) {
++                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+             } else if (AMOUNT.matcher(text).matches()) {
+@@ -326,6 +333,15 @@ public final class SettingController {
+             return v == null ? null : new BigDecimal(v).setScale(2);
+         }
+ 
++        /**
++         * The proof threshold in force for a claim of a grade on a date: the grade's own when one is
++         * set, else the sheet's; null with none.
++         */
++        BigDecimal proofThreshold(String grade, LocalDate date) {
++            String v = grade == null ? null : on(PROOF_THRESHOLD + "-" + grade, date);
++            return v == null ? proofThreshold(date) : new BigDecimal(v).setScale(2);
++        }
++
+         /** The note threshold in force on a date; null with none. */
+         BigDecimal noteThreshold(LocalDate date) {
+             String v = on(NOTE_THRESHOLD, date);
