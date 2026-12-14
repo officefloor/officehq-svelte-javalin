@@ -34,6 +34,7 @@
   import { people, type GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
+  import { voidReasons } from '../voidReasons.svelte';
 
   let { sheet, personId, grades }: { sheet: string; personId: number; grades: GradeFrom[] } = $props();
 
@@ -208,6 +209,9 @@
   /** The reason typed for rejecting a pending claim, per claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
+  /** The void reason chosen for a claim, per claim id (from the sheet's void reasons). */
+  let voidChoices = $state<Record<number, string>>({});
+
   const DONE: Record<ClaimAction, string> = {
     open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
   };
@@ -226,14 +230,22 @@
       claimErrors[c.id] = `The user who opened a claim cannot ${action} it.`;
       return;
     }
-    const reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim() : undefined;
+    let reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim() : undefined;
     if (reason === '') {
       claimErrors[c.id] = 'Give a reason to reject the claim.';
       return;
     }
+    if (action === 'void' && voidReasons.list.length > 0) {
+      reason = voidChoices[c.id] ?? '';
+      if (!voidReasons.list.some((r) => r.reason === reason)) {
+        claimErrors[c.id] = 'Choose a reason from the list to void the claim.';
+        return;
+      }
+    }
     try {
       await changeClaimStatus(sheet, c.id, action, reason);
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'void') delete voidChoices[c.id];
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That status change was refused.';
@@ -455,6 +467,17 @@
                 oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
+              {#if voidReasons.list.length > 0}
+                <select
+                  data-testid="claim-void-reason"
+                  aria-label="Void reason"
+                  value={voidChoices[c.id] ?? ''}
+                  onchange={(e) => { voidChoices[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+                >
+                  <option value="">void reason…</option>
+                  {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+                </select>
+              {/if}
               <select
                 data-testid="claim-reassign-to"
                 aria-label="Move to"

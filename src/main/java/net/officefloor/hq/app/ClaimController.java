@@ -85,7 +85,7 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags) {
+            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason) {
     }
 
     /**
@@ -183,7 +183,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -201,7 +201,7 @@ public final class ClaimController {
                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
                             rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                             rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
-                            tagList(rs.getString(22))));
+                            tagList(rs.getString(22)), rs.getString(23)));
                 }
             }
         }
@@ -424,6 +424,10 @@ public final class ClaimController {
             if (reason.isEmpty()) {
                 throw new BadRequestResponse("a reason is required to reject a claim");
             }
+        } else if ("void".equals(t.action())) {
+            // A void's reason is chosen from the sheet's void reasons; checked against them in transition.
+            ReasonInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReasonInput.class);
+            reason = VoidReasonController.normalise(in == null ? null : in.reason());
         }
         try (Connection c = Database.dataSource().getConnection()) {
             ctx.json(transition(c, sheet, user, claimId, t, reason));
@@ -572,6 +576,17 @@ public final class ClaimController {
             if (voidSettled) {
                 refuseUnlessVoidable(c, sheet, claimId, steward);
             }
+            if ("void".equals(t.action())) {
+                // While the sheet has void reasons, a void needs one chosen from them.
+                List<String> voidReasons = VoidReasonController.reasons(c, sheet);
+                if (voidReasons.isEmpty()) {
+                    reason = null;
+                } else if (reason == null || reason.isEmpty()) {
+                    throw new BadRequestResponse("choose a reason to void the claim");
+                } else if (!voidReasons.contains(reason)) {
+                    throw new BadRequestResponse("that reason is not on the sheet's void reasons");
+                }
+            }
             if ("open".equals(t.action())) {
                 // A claim whose live due is above the note threshold in force on its date cannot be
                 // opened with an empty note (a due of n/a is above no threshold).
@@ -630,16 +645,18 @@ public final class ClaimController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, "
                                 // a voided claim keeps the date it was deferred until (VOID is final)
-                                + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END "
+                                + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END, "
+                                + "void_reason = ? "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                     ps.setString(1, t.to());
                     ps.setString(2, newNumber);
                     ps.setBigDecimal(3, settledDue);
                     ps.setString(4, openedBy);
                     ps.setString(5, t.to());
-                    ps.setLong(6, claimId);
-                    ps.setString(7, sheet);
-                    ps.setString(8, status);
+                    ps.setString(6, "VOID".equals(t.to()) ? reason : null);
+                    ps.setLong(7, claimId);
+                    ps.setString(8, sheet);
+                    ps.setString(9, status);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim's status has changed");
                     }

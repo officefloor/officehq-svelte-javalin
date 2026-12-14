@@ -422,21 +422,28 @@ public final class PeriodController {
     /**
      * The columns on claim (unaliased) a claim's counting toward a period is decided by: the status it
      * had at the end of the period's last day (the one parameter) as its status log records it (null
-     * when it was added after), whether it is deferred now, and whether it is dated within one of its
-     * person's holds.
+     * when it was added after), whether it is deferred now, whether it is dated within one of its
+     * person's holds, and whether the sheet's today has reached its person's retirement date.
      */
     private static final String AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = claim.id"
             + " AND (l.on_date IS NULL OR l.on_date <= ?) ORDER BY l.id DESC LIMIT 1), " + ClaimController.DEFERRED
             + ", EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
-            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date))";
+            + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)), " + Rollup.RETIRED_REACHED;
 
     /**
      * Whether a claim counts toward a period by the status it had at the end of the period's last
      * day: OPEN, PENDING or SETTLED then; left out when deferred now, or when OPEN then, OPEN now and dated
-     * within one of its person's holds that no statement binds, as the live rules say.
+     * within one of its person's holds that no statement binds, or when OPEN or PENDING then, OPEN or
+     * PENDING now, unbound by a statement, and the sheet's today has reached its person's retirement
+     * date, as the live rules say.
      */
-    private static boolean countsAtEnd(String status, String now, boolean deferred, boolean held, boolean stated) {
+    private static boolean countsAtEnd(String status, String now, boolean deferred, boolean held, boolean stated,
+            boolean retired) {
         if (status == null || deferred) {
+            return false;
+        }
+        boolean liveNow = "OPEN".equals(now) || "PENDING".equals(now);
+        if (retired && !stated && liveNow && ("OPEN".equals(status) || "PENDING".equals(status))) {
             return false;
         }
         return switch (status) {
@@ -473,7 +480,8 @@ public final class PeriodController {
             ps.setDate(4, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9))) {
+                    if (!countsAtEnd(rs.getString(11), rs.getString(6), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(9),
+                            rs.getBoolean(14))) {
                         continue;
                     }
                     BigDecimal settled = rs.getBigDecimal(4);

@@ -47,7 +47,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Its external reference (unique on the sheet, without regard to case); null when it has none. */
   ref: string | null;
   /** Its tags: trimmed, lower-cased, repeats dropped, sorted (empty when none). A split carries the original's. */
-  tags: string[] };
+  tags: string[];
+  /** The reason it was voided with, from the sheet's void reasons; null when none was given or it is not VOID. */
+  voidReason: string | null };
 export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
 
 /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
@@ -111,15 +113,20 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 
 /** Whether a claim counts toward a period ending on `day`: by the status it had at the end of that
  *  day (OPEN, PENDING or SETTLED), left out when deferred now, or when it was OPEN then, is OPEN now and is dated
- *  within one of its person's holds with no statement binding it, as the live rules say. */
+ *  within one of its person's holds with no statement binding it, or when it was OPEN or PENDING then, is
+ *  OPEN or PENDING now, no statement binds it and the sheet's today has reached its person's retirement
+ *  date, as the live rules say. */
 export function countsAt(c: Claim, day: string): boolean {
   const status = statusAt(c, day);
-  if (status === 'SETTLED' || status === 'PENDING') return !deferred(c);
-  if (status !== 'OPEN' || deferred(c)) return false;
-  // a hold leaves out only a claim that is OPEN now (as the live rules say)
-  if (c.stated || c.status !== 'OPEN') return true;
+  if (status === 'SETTLED') return !deferred(c);
+  if ((status !== 'OPEN' && status !== 'PENDING') || deferred(c)) return false;
+  if (c.stated || (c.status !== 'OPEN' && c.status !== 'PENDING')) return true;
   const p = people.list.find((x) => x.id === c.personId);
-  return p === undefined || !heldOn(p, c.date);
+  if (p === undefined) return true;
+  // a retirement leaves out a claim that is OPEN or PENDING now (as the live rules say)
+  if (retiredReached(p)) return false;
+  // a hold leaves out only a claim that was OPEN then and is OPEN now (as the live rules say)
+  return !(status === 'OPEN' && c.status === 'OPEN' && heldOn(p, c.date));
 }
 /** A claim's due-by (yyyy-mm-dd), fixed when it was created. */
 export function dueBy(c: Claim): string {
@@ -262,7 +269,7 @@ export function replacePersonClaims(sheet: string, personId: number, list: Claim
   claims.list = claims.list.map((c) => byId.get(c.id) ?? c);
 }
 
-/** Changes a claim's status; reason is what a reject gives. */
+/** Changes a claim's status; reason is what a reject gives, or the void reason chosen. */
 export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
   if (claims.sheet !== sheet) return;

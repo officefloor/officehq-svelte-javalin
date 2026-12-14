@@ -1,8 +1,9 @@
 <script lang="ts">
   import { claims, money } from '../claims.svelte';
-  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals } from '../figures.svelte';
+  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
   import { GRADES, isRetired, people } from '../people.svelte';
   import { periods } from '../periods.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
 
   /** Per grade: the people not retired on it today, their due-totals added up (n/a skipped), and how many are active. */
   const grades = $derived(
@@ -17,6 +18,9 @@
 
   /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
   const tags = $derived(tagDueTotals());
+
+  /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
+  const voids = $derived(voidReasonCounts(voidReasons.list.map((r) => r.reason)));
 </script>
 
 <section data-testid="summary">
@@ -63,6 +67,17 @@
         <tr>
           <td>{t.tag}</td>
           <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table data-testid="summary-void-reasons">
+    <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+    <tbody>
+      {#each voids as v (v.reason)}
+        <tr>
+          <td>{v.reason}</td>
+          <td data-testid="summary-void-{v.reason}-count">{v.count}</td>
         </tr>
       {/each}
     </tbody>

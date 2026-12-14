@@ -131,6 +131,14 @@ export function statusCounts(): { status: (typeof STATUSES)[number]; count: numb
   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }
 
+/** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
+export function voidReasonCounts(reasons: string[]): { reason: string; count: number }[] {
+  return reasons.map((reason) => ({
+    reason,
+    count: claims.list.filter((c) => c.status === 'VOID' && c.voidReason === reason).length,
+  }));
+}
+
 /** A person's settled-total and open-total in cents: the figures of their SETTLED claims that count
  *  (frozen, corrections included), and of their OPEN and PENDING claims that count (n/a skipped).
  *  Together they make the person's due-total before the cap. */
