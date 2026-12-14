@@ -1,0 +1,623 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 71e312ae..c66bd728 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -17,6 +17,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** That bound figure; null when not stated, or stated with no figure (stays live). A PENDING claim
+    *  is not bound by it: it carries its live figure until approved or rejected. */
+   statedDue: string | null;
++  /** Whether that statement bound it to n/a (the rate that would apply had ended): its due stays
++   *  n/a while stated, even once a later rate is set. Not while PENDING. */
++  statedNa: boolean;
+   /** A correction (a negative amount): the number of the settled claim of the same person it corrects; null otherwise. */
+   corrects: string | null;
+   /** The date it is due by (yyyy-mm-dd): fixed when the claim was created, from its date and the terms
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 343b7422..632a7d59 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -8,6 +8,7 @@
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+   let from = $state('');
++  let to = $state('');
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -28,11 +29,20 @@
+       error = 'A from-date is yyyy-mm-dd, or blank to apply from the start.';
+       return;
+     }
++    if (to.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to.trim())) {
++      error = 'A to-date is yyyy-mm-dd, or blank for no end.';
++      return;
++    }
++    if (from.trim() !== '' && to.trim() !== '' && to.trim() < from.trim()) {
++      error = 'A to-date cannot be before the from-date.';
++      return;
++    }
+     saving = true;
+     try {
+-      await setRate(sheet, grade, pct.trim(), from.trim());
++      await setRate(sheet, grade, pct.trim(), from.trim(), to.trim());
+       pct = '';
+       from = '';
++      to = '';
+     } catch {
+       error = 'Could not set that rate.';
+     } finally {
+@@ -60,13 +70,14 @@
+ 
+   <table data-testid="rates-list">
+     <thead>
+-      <tr><th>Grade</th><th>From</th><th>Rate %</th></tr>
++      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr>
+     </thead>
+     <tbody>
+       {#each list as r (`${r.grade}-${r.from ?? 'start'}`)}
+         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+           <td>{r.grade}</td>
+           <td data-testid="rate-from">{r.from ?? 'start'}</td>
++          <td data-testid="rate-to">{r.to ?? ''}</td>
+           <td data-testid="rate-pct">{r.rate}</td>
+         </tr>
+       {/each}
+@@ -88,6 +99,10 @@
+       From
+       <input data-testid="rate-form-from" type="date" bind:value={from} oninput={() => (error = '')} />
+     </label>
++    <label>
++      To
++      <input data-testid="rate-form-to" type="date" bind:value={to} oninput={() => (error = '')} />
++    </label>
+     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
+     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 457657d7..d6e1321b 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -14,8 +14,8 @@ export function gradeNow(p: Person): Grade {
+ /**
+  * A person's due-total in cents: the sum of the already-rounded figures of their claims that count
+  * (0 with none). null (n/a) when their grade in force on the sheet's today has no rate in force
+- * then, unless a settled or stated claim, or one whose figure comes from another grade, keeps a
+- * figure: then the sum of the figures there are.
++ * then, unless a settled or stated claim, or one whose figure comes from another grade or from a
++ * rate in force on a date up to today (one since ended), keeps a figure: then the sum of the figures there are.
+  */
+ export function personDueCents(p: Person): number | null {
+   const counted = claimsOf(p.id).filter(counts);
+@@ -23,10 +23,12 @@ export function personDueCents(p: Person): number | null {
+   const sum = figures.reduce((a, b) => a + b, 0);
+   const today = session.today;
+   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
+-  // a figure fixed, or worked out under a grade other than the one in force today, keeps a figure
++  // a figure fixed, or worked out under a grade other than the one in force today or under a rate
++  // in force on a date up to today, keeps a figure
+   const keeps = (c: (typeof counted)[number]): boolean =>
+     (c.status === 'SETTLED' && c.settledDue !== null) || (c.statedDue !== null && c.status !== 'PENDING')
+-    || (today !== null && claimDueCents(c, p.grades) !== null && gradeOn(p.grades, c.date) !== gradeOn(p.grades, today));
++    || (today !== null && claimDueCents(c, p.grades) !== null
++      && (gradeOn(p.grades, c.date) !== gradeOn(p.grades, today) || c.date <= today));
+   if (noRateToday && !counted.some(keeps)) return null;
+   return sum;
+ }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index e5e9c409..22772666 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's rates for each grade, a percent with two decimals, each from a date (or, with
+ // no from-date, from the beginning of time). Re-read from the store whenever a sheet is loaded. A
+ // claim's due is its amount times its grade's rate in force on the claim's date (the latest
+-// from-date on or before it), divided by 100, rounded to two decimals by the sheet's policy date (half
++// from-date on or before it, through its to-date when it has one), divided by 100, rounded to two decimals by the sheet's policy date (half
+ // up for a claim dated before it, half to even on or after; a correction rounds by the date of the
+ // claim it corrects); with no rate in force on that date its due is n/a (null here).
+ import { getJson, putJson } from './api/http';
+@@ -10,8 +10,9 @@ import { gradeOn, type Grade, type GradeFrom } from './people.svelte';
+ import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
+ import { session } from './session.svelte';
+ 
+-/** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time. */
+-export type Rate = { grade: Grade; rate: string; from: string | null };
++/** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time; `to` is
++ *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. */
++export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null };
+ 
+ export const rates = $state<{ sheet: string | null; list: Rate[] }>({ sheet: null, list: [] });
+ 
+@@ -31,12 +32,14 @@ export function ratesOf(grade: Grade): Rate[] {
+     .sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
+ }
+ 
+-/** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it; null with none. */
++/** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, unless its
++ *  to-date is before the date; null with none. */
+ export function rateOn(grade: Grade, date: string): string | null {
+   let found: Rate | null = null;
+   for (const r of ratesOf(grade)) {
+     if (r.from === null || r.from <= date) found = r;
+   }
++  if (found?.to != null && found.to < date) return null; // it ended before the date
+   return found?.rate ?? null;
+ }
+ 
+@@ -85,7 +88,7 @@ export function lateCents(c: Claim, figureCents: number): number {
+ 
+ /**
+  * A claim's due: the figure fixed when it was settled (its late charge frozen in), otherwise the
+- * figure its person's last statement bound it to (not while PENDING), otherwise live at the rate in force on the
++ * figure its person's last statement bound it to (not while PENDING; n/a when it bound n/a), otherwise live at the rate in force on the
+  * claim's date of the person's grade in force on that date (also for a claim settled with no rate, which had no figure to fix), raised to
+  * the sheet's floor; an overdue claim's late charge goes on top. A live due of n/a stays n/a. A
+  * correction (a negative amount) has no floor and no late charge.
+@@ -94,6 +97,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
+   if (c.settledDue !== null) return cents(c.settledDue);
+   let figure: number | null;
+   if (c.statedDue !== null && c.status !== 'PENDING') figure = cents(c.statedDue);
++  else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
+   else {
+     const grade = gradeOn(grades, c.date);
+     const live = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)));
+@@ -115,9 +119,10 @@ export async function loadRates(sheet: string): Promise<void> {
+   if (rates.sheet === sheet) rates.list = list;
+ }
+ 
+-/** Sets a grade's rate from a date (blank: from the beginning of time), replacing one with that from-date. */
+-export async function setRate(sheet: string, grade: Grade, rate: string, from: string): Promise<void> {
+-  const r = await putJson<Rate>(base(sheet), { grade, rate, from });
++/** Sets a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
++ *  end), replacing one with that from-date. */
++export async function setRate(sheet: string, grade: Grade, rate: string, from: string, to: string): Promise<void> {
++  const r = await putJson<Rate>(base(sheet), { grade, rate, from, to });
+   if (rates.sheet !== sheet) return;
+   const i = rates.list.findIndex((x) => x.grade === r.grade && x.from === r.from);
+   if (i >= 0) rates.list[i] = r;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c59493b9..650595aa 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -55,13 +55,14 @@ public final class ClaimController {
+      * fixed when the claim was settled (null when not settled, or settled with no rate). openedBy is
+      * the user who opened it (null when never opened). stated is whether the claim is bound to the
+      * figure it had at its person's last statement, statedDue that figure (null when it had none).
++     * statedNa is whether that statement bound it to n/a (the rate that would apply had ended).
+      * corrects is the number of the settled claim a correction corrects (null for an ordinary claim).
+      * dueBy is the date it is due by, fixed when the claim was created (see SettingController.dueBy).
+      * log is its status log, oldest first.
+      */
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+-            List<LogLine> log) {
++            List<LogLine> log, boolean statedNa) {
+     }
+ 
+     /** A line of a claim's status log: the status, who made it, the sheet's today then, the due then (null: n/a). */
+@@ -135,7 +136,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -149,7 +150,7 @@ public final class ClaimController {
+                             rs.getString(7), moneyOrNull(rs.getBigDecimal(8)),
+                             rs.getString(9), rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)),
+                             rs.getString(12), rs.getDate(13).toLocalDate().toString(),
+-                            logs.getOrDefault(rs.getLong(1), List.of())));
++                            logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14)));
+                 }
+             }
+         }
+@@ -349,11 +350,12 @@ public final class ClaimController {
+             String openedBy;
+             boolean stated;
+             BigDecimal statedDue;
++            boolean statedNa;
+             LocalDate roundDate;
+             LocalDate dueBy;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT person_id, amount, claim_date, note, status, claim_number, opened_by, stated, stated_due, "
+-                            + "corrects, " + SettingController.ROUND_DATE + ", due_by "
++                            + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated_na "
+                             + "FROM claim "
+                             + "WHERE id = ? AND sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+@@ -372,6 +374,7 @@ public final class ClaimController {
+                     statedDue = rs.getBigDecimal(9);
+                     roundDate = rs.getDate(11).toLocalDate();
+                     dueBy = rs.getDate(12).toLocalDate();
++                    statedNa = rs.getBoolean(13);
+                 }
+             }
+             PeriodController.refuseIfClosed(c, sheet, claim.date());
+@@ -399,6 +402,7 @@ public final class ClaimController {
+             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
+                     : SettingController.late(c, sheet).withCharge(status, claim.date(), dueBy,
+                             statedDue != null && !"PENDING".equals(status) ? statedDue
++                                    : boundNa(status, stated, statedNa) ? null
+                                     : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+             // A clerk settles only a claim whose due is within the sheet's clerk limit (a due of
+             // n/a is within any limit); above it the claim goes PENDING for a steward to approve.
+@@ -512,7 +516,7 @@ public final class ClaimController {
+                 PersonController.refuseIfRetired(c, sheet, toId, claim.date());
+                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
+                                 + "list_order = NEXT VALUE FOR claim_list_order "
+                                 + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
+                     ps.setLong(1, toId);
+@@ -611,15 +615,37 @@ public final class ClaimController {
+ 
+     /**
+      * A claim amount's due now: times its person's grade's rate in force on the claim's date (the
+-     * one with the latest from-date on or before it) / 100, rounded to cents by roundDate against the
++     * one with the latest from-date on or before it, unless its to-date is before the date) / 100, rounded to cents by roundDate against the
+      * sheet's policy date (half up before it, half to even on or after), and at
+      * least the sheet's floor (a correction has no floor); null when no rate of the grade applies on
+      * that date.
+      */
+     static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
+             LocalDate date, LocalDate roundDate) throws SQLException {
++        return rateOf(c, sheet, personId, amount, date, roundDate, false);
++    }
++
++    /**
++     * Whether the rate that would apply to a claim of the person dated date (the one with the latest
++     * from-date on or before it, of the grade in force then) ended before that date.
++     */
++    static boolean rateEnded(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        return rateOf(c, sheet, personId, BigDecimal.ONE, date, date, true) != null;
++    }
++
++    /**
++     * Whether a statement binds the claim to n/a: it is stated, its statement found that the rate
++     * that would apply had ended, and it is not PENDING (a PENDING claim carries its live figure).
++     */
++    static boolean boundNa(String status, boolean stated, boolean statedNa) {
++        return stated && statedNa && !"PENDING".equals(status);
++    }
++
++    /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
++    private static BigDecimal rateOf(Connection c, String sheet, long personId, BigDecimal amount,
++            LocalDate date, LocalDate roundDate, boolean ended) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT r.rate FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
++                "SELECT r.rate, r.to_date FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
+                         + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " "
+                         + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
+                         + "ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
+@@ -631,6 +657,11 @@ public final class ClaimController {
+                 if (!rs.next()) {
+                     return null;
+                 }
++                Date to = rs.getDate(2);
++                boolean over = to != null && date.isAfter(to.toLocalDate());
++                if (ended || over) {
++                    return ended && over ? BigDecimal.ONE : null; // the rate that would apply ended before the date
++                }
+                 return SettingController.floored(amount,
+                         amount.multiply(rs.getBigDecimal(1)).divide(BigDecimal.valueOf(100), 2,
+                                 SettingController.rounding(SettingController.policyDate(c, sheet), roundDate)),
+@@ -652,11 +683,12 @@ public final class ClaimController {
+         String status;
+         BigDecimal settledDue;
+         BigDecimal statedDue;
++        boolean statedNa;
+         LocalDate roundDate;
+         LocalDate dueBy;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, status, settled_due, stated_due, "
+-                        + SettingController.ROUND_DATE + ", due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
++                        + SettingController.ROUND_DATE + ", due_by, stated, stated_na FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -671,11 +703,13 @@ public final class ClaimController {
+                 statedDue = rs.getBigDecimal(6);
+                 roundDate = rs.getDate(7).toLocalDate();
+                 dueBy = rs.getDate(8).toLocalDate();
++                statedNa = boundNa(status, rs.getBoolean(9), rs.getBoolean(10));
+             }
+         }
+         SettingController.Late late = SettingController.late(c, sheet);
+         BigDecimal due = settledDue != null ? settledDue
+                 : late.withCharge(status, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
++                        : statedNa ? null
+                         : currentDue(c, sheet, personId, amount, date, roundDate));
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 3c89591d..e2c3ba21 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -217,7 +217,7 @@ public final class PeriodController {
+         SettingController.Late late = SettingController.late(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+-                        + ", due_by FROM claim "
++                        + ", due_by, stated, stated_na FROM claim "
+                         + "WHERE sheet_id = ? AND " + Rollup.COUNTS + " AND claim_date BETWEEN ? AND ?")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(from));
+@@ -228,6 +228,7 @@ public final class PeriodController {
+                     BigDecimal stated = "PENDING".equals(rs.getString(6)) ? null : rs.getBigDecimal(5);
+                     BigDecimal figure = settled != null ? settled
+                             : stated != null ? stated
++                            : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
+                             : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
+                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
+                     if (settled == null) {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 8ad76c9a..82133c82 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
+ /**
+  * The sheet's rates for each grade: a percent (0.00 or more, up to two decimals, below 100000), each
+  * from a date (or from the beginning of time). A claim's due is its amount times the rate of its
+- * person's grade in force on the claim's date (the latest from-date on or before it), divided by 100; that is worked out by
++ * person's grade in force on the claim's date (the latest from-date on or before it, through its to-date
++ * when it has one: after it no rate is in force), divided by 100; that is worked out by
+  * the screen from the rates and claims it loads, except for a settled claim, whose due was fixed
+  * when it was settled (ClaimController).
+  */
+@@ -29,30 +30,33 @@ public final class RateController {
+     private RateController() {
+     }
+ 
+-    record RateInput(String grade, String rate, String from) {
++    record RateInput(String grade, String rate, String from, String to) {
+     }
+ 
+     /**
+      * A rate as the client sees it: the grade, the percent with two decimals and the from-date
+-     * (yyyy-mm-dd, or null when it applies from the beginning of time).
++     * (yyyy-mm-dd, or null when it applies from the beginning of time) and the to-date (yyyy-mm-dd, or
++     * null when it has no end).
+      */
+-    record Rate(String grade, String rate, String from) {
++    record Rate(String grade, String rate, String from, String to) {
+     }
+ 
+-    /** GET /api/sheets/{id}/rates -> [{grade, rate, from}] by grade, then from-date (undated first). */
++    /** GET /api/sheets/{id}/rates -> [{grade, rate, from, to}] by grade, then from-date (undated first). */
+     public static void list(Context ctx) throws SQLException {
+         SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Rate> rates = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT grade, rate, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
++                        "SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date from = rs.getDate(3);
++                    Date to = rs.getDate(4);
+                     rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2)),
+-                            from == null ? null : from.toLocalDate().toString()));
++                            from == null ? null : from.toLocalDate().toString(),
++                            to == null ? null : to.toLocalDate().toString()));
+                 }
+             }
+         }
+@@ -60,8 +64,9 @@ public final class RateController {
+     }
+ 
+     /**
+-     * PUT /api/sheets/{id}/rates {grade, rate, from} -> {grade, rate, from}: sets the grade's rate
+-     * from the date given (or from the beginning of time with none), replacing the rate the grade
++     * PUT /api/sheets/{id}/rates {grade, rate, from, to} -> {grade, rate, from, to}: sets the grade's
++     * rate from the date given (or from the beginning of time with none) through the to-date given (or
++     * with no end; a to-date before the from-date is refused), replacing the rate the grade
+      * already has for that from-date.
+      */
+     public static void set(Context ctx) throws SQLException {
+@@ -71,6 +76,7 @@ public final class RateController {
+         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
+         String text = in == null || in.rate() == null ? "" : in.rate().trim();
+         String fromText = in == null || in.from() == null ? "" : in.from().trim();
++        String toText = in == null || in.to() == null ? "" : in.to().trim();
+         if (!GRADES.contains(grade)) {
+             throw new BadRequestResponse("grade must be A, B or C");
+         }
+@@ -84,6 +90,16 @@ public final class RateController {
+                 throw new BadRequestResponse("from must be a date yyyy-mm-dd");
+             }
+         }
++        LocalDate to = null;
++        if (!toText.isEmpty()) {
++            to = SheetController.parseDate(toText);
++            if (to == null) {
++                throw new BadRequestResponse("to must be a date yyyy-mm-dd");
++            }
++            if (from != null && to.isBefore(from)) {
++                throw new BadRequestResponse("to must not be before from");
++            }
++        }
+         BigDecimal rate = new BigDecimal(text).setScale(2);
+         SheetController.today(sheet); // refuses an unknown sheet
+         try (Connection c = Database.dataSource().getConnection()) {
+@@ -99,11 +115,12 @@ public final class RateController {
+                         ps.executeUpdate();
+                     }
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "INSERT INTO rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)")) {
++                            "INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                         ps.setString(1, sheet);
+                         ps.setString(2, grade);
+                         ps.setBigDecimal(3, rate);
+                         ps.setDate(4, from == null ? null : Date.valueOf(from));
++                        ps.setDate(5, to == null ? null : Date.valueOf(to));
+                         ps.executeUpdate();
+                     }
+                     c.commit();
+@@ -114,11 +131,12 @@ public final class RateController {
+                     c.setAutoCommit(true);
+                 }
+                 Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(rate)
+-                        + (from == null ? "" : " from=" + from));
++                        + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
+                 Rollup.record(c, sheet, user, before);
+             }
+         }
+-        ctx.json(new Rate(grade, pct(rate), from == null ? null : from.toString()));
++        ctx.json(new Rate(grade, pct(rate), from == null ? null : from.toString(),
++                to == null ? null : to.toString()));
+     }
+ 
+     private static String pct(BigDecimal rate) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 02a475a1..cbac16a6 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -44,7 +44,7 @@ public final class Rollup {
+             + "(SELECT 1 FROM person_hold h WHERE h.person_id = claim.person_id AND h.from_date <= claim.claim_date"
+             + " AND (h.to_date IS NULL OR h.to_date >= claim.claim_date)))))";
+ 
+-    private record RateRow(String grade, BigDecimal rate, LocalDate from) {
++    private record RateRow(String grade, BigDecimal rate, LocalDate from, LocalDate to) {
+     }
+ 
+     private record PersonRow(long id, String name) {
+@@ -67,13 +67,14 @@ public final class Rollup {
+         }
+         List<RateRow> rates = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?")) {
++                "SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date from = rs.getDate(3);
++                    Date to = rs.getDate(4);
+                     rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
+-                            from == null ? null : from.toLocalDate()));
++                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
+                 }
+             }
+         }
+@@ -108,7 +109,7 @@ public final class Rollup {
+         Map<Long, Boolean> fixed = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
+-                        + ", due_by FROM claim "
++                        + ", due_by, stated, stated_na FROM claim "
+                         + "WHERE sheet_id = ? AND " + COUNTS)) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -121,6 +122,7 @@ public final class Rollup {
+                     claimed.merge(personId, amount, BigDecimal::add);
+                     BigDecimal figure = settled != null ? settled
+                             : stated != null ? stated
++                            : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
+                             : SettingController.floored(amount,
+                                     due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
+                                             SettingController.rounding(policy, rs.getDate(7).toLocalDate())), floor);
+@@ -131,10 +133,12 @@ public final class Rollup {
+                         due.merge(personId, figure, BigDecimal::add);
+                     }
+                     // a figure fixed, or worked out under a grade other than the one in force on
+-                    // the sheet's today, keeps the person's due-total a figure
++                    // the sheet's today, or under a rate in force on a date up to today (one since
++                    // ended), keeps the person's due-total a figure
+                     if (settled != null || stated != null || (figure != null && today != null
+-                            && !Objects.equals(gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()),
+-                                    gradeOn(gradesOf.get(personId), today)))) {
++                            && (!Objects.equals(gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()),
++                                    gradeOn(gradesOf.get(personId), today))
++                                    || !rs.getDate(3).toLocalDate().isAfter(today)))) {
+                         fixed.put(personId, true);
+                     }
+                 }
+@@ -204,7 +208,8 @@ public final class Rollup {
+                 found = r;
+             }
+         }
+-        return found == null ? null : found.rate();
++        // the rate that would apply has ended: no rate is in force on the date
++        return found == null || (found.to() != null && date.isAfter(found.to())) ? null : found.rate();
+     }
+ 
+     private static BigDecimal due(List<RateRow> rates, String grade, BigDecimal amount, LocalDate date,
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 023cf939..504b8b94 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -51,10 +51,10 @@ public final class StatementController {
+                     SettingController.Late late = SettingController.late(c, sheet);
+                     try (PreparedStatement read = c.prepareStatement(
+                             "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
+-                                    + ", due_by, " + Rollup.COUNTS + " FROM claim "
++                                    + ", due_by, " + Rollup.COUNTS + ", stated, stated_na FROM claim "
+                                     + "WHERE sheet_id = ? AND person_id = ? FOR UPDATE");
+                             PreparedStatement bind = c.prepareStatement(
+-                                    "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
++                                    "UPDATE claim SET stated = ?, stated_due = ?, stated_na = ? WHERE id = ?")) {
+                         read.setString(1, sheet);
+                         read.setLong(2, personId);
+                         try (ResultSet rs = read.executeQuery()) {
+@@ -62,31 +62,41 @@ public final class StatementController {
+                                 String status = rs.getString(4);
+                                 boolean counts = rs.getBoolean(9);
+                                 BigDecimal figure = null;
++                                boolean na = false;
+                                 if (counts) {
+                                     counted++;
+                                     BigDecimal settled = rs.getBigDecimal(5);
+                                     // a PENDING claim is not bound: its live figure
+                                     BigDecimal stated = "PENDING".equals(status) ? null : rs.getBigDecimal(6);
++                                    boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
+                                     figure = settled != null ? settled
+                                             : stated != null ? stated
++                                            : boundNa ? null
+                                             : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
+                                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
++                                    // with no figure because the rate that would apply has
++                                    // ended, the statement binds n/a
++                                    na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
++                                            personId, rs.getDate(3).toLocalDate()));
+                                     if (figure != null) {
+                                         // the statement binds the figure; the late charge stays live
+                                         sum = sum.add(settled != null ? figure
+                                                 : late.withCharge(status, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure));
+                                         // a figure fixed, or worked out under a grade other than
+-                                        // the one in force today, keeps the due-total a figure
++                                        // the one in force today, or under a rate in force on a
++                                        // date up to today, keeps the due-total a figure
+                                         fixedFigure |= settled != null || stated != null
+                                                 || !java.util.Objects.equals(
+                                                         PersonController.gradeOn(c, personId,
+                                                                 rs.getDate(3).toLocalDate()),
+-                                                        PersonController.gradeOn(c, personId, today));
++                                                        PersonController.gradeOn(c, personId, today))
++                                                || !rs.getDate(3).toLocalDate().isAfter(today);
+                                     }
+                                 }
+                                 bind.setBoolean(1, counts);
+                                 bind.setBigDecimal(2, figure);
+-                                bind.setLong(3, rs.getLong(1));
++                                bind.setBoolean(3, na);
++                                bind.setLong(4, rs.getLong(1));
+                                 bind.addBatch();
+                             }
+                         }
+diff --git a/src/main/resources/db/migration/V28__rate_to.sql b/src/main/resources/db/migration/V28__rate_to.sql
+new file mode 100644
+index 00000000..976e1219
+--- /dev/null
++++ b/src/main/resources/db/migration/V28__rate_to.sql
+@@ -0,0 +1,7 @@
++-- A rate may carry a to-date: it applies through that date. A claim dated after the to-date of the
++-- rate that would apply to it (the latest from-date on or before the claim's date) has no rate.
++ALTER TABLE rate ADD COLUMN to_date DATE;
++-- A statement binds a claim's n/a when the rate that would apply to it has ended: it stays n/a
++-- while the statement binds it, even once a later rate is set. (A claim stated with no rate at all
++-- still stays live.)
++ALTER TABLE claim ADD COLUMN stated_na BOOLEAN DEFAULT FALSE NOT NULL;
