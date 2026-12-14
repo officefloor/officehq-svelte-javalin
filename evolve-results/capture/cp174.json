@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f4b726e313784442594198dc8b73c930ecd8dfa0",
+  "reset_sha": "",
+  "preagent_sha": "10951eb1e528b50c98e6a629232735c1cf781f9c",
+  "prev_sha": "10951eb1e528b50c98e6a629232735c1cf781f9c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0768548,
+    "input_tokens": 46,
+    "output_tokens": 12762,
+    "cache_read_tokens": 1249274,
+    "cache_creation_tokens": 71447,
+    "num_turns": 25,
+    "duration_ms": 261122,
+    "duration_api_ms": 137410,
+    "model": "claude-opus-5-5",
+    "session_id": "2937894d-9d17-4a8f-83fb-88582c417643",
+    "stop_reason": "success",
+    "result_text": "A steward can now waive a claim's late charge, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each claim row has a **Waive late charge** button (`claim-waive`) and shows waived yes/no (`claim-waived`) in a new \"Waived\" column.\n- The waiver is refused, with the error shown on the claim, when the user isn't a steward, the claim isn't OPEN or PENDING, or it's already waived. A refusal writes nothing.\n- A successful waiver writes `CLAIM_WAIVED` with the same fields as the other claim records. Then, like other actions, it writes ROLLUP/TOTALS lines only if a total actually changed.\n- A waived claim still shows as overdue when it is, but gets no late charge. Its due falls back to its figure, or the floor if that's higher.\n\n**How**\n- **Stored data:** new migration `V83__claim_waived.sql` adds a `waived` column to claims, defaulting to false.\n- **Server:** the late-charge calculation now takes a waived flag, which skips the charge. Every place that works out a due passes it: rollups, statements, period totals, open/settle/re-settle, and the status log. A new `ClaimController.waive` handler is registered at `POST /api/sheets/{id}/claims/{claimId}/waive`, ahead of the catch-all claim-action route. The claim's data sent to the browser now includes `waived`.\n- **Front end:** the browser's own due calculation (`lateCents` in `rates.svelte.ts`) also skips the charge for a waived claim, so on-screen dues and totals match the server.\n\n**Two behaviours to check:** a waiver can't be undone, since the request didn't ask for that. And when a claim is split, the new part starts unwaived. If you'd rather it inherited the waiver, that's a one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0768548,
+        "num_turns": 25,
+        "duration_ms": 261122,
+        "duration_api_ms": 137410,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
