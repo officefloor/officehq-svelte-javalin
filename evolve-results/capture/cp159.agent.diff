@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 58f33d58..2010874a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -9,7 +9,7 @@
+   import { session } from '../session.svelte';
+   import { periods, periodOf } from '../periods.svelte';
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+-  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
++  import { gradeNow, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import PlanGenerate from './PlanGenerate.svelte';
+@@ -578,7 +578,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -606,6 +606,7 @@
+             <td data-testid="person-open-total">{fig(money(personSplit(p).open))}</td>
+             {#each periods.list as per (per.id)}
+               <td data-testid="person-period-{per.name}-due-total">{fig(money(personPeriodDueCents(p, per)))}</td>
++              <td data-testid="person-period-{per.name}-carried">{fig(money(personPeriodCarriedCents(p, per)))}</td>
+             {/each}
+             {#if shown('excess')}<td data-testid="person-excess">{fig(money(personExcessCents(p)))}</td>{/if}
+             <td data-testid="person-cut-total">{fig(personCutTotal(p.id))}</td>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 54713b8a..2dbb6562 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -1,8 +1,8 @@
+ // The figures the screen shows, worked out in one place so the people list, the periods list and
+ // the summary panel always agree.
+-import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags } from './claims.svelte';
++import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
+ import { gradeOn, people, type Grade, type Person } from './people.svelte';
+-import { type Period } from './periods.svelte';
++import { periodOf, type Period } from './periods.svelte';
+ import { addDays, claimDueCents, rateOn } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { capCents } from './settings.svelte';
+@@ -72,6 +72,20 @@ export function personPeriodDueCents(person: Person, p: Period): number {
+     .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
+ }
+ 
++/** A person's carried figure for a period in cents: the figures as shown now of their claims that
++ *  count, belonging to a period (by due-by) ending before this one starts, that were still OPEN or
++ *  PENDING at the end of this period's last day by the status log (n/a skipped; 0 with none). */
++export function personPeriodCarriedCents(person: Person, p: Period): number {
++  return claimsOf(person.id)
++    .filter((c) => {
++      const own = periodOf(c.dueBy);
++      if (own === null || own.to >= p.from) return false;
++      const status = statusAt(c, p.to);
++      return (status === 'OPEN' || status === 'PENDING') && countsAt(c, p.to);
++    })
++    .reduce((sum, c) => sum + (claimDueCents(c, person.grades) ?? 0), 0);
++}
++
+ /** A period's due-total in cents: the sum of the people's due-totals for it. */
+ export function periodDueCents(p: Period, people: Person[]): number {
+   return people.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
