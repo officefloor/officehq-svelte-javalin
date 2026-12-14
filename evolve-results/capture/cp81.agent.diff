@@ -1,0 +1,206 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 0b898ab2..0f68abda 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -40,7 +40,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+    *  by a save or a cancel of that editor, or a change of the sheet's today. */
+   lockedBy: string | null;
+   /** Whether it was added while its due-by fell inside a soft-closed period (a late entry). */
+-  lateEntry: boolean };
++  lateEntry: boolean;
++  /** The last sheet-today a reminder was written for it (yyyy-mm-dd); null when it never was. */
++  reminded: string | null };
+ export type ClaimLogLine = { status: ClaimStatus; by: string; on: string | null; due: string | null };
+ 
+ /** A status log line as shown: "<STATUS> by <user> on <date> due=<due>". */
+@@ -244,6 +246,14 @@ export async function redateClaim(sheet: string, id: number, date: string): Prom
+   if (i >= 0) claims.list[i] = c;
+ }
+ 
++/** Reminds an OPEN or PENDING claim (once per sheet-today); the store answers with it as it is now. */
++export async function remindClaim(sheet: string, id: number): Promise<void> {
++  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((x) => x.id === c.id);
++  if (i >= 0) claims.list[i] = c;
++}
++
+ /** Raises a claim's proofs count by one; the store answers with it as it is now. */
+ export async function addClaimProof(sheet: string, id: number): Promise<void> {
+   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 39145dd4..a6dbccac 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -11,6 +11,7 @@
+     deferClaim,
+     redateClaim,
+     addClaimProof,
++    remindClaim,
+     splitClaim,
+     cents,
+     deferred,
+@@ -187,6 +188,20 @@
+     }
+   }
+ 
++  async function remind(c: Claim): Promise<void> {
++    delete claimErrors[c.id];
++    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
++      claimErrors[c.id] = `A ${c.status} claim cannot be reminded.`;
++      return;
++    }
++    try {
++      await remindClaim(sheet, c.id);
++    } catch (e) {
++      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
++      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That reminder was refused.';
++    }
++  }
++
+   /** The reason typed for rejecting a pending claim, per claim id. */
+   let rejectReasons = $state<Record<number, string>>({});
+ 
+@@ -321,7 +336,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Status</th><th>Log</th><th></th></tr>
++        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Status</th><th>Log</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -354,6 +369,10 @@
+               <span data-testid="claim-proofs">{c.proofs}</span>
+               <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
+             </td>
++            <td>
++              <span data-testid="claim-reminded">{c.reminded ?? ''}</span>
++              <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
++            </td>
+             <td>
+               <span data-testid="claim-status">{c.status}</span>
+               {#each ACTIONS as a (a.action)}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b2e8952a..ca6061f6 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -70,6 +70,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 318d0d62..789430bd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -68,7 +68,7 @@ public final class ClaimController {
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
+-            String lockedBy, boolean lateEntry) {
++            String lockedBy, boolean lateEntry, String reminded) {
+     }
+ 
+     /**
+@@ -156,7 +156,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -172,7 +172,8 @@ public final class ClaimController {
+                             rs.getString(12), rs.getDate(13).toLocalDate().toString(),
+                             logs.getOrDefault(rs.getLong(1), List.of()), rs.getBoolean(14),
+                             rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(),
+-                            rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19)));
++                            rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
++                            rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString()));
+                 }
+             }
+         }
+@@ -723,6 +724,69 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The statuses a claim may be reminded in. */
++    private static final List<String> REMINDABLE = List.of("OPEN", "PENDING");
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/remind -> the claim. Writes a reminder for an OPEN or PENDING
++     * claim: REMIND is audited (a claim line) and the claim's reminded date becomes the sheet's today.
++     * Refused (409, writing nothing) for a claim in any other status, or one already reminded on the
++     * sheet's today.
++     */
++    public static void remind(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                long personId;
++                Valid claim;
++                String status;
++                String number;
++                LocalDate reminded;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, reminded_on "
++                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such claim");
++                        }
++                        personId = rs.getLong(1);
++                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
++                                rs.getString(7));
++                        status = rs.getString(5);
++                        number = rs.getString(6);
++                        reminded = rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate();
++                    }
++                }
++                if (!REMINDABLE.contains(status)) {
++                    throw new ConflictResponse("only an OPEN or PENDING claim can be reminded");
++                }
++                if (today.equals(reminded)) {
++                    throw new ConflictResponse("the claim was already reminded today");
++                }
++                String person = personName(c, sheet, personId);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ? "
++                                + "AND (reminded_on IS NULL OR reminded_on <> ?)")) {
++                    ps.setDate(1, Date.valueOf(today));
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    ps.setString(4, status);
++                    ps.setDate(5, Date.valueOf(today));
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("the claim has changed");
++                    }
++                }
++                Audit.record(claimLine("REMIND", sheet, user, person, claim, number));
++                ctx.json(find(c, sheet, claimId));
++            }
++        }
++    }
++
+     record RedateInput(String date) {
+     }
+ 
+diff --git a/src/main/resources/db/migration/V42__claim_reminded.sql b/src/main/resources/db/migration/V42__claim_reminded.sql
+new file mode 100644
+index 00000000..4ada3678
+--- /dev/null
++++ b/src/main/resources/db/migration/V42__claim_reminded.sql
+@@ -0,0 +1,3 @@
++-- The last sheet-today a reminder was written for the claim (REMIND); null when it never was.
++-- A claim can be reminded while OPEN or PENDING, once per sheet-today.
++ALTER TABLE claim ADD COLUMN reminded_on DATE;
