@@ -1,0 +1,294 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 93140568..a75914e1 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { addPlan, nextDates, plansOf } from '../plans.svelte';
++  import { addPlan, nextDates, plansOf, setPlanPaused } from '../plans.svelte';
+ 
+   let { sheet, personId }: { sheet: string; personId: number } = $props();
+ 
+@@ -14,10 +14,28 @@
+ 
+   const list = $derived(plansOf(personId));
+ 
++  /** Each plan's own error, by plan id: cleared when its next action is taken. */
++  let rowErrors = $state<Record<number, string>>({});
++  let busy = $state<Record<number, boolean>>({});
++
++  async function togglePause(planId: number, pause: boolean): Promise<void> {
++    if (busy[planId]) return;
++    rowErrors[planId] = '';
++    busy[planId] = true;
++    try {
++      await setPlanPaused(sheet, planId, pause);
++    } catch {
++      rowErrors[planId] = pause ? 'Could not pause the plan.' : 'Could not resume the plan.';
++    } finally {
++      busy[planId] = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return;
+     error = '';
++    rowErrors = {};
+     const a = amount.trim();
+     const e = every.trim();
+     const d = day.trim();
+@@ -71,7 +89,11 @@
+       {/if}
+       to <span data-testid="plan-end">{p.end}</span>,
+       made <span data-testid="plan-generated">{p.generated}</span>,
+-      next <span data-testid="plan-next-dates">{nextDates(p).join(', ')}</span>
++      next <span data-testid="plan-next-dates">{nextDates(p).join(', ')}</span>,
++      paused <span data-testid="plan-paused">{p.paused ? 'yes' : 'no'}</span>
++      <button type="button" data-testid="plan-pause" disabled={busy[p.id]} onclick={() => togglePause(p.id, true)}>Pause</button>
++      <button type="button" data-testid="plan-resume" disabled={busy[p.id]} onclick={() => togglePause(p.id, false)}>Resume</button>
++      {#if rowErrors[p.id]}<p data-testid="plan-error" role="alert">{rowErrors[p.id]}</p>{/if}
+     </div>
+   {/each}
+   <form data-testid="plan-form" onsubmit={submit}>
+diff --git a/src/main/frontend/src/plans.svelte.ts b/src/main/frontend/src/plans.svelte.ts
+index c869e4e5..e9408672 100644
+--- a/src/main/frontend/src/plans.svelte.ts
++++ b/src/main/frontend/src/plans.svelte.ts
+@@ -8,7 +8,17 @@ export type Plan = { id: number; personId: number; amount: string; start: string
+   /** The day of the month (1 to 31) of a monthly plan, else null. */
+   day: number | null; end: string;
+   /** How many claims the plan has made so far. */
+-  generated: number };
++  generated: number;
++  /** Whether the plan is paused now. */
++  paused: boolean;
++  /** Its pauses: from the day paused to the day resumed (null while still paused). */
++  pauses: Pause[] };
++
++export type Pause = { from: string; until: string | null };
++
++/** Whether a plan date falls in one of the plan's pauses (skipped, not postponed). */
++const skipped = (p: Plan, d: string): boolean =>
++  p.pauses.some((x) => d >= x.from && (x.until === null || d < x.until));
+ 
+ export type PlanInput = { amount: string; start: string; every: string; day: string; end: string };
+ 
+@@ -25,7 +35,8 @@ const utc = (s: string): Date => new Date(`${s}T00:00:00Z`);
+ 
+ /** The plan's next dates: its first `count` plan dates after the sheet's today and on or before its
+  *  end, in order (the start, then every N days; or monthly on its day, clamped to the month's last
+- *  day, those before the start left out). Empty while the sheet's today is unknown. */
++ *  day, those before the start left out), those in a pause left out. Empty while the sheet's today
++ *  is unknown. */
+ export function nextDates(p: Plan, count = 5): string[] {
+   const today = session.today;
+   if (today === null) return [];
+@@ -36,7 +47,7 @@ export function nextDates(p: Plan, count = 5): string[] {
+       const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+       const d = iso(new Date(Date.UTC(y, m, Math.min(p.day, last))));
+       if (d > p.end) break;
+-      if (d >= p.start && d > today) out.push(d);
++      if (d >= p.start && d > today && !skipped(p, d)) out.push(d);
+     }
+   } else if (p.every !== null && p.every >= 1) {
+     const step = p.every * 86_400_000;
+@@ -46,7 +57,7 @@ export function nextDates(p: Plan, count = 5): string[] {
+     for (; out.length < count; t += step) {
+       const d = iso(new Date(t));
+       if (d > p.end) break;
+-      out.push(d);
++      if (!skipped(p, d)) out.push(d);
+     }
+   }
+   return out;
+@@ -71,3 +82,14 @@ export async function generatePlans(sheet: string): Promise<number> {
+   await refreshClaims(sheet);
+   return r.made;
+ }
++
++function replace(sheet: string, p: Plan): void {
++  if (plans.sheet !== sheet) return;
++  const i = plans.list.findIndex((x) => x.id === p.id);
++  if (i >= 0) plans.list[i] = p;
++}
++
++/** Pauses (true) or resumes (false) the plan from the sheet's today. */
++export async function setPlanPaused(sheet: string, planId: number, pause: boolean): Promise<void> {
++  replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/${pause ? 'pause' : 'resume'}`, {}));
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 29d64c67..94b35121 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -113,6 +113,8 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/plans", AsOfView.wrap(PlanController::list));
+             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
+             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
++            config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
++            config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
+             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index d8a374d4..942ad7c5 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+@@ -28,7 +29,9 @@ import java.util.regex.Pattern;
+  * made so far. A plan may instead run monthly on a day of the month (1 to 31): its plan dates are
+  * that day in every month from the start's month, a day beyond the month's length falling on its
+  * last day, the dates before the start left out (PLAN_ADDED then ends day=&lt;day&gt; end=&lt;date&gt;
+- * instead of every=).
++ * instead of every=). A plan can be paused and resumed (PLAN_PAUSED / PLAN_RESUMED name= start=), on
++ * the sheet's today; pausing a paused plan or resuming a running one is refused. A plan date on or
++ * after the day it was paused and before the day it was resumed is skipped, not postponed.
+  */
+ public final class PlanController {
+ 
+@@ -46,7 +49,68 @@ public final class PlanController {
+      * (the other null), generated the claims it has made so far.
+      */
+     record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-            int generated) {
++            int generated, boolean paused, List<Pause> pauses) {
++
++        /** Whether the plan date falls in one of its pauses. */
++        boolean skips(LocalDate d) {
++            String t = d.toString();
++            for (Pause p : pauses) {
++                if (t.compareTo(p.from()) >= 0 && (p.until() == null || t.compareTo(p.until()) < 0)) {
++                    return true;
++                }
++            }
++            return false;
++        }
++    }
++
++    /** A pause: from the day it was paused to the day it was resumed (null while still paused). */
++    record Pause(String from, String until) {
++    }
++
++    /** POST /api/sheets/{id}/plans/{planId}/pause -> plan. */
++    public static void pause(Context ctx) throws SQLException {
++        setPaused(ctx, true);
++    }
++
++    /** POST /api/sheets/{id}/plans/{planId}/resume -> plan. */
++    public static void resume(Context ctx) throws SQLException {
++        setPaused(ctx, false);
++    }
++
++    private static void setPaused(Context ctx, boolean pause) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long planId = ctx.pathParamAsClass("planId", Long.class).get();
++        LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
++                        .orElseThrow(() -> new NotFoundResponse("no such plan"));
++                if (plan.paused() == pause) {
++                    throw new ConflictResponse(pause ? "the plan is already paused" : "the plan is not paused");
++                }
++                String name = personName(c, sheet, plan.personId());
++                if (pause) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO plan_pause (plan_id, sheet_id, paused_on) VALUES (?, ?, ?)")) {
++                        ps.setLong(1, planId);
++                        ps.setString(2, sheet);
++                        ps.setDate(3, Date.valueOf(today));
++                        ps.executeUpdate();
++                    }
++                } else {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL")) {
++                        ps.setDate(1, Date.valueOf(today));
++                        ps.setLong(2, planId);
++                        ps.executeUpdate();
++                    }
++                }
++                Audit.record((pause ? "PLAN_PAUSED" : "PLAN_RESUMED") + " sheet=" + sheet + " by=" + user
++                        + " name=" + name + " start=" + plan.start());
++            }
++            ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
++        }
+     }
+ 
+     /** GET /api/sheets/{id}/plans -> [plan] in the order added. */
+@@ -151,7 +215,7 @@ public final class PlanController {
+                         last = today;
+                     }
+                     for (LocalDate d : dates(p, start, last)) {
+-                        if (has(c, p.id(), d)) {
++                        if (p.skips(d) || has(c, p.id(), d)) {
+                             continue;
+                         }
+                         long claimId;
+@@ -207,6 +271,18 @@ public final class PlanController {
+     }
+ 
+     static List<Plan> plans(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Pause>> pauses = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT plan_id, paused_on, resumed_on FROM plan_pause WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date until = rs.getDate(3);
++                    pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Pause(
++                            rs.getDate(2).toLocalDate().toString(), until == null ? null : until.toLocalDate().toString()));
++                }
++            }
++        }
+         List<Plan> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
+@@ -217,7 +293,9 @@ public final class PlanController {
+                 while (rs.next()) {
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
++                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8),
++                            pauses.getOrDefault(rs.getLong(1), List.of()).stream().anyMatch(x -> x.until() == null),
++                            pauses.getOrDefault(rs.getLong(1), List.of())));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index d6ec742e..ac339b36 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -59,6 +59,7 @@ final class SheetHistory {
+             {"crew_member", "sheet_id = ?"},
+             {"plan", "sheet_id = ?"},
+             {"plan_claim", "sheet_id = ?"},
++            {"plan_pause", "sheet_id = ?"},
+     };
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V94__plan_pause.sql b/src/main/resources/db/migration/V94__plan_pause.sql
+new file mode 100644
+index 00000000..f1c32f56
+--- /dev/null
++++ b/src/main/resources/db/migration/V94__plan_pause.sql
+@@ -0,0 +1,11 @@
++-- A plan's pauses: each from the sheet's today when it was paused (paused_on) to the sheet's today
++-- when it was resumed (resumed_on, NULL while still paused). A plan date on or after paused_on and
++-- before resumed_on is skipped: generate makes nothing for it and the plan's next dates leave it out.
++CREATE TABLE plan_pause (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    plan_id    BIGINT       NOT NULL REFERENCES plan (id),
++    sheet_id   VARCHAR(200) NOT NULL,
++    paused_on  DATE         NOT NULL,
++    resumed_on DATE
++);
++CREATE INDEX plan_pause_plan ON plan_pause (plan_id);

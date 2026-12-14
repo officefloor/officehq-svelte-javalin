@@ -1,0 +1,64 @@
+{
+  "checkpoint": 203,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp203_plan-pause",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6de9f42c47e56c1dc6ab77d83015d991abd0c053",
+  "reset_sha": "",
+  "preagent_sha": "240b36f0c95ebe00de0b7a7c7a01e988145cc4db",
+  "prev_sha": "240b36f0c95ebe00de0b7a7c7a01e988145cc4db",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5790571999999999,
+    "input_tokens": 28,
+    "output_tokens": 8373,
+    "cache_read_tokens": 473706,
+    "cache_creation_tokens": 39593,
+    "num_turns": 15,
+    "duration_ms": 204179,
+    "duration_api_ms": 83140,
+    "model": "claude-opus-5-5",
+    "session_id": "c21a5084-9583-4be5-b5e5-16d4f899e269",
+    "stop_reason": "success",
+    "result_text": "Plans can now be paused and resumed, and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it behaves**\n- Each plan row now has Pause and Resume buttons and shows \"paused yes/no\".\n- Pausing or resuming uses the sheet's current \"today\" date. Each one writes an audit line: `PLAN_PAUSED` or `PLAN_RESUMED`, with `name=<person> start=<plan start>`.\n- Pausing a plan that is already paused, or resuming one that is running, is refused. The refusal shows an error on that plan's row and writes nothing. That error clears on the next action on the row or when a new plan is added.\n- A plan date on or after the pause day and before the resume day is skipped. Generate makes nothing for it, and it doesn't appear in the plan's next dates. A plan that is paused and not resumed shows no next dates.\n- Pause history is kept, so a plan can be paused and resumed more than once.\n\n**What changed**\n- **Stored data:** a new migration, `V94__plan_pause.sql`, adds a `plan_pause` table with the paused and resumed days. I also added it to the tables in `SheetHistory`, so viewing a sheet as of an earlier date includes past pauses.\n- **Server:** `PlanController` has the new pause and resume endpoints (registered in `Application`). Each plan it returns now carries whether it is paused and its pauses, and generate skips paused dates.\n- **Front end:** `plans.svelte.ts` leaves paused dates out of the next dates. `PersonPlans.svelte` has the new buttons, the paused value and the per-plan error.\n\nI didn't add a role or archive check of my own. The app's existing check stops viewers, and anyone on an archived sheet, from pausing or resuming.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5790571999999999,
+        "num_turns": 15,
+        "duration_ms": 204179,
+        "duration_api_ms": 83140,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp203.agent.jsonl",
+  "agent_diff_file": "cp203.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
