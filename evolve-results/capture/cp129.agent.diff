@@ -1,0 +1,48 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 72bda674..e29f87c2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+   import { session } from '../session.svelte';
+-  import { periods } from '../periods.svelte';
++  import { periods, periodOf } from '../periods.svelte';
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -397,11 +397,25 @@
+   function exportPeople(): void {
+     const lines = [['name', 'grade', 'retired-from', 'due-total'],
+       ...people.list.map((p) => [p.name, gradeNow(p), p.retiredFrom ?? '', dueText(personDue(p))])];
++    downloadCsv(lines, `people-${sheet}.csv`);
++  }
++
++  /** Download every claim, retired people's included: people in list order, each person's claims
++   *  oldest first, with the figures as each claim's row shows them. */
++  function exportClaims(): void {
++    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period'],
++      ...people.list.flatMap((p) => claimsOf(p.id).slice().reverse().map((c) => [
++        p.name, c.number == null ? '' : String(c.number), c.date, c.amount,
++        dueText(claimDueCents(c, p.grades)), c.status, periodOf(c.dueBy)?.name ?? '']))];
++    downloadCsv(lines, `claims-${sheet}.csv`);
++  }
++
++  function downloadCsv(lines: string[][], filename: string): void {
+     const csv = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${sheet}.csv`;
++    a.download = filename;
+     a.click();
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
+@@ -480,6 +494,7 @@
+     Show retired
+   </label>
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
++  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+   {#if people.list.length === 0}
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
