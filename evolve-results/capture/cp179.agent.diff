@@ -1,0 +1,243 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1fc57f49..41ed22c4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
++  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+   import { COLUMNS, shown, setShown } from '../columns.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+@@ -89,6 +89,21 @@
+     }
+   }
+ 
++  /** The flag reason and until-date typed on each row (blank until: the sheet's today). */
++  let flagReasons = $state<Record<number, string>>({});
++  let flagUntils = $state<Record<number, string>>({});
++
++  async function flag(p: Person): Promise<void> {
++    delete personErrors[p.id];
++    try {
++      await flagPerson(sheet, p.id, (flagReasons[p.id] ?? '').trim(), (flagUntils[p.id] ?? '').trim());
++      delete flagReasons[p.id];
++      delete flagUntils[p.id];
++    } catch {
++      personErrors[p.id] = 'Could not flag that person.';
++    }
++  }
++
+   /** The patron picked on each row (a person id), and a refused patron add per person id. */
+   let patronPicks = $state<Record<number, string>>({});
+   let patronErrors = $state<Record<number, string>>({});
+@@ -602,7 +617,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -668,6 +683,7 @@
+                 {/each}
+               </td>
+             {/if}
++            <td data-testid="person-flag-shown">{p.flag ?? ''}</td>
+             <td>
+               <span data-testid="person-watched">{isWatched(p) ? 'yes' : 'no'}</span>
+               <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{isWatched(p) ? 'Unwatch' : 'Watch'}</button>
+@@ -715,6 +731,19 @@
+                 oninput={() => delete personErrors[p.id]}
+               />
+               <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
++              <input
++                data-testid="person-flag-reason"
++                placeholder="flag reason"
++                bind:value={flagReasons[p.id]}
++                oninput={() => delete personErrors[p.id]}
++              />
++              <input
++                data-testid="person-flag-until"
++                placeholder="flag until yyyy-mm-dd"
++                bind:value={flagUntils[p.id]}
++                oninput={() => delete personErrors[p.id]}
++              />
++              <button type="button" data-testid="person-flag" onclick={() => flag(p)}>Flag</button>
+               <select
+                 data-testid="person-patron-select"
+                 bind:value={patronPicks[p.id]}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 46f67657..ecbb7c73 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -28,6 +28,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
+   snapshots: SnapshotLine[];
+   /** Their standing statements, oldest first by date (those a merge brought over among them). */
+   statements: StatementLine[];
++  /** The reason of the person's flag while it is in force (the sheet's today on or before its
++   *  until-date): only a steward may open their claims. null when not flagged or past its date. */
++  flag: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
+@@ -183,6 +186,11 @@ export async function addHold(sheet: string, id: number, from: string, to: strin
+   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to }));
+ }
+ 
++/** A steward flags the person with a reason until a date (blank: the sheet's today). */
++export async function flagPerson(sheet: string, id: number, reason: string, until: string): Promise<void> {
++  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until }));
++}
++
+ /** Name another person on the sheet as the person's patron. */
+ export async function addPatron(sheet: string, id: number, patronId: number): Promise<void> {
+   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }));
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8376e1a4..11a447dd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -61,6 +61,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/flag", PersonController::flag);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::set);
+             config.routes.get("/api/sheets/{id}/watches", AsOfView.wrap(WatchController::list));
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ecd85bc5..ba349480 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -785,6 +785,9 @@ public final class ClaimController {
+             if ("review".equals(t.action()) && !steward) {
+                 throw new ConflictResponse("only a steward can review a claim");
+             }
++            if ("open".equals(t.action())) {
++                PersonController.refuseIfFlagged(c, sheet, user, personId);
++            }
+             if ("restore".equals(t.action())) {
+                 refuseUnlessRestorable(c, sheet, claimId);
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 68d4b978..59d7aa8a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -64,14 +64,14 @@ public final class PersonController {
+             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
+             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
+             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
+-            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements) {
++            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements, String flag) {
+ 
+         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
+         Person clashing(Set<String> treeKeys) {
+             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
+             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+                     held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots,
+-                    statements);
++                    statements, flag);
+         }
+     }
+ 
+@@ -191,7 +191,9 @@ public final class PersonController {
+             + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id), "
+             + "(SELECT LISTAGG(CAST(st.taken_on AS VARCHAR) || ' ' || st.due_total, ',')"
+             + " WITHIN GROUP (ORDER BY st.taken_on, COALESCE(st.list_order, st.id))"
+-            + " FROM statement st WHERE st.person_id = p.id)";
++            + " FROM statement st WHERE st.person_id = p.id), "
++            + "CASE WHEN p.flag_until >= COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = p.sheet_id), CURRENT_DATE)"
++            + " THEN p.flag_reason END";
+ 
+     private static Person person(ResultSet rs) throws SQLException {
+         java.sql.Date taken = rs.getDate(7);
+@@ -203,7 +205,7 @@ public final class PersonController {
+                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
+                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
+                 rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
+-                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)));
++                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)), rs.getString(21));
+     }
+ 
+     private static List<StatementLine> statementLines(String joined) {
+@@ -1025,6 +1027,66 @@ public final class PersonController {
+         }
+     }
+ 
++    record FlagInput(String reason, String until) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/flag {reason, until} -> person. A steward flags the
++     * person with a reason (trimmed, required) until a date (blank takes the sheet's today), replacing
++     * any flag before; PERSON_FLAGGED. While the sheet's today is on or before the until-date the flag
++     * is in force (the person's flag is its reason): only a steward may open the person's claims.
++     * Refused (writing nothing) for a blank reason or bad date (400), or anyone but a steward (409).
++     */
++    public static void flag(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        FlagInput in = ctx.bodyAsClass(FlagInput.class);
++        String reason = in == null || in.reason() == null ? "" : in.reason().trim();
++        String untilText = in == null || in.until() == null ? "" : in.until().trim();
++        if (reason.isEmpty()) {
++            throw new BadRequestResponse("a flag needs a reason");
++        }
++        LocalDate until = untilText.isEmpty() ? SheetController.today(sheet) : SheetController.parseDate(untilText);
++        if (until == null) {
++            throw new BadRequestResponse("until must be yyyy-mm-dd");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                Person p = find(c, sheet, personId);
++                if (p == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("only a steward can flag a person");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET flag_reason = ?, flag_until = ?, version = version + 1"
++                                + " WHERE id = ? AND sheet_id = ?")) {
++                    ps.setString(1, reason);
++                    ps.setDate(2, java.sql.Date.valueOf(until));
++                    ps.setLong(3, personId);
++                    ps.setString(4, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.record("PERSON_FLAGGED sheet=" + sheet + " by=" + user
++                        + " name=" + p.name() + " reason=" + reason + " until=" + until);
++            }
++            ctx.json(find(c, sheet, personId));
++        }
++    }
++
++    /**
++     * Refuses (409) opening a claim of a person whose flag is in force, for anyone but a steward.
++     */
++    static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
++        Person p = find(c, sheet, personId);
++        if (p != null && p.flag() != null
++                && !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++            throw new ConflictResponse(p.name() + " is flagged (" + p.flag() + "): only a steward can open their claims");
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/patrons {patronId} -> person. Names another person on
+      * the sheet as the person's patron; refused for the person themselves (400), a person not on
+diff --git a/src/main/resources/db/migration/V88__person_flag.sql b/src/main/resources/db/migration/V88__person_flag.sql
+new file mode 100644
+index 00000000..77530794
+--- /dev/null
++++ b/src/main/resources/db/migration/V88__person_flag.sql
+@@ -0,0 +1,5 @@
++-- A steward's flag on a person: a reason in force while the sheet's today is on or before its
++-- until-date (inclusive). While in force only a steward may open the person's claims. A new flag
++-- replaces the one before.
++ALTER TABLE person ADD COLUMN flag_reason VARCHAR(500);
++ALTER TABLE person ADD COLUMN flag_until DATE;
