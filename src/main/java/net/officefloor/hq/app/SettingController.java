@@ -72,6 +72,8 @@ import java.util.regex.Pattern;
  * note-threshold (dated): an amount 0.00 or more with up to two decimals (kept with two); blank means
  * none. A claim whose live due is above the threshold in force on the claim's date cannot be opened
  * while its note is empty (see ClaimController).
+ * pot (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank means none.
+ * Each member of a balanced pool is shown a cut of it (see pools.svelte.ts on the front end).
  * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
@@ -93,6 +95,8 @@ public final class SettingController {
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     static final String ENTRY_DATE = "entry-date";
     static final String CAP = "cap";
+    /** The pot shared out among a balanced pool's members (not dated); blank means none. */
+    static final String POT = "pot";
     static final String GRACE_DAYS = "grace-days";
     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
     static final List<String> GRADE_GRACE = List.of("grace-A", "grace-B", "grace-C");
@@ -150,6 +154,7 @@ public final class SettingController {
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
+            values.put(POT, value(c, sheet, POT));
             for (String action : PERM_ACTIONS) {
                 values.put(PERM_PREFIX + action, value(c, sheet, PERM_PREFIX + action));
             }
@@ -171,7 +176,7 @@ public final class SettingController {
         String text = in == null || in.value() == null ? "" : in.value().trim();
         String value;
         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key)) {
+                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (AMOUNT.matcher(text).matches()) {

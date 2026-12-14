@@ -2,6 +2,7 @@
 // percent). Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 import { people } from './people.svelte';
+import { current } from './settings.svelte';
 
 export type PoolMember = { personId: number; name: string; share: string; retired: boolean };
 export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean };
@@ -33,6 +34,48 @@ export function poolTotal(pool: Pool): { total: string; balanced: boolean } {
     .filter((m) => !retired(m))
     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
   return { total: (cents / 100).toFixed(2), balanced: cents === 10000 };
+}
+
+function cents(text: string): bigint {
+  const [whole, frac = ''] = text.split('.');
+  return BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
+}
+
+function money(c: bigint): string {
+  const s = c < 0n ? '-' : '';
+  const a = c < 0n ? -c : c;
+  return `${s}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+}
+
+/** Each member's cut of the sheet's pot, by person id: the pot times their share divided by 100,
+ *  rounded half to even to two decimals (a retired member's is 0.00), the remainder going to the
+ *  member with the largest share (the earliest added on a tie) so the cuts total exactly the pot.
+ *  Empty for an unbalanced pool, or with no pot. */
+export function poolCuts(pool: Pool): Map<number, string> {
+  const out = new Map<number, string>();
+  const pot = current('pot');
+  if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
+  const potCents = cents(pot);
+  const raw = new Map<number, bigint>();
+  let sum = 0n;
+  let top: PoolMember | null = null;
+  for (const m of pool.members) {
+    if (retired(m)) {
+      raw.set(m.personId, 0n);
+      continue;
+    }
+    const share = cents(m.share);
+    const n = potCents * share; // in ten-thousandths of a cent
+    let q = n / 10000n;
+    const r = n % 10000n;
+    if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) q += 1n;
+    raw.set(m.personId, q);
+    sum += q;
+    if (top === null || share > cents(top.share)) top = m;
+  }
+  if (top !== null) raw.set(top.personId, raw.get(top.personId)! + (potCents - sum));
+  for (const [id, c] of raw) out.set(id, money(c));
+  return out;
 }
 
 export async function loadPools(sheet: string): Promise<void> {

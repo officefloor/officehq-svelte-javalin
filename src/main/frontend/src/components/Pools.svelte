@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { pools, addPool, addPoolMember, parseShare, poolTotal, type Pool } from '../pools.svelte';
+  import { pools, addPool, addPoolMember, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -73,6 +73,7 @@
   <ul data-testid="pools-list">
     {#each pools.list as pool (pool.name)}
       {@const t = poolTotal(pool)}
+      {@const cuts = poolCuts(pool)}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
         Total share <span data-testid="pool-total-share">{t.total}</span>
@@ -82,6 +83,7 @@
             <li data-testid="pool-member-{pool.name}-{m.personId}">
               <span>{m.name}</span>
               <span data-testid="pool-share">{m.share}</span>
+              <span data-testid="pool-cut">{cuts.get(m.personId) ?? ''}</span>
             </li>
           {/each}
         </ul>
