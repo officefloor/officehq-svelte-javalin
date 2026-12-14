@@ -59,6 +59,8 @@ import java.util.regex.Pattern;
  * above the threshold in force on its date goes to REVIEW when opened, for a steward to review.
  * And the review SLA (whole days, or blank: none; not dated, review-sla): a REVIEW claim whose review
  * day (the sheet's today on which it went to REVIEW) plus the SLA is before the sheet's today is late.
+ * And the maximum of open claims per person (a whole number, or blank: none; not dated, max-open):
+ * opening a claim is refused while its person already has that many OPEN or PENDING claims.
  */
 public final class SettingsController {
 
@@ -164,7 +166,8 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
+            String maxOpen) {
     }
 
     public record Role(String user, String role) {
@@ -178,7 +181,8 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
+            String maxOpen) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -321,6 +325,11 @@ public final class SettingsController {
             throw new BadRequestResponse("A review SLA is a whole number of days, 0 or more, or blank for none");
         }
         Integer reviewSla = reviewSlaText == null || reviewSlaText.isEmpty() ? null : Integer.valueOf(reviewSlaText);
+        String maxOpenText = form == null || form.maxOpen() == null ? null : form.maxOpen().trim();
+        if (maxOpenText != null && !maxOpenText.isEmpty() && !TERMS.matcher(maxOpenText).matches()) {
+            throw new BadRequestResponse("A maximum of open claims is a whole number, 0 or more, or blank for none");
+        }
+        Integer maxOpen = maxOpenText == null || maxOpenText.isEmpty() ? null : Integer.valueOf(maxOpenText);
         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
@@ -615,6 +624,19 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=review-sla",
                         "value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
             }
+            if (maxOpenText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    if (maxOpen == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, maxOpen);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=max-open",
+                        "value=" + (maxOpen == null ? "" : String.valueOf(maxOpen)));
+            }
             if (potText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
@@ -876,6 +898,11 @@ public final class SettingsController {
                 return null;
             }
         }
+    }
+
+    /** The sheet's maximum of OPEN or PENDING claims per person, or null when there is none. */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        return whole(c, sheet, "max_open");
     }
 
     /** The sheet's review SLA in days, or null when there is none. */
@@ -1167,6 +1194,7 @@ public final class SettingsController {
         Integer scoreMid = whole(c, sheet, "score_mid");
         Integer scoreHigh = whole(c, sheet, "score_high");
         Integer reviewSla = reviewSla(c, sheet);
+        Integer maxOpen = maxOpen(c, sheet);
         BigDecimal pot = pot(c, sheet);
         BigDecimal alertThreshold = alertThreshold(c, sheet);
         String parent = SheetController.parent(c, sheet);
@@ -1211,7 +1239,8 @@ public final class SettingsController {
                 reviewSla == null ? "" : String.valueOf(reviewSla),
                 String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), gradeLimit,
                 scoreMid == null ? "" : String.valueOf(scoreMid),
-                scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "");
+                scoreHigh == null ? "" : String.valueOf(scoreHigh), scoreLog(c, sheet) ? "on" : "",
+                maxOpen == null ? "" : String.valueOf(maxOpen));
     }
 
     private static String roundingName(RoundingMode mode) {

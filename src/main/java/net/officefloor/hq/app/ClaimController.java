@@ -1338,6 +1338,25 @@ public final class ClaimController {
         }
     }
 
+    /** Refused (409) while the sheet has a maximum of open claims and the person already has that many OPEN or PENDING. */
+    private static void refuseIfAtMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) >= max) {
+                    throw new ConflictResponse("The person already has " + max + " open claims");
+                }
+            }
+        }
+    }
+
     /**
      * Move one claim to a new status with its audit records; refused by an HTTP exception. A claim
      * split off to be settled at once has its four-eyes and proof rules judged on the original claim
@@ -1378,6 +1397,7 @@ public final class ClaimController {
             // while a person's flag is in force only a steward may open a claim of theirs
             if (action == Action.OPEN) {
                 PersonFlags.refuseIfFlagged(c, sheet, user, current.personId());
+                refuseIfAtMaxOpen(c, sheet, current.personId());
             }
             if (action == Action.OPEN || action == Action.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
