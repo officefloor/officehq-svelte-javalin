@@ -1,0 +1,75 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 37ba13bd..9885c812 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -111,13 +111,13 @@
+ 
+   /**
+    * A claim's figure in cents: the figure fixed at settling, else the figure its statement bound it
+-   * to (unless it is PENDING: a pending claim keeps its live figure), else its amount at the rate in
++   * to (a pending claim too), else its amount at the rate in
+    * force on its date (null with no rate). The floor is not applied here: it is applied last, to the
+    * figure plus its late charge ({@link claimDueNowCents}).
+    */
+   export function claimDueCents(claim: Claim, rate: string | null, rounding: Rounding): number | null {
+     if (claim.settledDue !== null) return cents(claim.settledDue);
+-    if (claim.stated && claim.status !== 'PENDING') return claim.statedDue === null ? null : cents(claim.statedDue);
++    if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
+     if (rate === null) return null;
+     return dueCents(cents(claim.amount), rate, rounding);
+   }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b42a3036..03647e50 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -147,10 +147,10 @@
+   /**
+    * Whether the person's claim counts in a live total: an OPEN or PENDING claim dated within one of
+    * their holds, or of a person whose retirement date the sheet's today has reached, does not, unless
+-   * a statement binds it (a pending claim is not bound while pending).
++   * a statement binds it (a pending claim too).
+    */
+   function countsLive(person: Person, claim: Claim): boolean {
+-    const bound = claim.stated && claim.status !== 'PENDING';
++    const bound = claim.stated;
+     const out = heldOn(person, claim.date) || retiredOn(person, session.today);
+     // a deferred claim counts in no total until the sheet's today reaches its date
+     return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && out);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 40f3bf2d..45869804 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -238,9 +238,9 @@ public final class ClaimController {
+             return status.equals("OPEN") || status.equals("PENDING");
+         }
+ 
+-        /** Whether a statement binds the claim: a pending claim is not bound while pending. */
++        /** Whether a statement binds the claim (a pending claim as much as any other that counts). */
+         boolean bound() {
+-            return stated && !status.equals("PENDING");
++            return stated;
+         }
+ 
+         /**
+@@ -1354,8 +1354,8 @@ public final class ClaimController {
+             };
+             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
+             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
+-            // rate applies. Approving fixes the pending claim's live figure (a pending claim is not bound by
+-            // its statement)
++            // rate applies. Approving fixes the pending claim's figure (its statement's bound figure, as for any
++            // other claim)
+             // a voided settled claim keeps its frozen figure, which leaves every total with it
+             BigDecimal settledDue = to.equals("SETTLED") ? due(c, sheet, grades, current)
+                     : voidSettled && current.settledDue() != null ? new BigDecimal(current.settledDue()) : null;
+@@ -2373,8 +2373,8 @@ public final class ClaimController {
+         if (claim.settledDue() != null) {
+             return new BigDecimal(claim.settledDue());
+         }
+-        // a pending claim is not bound by its statement: it keeps its live figure while pending
+-        if (claim.stated() && !claim.status().equals("PENDING")) {
++        // a statement binds the claim to its figure (a pending claim too)
++        if (claim.bound()) {
+             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+         }
+         LocalDate date = LocalDate.parse(claim.date());
