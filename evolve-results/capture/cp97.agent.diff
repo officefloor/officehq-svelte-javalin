@@ -1,0 +1,62 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 5fda3820..e069e27f 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { claims, money } from '../claims.svelte';
+-  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
++  import { gradeNow, isActive, periodDueCents, personDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
+   import { GRADES, isRetired, people } from '../people.svelte';
+   import { periods } from '../periods.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+@@ -19,6 +19,9 @@
+   /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
+   const tags = $derived(tagDueTotals());
+ 
++  /** Per calendar month any claim is dated in: the due-total of the claims that count dated in it. */
++  const months = $derived(monthDueTotals());
++
+   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
+   const voids = $derived(voidReasonCounts(voidReasons.list.map((r) => r.reason)));
+ </script>
+@@ -71,6 +74,17 @@
+       {/each}
+     </tbody>
+   </table>
++  <table data-testid="summary-months">
++    <thead><tr><th>Month</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each months as m (m.month)}
++        <tr>
++          <td>{m.month}</td>
++          <td data-testid="month-{m.month}-due-total">{money(m.due)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
+   <table data-testid="summary-void-reasons">
+     <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index be78c34a..c0c110b4 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -173,3 +173,17 @@ export function tagDueTotals(): { tag: string; due: number }[] {
+     }, 0),
+   }));
+ }
++
++/** Per calendar month (yyyy-mm) any claim on the sheet is dated in, oldest first: the due-total of
++ *  the claims dated in it that count. */
++export function monthDueTotals(): { month: string; due: number }[] {
++  const months = [...new Set(claims.list.map((c) => c.date.slice(0, 7)))].sort();
++  return months.map((month) => ({
++    month,
++    due: claims.list.reduce((sum, c) => {
++      if (c.date.slice(0, 7) !== month || !counts(c)) return sum;
++      const p = people.list.find((x) => x.id === c.personId);
++      return sum + (p === undefined ? 0 : claimDueCents(c, p.grades) ?? 0);
++    }, 0),
++  }));
++}
