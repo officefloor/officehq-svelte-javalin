@@ -5,7 +5,7 @@
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods } from '../periods.svelte';
-  import { refreshPools } from '../pools.svelte';
+  import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -444,7 +444,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -472,6 +472,7 @@
               <td data-testid="person-period-{per.name}-due-total">{money(personPeriodDueCents(p, per))}</td>
             {/each}
             <td data-testid="person-excess">{money(personExcessCents(p))}</td>
+            <td data-testid="person-cut-total">{personCutTotal(p.id)}</td>
             <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
             <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
             <td data-testid="person-aged-0-30">{money(personAged(p).d0to30)}</td>
@@ -608,6 +609,7 @@
     open total <strong data-testid="rollup-open-total">{money(splitTotals.open)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
     due <strong data-testid="rollup-overdue-total">{money(overdueTotals.total)}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{sheetCutTotal()}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>

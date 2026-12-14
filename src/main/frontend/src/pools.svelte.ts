@@ -131,3 +131,25 @@ export async function addPoolMember(
 ): Promise<void> {
   replace(sheet, await postJson<Pool>(`${base(sheet)}/pool-members`, { pool, ...member, share }));
 }
+
+/** A person's cut total: their cuts across every pool they are a member of, added up (a pool that
+ *  shows no cuts adds nothing), in cents. */
+export function personCutCents(personId: number): bigint {
+  let sum = 0n;
+  for (const pool of pools.list) {
+    if (!pool.members.some((m) => m.memberPool === null && m.personId === personId)) continue;
+    const cut = poolCuts(pool).get(String(personId));
+    if (cut !== undefined) sum += cents(cut);
+  }
+  return sum;
+}
+
+/** A person's cut total as shown, two decimals. */
+export function personCutTotal(personId: number): string {
+  return money(personCutCents(personId));
+}
+
+/** The sheet's cut total: every person's cut total added up. */
+export function sheetCutTotal(): string {
+  return money(people.list.reduce((sum, p) => sum + personCutCents(p.id), 0n));
+}
