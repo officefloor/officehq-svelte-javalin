@@ -91,11 +91,12 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
           <tr data-testid="claim-row-{c.id}">
+            <td data-testid="claim-number">{c.number ?? ''}</td>
             <td data-testid="claim-amount">{c.amount}</td>
             <td data-testid="claim-date">{c.date}</td>
             <td data-testid="claim-note">{c.note}</td>

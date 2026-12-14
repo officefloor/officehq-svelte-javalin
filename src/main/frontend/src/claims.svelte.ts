@@ -2,7 +2,9 @@
 import { getJson, postJson, putJson } from './api/http';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+  /** Given when the claim is opened; null for a draft and once voided. */
+  number: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The statuses each action may start from: DRAFT -> OPEN -> SETTLED, DRAFT or OPEN -> VOID. */
