@@ -1,0 +1,191 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index f8df1021..a7c9b02a 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -3,7 +3,8 @@
+   import { formatCents, figure } from '../money';
+ 
+   type Member = { personId: number; name: string };
+-  type Crew = { name: string; leadId: number; lead: string; members: Member[] };
++  /** leadId is null once the lead has left the sheet (lead is then ''). */
++  type Crew = { name: string; leadId: number | null; lead: string; members: Member[] };
+ 
+   let {
+     sheet,
+@@ -49,14 +50,16 @@
+ 
+   /** A crew's due-total in cents: its lead's and members' due-totals added up, n/a skipped. */
+   function crewDue(crew: Crew): number {
+-    return [crew.leadId, ...crew.members.map((m) => m.personId)].reduce(
++    return [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)].reduce(
+       (sum, id) => sum + (dueOf(id) ?? 0),
+       0,
+     );
+   }
+ 
+   $effect(() => {
+-    ondues?.(crews.map((crew) => ({ leadId: crew.leadId, due: crewDue(crew) })));
++    ondues?.(
++      crews.flatMap((crew) => (crew.leadId === null ? [] : [{ leadId: crew.leadId, due: crewDue(crew) }])),
++    );
+   });
+ 
+   async function add(event: SubmitEvent): Promise<void> {
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 34658982..b9678ae9 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -75,6 +75,13 @@
+     onsaved: (rates: Rate[]) => void;
+   } = $props();
+ 
++  /** The first day of each month of the sheet's today's calendar year (YYYY-MM-01), or none without a today. */
++  const calendarMonths = $derived.by(() => {
++    const year = session.today?.slice(0, 4);
++    if (!year) return [];
++    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
++  });
++
+   let grade = $state('A');
+   let pct = $state('');
+   let from = $state('');
+@@ -230,6 +237,27 @@
+       </li>
+     {/each}
+   </ul>
++  {#if calendarMonths.length > 0}
++    <table data-testid="rate-calendar">
++      <caption>Rate calendar {calendarMonths[0].slice(0, 4)} (in force on the 1st)</caption>
++      <thead>
++        <tr>
++          <th scope="col">Grade</th>
++          {#each calendarMonths as m (m)}<th scope="col">{m.slice(5)}</th>{/each}
++        </tr>
++      </thead>
++      <tbody>
++        {#each grades as g (g)}
++          <tr>
++            <th scope="row">{g}</th>
++            {#each calendarMonths as m (m)}
++              <td data-testid="rate-month-{g}-{m}">{figure(rateInherited(rates, inherited, g, `${m}-01`) ?? 'n/a')}</td>
++            {/each}
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++  {/if}
+   <ul data-testid="rate-rows">
+     {#each rates as r (`${r.grade}-${r.from ?? 'start'}`)}
+       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+diff --git a/src/main/java/net/officefloor/hq/app/Crews.java b/src/main/java/net/officefloor/hq/app/Crews.java
+index 358054b1..3f5a926a 100644
+--- a/src/main/java/net/officefloor/hq/app/Crews.java
++++ b/src/main/java/net/officefloor/hq/app/Crews.java
+@@ -33,7 +33,7 @@ public final class Crews {
+     public record Member(long personId, String name) {
+     }
+ 
+-    public record Crew(String name, long leadId, String lead, List<Member> members) {
++    public record Crew(String name, Long leadId, String lead, List<Member> members) {
+     }
+ 
+     public static void list(Context ctx) throws SQLException {
+@@ -91,6 +91,7 @@ public final class Crews {
+         long personId = form.personId();
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
++            boolean found = false;
+             Long leadId = null;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT lead_id FROM crew WHERE sheet_id = ? AND name = ?")) {
+@@ -98,15 +99,16 @@ public final class Crews {
+                 ps.setString(2, crew);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     if (rs.next()) {
+-                        leadId = rs.getLong(1);
++                        found = true;
++                        leadId = rs.getObject(1, Long.class);
+                     }
+                 }
+             }
+-            if (leadId == null) {
++            if (!found) {
+                 throw new NotFoundResponse("No such crew");
+             }
+             String name = personName(c, sheet, personId);
+-            if (leadId == personId) {
++            if (leadId != null && leadId == personId) {
+                 throw new ConflictResponse("The lead is already in the crew");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -149,12 +151,10 @@ public final class Crews {
+         execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, id);
+     }
+ 
+-    /** A person leaving the sheet leaves its crews; a crew they lead goes with its members. */
++    /** A person leaving the sheet leaves its crews; a crew they lead stays, with its members and no lead. */
+     static void leave(Connection c, String sheet, long id) throws SQLException {
+         execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, id);
+-        execute(c, "DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.crew_name IN"
+-                + " (SELECT name FROM crew WHERE sheet_id = ? AND lead_id = ?)", sheet, sheet, id);
+-        execute(c, "DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", sheet, id);
++        execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, id);
+     }
+ 
+     private static void execute(Connection c, String sql, Object... args) throws SQLException {
+@@ -195,13 +195,13 @@ public final class Crews {
+     static List<Crew> of(Connection c, String sheet) throws SQLException {
+         Map<String, Crew> crews = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT w.name, w.lead_id, p.name FROM crew w JOIN person p ON p.id = w.lead_id"
++                "SELECT w.name, w.lead_id, COALESCE(p.name, '') FROM crew w LEFT JOIN person p ON p.id = w.lead_id"
+                         + " WHERE w.sheet_id = ? ORDER BY w.seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     crews.put(rs.getString(1),
+-                            new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
++                            new Crew(rs.getString(1), rs.getObject(2, Long.class), rs.getString(3), new ArrayList<>()));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/Pools.java b/src/main/java/net/officefloor/hq/app/Pools.java
+index 095ec05d..d7dbe659 100644
+--- a/src/main/java/net/officefloor/hq/app/Pools.java
++++ b/src/main/java/net/officefloor/hq/app/Pools.java
+@@ -325,18 +325,24 @@ public final class Pools {
+ 
+     /**
+      * A crew's pool: its lead then its members at equal shares, each 100.00 over their count
+-     * rounded half to even to two decimals, the remainder going to the lead.
++     * rounded half to even to two decimals, the remainder going to the lead (with no lead, to the
++     * first member).
+      */
+     private static Pool crewPool(Connection c, String sheet, Crews.Crew crew) throws SQLException {
+         List<Long> ids = new ArrayList<>();
+         List<String> names = new ArrayList<>();
+-        ids.add(crew.leadId());
+-        names.add(crew.lead());
++        if (crew.leadId() != null) {
++            ids.add(crew.leadId());
++            names.add(crew.lead());
++        }
+         for (Crews.Member m : crew.members()) {
+             ids.add(m.personId());
+             names.add(m.name());
+         }
+         int n = ids.size();
++        if (n == 0) {
++            return new Pool(crew.name(), new ArrayList<>(), "0.00", false, true);
++        }
+         long whole = 10000 / n;
+         long rest = 10000 % n;
+         long each = 2 * rest > n || (2 * rest == n && whole % 2 == 1) ? whole + 1 : whole;
+diff --git a/src/main/resources/db/migration/V92__crew_lead_optional.sql b/src/main/resources/db/migration/V92__crew_lead_optional.sql
+new file mode 100644
+index 00000000..5e3e9acf
+--- /dev/null
++++ b/src/main/resources/db/migration/V92__crew_lead_optional.sql
+@@ -0,0 +1,2 @@
++-- A crew keeps its members when its lead leaves the sheet (a transfer): it then has no lead.
++ALTER TABLE crew ALTER COLUMN lead_id SET NULL;
