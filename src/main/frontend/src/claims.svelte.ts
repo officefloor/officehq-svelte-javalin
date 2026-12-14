@@ -56,7 +56,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   batch: number | null;
   /** Its lines, in the order they were added; a DRAFT gains them one at a time. A claim with
    *  lines has for its amount their quantities times their unit amounts, added up. */
-  lines: ClaimLine[] };
+  lines: ClaimLine[];
+  /** The sequence number it took when it was added: a forward-only rate applies to it only when that
+   *  rate was saved before it (see rates.svelte.ts). */
+  added: number };
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */

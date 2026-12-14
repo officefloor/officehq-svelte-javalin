@@ -7,6 +7,11 @@
 // A sheet may name a parent (the parent setting): a grade with no rate in force on a date on this sheet
 // takes the parent's rate for that grade and date, then the parent's parent, up to three levels up
 // (`inherited`, nearest first, re-read with the sheet and whenever the parent setting is saved).
+// A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
+// claims added after it was saved (a claim's `added` greater than the rate's `after`); a claim
+// added before it uses the newest older version of that grade and from-date that applies to it (or,
+// with none, none from that from-date). The rates panel, the preview and the calendar show the rate in
+// force (`rateOn` with no claim) without regard to this.
 import { getJson, postJson, putJson } from './api/http';
 import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
@@ -17,7 +22,15 @@ import { session } from './session.svelte';
  *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. A rate is kept as versions:
  *  setting it again for the same grade and from-date keeps the old value as an older version; this is
  *  the newest (the one in force), and `version` counts its versions. */
-export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null; version: number };
+export type Rate = { grade: Grade; rate: string; from: string | null; to: string | null; version: number;
+  /** For a forward-only version, the sequence number it was saved after: it applies only to claims
+   *  whose `added` is greater. Null for one that applies to every claim. */
+  after: number | null;
+  /** The older versions it replaced, newest first. */
+  older: RateVersion[] };
+
+/** An older version of a rate (the grade and from-date are its rate's). */
+export type RateVersion = { version: number; rate: string; to: string | null; after: number | null };
 
 export const rates = $state<{ sheet: string | null; list: Rate[]; inherited: Rate[][] }>({ sheet: null, list: [], inherited: [] });
 
@@ -38,13 +51,34 @@ export function ratesOf(grade: Grade): Rate[] {
 }
 
 /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, unless its
- *  to-date is before the date; null with none. */
-export function rateOn(grade: Grade, date: string): string | null {
+ *  to-date is before the date; null with none. Given the `added` of a claim, the rate that applies
+ *  to that claim (leaving out forward-only versions saved after it was added). */
+export function rateOn(grade: Grade, date: string, added: number | null = null): string | null {
   for (const level of [rates.list, ...rates.inherited]) {
-    const rate = levelRateOn(level, grade, date);
+    const rate = levelRateOn(added === null ? level : applying(level, added), grade, date);
     if (rate !== null) return rate;
   }
   return null;
+}
+
+/** Whether a rate version applies to a claim with that `added`. */
+function appliesTo(v: { after: number | null }, added: number): boolean {
+  return v.after === null || added > v.after;
+}
+
+/** One sheet's rates as they apply to a claim with that `added`: for each grade and from-date, the
+ *  newest version that applies to it. */
+function applying(list: Rate[], added: number): Rate[] {
+  const out: Rate[] = [];
+  for (const r of list) {
+    if (appliesTo(r, added)) {
+      out.push(r);
+      continue;
+    }
+    const v = r.older.find((o) => appliesTo(o, added));
+    if (v !== undefined) out.push({ ...r, rate: v.rate, to: v.to, version: v.version, after: v.after });
+  }
+  return out;
 }
 
 /** The grade's rate in force on a date in one sheet's rates; null with none (or one that ended). */
@@ -64,8 +98,8 @@ export type RateOverride = { grade: Grade; rate: string };
 /** Cents times a grade's rate in force on a date, divided by 100, rounded to whole cents (half up
  *  when halfUp, otherwise half to even); null with no rate. */
 export function dueCents(amountCents: number, grade: Grade, date: string, halfUp = false,
-  override: RateOverride | null = null): number | null {
-  const rate = override !== null && override.grade === grade ? override.rate : rateOn(grade, date);
+  override: RateOverride | null = null, added: number | null = null): number | null {
+  const rate = override !== null && override.grade === grade ? override.rate : rateOn(grade, date, added);
   if (rate === null) return null;
   return round(BigInt(amountCents) * BigInt(cents(rate)), halfUp); // cents x hundredths of a percent
 }
@@ -132,7 +166,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[], override: RateOverr
   else if (c.stated && c.statedNa && c.status !== 'PENDING') figure = null; // bound to n/a
   else {
     const grade = gradeOn(grades, c.date);
-    figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override);
+    figure = grade === null ? null : dueCents(cents(c.amount), grade, c.date, roundsHalfUp(roundDate(c)), override, c.added);
   }
   if (figure === null) return null;
   // the late charge on the figure alone, then the floor in force on the claim's date (not a correction)

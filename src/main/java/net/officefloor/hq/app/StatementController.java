@@ -194,12 +194,12 @@ public final class StatementController {
                         figure = settled != null ? settled
                                 : stated != null ? stated
                                 : boundNa ? null
-                                : ClaimController.currentDue(c, sheet, personId, rs.getBigDecimal(2),
+                                : ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
                                         rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
                         // with no figure because the rate that would apply has
                         // ended, the statement binds n/a
                         na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
-                                personId, rs.getDate(3).toLocalDate()));
+                                personId, rs.getLong(1), rs.getDate(3).toLocalDate()));
                         if (figure != null) {
                             // the statement binds the figure; the late charge stays live
                             sum = sum.add(settled != null ? figure
@@ -219,7 +219,7 @@ public final class StatementController {
                 }
             }
         }
-        boolean rateToday = ClaimController.currentDue(c, sheet, personId, BigDecimal.ONE, today, today) != null;
+        boolean rateToday = ClaimController.currentDue(c, sheet, personId, null, BigDecimal.ONE, today, today) != null;
         String dueTotal = !rateToday && !fixedFigure ? "n/a"
                 : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet)));
         return new Outcome(bindings, dueTotal, counted);

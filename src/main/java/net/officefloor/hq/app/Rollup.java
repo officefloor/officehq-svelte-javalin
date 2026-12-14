@@ -114,7 +114,7 @@ public final class Rollup {
         Map<Long, Boolean> fixed = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na, corrects FROM claim "
+                        + ", due_by, stated, stated_na, corrects, added_seq FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -134,7 +134,7 @@ public final class Rollup {
                             : stated != null ? stated
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
                             : due(rates, gradeOn(gradesOf.get(personId), rs.getDate(3).toLocalDate()), amount, rs.getDate(3).toLocalDate(),
-                                    SettingController.rounding(late.dated(), policy, rs.getDate(7).toLocalDate()));
+                                    SettingController.rounding(late.dated(), policy, rs.getDate(7).toLocalDate()), rs.getLong(12));
                     if (!frozen) {
                         figure = late.withCharge(rs.getString(6), personId, amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
                     }
@@ -255,8 +255,8 @@ public final class Rollup {
     }
 
     private static BigDecimal due(RateController.Chain rates, String grade, BigDecimal amount, LocalDate date,
-            RoundingMode mode) {
-        BigDecimal rate = rates.on(grade, date);
+            RoundingMode mode, long added) {
+        BigDecimal rate = rates.on(grade, date, added);
         return rate == null ? null
                 : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, mode);
     }

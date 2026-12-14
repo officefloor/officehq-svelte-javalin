@@ -85,13 +85,15 @@ public final class ClaimController {
      * log is its status log, oldest first. deferredUntil is the date an OPEN claim is deferred until
      * (yyyy-mm-dd; null when it never was, or its status has changed since other than to VOID, which keeps
      * it): it is deferred while it is OPEN and that
-     * date is after the sheet's today. proofs is its proofs count (see addProof).
+     * date is after the sheet's today. proofs is its proofs count (see addProof). added is the
+     * sequence number it took when it was added: a forward-only rate applies to it only when saved
+     * before it (see RateController.Row).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added) {
     }
 
     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
@@ -246,7 +248,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -267,7 +269,7 @@ public final class ClaimController {
                             tagList(rs.getString(22)), rs.getString(23),
                             comments.getOrDefault(rs.getLong(1), List.of()),
                             (Integer) rs.getObject(24),
-                            lines.getOrDefault(rs.getLong(1), List.of())));
+                            lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25)));
                 }
             }
         }
@@ -802,7 +804,7 @@ public final class ClaimController {
                         BigDecimal due = SettingController.late(c, sheet).withCharge(status, personId, claim.amount(),
                                 claim.date(), dueBy, statedDue != null ? statedDue
                                         : boundNa(status, stated, statedNa) ? null
-                                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                                        : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
                         if (due != null && due.compareTo(threshold) > 0) {
                             throw new ConflictResponse("a claim whose due is above the note threshold needs a note to be opened");
                         }
@@ -817,7 +819,7 @@ public final class ClaimController {
                     BigDecimal due = SettingController.late(c, sheet).withCharge("OPEN", personId, claim.amount(),
                             claim.date(), dueBy, statedDue != null ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
-                                    : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                                    : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
                     if (due != null && due.compareTo(review) > 0) {
                         t = TO_REVIEW;
                     }
@@ -836,7 +838,7 @@ public final class ClaimController {
                     : SettingController.late(c, sheet).withCharge(status, personId, claim.amount(), claim.date(), dueBy,
                             statedDue != null && !"PENDING".equals(status) ? statedDue
                                     : boundNa(status, stated, statedNa) ? null
-                                    : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                                    : currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
             // A claim whose due is above the proof threshold in force on its date needs a proof to be
             // settled or approved (a due of n/a is above no threshold); this comes before the clerk limit.
             if ("SETTLED".equals(t.to()) && settledDue != null && proofs == 0) {
@@ -1510,7 +1512,7 @@ public final class ClaimController {
                 // The figure it has now (as its log would show it), and the one it gets.
                 BigDecimal oldDue = oldSettled; // the figure frozen when it was settled (n/a included)
                 BigDecimal newDue = late.withCharge("OPEN", personId, claim.amount(), claim.date(), dueBy,
-                        currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                        currentDue(c, sheet, personId, claimId, claim.amount(), claim.date(), roundDate));
                 String person = personName(c, sheet, personId);
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
@@ -2031,17 +2033,17 @@ public final class ClaimController {
      * any late charge and the floor (see {@link SettingController.Late#withCharge}); null when no
      * rate of the grade applies on that date.
      */
-    static BigDecimal currentDue(Connection c, String sheet, long personId, BigDecimal amount,
+    static BigDecimal currentDue(Connection c, String sheet, long personId, Long claimId, BigDecimal amount,
             LocalDate date, LocalDate roundDate) throws SQLException {
-        return rateOf(c, sheet, personId, amount, date, roundDate, false);
+        return rateOf(c, sheet, personId, claimId, amount, date, roundDate, false);
     }
 
     /**
      * Whether the rate that would apply to a claim of the person dated date (the one with the latest
      * from-date on or before it, of the grade in force then) ended before that date.
      */
-    static boolean rateEnded(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return rateOf(c, sheet, personId, BigDecimal.ONE, date, date, true) != null;
+    static boolean rateEnded(Connection c, String sheet, long personId, Long claimId, LocalDate date) throws SQLException {
+        return rateOf(c, sheet, personId, claimId, BigDecimal.ONE, date, date, true) != null;
     }
 
     /**
@@ -2053,8 +2055,19 @@ public final class ClaimController {
     }
 
     /** currentDue; or, when ended, a non-null value exactly when the rate that would apply has ended. */
-    private static BigDecimal rateOf(Connection c, String sheet, long personId, BigDecimal amount,
+    private static BigDecimal rateOf(Connection c, String sheet, long personId, Long claimId, BigDecimal amount,
             LocalDate date, LocalDate roundDate, boolean ended) throws SQLException {
+        long added = RateController.IN_FORCE; // no claim: the rate in force
+        if (claimId != null) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT added_seq FROM claim WHERE id = ?")) {
+                ps.setLong(1, claimId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        added = rs.getLong(1);
+                    }
+                }
+            }
+        }
         String grade;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + PersonController.gradeOn("p.id", "CAST(? AS DATE)") + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
@@ -2070,9 +2083,9 @@ public final class ClaimController {
         }
         RateController.Chain chain = RateController.chain(c, sheet);
         if (ended) {
-            return chain.ended(grade, date) ? BigDecimal.ONE : null; // the rate that would apply ended before the date
+            return chain.ended(grade, date, added) ? BigDecimal.ONE : null; // the rate that would apply ended before the date
         }
-        BigDecimal rate = chain.on(grade, date);
+        BigDecimal rate = chain.on(grade, date, added);
         return rate == null ? null
                 : amount.multiply(rate).divide(BigDecimal.valueOf(100), 2,
                         SettingController.rounding(SettingController.dated(c, sheet), SettingController.policyDate(c, sheet), roundDate));
@@ -2118,7 +2131,7 @@ public final class ClaimController {
         BigDecimal due = settledDue != null ? settledDue
                 : late.withCharge(status, personId, amount, date, dueBy, statedDue != null && !"PENDING".equals(status) ? statedDue
                         : statedNa ? null
-                        : currentDue(c, sheet, personId, amount, date, roundDate));
+                        : currentDue(c, sheet, personId, claimId, amount, date, roundDate));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);

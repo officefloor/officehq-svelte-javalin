@@ -516,7 +516,7 @@ public final class PeriodController {
         SettingController.Late late = SettingController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na, " + AT_END + " FROM claim "
+                        + ", due_by, stated, stated_na, " + AT_END + ", id AS claim_id FROM claim "
                         + "WHERE sheet_id = ? AND due_by BETWEEN ? AND ?")) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
@@ -535,7 +535,7 @@ public final class PeriodController {
                     BigDecimal figure = frozen ? settled
                             : stated != null ? stated
                             : ClaimController.boundNa(rs.getString(6), rs.getBoolean(9), rs.getBoolean(10)) ? null
-                            : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getBigDecimal(2),
+                            : ClaimController.currentDue(c, sheet, rs.getLong(1), rs.getLong("claim_id"), rs.getBigDecimal(2),
                                     rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate());
                     if (!frozen) {
                         figure = late.withCharge(rs.getString(6), rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
