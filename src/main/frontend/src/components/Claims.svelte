@@ -17,8 +17,9 @@
     statedDue: string | null;
     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
     corrects: string | null;
-    /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms of its person's grade
-     *  in force on its date (else the sheet's terms); later changes to the terms or its date leave it. */
+    /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms in force on the day it
+     *  was created (the sheet's today then): the person's own, else their grade's that day, else the
+     *  sheet's; later changes to the terms or its date leave it. */
     dueBy: string;
     /** The claim's status log, oldest first: `<STATUS> by <user> on <date> due=<due>`. */
     log: string[];

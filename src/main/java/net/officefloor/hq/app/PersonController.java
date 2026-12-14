@@ -284,7 +284,7 @@ public final class PersonController {
             PeriodController.refuseIfClosed(c, sheet, found != null
                     ? ClaimController.dueByFor(c, sheet, found, claim.date())
                     : Holidays.businessDaysAfter(c, sheet, claim.date(),
-                            SettingsController.termsFor(c, sheet, "A", claim.date())));
+                            SettingsController.termsFor(c, sheet, "A", SheetController.today(c, sheet))));
             // quick-add names no claim to correct, so a negative amount is refused
             ClaimController.refuseBadCorrection(c, sheet, null, claim);
             Long id = found;

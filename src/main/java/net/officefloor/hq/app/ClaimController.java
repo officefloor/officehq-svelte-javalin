@@ -735,13 +735,13 @@ public final class ClaimController {
     }
 
     /**
-     * The terms a new claim of the person dated on a date is due by: the person's own terms in force on the date, else
-     * the terms of their grade in force on the date, else the sheet's terms in force on it.
+     * The terms a claim of the person created on a day (the sheet's today then) is due by: the person's own terms in
+     * force on that day, else the terms of their grade in force on it, else the sheet's terms in force on it.
      */
-    private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate date)
+    private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate createdOn)
             throws SQLException {
-        Integer own = PersonController.termsOf(c, sheet, personId, date);
-        return own != null ? own : SettingsController.termsFor(c, sheet, grade, date);
+        Integer own = PersonController.termsOf(c, sheet, personId, createdOn);
+        return own != null ? own : SettingsController.termsFor(c, sheet, grade, createdOn);
     }
 
     /**
@@ -753,10 +753,14 @@ public final class ClaimController {
         return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, date));
     }
 
-    /** The terms a new claim of the person dated on a date is fixed with; kept on the claim. */
+    /**
+     * The terms a new claim of the person is fixed with, kept on the claim: those in force on the day it is
+     * created (the sheet's today), whatever the claim's date; the grade is the one the person has that day.
+     */
     static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
-        return termsFor(c, sheet, personId, grade, date);
+        LocalDate today = SheetController.today(c, sheet);
+        String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), today);
+        return termsFor(c, sheet, personId, grade, today);
     }
 
     /** Add a validated DRAFT claim for the person, with its audit records. */
