@@ -67,7 +67,15 @@ export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: 
 
 /** Whether retired people are listed. Belongs to the screen: off when it is first opened, and left
  *  as it is when a sheet is loaded. */
-export const peopleView = $state<{ showRetired: boolean }>({ showRetired: false });
+export const peopleView = $state<{ showRetired: boolean; sortBy: PeopleSort }>({ showRetired: false, sortBy: 'added' });
+
+/** What the people list is shown sorted by. Belongs to the screen only: list order (positions,
+ *  rollups, actions in list order) is untouched by it. 'added' is list order. */
+export type PeopleSort = 'added' | 'name' | 'grade' | 'due-total';
+export const PEOPLE_SORTS: PeopleSort[] = ['added', 'name', 'grade', 'due-total'];
+
+/** A name in the form names are compared in (trimmed, without regard to case). */
+export const nameKey = (name: string): string => name.trim().toLowerCase();
 
 export const isRetired = (p: Person): boolean => p.retiredFrom !== null;
 

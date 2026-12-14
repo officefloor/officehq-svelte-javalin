@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -383,7 +383,32 @@
     }
   }
 
-  const shownPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+  const listedPeople = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+
+  /** Compares two people by the screen's sort key; 0 for equal keys (the sort is stable, so they
+   *  keep list order). A due-total of n/a goes last. */
+  function comparePeople(a: Person, b: Person): number {
+    switch (peopleView.sortBy) {
+      case 'name': {
+        const x = nameKey(a.name), y = nameKey(b.name);
+        return x < y ? -1 : x > y ? 1 : 0;
+      }
+      case 'grade': {
+        const x = gradeNow(a) ?? '', y = gradeNow(b) ?? '';
+        return x < y ? -1 : x > y ? 1 : 0;
+      }
+      case 'due-total': {
+        const x = personDueCents(a), y = personDueCents(b);
+        if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+        return x - y;
+      }
+      default:
+        return 0;
+    }
+  }
+
+  /** The people as listed on this screen: in list order, or sorted by the screen's sort key. */
+  const shownPeople = $derived(peopleView.sortBy === 'added' ? listedPeople : [...listedPeople].sort(comparePeople));
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   const personDue = personDueCents;
@@ -500,6 +525,12 @@
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
     Show retired
+  </label>
+  <label>
+    Sort by
+    <select data-testid="sort-by" bind:value={peopleView.sortBy}>
+      {#each PEOPLE_SORTS as k (k)}<option value={k}>{k}</option>{/each}
+    </select>
   </label>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
