@@ -27,6 +27,9 @@
     /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
      *  previous reminder was at least this many days before the sheet's today escalates it. */
     escalateAfter: string;
+    /** The review SLA (whole days; '' when blank: none), not dated: a REVIEW claim whose review day
+     *  (the sheet's today on which it went to REVIEW) plus these is before the sheet's today is late. */
+    reviewSla: string;
     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
      *  from the first of that month in calendar year yyyy for twelve months. */
     fiscalStartMonth: number;
@@ -122,7 +125,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', escalateAfter: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -154,6 +157,8 @@
   let alertThresholdTyped = $state(false);
   let escalateAfter = $state('');
   let escalateAfterTyped = $state(false);
+  let reviewSla = $state('');
+  let reviewSlaTyped = $state(false);
   let fiscalStartMonth = $state('');
   let fiscalStartMonthTyped = $state(false);
   let parent = $state('');
@@ -229,6 +234,8 @@
         alertThresholdTyped = false;
         escalateAfter = loaded.escalateAfter;
         escalateAfterTyped = false;
+        reviewSla = loaded.reviewSla ?? '';
+        reviewSlaTyped = false;
         fiscalStartMonth = String(loaded.fiscalStartMonth);
         fiscalStartMonthTyped = false;
         parent = loaded.parent;
@@ -383,6 +390,11 @@
       settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    const reviewSlaValue = reviewSla.trim();
+    if (reviewSlaTyped && reviewSlaValue !== '' && !/^\d{1,4}$/.test(reviewSlaValue)) {
+      settingsError = 'A review SLA is a whole number of days, 0 or more, or blank for none.';
+      return;
+    }
     const fiscalValue = fiscalStartMonth.trim();
     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
@@ -447,6 +459,7 @@
         pot: potTyped ? potValue : null,
         alertThreshold: alertThresholdTyped ? alertValue : null,
         escalateAfter: escalateAfterTyped ? escalateValue : null,
+        reviewSla: reviewSlaTyped ? reviewSlaValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
         parent: parentTyped ? parent.trim() : null,
         gradeTerms: gradeValues,
@@ -493,6 +506,8 @@
       alertThresholdTyped = false;
       escalateAfter = settings.escalateAfter;
       escalateAfterTyped = false;
+      reviewSla = settings.reviewSla ?? '';
+      reviewSlaTyped = false;
       fiscalStartMonth = String(settings.fiscalStartMonth);
       fiscalStartMonthTyped = false;
       parent = settings.parent;
@@ -764,6 +779,19 @@
       />
     </label>
     <label>
+      Review SLA (days)
+      <input
+        data-testid="setting-review-sla"
+        placeholder="blank: none"
+        bind:value={reviewSla}
+        onfocus={() => (reviewSlaTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          reviewSlaTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Fiscal year start month
       <input
         data-testid="setting-fiscal-start-month"
@@ -978,6 +1006,7 @@
   <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
   <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
   <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
+  <p>Review SLA <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>

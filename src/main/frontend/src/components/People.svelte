@@ -3,7 +3,7 @@
   import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import { until } from '../ready.svelte';
-  import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+  import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, reviewLate, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -96,6 +96,8 @@
   let policyDate = $state('');
   /** The cap in force on the sheet's today ('' when blank: none): a person's due-total is at most it. */
   const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', session.today, ''));
+  /** The sheet's review SLA in days (null when blank: none; not dated). */
+  const reviewSla = $derived(sheetSettings === null || (sheetSettings.reviewSla ?? '') === '' ? null : Number(sheetSettings.reviewSla));
 
   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
   function gradeOn(person: Person, date: string | null): string | null {
@@ -466,6 +468,11 @@
       status,
       count: people.reduce((sum, p) => sum + p.claims.filter((c) => c.status === status).length, 0),
     })),
+  );
+
+  /** How many of the sheet's claims are review-late. */
+  const reviewLateCount = $derived(
+    people.reduce((sum, p) => sum + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0),
   );
 
   /** The sheet's void reasons, in the order they were added. */
@@ -1537,7 +1544,7 @@
     }}
   />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
-  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
+  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} reviewLate={reviewLateCount} />
   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
 
   <label>
@@ -1746,7 +1753,7 @@
           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {reviewSla} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
         </li>
       {/each}
     </ul>

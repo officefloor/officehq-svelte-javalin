@@ -38,6 +38,8 @@
     tags?: string[];
     /** The reason the claim was voided with, from the sheet's list; null (or absent) when none was given. */
     voidReason?: string | null;
+    /** The sheet's today on which the claim last went to REVIEW (YYYY-MM-DD); null (or absent) when never. */
+    reviewDay?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -96,6 +98,15 @@
   /** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by plus its grace is before the sheet's today. */
   export function overdue(claim: Claim, today: string | null, grace = 0): boolean {
     return isOpen(claim) && today !== null && !deferred(claim, today) && overdueFrom(claim, grace) < today;
+  }
+
+  /**
+   * A REVIEW claim is review-late when its review day plus the sheet's review SLA (whole days; null:
+   * none, never late) is before the sheet's today.
+   */
+  export function reviewLate(claim: Claim, today: string | null, sla: number | null): boolean {
+    return claim.status === 'REVIEW' && sla !== null && today !== null && !!claim.reviewDay
+      && addDays(claim.reviewDay, sla) < today;
   }
 
   /**
@@ -189,6 +200,7 @@
     floorOn,
     latePctOn,
     graceFor,
+    reviewSla,
     today,
     policyDate,
     roundingOn,
@@ -217,6 +229,8 @@
     latePctOn: (date: string) => string;
     /** A claim's grace in days: that of its person's grade in force on its date, in force on that date (0: none). */
     graceFor: (claim: Claim) => number;
+    /** The sheet's review SLA in days (null: none): a REVIEW claim past it shows review-late. */
+    reviewSla: number | null;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
@@ -926,6 +940,7 @@
       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
+      <span>Review late <span data-testid="claim-review-late">{reviewLate(claim, today, reviewSla) ? 'yes' : 'no'}</span></span>
       <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>

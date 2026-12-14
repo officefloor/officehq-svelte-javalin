@@ -6,6 +6,7 @@
     periods,
     statuses,
     voids,
+    reviewLate,
   }: {
     /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
     grades: { grade: string; count: number; active: number; dueTotal: number }[];
@@ -15,6 +16,8 @@
     statuses: { status: string; count: number }[];
     /** Per void reason on the sheet's list: the count of VOID claims voided with it. */
     voids: { reason: string; count: number }[];
+    /** How many REVIEW claims are past the sheet's review SLA. */
+    reviewLate: number;
   } = $props();
 </script>
 
@@ -56,6 +59,7 @@
       {/each}
     </tbody>
   </table>
+  <p>Review late <span data-testid="summary-review-late-count">{reviewLate}</span></p>
   {#if voids.length > 0}
     <table>
       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>

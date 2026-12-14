@@ -53,6 +53,8 @@ import java.util.regex.Pattern;
  * <p>
  * And the review threshold (two decimals, or blank: none; dated, review-threshold): a claim whose due is
  * above the threshold in force on its date goes to REVIEW when opened, for a steward to review.
+ * And the review SLA (whole days, or blank: none; not dated, review-sla): a REVIEW claim whose review
+ * day (the sheet's today on which it went to REVIEW) plus the SLA is before the sheet's today is late.
  */
 public final class SettingsController {
 
@@ -148,7 +150,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
     }
 
     public record Role(String user, String role) {
@@ -161,7 +163,7 @@ public final class SettingsController {
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String rounding, String reviewThreshold, String escalateAfter) {
+            String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -275,6 +277,11 @@ public final class SettingsController {
             throw new BadRequestResponse("An escalation gap is a whole number of days, 0 or more, or blank for off");
         }
         Integer escalateAfter = escalateText == null || escalateText.isEmpty() ? null : Integer.valueOf(escalateText);
+        String reviewSlaText = form == null || form.reviewSla() == null ? null : form.reviewSla().trim();
+        if (reviewSlaText != null && !reviewSlaText.isEmpty() && !TERMS.matcher(reviewSlaText).matches()) {
+            throw new BadRequestResponse("A review SLA is a whole number of days, 0 or more, or blank for none");
+        }
+        Integer reviewSla = reviewSlaText == null || reviewSlaText.isEmpty() ? null : Integer.valueOf(reviewSlaText);
         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
@@ -505,6 +512,19 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : String.valueOf(escalateAfter)));
             }
+            if (reviewSlaText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                    if (reviewSla == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, reviewSla);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=review-sla",
+                        "value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
+            }
             if (potText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
@@ -704,6 +724,20 @@ public final class SettingsController {
     /** The sheet's escalation gap in days, or null when it is off. */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    int v = rs.getInt(1);
+                    return rs.wasNull() ? null : v;
+                }
+                return null;
+            }
+        }
+    }
+
+    /** The sheet's review SLA in days, or null when there is none. */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -927,6 +961,7 @@ public final class SettingsController {
         BigDecimal reviewThreshold = reviewThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         Integer escalate = escalateAfter(c, sheet);
+        Integer reviewSla = reviewSla(c, sheet);
         BigDecimal pot = pot(c, sheet);
         BigDecimal alertThreshold = alertThreshold(c, sheet);
         String parent = SheetController.parent(c, sheet);
@@ -962,7 +997,8 @@ public final class SettingsController {
                 alertThreshold == null ? "" : alertThreshold.toPlainString(),
                 roundingName(roundingMode(c, sheet, today)),
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
-                escalate == null ? "" : String.valueOf(escalate));
+                escalate == null ? "" : String.valueOf(escalate),
+                reviewSla == null ? "" : String.valueOf(reviewSla));
     }
 
     private static String roundingName(RoundingMode mode) {
