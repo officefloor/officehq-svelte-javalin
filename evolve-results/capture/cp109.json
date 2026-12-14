@@ -1,0 +1,64 @@
+{
+  "checkpoint": 109,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp109_parent-sheet-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet may name a parent sheet (settings, SETTING_CHANGED key=parent value=<sheet id>; not\ndated). A sheet cannot be its own parent, nor name a sheet that has this sheet as an ancestor; and\nthe parent must be a sheet that exists (has been loaded); each is refused with an error on the\nsettings. When a grade has no rate in force on a date on this sheet, the parent's rate for that grade\nand date is used, then the parent's parent, up to three levels up. Show the parent sheet id on the\nscreen (nothing when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet may name a parent sheet (settings, SETTING_CHANGED key=parent value=<sheet id>; not\ndated). A sheet cannot be its own parent, nor name a sheet that has this sheet as an ancestor; and\nthe parent must be a sheet that exists (has been loaded); each is refused with an error on the\nsettings. When a grade has no rate in force on a date on this sheet, the parent's rate for that grade\nand date is used, then the parent's parent, up to three levels up. Show the parent sheet id on the\nscreen (nothing when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c06e81f6a52784b105daeebe5517939abd2823ca",
+  "reset_sha": "",
+  "preagent_sha": "be9ca2db708dc9420d8117fa620eb241024ce250",
+  "prev_sha": "be9ca2db708dc9420d8117fa620eb241024ce250",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5227116,
+    "input_tokens": 54,
+    "output_tokens": 19966,
+    "cache_read_tokens": 1746558,
+    "cache_creation_tokens": 96733,
+    "num_turns": 28,
+    "duration_ms": 438899,
+    "duration_api_ms": 206826,
+    "model": "claude-opus-5-5",
+    "session_id": "3945acf9-1a64-4d18-b886-0a3161441cb9",
+    "stop_reason": "success",
+    "result_text": "A sheet can now name a parent sheet, and grades with no rate of their own fall back to the parent's rate, up to three levels up. All 4 tests in `bin/e2e` pass.\n\n**The setting**\n- There's a new undated `parent` field in Settings (`setting-parent`, `setting-parent-current`). Saving it writes `SETTING_CHANGED \u2026 key=parent value=<id>` to the audit file, followed by the rollup lines, since the figures change.\n- The save is refused with `settings-error`, and nothing is written, if the parent is the sheet itself, has never been loaded, or already has this sheet among its ancestors.\n- `sheet-parent` on the main screen shows the parent's id, or nothing when there isn't one.\n\n**Rate lookup**\n- If a grade has no rate in force on a date (none set, or the sheet's own rate has ended), the parent's rate for that grade and date is used, then the grandparent's, then the great-grandparent's.\n- The server does this lookup in one place (`RateController.Chain`). All three earlier copies of the lookup now use it: the rollup/audit figures, claim dues and statements.\n- The front end loads the ancestors' rates through a new `GET /api/sheets/{id}/rates/inherited`. It reloads them when the parent setting is saved. The per-claim dues, person totals and `rate-current-*` all use them.\n\n**Viewing a sheet as of a past date** \u2014 scenario 3's expected values decided this, and it doesn't follow from the request itself:\n- The parent link itself is always read as it stands now. The test expects `sheet-parent` to show even on a date before the parent was set.\n- The parent's rates are read as they stood on that date. In the test, the parent had no rates then, so the figures show n/a.\n\nThe main changes are in `RateController.java`, `SettingController.java`, `Rollup.java`, `ClaimController.java` and `AsOfView.java` on the server. On the front end they're in `rates.svelte.ts`, `settings.svelte.ts`, `Settings.svelte` and `Home.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5227116,
+        "num_turns": 28,
+        "duration_ms": 438899,
+        "duration_api_ms": 206826,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp109.agent.jsonl",
+  "agent_diff_file": "cp109.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
