@@ -21,7 +21,7 @@
     try {
       await pasteClaims(sheet, text, (n) => (added = String(n)));
     } catch {
-      error = 'Could not add those claims: every line needs a person on the sheet and a valid claim.';
+      error = 'Could not paste those claims: every line needs a person on the sheet and a valid claim that can be opened.';
     } finally {
       saving = false;
     }
@@ -34,7 +34,7 @@
     Lines of name,amount,date,note
     <textarea data-testid="paste-claims" rows="4" bind:value={text} oninput={() => (error = '')}></textarea>
   </label>
-  <button type="submit" data-testid="paste-submit" disabled={saving}>Add draft claims</button>
-  <span>Added <strong data-testid="paste-added">{added}</strong></span>
+  <button type="submit" data-testid="paste-submit" disabled={saving}>Add and open claims</button>
+  <span>Went through <strong data-testid="paste-added">{added}</strong></span>
   {#if error}<p data-testid="paste-error" role="alert">{error}</p>{/if}
 </form>

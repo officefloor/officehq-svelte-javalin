@@ -676,6 +676,24 @@ public final class ClaimController {
      */
     private static Claim transition(Connection c, String sheet, String user, long claimId, Transition t,
             String reason, boolean checkOnly) throws SQLException {
+        return transition(c, sheet, user, claimId, t, reason, checkOnly, true);
+    }
+
+    /**
+     * Opens a DRAFT claim exactly as the open button would (every refusal it would give), within the
+     * connection's open transaction when it has one, writing CLAIM_OPENED but no ROLLUP/TOTALS lines
+     * (the caller records those).
+     */
+    static Claim openWithoutRollup(Connection c, String sheet, String user, long claimId) throws SQLException {
+        return transition(c, sheet, user, claimId, TRANSITIONS.get("open"), null, false, false);
+    }
+
+    /**
+     * withRollup: whether the change writes its own ROLLUP/TOTALS lines. When the connection is already
+     * in a transaction the change joins it (the caller commits or rolls back).
+     */
+    private static Claim transition(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason, boolean checkOnly, boolean withRollup) throws SQLException {
         synchronized (Audit.class) {
             long personId;
             Valid claim;
@@ -816,8 +834,11 @@ public final class ClaimController {
             }
             // a claim settled one at a time is in no batch (a bulk settle sets its batch afterwards)
             boolean settling = "settle".equals(t.action()) || t == PENDING;
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            c.setAutoCommit(false);
+            Rollup.Snapshot before = withRollup ? Rollup.snapshot(c, sheet) : null;
+            boolean own = c.getAutoCommit();
+            if (own) {
+                c.setAutoCommit(false);
+            }
             try {
                 if ("open".equals(t.action())) {
                     newNumber = nextNumber(c, sheet, dueBy);
@@ -845,12 +866,18 @@ public final class ClaimController {
                     }
                 }
                 log(c, sheet, user, claimId);
-                c.commit();
+                if (own) {
+                    c.commit();
+                }
             } catch (RuntimeException | SQLException e) {
-                c.rollback();
+                if (own) {
+                    c.rollback();
+                }
                 throw e;
             } finally {
-                c.setAutoCommit(true);
+                if (own) {
+                    c.setAutoCommit(true);
+                }
             }
             String line = claimLine(t.event(), sheet, user, person, claim, auditNumber);
             if ("SETTLED".equals(t.to())) {
@@ -866,7 +893,9 @@ public final class ClaimController {
             if ("SETTLED".equals(t.to())) {
                 WatchController.notifyWatchers(c, sheet, user, personId, person, auditNumber);
             }
-            Rollup.record(c, sheet, user, before);
+            if (withRollup) {
+                Rollup.record(c, sheet, user, before);
+            }
             return find(c, sheet, claimId);
         }
     }

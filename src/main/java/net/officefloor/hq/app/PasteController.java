@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -12,6 +13,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The paste box: lines of name,amount,date,note (the note may hold commas; a blank date takes the
@@ -22,6 +24,15 @@ import java.util.List;
  * (trimmed) ending in " #<reference>" gives the claim that reference, which is not part of the note;
  * a reference already used on the sheet, or given twice in the paste (without regard to case),
  * refuses the whole paste.
+ *
+ * <p>Pasted claims arrive OPEN: each line's claim is added (CLAIM_ADDED) and then opened by the
+ * signed-in user exactly as the open button would (numbered in paste order, CLAIM_OPENED, then the
+ * ROLLUP/TOTALS lines). A line naming a person, date and note that match one of their claims as it
+ * stood before the paste (never one an earlier line added; VOID and DELETED claims never match)
+ * updates that claim instead: the newest such DRAFT is edited to the line's amount (CLAIM_EDITED
+ * when it changes) and opened; a line whose matches include no DRAFT refuses the paste. Any refusal
+ * refuses the whole paste: nothing is stored and nothing is audited. added is how many lines went
+ * through.
  */
 public final class PasteController {
 
@@ -37,7 +48,7 @@ public final class PasteController {
     private record Line(long personId, String person, ClaimController.Valid claim) {
     }
 
-    /** POST /api/sheets/{id}/claims/paste {text} -> {added, claims} (claims in the order added). */
+    /** POST /api/sheets/{id}/claims/paste {text} -> {added, claims} (claims, as they are now, in paste order). */
     public static void paste(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
@@ -90,41 +101,124 @@ public final class PasteController {
                     PersonController.refuseIfRetired(c, sheet, personId, claim.date());
                     lines.add(new Line(personId, PersonController.find(c, sheet, personId).name(), claim));
                 }
-                List<Long> ids = new ArrayList<>();
-                List<Boolean> late = new ArrayList<>();
-                List<Rollup.Snapshot> snapshots = new ArrayList<>();
-                c.setAutoCommit(false);
-                try {
-                    for (Line l : lines) {
-                        snapshots.add(Rollup.snapshot(c, sheet));
-                        LocalDate dueBy = SettingController.dueBy(c, sheet, l.personId(), l.claim().date());
-                        long id = insertClaim(c, sheet, l.personId(), l.claim(), dueBy);
-                        ClaimController.log(c, sheet, user, id);
-                        late.add(PeriodController.markLateEntry(c, sheet, id));
-                        ids.add(id);
-                    }
-                    snapshots.add(Rollup.snapshot(c, sheet));
-                    c.commit();
-                } catch (RuntimeException | SQLException e) {
-                    c.rollback();
-                    throw e;
-                } finally {
-                    c.setAutoCommit(true);
+                // Each line's matches among the person's claims as they stood before the paste.
+                List<Long> targets = new ArrayList<>();
+                java.util.Set<Long> taken = new java.util.HashSet<>();
+                for (Line l : lines) {
+                    targets.add(matchedDraft(c, sheet, l, taken));
                 }
-                List<ClaimController.Claim> claims = new ArrayList<>();
-                for (int i = 0; i < lines.size(); i++) {
-                    Line l = lines.get(i);
-                    Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null)
-                            + ClaimController.refField(l.claim()));
-                    if (late.get(i)) {
-                        Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, l.person(), l.claim(), null));
+                List<ClaimController.Claim> claims = Audit.allOrNothing(() -> {
+                    List<ClaimController.Claim> done = new ArrayList<>();
+                    c.setAutoCommit(false);
+                    try {
+                        for (int i = 0; i < lines.size(); i++) {
+                            Line l = lines.get(i);
+                            Long target = targets.get(i);
+                            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                            long id;
+                            if (target == null) {
+                                LocalDate dueBy = SettingController.dueBy(c, sheet, l.personId(), l.claim().date());
+                                id = insertClaim(c, sheet, l.personId(), l.claim(), dueBy);
+                                ClaimController.log(c, sheet, user, id);
+                                boolean late = PeriodController.markLateEntry(c, sheet, id);
+                                Audit.record(ClaimController.claimLine("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null)
+                                        + ClaimController.refField(l.claim()));
+                                if (late) {
+                                    Audit.record(ClaimController.claimLine("LATE_ENTRY", sheet, user, l.person(), l.claim(), null));
+                                }
+                            } else {
+                                id = target;
+                                editDraft(c, sheet, user, l, id);
+                            }
+                            ClaimController.openWithoutRollup(c, sheet, user, id);
+                            Rollup.record(c, sheet, user, before);
+                            done.add(ClaimController.find(c, sheet, id));
+                        }
+                        c.commit();
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
                     }
-                    Rollup.record(sheet, user, snapshots.get(i), snapshots.get(i + 1));
-                    claims.add(ClaimController.find(c, sheet, ids.get(i)));
-                }
+                    return done;
+                });
                 ctx.status(201).json(new Pasted(claims.size(), claims));
             }
         }
+    }
+
+    /**
+     * The DRAFT a line updates: the newest of its person's claims with the line's date and note (as
+     * they stood before the paste, not VOID or DELETED) that is a DRAFT no earlier line took; null
+     * when the line matches no claim (it adds one). Matches with no such DRAFT refuse the paste (409).
+     */
+    private static Long matchedDraft(Connection c, String sheet, Line l, java.util.Set<Long> taken)
+            throws SQLException {
+        boolean matched = false;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, status FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_date = ?"
+                        + " AND COALESCE(note, '') = ? AND status NOT IN ('VOID', 'DELETED') ORDER BY list_order DESC")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, l.personId());
+            ps.setDate(3, Date.valueOf(l.claim().date()));
+            ps.setString(4, l.claim().note() == null ? "" : l.claim().note());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    matched = true;
+                    long id = rs.getLong(1);
+                    if ("DRAFT".equals(rs.getString(2)) && taken.add(id)) {
+                        return id;
+                    }
+                }
+            }
+        }
+        if (matched) {
+            throw new ConflictResponse("the line for " + l.person() + " on " + l.claim().date()
+                    + " matches a claim that is not a draft");
+        }
+        return null;
+    }
+
+    /**
+     * Edits a matched DRAFT to the line's amount (and reference, when the line gives one) by the claim
+     * editor's rules, writing CLAIM_EDITED when it changes.
+     */
+    private static void editDraft(Connection c, String sheet, String user, Line l, long id) throws SQLException {
+        ClaimController.Claim was = ClaimController.find(c, sheet, id);
+        if (was.lockedBy() != null && !was.lockedBy().equals(user)) {
+            throw new ConflictResponse("the claim is being edited by " + was.lockedBy());
+        }
+        BigDecimal amount = l.claim().amount();
+        String ref = l.claim().ref() != null ? l.claim().ref() : was.ref();
+        if (l.claim().ref() != null) {
+            ClaimController.refuseIfRefUsed(c, sheet, ref, id);
+        }
+        BigDecimal linesTotal = ClaimController.linesTotal(c, sheet, id);
+        if (linesTotal != null && linesTotal.compareTo(amount) != 0) {
+            throw new ConflictResponse("the claim has lines: its amount is their total, "
+                    + ClaimController.money(linesTotal));
+        }
+        boolean changed = new BigDecimal(was.amount()).compareTo(amount) != 0 || !Objects.equals(ref, was.ref());
+        if (!changed) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, ref = ?, ref_key = ?, locked_by = NULL, edited_by = ? "
+                        + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+            ps.setBigDecimal(1, amount);
+            ps.setString(2, ref);
+            ps.setString(3, ClaimController.refKey(ref));
+            ps.setString(4, user);
+            ps.setLong(5, id);
+            ps.setString(6, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("the claim is no longer a draft");
+            }
+        }
+        Audit.record(ClaimController.claimLine("CLAIM_EDITED", sheet, user, l.person(),
+                new ClaimController.Valid(amount, LocalDate.parse(was.date()), was.note(), was.corrects()),
+                was.number()));
     }
 
     /** The id of the sheet's person with this name or alias, compared as the store compares names; null if none. */

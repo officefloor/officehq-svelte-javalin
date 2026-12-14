@@ -43,7 +43,45 @@ public final class Audit {
         if (AsOfView.schema() != null) {
             return; // a screen shown as of a date changes nothing, the audit file included
         }
+        List<String> held = HELD.get();
+        if (held != null) {
+            held.add(entry + actingFor(entry));
+            return;
+        }
         write(entry + actingFor(entry));
+    }
+
+    /** The lines this thread is holding back while an all-or-nothing change runs (null when none). */
+    private static final ThreadLocal<List<String>> HELD = new ThreadLocal<>();
+
+    /** Work whose audit lines are held back until it is done. */
+    interface Work<T> {
+        T run() throws java.sql.SQLException;
+    }
+
+    /**
+     * Runs work holding back every line it records: when it completes they are written, in order;
+     * when it throws none is written.
+     */
+    static <T> T allOrNothing(Work<T> work) throws java.sql.SQLException {
+        if (HELD.get() != null) {
+            return work.run();
+        }
+        HELD.set(new java.util.ArrayList<>());
+        List<String> held;
+        T result;
+        try {
+            result = work.run();
+            held = HELD.get();
+        } finally {
+            HELD.remove();
+        }
+        synchronized (Audit.class) {
+            for (String line : held) {
+                write(line);
+            }
+        }
+        return result;
     }
 
     /** The " for=<steward>" suffix of a line, or "" when its user acts for no one. */

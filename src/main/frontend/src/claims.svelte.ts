@@ -460,12 +460,21 @@ export async function bulkRedateClaims(sheet: string, ids: number[], date: strin
   return { redated: r.redated, refused: r.refused };
 }
 
-/** Paste lines of name,amount,date,note: a DRAFT claim per line, in order, for the named person on
- *  the sheet. All or nothing: a refused line stores nothing. Resolves to how many were added. */
+/** Paste lines of name,amount,date,note: an OPEN claim per line, in order, for the named person on
+ *  the sheet (a line matching one of their DRAFTs by date and note edits and opens it instead). All or
+ *  nothing: a refused line stores nothing. */
 /** Pastes claims; onAdded receives the count in the same update that lists the new claims, so the
  *  count and the rows appear together. */
 export async function pasteClaims(sheet: string, text: string, onAdded: (added: number) => void): Promise<void> {
   const r = await postJson<{ added: number; claims: Claim[] }>(`${sheetBase(sheet)}/claims/paste`, { text });
   onAdded(r.added);
-  for (const c of r.claims) addLoadedClaim(sheet, c);
+  for (const c of r.claims) {
+    const i = claims.sheet === sheet ? claims.list.findIndex((x) => x.id === c.id) : -1;
+    if (i >= 0) {
+      keepTags(c);
+      claims.list[i] = c;
+    } else {
+      addLoadedClaim(sheet, c);
+    }
+  }
 }
