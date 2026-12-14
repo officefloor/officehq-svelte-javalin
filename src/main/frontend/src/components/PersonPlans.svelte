@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addPlan, plansOf } from '../plans.svelte';
+  import { addPlan, nextDates, plansOf } from '../plans.svelte';
 
   let { sheet, personId }: { sheet: string; personId: number } = $props();
 
@@ -69,7 +69,8 @@
         every <span data-testid="plan-every">{p.every}</span> days
       {/if}
       to <span data-testid="plan-end">{p.end}</span>,
-      made <span data-testid="plan-generated">{p.generated}</span>
+      made <span data-testid="plan-generated">{p.generated}</span>,
+      next <span data-testid="plan-next-dates">{nextDates(p).join(', ')}</span>
     </div>
   {/each}
   <form data-testid="plan-form" onsubmit={submit}>
