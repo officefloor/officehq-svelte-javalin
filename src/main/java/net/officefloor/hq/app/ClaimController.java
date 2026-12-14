@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * (blank takes the sheet's entry date while it is set, else the sheet's today) and a note (may be empty). Listed newest first. A claim has a
  * status: it starts DRAFT, is opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim can be
  * voided (VOID), and a steward may void a SETTLED claim within 7 days of its settlement (its frozen
- * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the sheet's next number (no
+ * figure leaves every total; CLAIM_VOIDED ends reversed=<that figure>). VOID is final. Opening a claim gives it the next number of its tree's shared sheet-wide sequence (no
  * gaps, never reused), or while period numbering is on the next number in its period; a draft has no number and a voided claim keeps its. Only a DRAFT claim can be
  * edited (409 otherwise); to change an open claim, void it and add a new one. Opening records who opened it,
  * and that user cannot settle it (four eyes). A clerk cannot settle a claim whose due is above
@@ -1907,7 +1907,9 @@ public final class ClaimController {
      * Hands out the next claim number for a claim due by date (its period is its due-by's), within the caller's transaction:
      * while period numbering is on (see {@link SettingController#periodNumbering}) the next number in
      * its period's sequence, "<period name>-<n>", or "X-<n>" in the no-period sequence; otherwise the
-     * sheet's next sheet-wide number. Each sequence has no gaps and never reuses a number.
+     * next sheet-wide number, shared by every sheet of the sheet's tree (its topmost ancestor and all
+     * that one's descendants): one more than the last given anywhere in the tree. Each sequence never
+     * reuses a number.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         if (SettingController.periodNumbering(c, sheet)) {
@@ -1944,20 +1946,38 @@ public final class ClaimController {
             }
             return (periodName == null ? "X" : periodName) + "-" + n;
         }
+        // The sheets of a tree (the sheet's topmost ancestor and all its descendants, read live)
+        // share one sheet-wide sequence: the next number follows the last one given anywhere in it.
+        List<String> up = RateController.ancestors(c, sheet, Integer.MAX_VALUE);
+        String root = up.isEmpty() ? sheet : up.get(up.size() - 1);
+        List<String> tree = new ArrayList<>();
+        tree.add(root);
+        tree.addAll(ConsolidatedController.descendants(c, root));
+        if (!tree.contains(sheet)) {
+            tree.add(sheet);
+        }
+        int last = -1;
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("no such sheet");
-            }
-        }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
+                "SELECT id, last_claim_number FROM sheet WHERE id = ANY(?) FOR UPDATE")) {
+            ps.setArray(1, c.createArrayOf("VARCHAR", tree.toArray()));
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return String.valueOf(rs.getInt(1));
+                boolean found = false;
+                while (rs.next()) {
+                    found |= sheet.equals(rs.getString(1));
+                    last = Math.max(last, rs.getInt(2));
+                }
+                if (!found) {
+                    throw new NotFoundResponse("no such sheet");
+                }
             }
         }
+        int n = last + 1;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setInt(1, n);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return String.valueOf(n);
     }
 
     /**
