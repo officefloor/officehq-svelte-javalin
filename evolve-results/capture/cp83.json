@@ -1,0 +1,64 @@
+{
+  "checkpoint": 83,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp83_holidays",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a list of holidays (a date entry and an add button; HOLIDAY_ADDED date=<date>; a\ndate already on the list is refused with an error beside the entry). A claim's due-by, when it is\nfixed at creation, is moved past any holiday: when the date plus the terms falls on a holiday, the\ndue-by is the next day that is not a holiday. The holidays on the sheet when the claim is created\ndecide; a holiday added later leaves existing due-by dates as they are.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a list of holidays (a date entry and an add button; HOLIDAY_ADDED date=<date>; a\ndate already on the list is refused with an error beside the entry). A claim's due-by, when it is\nfixed at creation, is moved past any holiday: when the date plus the terms falls on a holiday, the\ndue-by is the next day that is not a holiday. The holidays on the sheet when the claim is created\ndecide; a holiday added later leaves existing due-by dates as they are.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "76b69a5808721fc5c1785da7fbd81af7b2baf025",
+  "reset_sha": "",
+  "preagent_sha": "0dc29025ed5eedfda550587b794181a1f3c0591f",
+  "prev_sha": "0dc29025ed5eedfda550587b794181a1f3c0591f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6431494,
+    "input_tokens": 28,
+    "output_tokens": 6865,
+    "cache_read_tokens": 536047,
+    "cache_creation_tokens": 49816,
+    "num_turns": 15,
+    "duration_ms": 178711,
+    "duration_api_ms": 75260,
+    "model": "claude-opus-5-5",
+    "session_id": "78ea83c6-6646-4c08-91b1-3594adb70e06",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a holiday list, and a claim's due-by is moved past holidays when the claim is created. `bin/e2e` passes all 4 acceptance tests.\n\n**What it does**\n- **Adding a holiday:** you type a date and press Add holiday. Each added date appears as its own row (`holiday-row-<date>`) and writes `HOLIDAY_ADDED sheet=<id> by=<user> date=<date>` to the audit file.\n- **Refusing a duplicate:** a date already on the list is refused with an error beside the entry and nothing is written. The server checks this itself, so a second user whose screen is out of date is refused too. A badly formatted date is also refused.\n- **Due-by:** if the claim's date plus its terms lands on a holiday, the due-by becomes the next day that isn't one. This happens at the single point where a new claim's due-by is calculated, so every way of creating a claim follows the rule: adding one, quick-add, paste and split.\n- **Later holidays:** the due-by is stored when the claim is created, so adding a holiday afterwards doesn't change existing claims.\n\n**Where the changes are**\n- A migration `V43__holiday.sql` adds the holiday table, and it is included in the sheet's saved past states, so \"as of\" views show the holidays as they stood then.\n- `HolidayController.java` is new, with routes added in `Application`.\n- The holiday step wraps `SettingController.dueBy`.\n- On the front end, `holidays.svelte.ts` and `components/Holidays.svelte` are new; holidays load with the sheet and the section sits on the home screen after Delegations.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6431494,
+        "num_turns": 15,
+        "duration_ms": 178711,
+        "duration_api_ms": 75260,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp83.agent.jsonl",
+  "agent_diff_file": "cp83.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
