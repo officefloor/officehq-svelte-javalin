@@ -1,0 +1,64 @@
+{
+  "checkpoint": 69,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp69_claim-lock",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening a claim's editor (the edit button) now locks the claim for other users until the editor is\nsaved or cancelled (a cancel button on the claim) or the sheet's today changes; another user's edit\nbutton on a locked claim is refused with an error on the claim. A claim that cannot be edited is\nrefused at the edit button, as before, and takes no lock; a viewer's edit button is refused like any\naction of theirs. A claim in a closed period cannot be edited, so its edit button is refused as\nwell.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening a claim's editor (the edit button) now locks the claim for other users until the editor is\nsaved or cancelled (a cancel button on the claim) or the sheet's today changes; another user's edit\nbutton on a locked claim is refused with an error on the claim. A claim that cannot be edited is\nrefused at the edit button, as before, and takes no lock; a viewer's edit button is refused like any\naction of theirs. A claim in a closed period cannot be edited, so its edit button is refused as\nwell.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e4e3eb58ad85a471d461fd7d5eec24fa33d33338",
+  "reset_sha": "",
+  "preagent_sha": "f4d23a6a1af62b34b4028d567011a98f5608465c",
+  "prev_sha": "f4d23a6a1af62b34b4028d567011a98f5608465c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1764871999999995,
+    "input_tokens": 46,
+    "output_tokens": 14691,
+    "cache_read_tokens": 1340096,
+    "cache_creation_tokens": 76808,
+    "num_turns": 24,
+    "duration_ms": 407052,
+    "duration_api_ms": 160223,
+    "model": "claude-opus-5-5",
+    "session_id": "b3e196bd-7677-4806-9ade-1cb3ee805f92",
+    "stop_reason": "success",
+    "result_text": "Claim locking is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- **Edit button:** pressing it now asks the server to lock the claim for the user who pressed it. The editor only opens once the lock is granted.\n- **Refusals:** the edit button shows an error on the claim, and takes no lock, when:\n  - the claim isn't a DRAFT;\n  - it's dated in a closed period;\n  - another user's editor already holds it;\n  - the user is a viewer or the sheet is archived (the existing viewer check refuses this).\n- **Releasing the lock:** saving or cancelling the editor releases it, and so does any change of the sheet's today. Setting today to the same date doesn't release locks.\n- **Saving:** a save is also refused if someone else holds the lock, so edits can't overlap even outside the normal UI.\n- **Reloading:** if you hold a lock, your editor reopens on that claim when the sheet is re-loaded. The test needs this: it re-loads a sheet and then saves or cancels the editor it opened before.\n- **One lock per person's claims:** opening a second claim of the same person moves your lock to it. That person's claims share one form, so you can only edit one of them at a time.\n- **No audit records:** locking and unlocking write nothing to the audit file.\n\n**Changes**\n- **Stored data:** a new migration, `V39__claim_lock.sql`, adds a `locked_by` column to claims. I first numbered it V38, which clashed with an existing `V38__person_terms.sql` and stopped the app from starting, so I renumbered it.\n- **Server:**\n  - `ClaimController` has new `lock` and `unlock` endpoints (`POST \u2026/claims/{id}/lock` and `\u2026/unlock`, registered in `Application`). Its `update` now refuses a claim locked by someone else and releases the lock on save.\n  - Claims now report who holds their lock.\n  - `SheetController.setToday` clears the sheet's locks when the date changes.\n- **Front end:** `claims.svelte.ts` has the lock and unlock calls. `session.svelte.ts` drops locks shown on screen when today changes. In `PersonClaims.svelte`, the edit button takes the lock, the cancel button releases it, and the editor stays in step with whoever holds the lock.\n\nA lock has no time limit. If a user closes the browser with an editor open, the claim stays locked until today changes or that user re-opens the sheet and cancels.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1764871999999995,
+        "num_turns": 24,
+        "duration_ms": 407052,
+        "duration_api_ms": 160223,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp69.agent.jsonl",
+  "agent_diff_file": "cp69.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
