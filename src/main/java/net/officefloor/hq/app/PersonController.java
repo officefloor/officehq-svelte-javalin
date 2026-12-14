@@ -1023,76 +1023,7 @@ public final class PersonController {
                 Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                 c.setAutoCommit(false);
                 try {
-                    // claims: in the order they were added, each listed as the other's newest
-                    List<Long> claimIds = new ArrayList<>();
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order")) {
-                        ps.setString(1, sheet);
-                        ps.setLong(2, fromId);
-                        try (ResultSet rs = ps.executeQuery()) {
-                            while (rs.next()) {
-                                claimIds.add(rs.getLong(1));
-                            }
-                        }
-                    }
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
-                                    + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
-                        for (long claimId : claimIds) {
-                            ps.setLong(1, intoId);
-                            ps.setLong(2, claimId);
-                            ps.setString(3, sheet);
-                            ps.executeUpdate();
-                        }
-                    }
-                    // aliases move; the merged name is added as an alias once the person is gone
-                    update(c, "UPDATE person_alias SET person_id = ? WHERE person_id = ?", intoId, fromId);
-                    // the merged person's patrons become the other's
-                    update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
-                            + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
-                            + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?) ORDER BY pp.position", intoId, fromId, intoId, intoId);
-                    // anyone naming the merged person names the other instead
-                    update(c, "INSERT INTO person_patron (person_id, patron_id, position) SELECT pp.person_id, ?, pp.position FROM person_patron pp"
-                            + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
-                            + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
-                    update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);
-                    // pool memberships: shares added where the other is already a member
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE pool_member m SET share = LEAST(100, share + (SELECT f.share FROM pool_member f"
-                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?))"
-                                    + " WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f"
-                                    + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?)")) {
-                        ps.setLong(1, fromId);
-                        ps.setString(2, sheet);
-                        ps.setLong(3, intoId);
-                        ps.setLong(4, fromId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "DELETE FROM pool_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1"
-                                    + " FROM pool_member o WHERE o.sheet_id = m.sheet_id AND o.pool_name = m.pool_name"
-                                    + " AND o.person_id = ?)")) {
-                        ps.setString(1, sheet);
-                        ps.setLong(2, fromId);
-                        ps.setLong(3, intoId);
-                        ps.executeUpdate();
-                    }
-                    update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
-                    // dropped with the merged person
-                    update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
-                    update(c, "DELETE FROM person WHERE id = ?", fromId);
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)")) {
-                        ps.setLong(1, intoId);
-                        ps.setString(2, sheet);
-                        ps.setString(3, from.name());
-                        ps.executeUpdate();
-                    }
+                    mergeRows(c, sheet, fromId, intoId, from.name());
                     update(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
@@ -1106,6 +1037,92 @@ public final class PersonController {
                 Rollup.record(c, sheet, user, before);
             }
             ctx.json(find(c, sheet, intoId));
+        }
+    }
+
+    /**
+     * Merges one person into another on the sheet within the caller's transaction, as {@link #merge}
+     * describes (the caller has made its checks and writes the audit lines): the merged person's claims
+     * (those on this sheet) move to the other, listed after theirs and losing any figure a statement
+     * bound; their name and aliases join the other's aliases; patrons and pool memberships follow; the
+     * rest is dropped with the merged person.
+     */
+    static void mergeRows(Connection c, String sheet, long fromId, long intoId, String fromName) throws SQLException {
+        // claims: in the order they were added, each listed as the other's newest
+        List<Long> claimIds = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claimIds.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, "
+                        + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
+            for (long claimId : claimIds) {
+                ps.setLong(1, intoId);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+        }
+        // aliases move (one the other already has, as typed, is not repeated); the merged name is
+        // added as an alias once the person is gone
+        update(c, "DELETE FROM person_alias a WHERE a.person_id = ? AND EXISTS (SELECT 1 FROM person_alias o"
+                + " WHERE o.person_id = ? AND o.alias = a.alias)", fromId, intoId);
+        update(c, "UPDATE person_alias SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        // the merged person's patrons become the other's
+        update(c, "INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
+                + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND pp.patron_id NOT IN"
+                + " (SELECT x.patron_id FROM person_patron x WHERE x.person_id = ?) ORDER BY pp.position", intoId, fromId, intoId, intoId);
+        // anyone naming the merged person names the other instead
+        update(c, "INSERT INTO person_patron (person_id, patron_id, position) SELECT pp.person_id, ?, pp.position FROM person_patron pp"
+                + " WHERE pp.patron_id = ? AND pp.person_id NOT IN (?, ?) AND pp.person_id NOT IN"
+                + " (SELECT x.person_id FROM person_patron x WHERE x.patron_id = ?)", intoId, fromId, intoId, fromId, intoId);
+        update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", fromId, fromId);
+        // pool memberships: shares added where the other is already a member
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE pool_member m SET share = LEAST(100, share + (SELECT f.share FROM pool_member f"
+                        + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?))"
+                        + " WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f"
+                        + " WHERE f.sheet_id = m.sheet_id AND f.pool_name = m.pool_name AND f.person_id = ?)")) {
+            ps.setLong(1, fromId);
+            ps.setString(2, sheet);
+            ps.setLong(3, intoId);
+            ps.setLong(4, fromId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM pool_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1"
+                        + " FROM pool_member o WHERE o.sheet_id = m.sheet_id AND o.pool_name = m.pool_name"
+                        + " AND o.person_id = ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        update(c, "UPDATE pool_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        // dropped with the merged person
+        update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
+        update(c, "DELETE FROM person WHERE id = ?", fromId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_alias (person_id, sheet_id, alias) SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS"
+                        + " (SELECT 1 FROM person_alias o WHERE o.person_id = ? AND o.alias = ?)")) {
+            ps.setLong(1, intoId);
+            ps.setString(2, sheet);
+            ps.setString(3, fromName);
+            ps.setLong(4, intoId);
+            ps.setString(5, fromName);
+            ps.executeUpdate();
         }
     }
 

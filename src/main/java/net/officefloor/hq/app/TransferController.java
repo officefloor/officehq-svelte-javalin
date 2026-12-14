@@ -40,12 +40,16 @@ public final class TransferController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/transfer {to} -> {}. Refused (409, writing nothing) for
-     * anyone but a steward, a retired person, this sheet's own id, an archived sheet, or a name, alias
-     * or contact already on the other sheet (or a name or alias its tree uses, see
-     * PersonController.tree); (400) for a blank sheet id; a sheet id never loaded starts that sheet
+     * anyone but a steward, a retired person, this sheet's own id, an archived sheet, a contact already
+     * on the other sheet, or a name or alias its tree uses (see PersonController.tree). When the
+     * person's name or an alias is already on the other sheet (as names are compared), the person is
+     * merged on arrival into whoever holds it, exactly as PersonController.merge does (refused when
+     * those names are held by more than one person there, or the holder is retired; the contact is
+     * then not checked, being dropped with the merged person); (400) for a blank sheet id; a sheet id never loaded starts that sheet
      * (as loading it would) when the transfer goes through; (404) for a person
      * not on the sheet. Writes PERSON_TRANSFERRED name=<name> to=<sheet> and this sheet's rollup lines,
-     * then on the other sheet PERSON_TRANSFERRED name=<name> from=<sheet> and its rollup lines.
+     * then on the other sheet PERSON_TRANSFERRED name=<name> from=<sheet>, PERSON_MERGED from=<name>
+     * into=<name> when merged, and its rollup lines.
      */
     public static void transfer(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -77,13 +81,23 @@ public final class TransferController {
                 if (!newSheet && SheetController.isArchived(to)) {
                     throw new ConflictResponse("the other sheet is archived");
                 }
-                if (PersonController.namedOrAliased(c, to, p.name()) != null) {
-                    throw new ConflictResponse("the name " + p.name() + " is already in use on the other sheet");
-                }
-                for (String alias : p.aliases()) {
-                    if (PersonController.namedOrAliased(c, to, alias) != null) {
-                        throw new ConflictResponse("the alias " + alias + " is already in use on the other sheet");
+                // a name or alias already on the other sheet: the person is merged into whoever holds it
+                Long intoId = null;
+                for (String n : java.util.stream.Stream.concat(java.util.stream.Stream.of(p.name()),
+                        p.aliases().stream()).toList()) {
+                    Long holder = PersonController.namedOrAliased(c, to, n);
+                    if (holder == null) {
+                        continue;
                     }
+                    if (intoId != null && !intoId.equals(holder)) {
+                        throw new ConflictResponse("the names of " + p.name()
+                                + " are in use by more than one person on the other sheet");
+                    }
+                    intoId = holder;
+                }
+                PersonController.Person into = intoId == null ? null : PersonController.find(c, to, intoId);
+                if (into != null && into.retiredFrom() != null) {
+                    throw new ConflictResponse("a retired person cannot be merged");
                 }
                 // nor a name or alias the other sheet's tree uses (this sheet aside: the person leaves it)
                 java.util.Set<String> treeKeys = PersonController.treeKeys(to, sheet);
@@ -93,7 +107,8 @@ public final class TransferController {
                         throw new ConflictResponse("the name " + n + " is already in use on the other sheet's tree");
                     }
                 }
-                if (p.contact() != null && contactUsed(c, to, p.contact())) {
+                // a merged person's contact is dropped with them
+                if (into == null && p.contact() != null && contactUsed(c, to, p.contact())) {
                     throw new ConflictResponse("the contact " + p.contact() + " is already in use on the other sheet");
                 }
 
@@ -110,7 +125,11 @@ public final class TransferController {
                             ps.executeUpdate();
                         }
                     }
-                    move(c, sheet, to, personId);
+                    move(c, sheet, to, personId, into == null);
+                    if (into != null) {
+                        PersonController.mergeRows(c, to, personId, into.id(), p.name());
+                        update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into.id());
+                    }
                     c.commit();
                 } catch (RuntimeException | SQLException e) {
                     c.rollback();
@@ -123,6 +142,10 @@ public final class TransferController {
                 Rollup.record(c, sheet, user, beforeHere);
                 Audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + user
                         + " name=" + p.name() + " from=" + sheet);
+                if (into != null) {
+                    Audit.record("PERSON_MERGED sheet=" + to + " by=" + user
+                            + " from=" + p.name() + " into=" + into.name());
+                }
                 Rollup.record(c, to, user, beforeThere);
             }
         }
@@ -130,7 +153,8 @@ public final class TransferController {
     }
 
     /** Moves the person, and what they carry, to the other sheet within the caller's transaction. */
-    private static void move(Connection c, String sheet, String to, long personId) throws SQLException {
+    private static void move(Connection c, String sheet, String to, long personId, boolean movePerson)
+            throws SQLException {
         // claims that had a number, in the order they were opened
         List<Carried> numbered = new ArrayList<>();
         List<String> tags = new ArrayList<>();
@@ -224,6 +248,9 @@ public final class TransferController {
             ps.setString(1, to);
             ps.setLong(2, personId);
             ps.executeUpdate();
+        }
+        if (!movePerson) {
+            return; // merged on arrival: the row goes with the merge
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
