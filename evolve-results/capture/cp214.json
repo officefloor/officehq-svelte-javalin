@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ae14a0dc9577801bd5b574e70f3b497ff9c89dba",
+  "reset_sha": "",
+  "preagent_sha": "349f935bbb2fcc32e8cf07befd3f1c39d91e262e",
+  "prev_sha": "349f935bbb2fcc32e8cf07befd3f1c39d91e262e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7462050000000001,
+    "input_tokens": 38,
+    "output_tokens": 8196,
+    "cache_read_tokens": 772385,
+    "cache_creation_tokens": 53457,
+    "num_turns": 19,
+    "duration_ms": 823400,
+    "duration_api_ms": 93504,
+    "model": "claude-opus-5-5",
+    "session_id": "6f98de8f-97fe-403d-a592-c9bb934734c0",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a \"max open claims per person\" setting, and opening a claim is refused once that person already has that many OPEN or PENDING claims. `bin/e2e` passes all 4 tests: the new max-open test and the three older scenarios. Before the change only the new test failed. (The \"failed\" background-task notice is just a wait loop I stopped myself; it has nothing to do with the tests.)\n\n- **Stored data:** a new migration, `V113__max_open.sql`, adds a `max_open` column to the sheet. Blank means no limit.\n- **Settings (server):** `SettingsController` accepts `maxOpen` as a whole number or blank, and refuses anything else. Saving it writes `SETTING_CHANGED key=max-open value=<n>` to the audit file (`value=` when cleared), and it comes back with the sheet's settings.\n- **The check:** a new `refuseIfAtMaxOpen` in `ClaimController.change` counts the person's OPEN and PENDING claims and refuses the open when the count has reached the limit. Opening one claim, the bulk button and paste all go through `change`, so all three are covered:\n  - **Bulk:** an over-limit claim is refused and the rest still open.\n  - **Paste:** a refusal refuses the whole paste and writes nothing.\n- **Front end:** `Settings.svelte` has a new input (`setting-max-open`) and a display of the current value (`setting-max-open-current`). It checks the value the same way the review SLA field does.\n\nThe limit applies only to opening a claim. Approving a claim that is under review moves it to OPEN without this check; the existing per-period cap does check that step. The request only mentioned opening, so I left it out; adding it is one line.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7462050000000001,
+        "num_turns": 19,
+        "duration_ms": 823400,
+        "duration_api_ms": 93504,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
