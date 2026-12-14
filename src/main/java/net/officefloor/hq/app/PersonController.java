@@ -57,13 +57,14 @@ public final class PersonController {
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            List<String> tags, List<SnapshotLine> snapshots) {
+            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots);
+                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots,
+                    statements);
         }
     }
 
@@ -76,6 +77,13 @@ public final class PersonController {
 
     /** A past retirement: from the date retired from to the sheet's today on which they were unretired. */
     record Retirement(String from, String to) {
+    }
+
+    /**
+     * A statement line: the sheet's today it was taken and its due-total. A person's lines are their
+     * standing statements oldest first, by date (those a merge brought over among their own).
+     */
+    record StatementLine(String date, String dueTotal) {
     }
 
     /** A snapshot line: the day the sheet's today left and the person's due-total as it stood on it. */
@@ -150,7 +158,10 @@ public final class PersonController {
             + "(SELECT LISTAGG(CAST(r.from_date AS VARCHAR) || ':' || CAST(r.to_date AS VARCHAR), ',')"
             + " WITHIN GROUP (ORDER BY r.id) FROM person_retirement r WHERE r.person_id = p.id), p.tags, "
             + "(SELECT LISTAGG(CAST(sn.snapshot_day AS VARCHAR) || ' ' || sn.due_total, ',')"
-            + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id)";
+            + " WITHIN GROUP (ORDER BY sn.id) FROM person_snapshot sn WHERE sn.person_id = p.id), "
+            + "(SELECT LISTAGG(CAST(st.taken_on AS VARCHAR) || ' ' || st.due_total, ',')"
+            + " WITHIN GROUP (ORDER BY st.taken_on, COALESCE(st.list_order, st.id))"
+            + " FROM statement st WHERE st.person_id = p.id)";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -162,7 +173,18 @@ public final class PersonController {
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
                 rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
-                snapshotLines(rs.getString(19)));
+                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)));
+    }
+
+    private static List<StatementLine> statementLines(String joined) {
+        List<StatementLine> lines = new ArrayList<>();
+        if (joined != null && !joined.isBlank()) {
+            for (String entry : joined.split(",")) {
+                int at = entry.indexOf(' ');
+                lines.add(new StatementLine(entry.substring(0, at).trim(), entry.substring(at + 1).trim()));
+            }
+        }
+        return lines;
     }
 
     private static List<SnapshotLine> snapshotLines(String joined) {

@@ -10,6 +10,8 @@ export type Hold = { from: string; to: string | null };
 export type Retirement = { from: string; to: string };
 /** A snapshot line: the day the sheet's today left (yyyy-mm-dd) and the person's due-total as it stood on it. */
 export type SnapshotLine = { day: string; dueTotal: string };
+/** A statement line: the sheet's today it was taken (yyyy-mm-dd) and its due-total. */
+export type StatementLine = { date: string; dueTotal: string };
 /** A grade a person has from a date (yyyy-mm-dd); `from` null applies from the beginning of time. */
 export type GradeFrom = { grade: Grade; from: string | null };
 /** `version` rises by one on every save; an edit names the version it loaded. */
@@ -24,6 +26,8 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   retirements: Retirement[];
   /** One per SNAPSHOT written for them, oldest first. */
   snapshots: SnapshotLine[];
+  /** Their standing statements, oldest first by date (those a merge brought over among them). */
+  statements: StatementLine[];
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
