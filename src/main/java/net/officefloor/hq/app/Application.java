@@ -66,6 +66,8 @@ public class Application {
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
             config.routes.put("/api/sheets/{id}/roles", RoleController::set);
+            config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+            config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
             config.routes.get("/api/sheets/{id}/settings", SettingController::list);
             config.routes.put("/api/sheets/{id}/settings", SettingController::set);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);

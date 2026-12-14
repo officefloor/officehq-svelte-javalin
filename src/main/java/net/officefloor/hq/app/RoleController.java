@@ -115,8 +115,19 @@ public final class RoleController {
         }
     }
 
-    /** A user name's role on the sheet: clerk unless assigned otherwise. */
+    /**
+     * The role a user name acts in on the sheet, in every rule: steward while a steward's delegation to
+     * them holds the sheet's today, otherwise the role assigned to them.
+     */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+        if (DelegationController.delegatorOf(c, sheet, user) != null) {
+            return STEWARD;
+        }
+        return assignedRole(c, sheet, user);
+    }
+
+    /** A user name's assigned role on the sheet: clerk unless assigned otherwise. */
+    static String assignedRole(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);

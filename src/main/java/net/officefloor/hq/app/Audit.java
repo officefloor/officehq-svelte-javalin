@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
+import java.util.Set;
 
 /**
  * Audit sink: appends one record per line to a KNOWN FILE (the AUDIT_FILE environment variable,
@@ -25,8 +27,53 @@ public final class Audit {
     private Audit() {
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * The events that only report figures (not a change of their own): they never carry the for= of
+     * a delegation.
+     */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /**
+     * Append one audit record ({@code EVENT sheet=<id> by=<user> ...}). Tests assert the exact line(s)
+     * in the file. A change made by a user acting under a steward's delegation (DelegationController)
+     * ends with {@code for=<the steward who delegated>}, except on a line that only reports figures.
+     */
     public static synchronized void record(String entry) {
+        write(entry + actingFor(entry));
+    }
+
+    /** The " for=<steward>" suffix of a line, or "" when its user acts for no one. */
+    private static String actingFor(String entry) {
+        int space = entry.indexOf(' ');
+        if (space < 0 || FIGURES_ONLY.contains(entry.substring(0, space))) {
+            return "";
+        }
+        String sheet = field(entry, "sheet");
+        String by = field(entry, "by");
+        if (sheet == null || by == null) {
+            return "";
+        }
+        try {
+            String steward = DelegationController.delegatorOf(sheet, by);
+            return steward == null ? "" : " for=" + steward;
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read the delegations", e);
+        }
+    }
+
+    /** The value of a {@code name=value} field of a line, or null when it has none. */
+    private static String field(String entry, String name) {
+        String key = " " + name + "=";
+        int at = entry.indexOf(key);
+        if (at < 0) {
+            return null;
+        }
+        int start = at + key.length();
+        int end = entry.indexOf(' ', start);
+        return entry.substring(start, end < 0 ? entry.length() : end);
+    }
+
+    private static void write(String entry) {
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {
