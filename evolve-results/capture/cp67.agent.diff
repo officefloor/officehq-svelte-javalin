@@ -1,0 +1,112 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ac37a3d3..85add25e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, claimedCents, cents, counts, money } from '../claims.svelte';
+   import { dueText } from '../rates.svelte';
+   import { periods } from '../periods.svelte';
+-  import { gradeNow, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
++  import { gradeNow, isActive, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, sheetDueCents, sheetOverdue } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
+@@ -259,7 +259,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -280,6 +280,7 @@
+             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
+             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
+             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
++            <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
+             <td>
+               <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span>
+               {#each p.holds as h, i (i)}
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 5d942572..09dd9d46 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,14 +1,14 @@
+ <script lang="ts">
+   import { claims, money } from '../claims.svelte';
+-  import { gradeNow, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
++  import { gradeNow, isActive, periodDueCents, personDueCents, statusCounts } from '../figures.svelte';
+   import { GRADES, isRetired, people } from '../people.svelte';
+   import { periods } from '../periods.svelte';
+ 
+-  /** Per grade: the people not retired on it today, and their due-totals added up (n/a skipped). */
++  /** Per grade: the people not retired on it today, their due-totals added up (n/a skipped), and how many are active. */
+   const grades = $derived(
+     GRADES.map((grade) => {
+       const on = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
+-      return { grade, count: on.length, due: on.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0) };
++      return { grade, count: on.length, due: on.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0), active: on.filter(isActive).length };
+     }),
+   );
+ 
+@@ -19,13 +19,14 @@
+ <section data-testid="summary">
+   <h3>Summary</h3>
+   <table data-testid="summary-grades">
+-    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
++    <thead><tr><th>Grade</th><th>People</th><th>Due total</th><th>Active</th></tr></thead>
+     <tbody>
+       {#each grades as g (g.grade)}
+         <tr>
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
++          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index d0fbed0d..3e427118 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -3,7 +3,7 @@
+ import { claims, claimsOf, cents, counts, countsAt, overdue } from './claims.svelte';
+ import { gradeOn, people, type Grade, type Person } from './people.svelte';
+ import { type Period } from './periods.svelte';
+-import { claimDueCents, rateOn } from './rates.svelte';
++import { addDays, claimDueCents, rateOn } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { capCents } from './settings.svelte';
+ 
+@@ -12,6 +12,17 @@ export function gradeNow(p: Person): Grade {
+   return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+ }
+ 
++/** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
++ *  including the sheet's today. */
++export function isActive(p: Person): boolean {
++  const today = session.today;
++  if (today === null) return false;
++  const from = addDays(today, -29);
++  return claimsOf(p.id).some(
++    (c) => (c.status === 'OPEN' || c.status === 'PENDING') && counts(c) && from <= c.date && c.date <= today,
++  );
++}
++
+ /** A person's due-total in cents, held to the sheet's cap (n/a is not capped). */
+ export function personDueCents(p: Person): number | null {
+   const sum = personUncappedDueCents(p);
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 271b9573..c9848bcc 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -75,7 +75,7 @@ function daysBetween(from: string, to: string): number {
+ }
+ 
+ /** A yyyy-mm-dd date plus a number of days. */
+-function addDays(date: string, days: number): string {
++export function addDays(date: string, days: number): string {
+   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+ }
+ 
