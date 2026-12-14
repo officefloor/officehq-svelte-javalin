@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { pools, addPool, addPoolMember, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
+  import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -8,7 +8,7 @@
   let error = $state('');
   let saving = $state(false);
 
-  // Per pool: the member form's chosen person, typed share and error.
+  // Per pool: the member form's chosen member (a person id, or pool:<name>), typed share and error.
   let chosen = $state<Record<string, string>>({});
   let shares = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
@@ -42,9 +42,11 @@
     event.preventDefault();
     if (adding[pool.name]) return;
     errors[pool.name] = '';
-    const personId = Number(chosen[pool.name] ?? '');
-    if (!personId) {
-      errors[pool.name] = 'Choose a person.';
+    const choice = chosen[pool.name] ?? '';
+    const memberPool = choice.startsWith('pool:') ? choice.slice(5) : null;
+    const personId = memberPool === null ? Number(choice) : 0;
+    if (memberPool === null && !personId) {
+      errors[pool.name] = 'Choose a person or a pool.';
       return;
     }
     const share = parseShare(shares[pool.name] ?? '');
@@ -52,16 +54,22 @@
       errors[pool.name] = 'A share is more than 0.00 and at most 100.00, with at most two decimals.';
       return;
     }
-    if (pool.members.some((m) => m.personId === personId)) {
+    if (memberPool === null && pool.members.some((m) => m.personId === personId)) {
       errors[pool.name] = 'That person is already in the pool.';
+      return;
+    }
+    if (memberPool === pool.name) {
+      errors[pool.name] = 'A pool cannot be a member of itself.';
       return;
     }
     adding[pool.name] = true;
     try {
-      await addPoolMember(sheet, pool.name, personId, share);
+      await addPoolMember(sheet, pool.name, memberPool === null ? { personId } : { memberPool }, share);
       shares[pool.name] = '';
     } catch {
-      errors[pool.name] = 'Could not add that member.';
+      errors[pool.name] = memberPool === null
+        ? 'Could not add that member.'
+        : 'Could not add that pool: a pool is in at most one pool, cannot contain itself, and a chain of pools is at most three deep.';
     } finally {
       adding[pool.name] = false;
     }
@@ -79,11 +87,11 @@
         Total share <span data-testid="pool-total-share">{t.total}</span>
         Balanced <span data-testid="pool-balanced">{t.balanced ? 'yes' : 'no'}</span>
         <ul>
-          {#each pool.members as m (m.personId)}
-            <li data-testid="pool-member-{pool.name}-{m.personId}">
-              <span>{m.name}</span>
+          {#each pool.members as m (memberKey(m))}
+            <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
+              <span>{m.memberPool !== null ? `pool:${m.name}` : m.name}</span>
               <span data-testid="pool-share">{m.share}</span>
-              <span data-testid="pool-cut">{cuts.get(m.personId) ?? ''}</span>
+              <span data-testid="pool-cut">{cuts.get(memberKey(m)) ?? ''}</span>
             </li>
           {/each}
         </ul>
@@ -93,9 +101,12 @@
             bind:value={chosen[pool.name]}
             onchange={() => (errors[pool.name] = '')}
           >
-            <option value="">Choose a person</option>
+            <option value="">Choose a person or a pool</option>
             {#each people.list as p (p.id)}
               <option value={String(p.id)}>{p.name}</option>
+            {/each}
+            {#each pools.list as other (other.name)}
+              <option value="pool:{other.name}">pool:{other.name}</option>
             {/each}
           </select>
           <label>

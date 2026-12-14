@@ -1,10 +1,26 @@
-// The active sheet's pools, in the order added, each with its members (a person and a share
-// percent). Re-read whenever a sheet is loaded.
+// The active sheet's pools, in the order added, each with its members (a person or another pool,
+// and a share percent). Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 import { people } from './people.svelte';
 import { current } from './settings.svelte';
 
-export type PoolMember = { personId: number; name: string; share: string; retired: boolean };
+export type PoolMember = {
+  personId: number | null;
+  memberPool: string | null;
+  name: string;
+  share: string;
+  retired: boolean;
+};
+
+/** A member's key within its pool: the person id, or pool-<name> for a pool. */
+export function memberKey(m: PoolMember): string {
+  return m.memberPool !== null ? `pool-${m.memberPool}` : String(m.personId);
+}
+
+/** The pool a pool is a member of, or undefined when it is a member of none. */
+export function parentPool(name: string): Pool | undefined {
+  return pools.list.find((p) => p.members.some((m) => m.memberPool === name));
+}
 export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean };
 
 export const pools = $state<{ sheet: string | null; list: Pool[] }>({ sheet: null, list: [] });
@@ -24,6 +40,7 @@ export function parseShare(text: string): string | null {
 
 /** Whether a member counts as retired: a retirement date set, whatever the date. */
 function retired(m: PoolMember): boolean {
+  if (m.memberPool !== null) return false;
   const p = people.list.find((x) => x.id === m.personId);
   return p ? p.retiredFrom !== null : m.retired;
 }
@@ -47,21 +64,23 @@ function money(c: bigint): string {
   return `${s}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
 }
 
-/** Each member's cut of the sheet's pot, by person id: the pot times their share divided by 100,
+/** Each member's cut of the pool's pot, by member key (memberKey): the pot times their share divided by 100,
  *  rounded half to even to two decimals (a retired member's is 0.00), the remainder going to the
  *  member with the largest share (the earliest added on a tie) so the cuts total exactly the pot.
- *  Empty for an unbalanced pool, or with no pot. */
-export function poolCuts(pool: Pool): Map<number, string> {
-  const out = new Map<number, string>();
-  const pot = current('pot');
+ *  A pool that is a member of none has the sheet's pot; one that is a member of another has its cut
+ *  in that pool as its pot. Empty for an unbalanced pool, or with no pot. */
+export function poolCuts(pool: Pool, depth = 0): Map<string, string> {
+  const out = new Map<string, string>();
+  const parent = depth < 10 ? parentPool(pool.name) : undefined;
+  const pot = parent ? poolCuts(parent, depth + 1).get(`pool-${pool.name}`) : current('pot');
   if (pot === null || pot === undefined || !poolTotal(pool).balanced) return out;
   const potCents = cents(pot);
-  const raw = new Map<number, bigint>();
+  const raw = new Map<string, bigint>();
   let sum = 0n;
   let top: PoolMember | null = null;
   for (const m of pool.members) {
     if (retired(m)) {
-      raw.set(m.personId, 0n);
+      raw.set(memberKey(m), 0n);
       continue;
     }
     const share = cents(m.share);
@@ -69,11 +88,11 @@ export function poolCuts(pool: Pool): Map<number, string> {
     let q = n / 10000n;
     const r = n % 10000n;
     if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) q += 1n;
-    raw.set(m.personId, q);
+    raw.set(memberKey(m), q);
     sum += q;
     if (top === null || share > cents(top.share)) top = m;
   }
-  if (top !== null) raw.set(top.personId, raw.get(top.personId)! + (potCents - sum));
+  if (top !== null) raw.set(memberKey(top), raw.get(memberKey(top))! + (potCents - sum));
   for (const [id, c] of raw) out.set(id, money(c));
   return out;
 }
@@ -102,7 +121,13 @@ export async function addPool(sheet: string, name: string): Promise<void> {
   replace(sheet, await postJson<Pool>(`${base(sheet)}/pools`, { name }));
 }
 
-/** Adds a person to a pool with a share; a person already in it, or a bad share, is refused. */
-export async function addPoolMember(sheet: string, pool: string, personId: number, share: string): Promise<void> {
-  replace(sheet, await postJson<Pool>(`${base(sheet)}/pool-members`, { pool, personId, share }));
+/** Adds a person, or another pool, to a pool with a share; a person already in it, a bad share, a
+ *  pool already in one, one that would contain itself, or a chain over three deep is refused. */
+export async function addPoolMember(
+  sheet: string,
+  pool: string,
+  member: { personId: number } | { memberPool: string },
+  share: string,
+): Promise<void> {
+  replace(sheet, await postJson<Pool>(`${base(sheet)}/pool-members`, { pool, ...member, share }));
 }
