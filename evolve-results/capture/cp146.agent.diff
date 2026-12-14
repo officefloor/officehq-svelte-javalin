@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 9c5c040e..40b9ae14 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -5,9 +5,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', pot: '', 'alert-threshold': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -30,6 +30,7 @@
+     ...Object.fromEntries(GRADE_PROOF_THRESHOLD_KEYS.map((k) => [k, `Grade ${k.slice('proof-threshold-'.length)} proof threshold is an amount 0.00 or more with up to two decimals, or blank for the sheet's.`])) as Record<(typeof GRADE_PROOF_THRESHOLD_KEYS)[number], string>,
+     'note-threshold': 'A note threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+     pot: 'A pot is an amount 0.00 or more with up to two decimals, or blank for none.',
++    'alert-threshold': 'An alert threshold is an amount 0.00 or more with up to two decimals, or blank for off.',
+     parent: 'A parent is the id of a sheet, or blank for none.',
+     ...Object.fromEntries(PERM_KEYS.map((k) => [k, `The roles for ${k.slice('perm-'.length)} are a comma separated list of clerk and steward, or blank for the standing rule.`])) as Record<(typeof PERM_KEYS)[number], string>,
+   };
+@@ -57,6 +58,7 @@
+     'proof-threshold-C': '',
+     'note-threshold': '',
+     pot: '',
++    'alert-threshold': '',
+     parent: '',
+     'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
+   };
+@@ -72,7 +74,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'note-threshold': false, pot: false, 'alert-threshold': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -240,6 +242,12 @@
+       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={inputs.pot}
+         oninput={() => typed('pot')} onkeydown={(e) => erasing(e, 'pot')} />
+     </label>
++    <label>
++      Alert threshold (a person whose due-total goes above it is alerted)
++      <span data-testid="setting-alert-threshold-current">{current('alert-threshold') ?? ''}</span>
++      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={inputs['alert-threshold']}
++        oninput={() => typed('alert-threshold')} onkeydown={(e) => erasing(e, 'alert-threshold')} />
++    </label>
+     <label>
+       Parent sheet (its rates fill in where this sheet has none)
+       <span data-testid="setting-parent-current">{current('parent') ?? ''}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index e2cebfc0..5e1b78e3 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -29,6 +29,8 @@
+ // A fiscal year is named FY<yyyy> by the calendar year of its first day (see fiscalYearOf).
+ // pot: two decimals; blank means none. Not dated. Each member of a balanced pool is shown a cut of it
+ // (see pools.svelte.ts).
++// alert-threshold: two decimals; blank means off. Not dated. After a change, the server writes an ALERT
++// for each person whose due-total crosses above it.
+ // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
+ // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
+ // sheet never loaded, and a sheet that has this sheet as an ancestor.
+@@ -43,7 +45,7 @@ import { session } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'pot', 'alert-threshold', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -174,7 +176,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
+   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
+   if (key === 'parent') return true;
+   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
+   if (key === 'terms' || key === 'grace-days' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index de22e7ef..74448937 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -82,6 +82,7 @@ public final class CloneController {
+                 }
+                 Audit.record("TOTALS sheet=" + to + " by=" + user + " claimed-total=" + now.claimedTotal()
+                         + " due-total=" + now.dueTotal() + " overdue-total=" + now.overdueTotal());
++                Rollup.alerts(to, user, null, now);
+             }
+         }
+         ctx.json(Map.of("from", sheet, "to", to));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 58c0284d..d7db1c2f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -35,8 +35,12 @@ public final class Rollup {
+     record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+     }
+ 
+-    /** The sheet's figures: each person's in their list positions, and the totals. */
+-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
++    /**
++     * The sheet's figures: each person's in their list positions, and the totals; with the sheet's
++     * alert threshold (null when off).
++     */
++    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
++            BigDecimal alertThreshold) {
+     }
+ 
+     /**
+@@ -168,7 +172,8 @@ public final class Rollup {
+             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
+                     personDue == null ? "n/a" : money(personDue), money(personOverdue)));
+         }
+-        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)));
++        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
++                SettingController.alertThreshold(c, sheet));
+     }
+ 
+     /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+@@ -205,6 +210,31 @@ public final class Rollup {
+             Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
+                     + " due-total=" + after.dueTotal() + " overdue-total=" + after.overdueTotal());
+         }
++        alerts(sheet, user, before, after);
++    }
++
++    /**
++     * Appends an ALERT line, in list order, for each person whose due-total went from at or below
++     * the sheet's alert threshold (or no due-total) to above it; nothing while the threshold is off.
++     */
++    static void alerts(String sheet, String user, Snapshot before, Snapshot after) {
++        BigDecimal threshold = after.alertThreshold();
++        if (threshold == null) {
++            return;
++        }
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before == null ? null : before.people().get(e.getKey());
++            if (above(now.dueTotal(), threshold) && (was == null || !above(was.dueTotal(), threshold))) {
++                Audit.record("ALERT sheet=" + sheet + " by=" + user + " name=" + now.name()
++                        + " due-total=" + now.dueTotal());
++            }
++        }
++    }
++
++    /** Whether a due-total (two decimals, or n/a) is above a threshold. */
++    private static boolean above(String dueTotal, BigDecimal threshold) {
++        return !"n/a".equals(dueTotal) && new BigDecimal(dueTotal).compareTo(threshold) > 0;
+     }
+ 
+     /** The grade in force on a date: the one with the latest from-date on or before it; null with none. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index e3f22333..0c02aee0 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -74,6 +74,9 @@ import java.util.regex.Pattern;
+  * while its note is empty (see ClaimController).
+  * pot (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank means none.
+  * Each member of a balanced pool is shown a cut of it (see pools.svelte.ts on the front end).
++ * alert-threshold (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank
++ * means off. After a change's rollup lines, each person whose due-total went from at or below it (or
++ * no due-total) to above it is written an ALERT line (see Rollup.alerts).
+  * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
+  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
+  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
+@@ -104,6 +107,8 @@ public final class SettingController {
+     static final String CAP = "cap";
+     /** The pot shared out among a balanced pool's members (not dated); blank means none. */
+     static final String POT = "pot";
++    /** The due-total above which a person is alerted (not dated); blank means off. */
++    static final String ALERT_THRESHOLD = "alert-threshold";
+     static final String GRACE_DAYS = "grace-days";
+     static final String FISCAL_START_MONTH = "fiscal-start-month";
+     static final int DEFAULT_FISCAL_START_MONTH = 1;
+@@ -166,6 +171,7 @@ public final class SettingController {
+             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
+             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
+             values.put(POT, value(c, sheet, POT));
++            values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
+             values.put(FISCAL_START_MONTH, String.valueOf(fiscalStartMonth(c, sheet)));
+             values.put(PARENT, RateController.parentOf(c, sheet)); // live, even as of a date
+             for (String action : PERM_ACTIONS) {
+@@ -189,7 +195,8 @@ public final class SettingController {
+         String text = in == null || in.value() == null ? "" : in.value().trim();
+         String value;
+         if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+-                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)) {
++                || NOTE_THRESHOLD.equals(key) || GRADE_PROOF_THRESHOLD.contains(key) || POT.equals(key)
++                || ALERT_THRESHOLD.equals(key)) {
+             if (text.isEmpty()) {
+                 value = null;
+             } else if (AMOUNT.matcher(text).matches()) {
+@@ -430,6 +437,12 @@ public final class SettingController {
+         }
+     }
+ 
++    /** The sheet's alert threshold; null when off. */
++    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
++        String v = value(c, sheet, ALERT_THRESHOLD);
++        return v == null ? null : new BigDecimal(v).setScale(2);
++    }
++
+     /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+     static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+         String v = value(c, sheet, FISCAL_START_MONTH);
