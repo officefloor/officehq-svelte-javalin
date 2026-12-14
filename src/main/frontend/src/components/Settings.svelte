@@ -300,8 +300,8 @@
       roleError = 'Type a user name.';
       return;
     }
-    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
-      roleError = 'A role is clerk, steward or viewer.';
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer' && role !== 'restricted') {
+      roleError = 'A role is clerk, steward, viewer or restricted.';
       return;
     }
     roleSaving = true;

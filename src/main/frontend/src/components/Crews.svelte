@@ -13,6 +13,7 @@
     nameOf,
     reload = 0,
     ondues,
+    onpeople,
     onchange,
   }: {
     sheet: string;
@@ -26,6 +27,8 @@
     reload?: number;
     /** Told each crew's lead id and due-total in cents whenever the crews or their figures change. */
     ondues?: (dues: { leadId: number; due: number }[]) => void;
+    /** Told each crew's people (its lead's and members' ids) whenever the crews change. */
+    onpeople?: (crews: number[][]) => void;
     /** Told when a crew or a crew member was added: each crew is also a pool. */
     onchange?: () => void;
   } = $props();
@@ -58,6 +61,10 @@
       0,
     );
   }
+
+  $effect(() => {
+    onpeople?.(crews.map((crew) => [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]));
+  });
 
   $effect(() => {
     ondues?.(

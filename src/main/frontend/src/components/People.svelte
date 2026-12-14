@@ -1232,7 +1232,21 @@
     session.hiddenColumns = on ? rest : [...rest, column];
   }
 
-  const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+  /** Each crew's people (lead and members, by id), as the crews panel reports them. */
+  let crewPeople = $state<number[][]>([]);
+  /**
+   * The ids a restricted user may see on the list: their person and the people of the crews that
+   * person leads or belongs to (none without such a person); null for any other role: everyone.
+   */
+  const visibleIds = $derived.by(() => {
+    if (myRole !== 'restricted') return null;
+    if (!me) return new Set<number>();
+    const mine = me.id;
+    return new Set<number>([mine, ...crewPeople.filter((crew) => crew.includes(mine)).flat()]);
+  });
+  const shownPeople = $derived(
+    people.filter((p) => (session.showRetired || p.retiredFrom === null) && (visibleIds === null || visibleIds.has(p.id))),
+  );
 
   /** The shown people as the screen orders them (display only); equal keys keep list order. */
   const sortedPeople = $derived.by(() => {
@@ -1802,6 +1816,7 @@
     reload={poolsReload}
     onchange={() => crewsChanged++}
     ondues={(dues) => (crewDues = dues)}
+    onpeople={(crews) => (crewPeople = crews)}
     nameOf={(id) => {
       const p = people.find((x) => x.id === id);
       return p ? shownName(p) : null;

@@ -66,10 +66,15 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     /** A viewer sees everything and may change nothing. */
     static final String VIEWER = "viewer";
+    /**
+     * A restricted user sees on the people list only the people of the crews their person leads or
+     * belongs to, and that person; every other figure is over everyone. They may act as a clerk.
+     */
+    static final String RESTRICTED = "restricted";
     /** The roles of the permission matrix: those that may take an action. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     /** The roles a user may be given. */
-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
@@ -145,7 +150,8 @@ public final class SettingsController {
     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
         String set = permissionSet(c, sheet, action);
         List<String> roles = set.isEmpty() ? PERMISSION_DEFAULTS.get(action) : List.of(set.split(","));
-        return roles.contains(roleOf(c, sheet, user));
+        String role = roleOf(c, sheet, user);
+        return roles.contains(RESTRICTED.equals(role) ? CLERK : role);
     }
 
     public record RoleForm(String user, String role) {
@@ -207,7 +213,7 @@ public final class SettingsController {
             throw new BadRequestResponse("A user name is required");
         }
         if (!ASSIGNABLE.contains(role)) {
-            throw new BadRequestResponse("A role is clerk, steward or viewer");
+            throw new BadRequestResponse("A role is clerk, steward, viewer or restricted");
         }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
