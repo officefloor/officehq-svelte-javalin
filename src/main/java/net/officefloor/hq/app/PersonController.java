@@ -64,14 +64,15 @@ public final class PersonController {
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements, String flag) {
+            List<String> tags, List<SnapshotLine> snapshots, List<StatementLine> statements, String flag,
+            String approver) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
                     held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots,
-                    statements, flag);
+                    statements, flag, approver);
         }
     }
 
@@ -193,7 +194,7 @@ public final class PersonController {
             + " WITHIN GROUP (ORDER BY st.taken_on, COALESCE(st.list_order, st.id))"
             + " FROM statement st WHERE st.person_id = p.id), "
             + "CASE WHEN p.flag_until >= COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = p.sheet_id), CURRENT_DATE)"
-            + " THEN p.flag_reason END";
+            + " THEN p.flag_reason END, p.approver";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -205,7 +206,8 @@ public final class PersonController {
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
                 rs.getString(16), retirements(rs.getString(17)), ClaimController.tagList(rs.getString(18)),
-                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)), rs.getString(21));
+                snapshotLines(rs.getString(19)), statementLines(rs.getString(20)), rs.getString(21),
+                rs.getString(22));
     }
 
     private static List<StatementLine> statementLines(String joined) {
@@ -1079,6 +1081,48 @@ public final class PersonController {
             }
             ctx.json(find(c, sheet, personId));
         }
+    }
+
+    record ApproverInput(String user) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver {user} -> person. Sets the person's approver (a
+     * user name, trimmed; blank clears it); APPROVER_SET. The approver may approve or reject the
+     * person's PENDING claims as a steward may.
+     */
+    public static void approver(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        ApproverInput in = ctx.bodyAsClass(ApproverInput.class);
+        String approver = in == null || in.user() == null ? "" : in.user().trim();
+        if (approver.contains(" ")) {
+            throw new BadRequestResponse("an approver is a single user name");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Person p = find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET approver = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, approver.isEmpty() ? null : approver);
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record("APPROVER_SET sheet=" + sheet + " by=" + user + " name=" + p.name() + " user=" + approver);
+            }
+            ctx.json(find(c, sheet, personId));
+        }
+    }
+
+    /** Whether the user is the person's approver. */
+    static boolean isApprover(Connection c, String sheet, String user, long personId) throws SQLException {
+        Person p = find(c, sheet, personId);
+        return p != null && user.equals(p.approver());
     }
 
     /**

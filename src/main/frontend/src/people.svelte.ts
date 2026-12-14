@@ -31,6 +31,8 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** The reason of the person's flag while it is in force (the sheet's today on or before its
    *  until-date): only a steward may open their claims. null when not flagged or past its date. */
   flag: string | null;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; null for none. */
+  approver: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
@@ -184,6 +186,11 @@ export function heldOn(p: Person, date: string): boolean {
 /** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: no end). */
 export async function addHold(sheet: string, id: number, from: string, to: string): Promise<void> {
   replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to }));
+}
+
+/** Sets the person's approver (a user name; blank clears it). */
+export async function setApprover(sheet: string, id: number, user: string): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/approver`, { user }));
 }
 
 /** A steward flags the person with a reason until a date (blank: the sheet's today). */

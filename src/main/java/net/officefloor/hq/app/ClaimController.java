@@ -833,7 +833,8 @@ public final class ClaimController {
                         + ("approve".equals(t.action()) ? "approve" : "settle") + " it");
             }
             boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user));
-            if (("approve".equals(t.action()) || "reject".equals(t.action())) && !steward) {
+            if (("approve".equals(t.action()) || "reject".equals(t.action())) && !steward
+                    && !PersonController.isApprover(c, sheet, user, personId)) {
                 throw new ConflictResponse("only a steward can " + t.action() + " a pending claim");
             }
             if ("review".equals(t.action()) && !steward) {
