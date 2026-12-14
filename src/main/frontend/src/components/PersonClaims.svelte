@@ -22,6 +22,7 @@
     holdClaim,
     claimTimeline,
     splitClaim,
+    settlePartClaim,
     cents,
     deferred,
     shownDeferred,
@@ -190,6 +191,41 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That split was refused.';
+    }
+  }
+
+  /** The amount typed to part-settle off each claim, by claim id. */
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  async function settlePart(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const part = (settlePartAmounts[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(part)) {
+      claimErrors[c.id] = 'Give the amount to settle, a number with up to two decimals.';
+      return;
+    }
+    if (c.status !== 'OPEN') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be part-settled.`;
+      return;
+    }
+    if (deferred(c)) {
+      claimErrors[c.id] = 'A deferred claim cannot be part-settled.';
+      return;
+    }
+    if (c.openedBy !== null && c.openedBy === session.user) {
+      claimErrors[c.id] = 'The user who opened a claim cannot settle it.';
+      return;
+    }
+    if (cents(part) <= 0 || cents(part) >= cents(c.amount)) {
+      claimErrors[c.id] = 'The amount settled must be more than 0.00 and less than the claim\'s amount.';
+      return;
+    }
+    try {
+      await settlePartClaim(sheet, c.id, part);
+      delete settlePartAmounts[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That part-settle was refused.';
     }
   }
 
@@ -628,6 +664,15 @@
                 oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+              <input
+                data-testid="claim-settle-part-amount"
+                placeholder="settle part"
+                aria-label="Amount to settle"
+                inputmode="decimal"
+                value={settlePartAmounts[c.id] ?? ''}
+                oninput={(e) => { settlePartAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(c)}>Settle part</button>
               <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
               <input
                 data-testid="claim-reject-reason"

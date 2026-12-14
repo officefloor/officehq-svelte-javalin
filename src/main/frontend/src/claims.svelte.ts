@@ -451,6 +451,17 @@ export async function splitClaim(sheet: string, id: number, amount: string): Pro
   addLoadedClaim(sheet, r.split);
 }
 
+/** Part-settles an OPEN claim: the amount is split off as splitClaim does and the new claim settled
+ *  at once (PENDING when the clerk limit says so); the store answers with the original as it is now
+ *  and the new claim, which is listed as its person's newest. */
+export async function settlePartClaim(sheet: string, id: number, amount: string): Promise<void> {
+  const r = await postJson<{ original: Claim; split: Claim }>(`${sheetBase(sheet)}/claims/${id}/settle-part`, { amount });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === r.original.id);
+  if (i >= 0) claims.list[i] = r.original;
+  addLoadedClaim(sheet, r.split);
+}
+
 /** Moves a claim to another person: the store answers with it as it is now, listed as its new
  *  person's newest claim. */
 export async function reassignClaim(sheet: string, id: number, personId: number): Promise<void> {
