@@ -1,10 +1,10 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { money } from '../claims.svelte';
-  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts } from '../figures.svelte';
+  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
   import { dueText } from '../rates.svelte';
   import { people } from '../people.svelte';
-  import { descendants } from '../consolidated.svelte';
+  import { descendants, distinctPeople } from '../consolidated.svelte';
   import { session } from '../session.svelte';
   import { crews, crewDueCents } from '../crews.svelte';
 
@@ -32,11 +32,22 @@
     if (led.length === 0) return null;
     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
   });
-  /** Over the sheet and all its descendants: each sheet's figures as that sheet shows them, added
-   *  up; while the screen is shown as of a date, every sheet as it stood at the end of that date. */
-  const consolidatedPeople = $derived(peopleCount + descendants.people);
-  const consolidatedDue = $derived(dueTotal + descendants.due);
-  const consolidatedOverdue = $derived(overdueTotal + descendants.overdue);
+  /** Over the sheet and all its descendants (while the screen is shown as of a date, every sheet as
+   *  it stood at the end of that date): each person counted once across the tree (names or aliases
+   *  matching, as names are compared, are one person); the due- and overdue-totals are every
+   *  person's figure over the tree, trimmed once over them all. */
+  const consolidatedPeople = $derived(
+    distinctPeople([...people.list.map((p) => [p.name, ...p.aliases]), ...descendants.personNames]),
+  );
+  const consolidatedDue = $derived(
+    trimmedSum([
+      ...people.list.map(personDueCents).filter((d): d is number => d !== null),
+      ...descendants.personDues,
+    ]),
+  );
+  const consolidatedOverdue = $derived(
+    trimmedSum([...people.list.map((p) => personOverdue(p).total), ...descendants.personOverdues]),
+  );
   /** Per grade: the due-totals of the people on it (retired people left out), over the tree. */
   const consolidatedGrades = $derived(
     gradeFigures().map((g) => ({ grade: g.grade, due: g.due + (descendants.gradeDue[g.grade] ?? 0) })),

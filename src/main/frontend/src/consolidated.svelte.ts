@@ -10,6 +10,9 @@ type Consolidated = Figures & {
   own: Figures;
   gradeDueTotals: Record<string, string>;
   statusCounts: Record<string, number>;
+  personDues: string[];
+  personOverdues: string[];
+  personNames: string[][];
 };
 
 /** `own` is the sheet's own figures as the server works them out (as of the screen's date, when set). */
@@ -20,6 +23,12 @@ export const descendants = $state<{
   gradeDue: Record<string, number>;
   /** Per status: how many of the descendants' claims have it. */
   statusCounts: Record<string, number>;
+  /** Each descendant person's due-total in cents (n/a left out), for the trim over the whole tree. */
+  personDues: number[];
+  /** Each descendant person's overdue-total in cents, for the trim over the whole tree. */
+  personOverdues: number[];
+  /** Each descendant person's name and aliases, as names are compared (lower case). */
+  personNames: string[][];
 }>({
   sheet: null,
   people: 0,
@@ -28,6 +37,9 @@ export const descendants = $state<{
   own: { people: 0, due: 0, overdue: 0 },
   gradeDue: {},
   statusCounts: {},
+  personDues: [],
+  personOverdues: [],
+  personNames: [],
 });
 
 export async function loadDescendants(sheet: string): Promise<void> {
@@ -38,6 +50,9 @@ export async function loadDescendants(sheet: string): Promise<void> {
   descendants.own = { people: 0, due: 0, overdue: 0 };
   descendants.gradeDue = {};
   descendants.statusCounts = {};
+  descendants.personDues = [];
+  descendants.personOverdues = [];
+  descendants.personNames = [];
   const f = await getJson<Consolidated>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
   if (descendants.sheet !== sheet) return;
   descendants.people = f.people;
@@ -46,4 +61,24 @@ export async function loadDescendants(sheet: string): Promise<void> {
   descendants.own = { people: f.own.people, due: cents(f.own.dueTotal), overdue: cents(f.own.overdueTotal) };
   descendants.gradeDue = Object.fromEntries(Object.entries(f.gradeDueTotals).map(([g, d]) => [g, cents(d)]));
   descendants.statusCounts = f.statusCounts;
+  descendants.personDues = f.personDues.map(cents);
+  descendants.personOverdues = f.personOverdues.map(cents);
+  descendants.personNames = f.personNames;
+}
+
+/** How many people there are among these, each counted once: people whose names or aliases match
+ *  (as names are compared, without regard to case) are one person, transitively. */
+export function distinctPeople(names: string[][]): number {
+  const parent = names.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const owner = new Map<string, number>();
+  names.forEach((keys, i) => {
+    for (const k of keys) {
+      const key = k.trim().toLowerCase();
+      const j = owner.get(key);
+      if (j === undefined) owner.set(key, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  return names.filter((_, i) => find(i) === i).length;
 }

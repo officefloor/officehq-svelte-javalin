@@ -33,9 +33,19 @@ public final class ConsolidatedController {
     record Figures(int people, String dueTotal, String overdueTotal) {
     }
 
-    /** The descendants' figures added up, and the sheet's own figures as it stands. */
+    /**
+     * The descendants' figures added up, and the sheet's own figures as it stands; and, for the trim
+     * over the whole tree and the people counted once across it, each descendant person's due-total
+     * (n/a left out), each one's overdue-total, and each one's name and aliases in the comparison
+     * form (as names are compared).
+     */
     record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
+            List<String> personDues, List<String> personOverdues, List<List<String>> personNames) {
+    }
+
+    /** A sheet's figures, with each person's name and aliases in the comparison form. */
+    private record SheetFigures(Rollup.Snapshot snapshot, Map<Long, List<String>> names) {
     }
 
     static final List<String> GRADES = List.of("A", "B", "C");
@@ -62,20 +72,31 @@ public final class ConsolidatedController {
         GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
         Map<String, Integer> statuses = new LinkedHashMap<>();
         STATUSES.forEach(st -> statuses.put(st, 0));
+        List<String> personDues = new ArrayList<>();
+        List<String> personOverdues = new ArrayList<>();
+        List<List<String>> personNames = new ArrayList<>();
         LocalDate asOf = AsOfView.date(ctx);
         try (Connection c = Database.live().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        Rollup.Snapshot s = snapshot(c, sheet, asOf);
+                        Rollup.Snapshot s = snapshot(c, sheet, asOf).snapshot();
                         own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
                     }
                 }
             }
             for (String d : descendants(c, sheet)) {
-                Rollup.Snapshot s = snapshot(c, d, asOf);
+                SheetFigures sf = snapshot(c, d, asOf);
+                Rollup.Snapshot s = sf.snapshot();
                 people += s.people().size();
+                s.people().forEach((id, p) -> {
+                    if (!"n/a".equals(p.dueTotal())) {
+                        personDues.add(p.dueTotal());
+                    }
+                    personOverdues.add(p.overdueTotal());
+                    personNames.add(sf.names().getOrDefault(id, List.of()));
+                });
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
                 // per grade: the due-totals of the people not retired on it (n/a skipped)
@@ -91,29 +112,29 @@ public final class ConsolidatedController {
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
-                gradeDueTotals, statuses));
+                gradeDueTotals, statuses, personDues, personOverdues, personNames));
     }
 
     /**
      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
      */
-    private static Rollup.Snapshot snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
+    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
         if (asOf == null) {
-            return Rollup.snapshot(c, sheet);
+            return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
         }
         String schema;
         synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
             schema = SheetHistory.view(c, sheet, asOf);
         }
         if (schema == null) {
-            return Rollup.snapshot(c, sheet);
+            return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
         }
         try (Statement st = c.createStatement()) {
             st.execute("SET SCHEMA " + schema);
             AsOfView.setAsOf(asOf); // ancestors' rates as of the date too
             try {
-                return Rollup.snapshot(c, sheet);
+                return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
             } finally {
                 AsOfView.setAsOf(null);
                 st.execute("SET SCHEMA PUBLIC");
@@ -122,6 +143,29 @@ public final class ConsolidatedController {
                 }
             }
         }
+    }
+
+    /** Each person of the sheet (in the current schema): their name and aliases, as names are compared. */
+    private static Map<Long, List<String>> names(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, LOWER(name) FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, LOWER(alias) FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
     }
 
     /** The sheet's descendants, breadth first, the sheet itself and repeats left out. */
