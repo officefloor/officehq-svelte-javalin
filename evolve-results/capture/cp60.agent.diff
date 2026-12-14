@@ -1,0 +1,80 @@
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 91f7ae18..d0fbed0d 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -73,20 +73,21 @@ export function personOverdue(p: Person): { count: number; total: number } {
+   return { count: list.length, total };
+ }
+ 
+-/** The sheet's overdue claims and their dues in cents: everyone's added up. */
++/** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
++export function trimmedSum(figures: number[]): number {
++  const sum = figures.reduce((a, b) => a + b, 0);
++  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
++}
++
++/** The sheet's overdue claims, and their dues in cents: everyone's overdue-total added up, trimmed. */
+ export function sheetOverdue(): { count: number; total: number } {
+-  return people.list.reduce(
+-    (acc, p) => {
+-      const o = personOverdue(p);
+-      return { count: acc.count + o.count, total: acc.total + o.total };
+-    },
+-    { count: 0, total: 0 },
+-  );
++  const each = people.list.map(personOverdue);
++  return { count: each.reduce((n, o) => n + o.count, 0), total: trimmedSum(each.map((o) => o.total)) };
+ }
+ 
+-/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a. */
++/** The sheet's due-total in cents: everyone's due-total added up, skipping n/a, trimmed. */
+ export function sheetDueCents(): number {
+-  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
++  return trimmedSum(people.list.map(personDueCents).filter((d): d is number => d !== null));
+ }
+ 
+ /** Every status a claim is shown with; one no claim has counts 0. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 185b2c93..0dd67db0 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -159,8 +159,8 @@ public final class Rollup {
+         }
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO;
+-        BigDecimal dueTotal = BigDecimal.ZERO;
+-        BigDecimal overdueTotal = BigDecimal.ZERO;
++        List<BigDecimal> dues = new ArrayList<>();
++        List<BigDecimal> overdues = new ArrayList<>();
+         for (PersonRow p : people) {
+             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
+             boolean rateToday = today != null && rateOn(rates, gradeOn(gradesOf.get(p.id()), today), today) != null;
+@@ -168,14 +168,25 @@ public final class Rollup {
+                     : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
+             claimedTotal = claimedTotal.add(personClaimed);
+             if (personDue != null) {
+-                dueTotal = dueTotal.add(personDue);
++                dues.add(personDue);
+             }
+             BigDecimal personOverdue = overdue.getOrDefault(p.id(), BigDecimal.ZERO);
+-            overdueTotal = overdueTotal.add(personOverdue);
++            overdues.add(personOverdue);
+             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
+                     personDue == null ? "n/a" : money(personDue), money(personOverdue)));
+         }
+-        return new Snapshot(figures, money(claimedTotal), money(dueTotal), money(overdueTotal));
++        return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)));
++    }
++
++    /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
++    static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
++        if (figures.size() < 3) {
++            return sum;
++        }
++        BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
++        BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
++        return sum.subtract(max).subtract(min);
+     }
+ 
+     /** Appends the ROLLUP and TOTALS lines for what moved between before and the store now. */
