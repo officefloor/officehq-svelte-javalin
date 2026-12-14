@@ -372,6 +372,9 @@
   /** The reason typed for rejecting a pending claim, per claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
+  /** The date typed to settle a claim as of, per claim id (blank: as it stands now). */
+  let settleDates = $state<Record<number, string>>({});
+
   /** The void reason chosen for a claim, per claim id (from the sheet's void reasons). */
   let voidChoices = $state<Record<number, string>>({});
 
@@ -405,8 +408,14 @@
         return;
       }
     }
+    const on = action === 'settle' ? (settleDates[c.id] ?? '').trim() : '';
+    if (on !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(on)) {
+      claimErrors[c.id] = 'The settle date must be a date yyyy-mm-dd.';
+      return;
+    }
     try {
-      await changeClaimStatus(sheet, c.id, action, reason);
+      await changeClaimStatus(sheet, c.id, action, reason, on);
+      if (action === 'settle') delete settleDates[c.id];
       if (action === 'reject') delete rejectReasons[c.id];
       if (action === 'void') delete voidChoices[c.id];
     } catch (e) {
@@ -638,6 +647,15 @@
               <span data-testid="claim-status">{c.status}</span>
               {#each ACTIONS as a (a.action)}
                 <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
+                {#if a.action === 'settle'}
+                  <input
+                    data-testid="claim-settle-date"
+                    placeholder="as of yyyy-mm-dd"
+                    aria-label="Settle as of"
+                    value={settleDates[c.id] ?? ''}
+                    oninput={(e) => { settleDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+                  />
+                {/if}
               {/each}
               <input
                 data-testid="claim-defer-date"

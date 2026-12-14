@@ -354,9 +354,13 @@ export function replacePersonClaims(sheet: string, personId: number, list: Claim
   claims.list = claims.list.map((c) => byId.get(c.id) ?? c);
 }
 
-/** Changes a claim's status; reason is what a reject gives, or the void reason chosen. */
-export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<void> {
-  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+/** Changes a claim's status; reason is what a reject gives, or the void reason chosen; on is the
+ *  date a settle is as of (blank or absent: as the claim stands now). */
+export async function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string, on?: string): Promise<void> {
+  const body: { reason?: string; on?: string } = {};
+  if (reason !== undefined) body.reason = reason;
+  if (on !== undefined && on !== '') body.on = on;
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, body);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
