@@ -188,3 +188,23 @@ export function monthDueTotals(): { month: string; due: number }[] {
     }, 0),
   }));
 }
+
+/** A period's classic due-total in cents: fixed for everyone on the sheet when it was closed or
+ *  soft-closed (as periodDueCents); while open, the figures as shown now of the claims due by a date
+ *  in it that count by the status they have now (OPEN, SETTLED and PENDING; n/a skipped). */
+export function classicPeriodDueCents(p: Period, list: Person[]): number {
+  if (p.closed || p.softClosed) return periodDueCents(p, list);
+  return list.reduce(
+    (sum, person) =>
+      sum
+      + claimsOf(person.id)
+        .filter((c) => p.from <= c.dueBy && c.dueBy <= p.to && counts(c))
+        .reduce((s, c) => s + (claimDueCents(c, person.grades) ?? 0), 0),
+    0,
+  );
+}
+
+/** The sheet's classic due-total in cents: everyone's due-total added up, skipping n/a, not trimmed. */
+export function classicSheetDueCents(): number {
+  return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
+}

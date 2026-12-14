@@ -13,6 +13,7 @@
   import Templates from '../components/Templates.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
+  import ClassicSummary from '../components/ClassicSummary.svelte';
   import Counters from '../components/Counters.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
@@ -226,6 +227,7 @@
         <Settings sheet={session.sheet} />
         <People sheet={session.sheet} />
         <Summary />
+        <ClassicSummary />
         <TreeSearch sheet={session.sheet} />
         <AuditViewer sheet={session.sheet} />
       {/key}
