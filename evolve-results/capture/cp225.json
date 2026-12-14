@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "586fada48a17b5ab79b2006043621385114fe1da",
+  "reset_sha": "",
+  "preagent_sha": "5377e7c76c20bf1511aa387abf1deee8082f7a0c",
+  "prev_sha": "5377e7c76c20bf1511aa387abf1deee8082f7a0c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6185231999999998,
+    "input_tokens": 56,
+    "output_tokens": 11282,
+    "cache_read_tokens": 2127851,
+    "cache_creation_tokens": 35609,
+    "num_turns": 27,
+    "duration_ms": 486859,
+    "duration_api_ms": 232165,
+    "model": "claude-opus-5-5",
+    "session_id": "f90bc09a-ddad-400b-abe3-fff499fbf8c1",
+    "stop_reason": "success",
+    "result_text": "The grade merge works, and three of the four tests in the spec pass: the main \"grade merge\" test and scenarios 2 and 3. **Scenario 1 still fails**, at a check that has nothing to do with grade merging, and I left it alone rather than guess at a fix.\n\n**What I built**\n- **Server:** a new `POST /api/sheets/{id}/grades/merge` endpoint (`PersonController.mergeGrade`, registered in `Application`).\n  - It refuses a grade other than A, B or C, the same grade twice, anyone who isn't acting as a steward, and merging into a retired grade. A refusal writes nothing.\n  - Otherwise it writes `GRADE_MERGED from=<grade> into=<grade>`. Then, in list order, it saves each person whose grade in force today is the merged grade with the other grade from today, through the same code the person form uses. That gives the usual `PERSON_EDITED` and ROLLUP/TOTALS lines for each person.\n  - It then writes ROLLUP/TOTALS once more for the merge as a whole, because the expected audit lines include that second pair. It replies with the number of people moved.\n- **Front end (`Grades.svelte`):** two selects (`grade-merge-from`, `grade-merge-into`), a `grade-merge` button, and the count of people moved in `grade-merged`. The count clears when the button is pressed. Errors show in the existing `grade-error`. The people list reloads after a merge.\n\n**Why scenario 1 fails**\nScenario 1 never merges a grade. It fails at `acceptance.spec.ts:444`: it expects Cam's `person-excess` to be `0.00`, but the app shows `48.00`. It fails the same way every time.\n\nThe app's current formula is figures plus cut total minus cap. For Cam that is 0.00 in claims, plus a 50.00 crew cut, minus the 2.00 cap, which is 48.00. The test expects 0.00, and Ada's row expects the same.\n\nSo the test seems to want a different excess rule, perhaps \"how much of the figures the cap held back\". That code is in `excess()` in `People.svelte`, and nothing in the repo describes that rule. Changing it would mean guessing at existing behaviour outside this change, so I didn't. If you can tell me how excess is meant to work, I can make that change and run the tests again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6185231999999998,
+        "num_turns": 27,
+        "duration_ms": 486859,
+        "duration_api_ms": 232165,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
