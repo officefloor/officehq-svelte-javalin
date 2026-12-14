@@ -402,9 +402,15 @@ public final class SettingController {
     /**
      * The due-by a claim created now takes: its date plus the first of the person's own terms, the
      * terms of its person's grade in force on that date (terms-<grade>, as in force on that date), or
-     * the sheet's terms in force on that date.
+     * the sheet's terms in force on that date; when that falls on one of the sheet's holidays, the
+     * next day that is not one (HolidayController).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return HolidayController.nextWorkingDay(c, sheet, termsDueBy(c, sheet, personId, date));
+    }
+
+    /** The claim's date plus its terms, before it is moved past the sheet's holidays. */
+    private static LocalDate termsDueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer personTerms = PersonController.terms(c, personId);
         if (personTerms != null) {
             return date.plusDays(personTerms);

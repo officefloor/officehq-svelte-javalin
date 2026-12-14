@@ -6,6 +6,7 @@
   import Periods from '../components/Periods.svelte';
   import Roles from '../components/Roles.svelte';
   import Delegations from '../components/Delegations.svelte';
+  import Holidays from '../components/Holidays.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Counters from '../components/Counters.svelte';
@@ -178,6 +179,7 @@
         <Periods sheet={session.sheet} />
         <Roles sheet={session.sheet} />
         <Delegations sheet={session.sheet} />
+        <Holidays sheet={session.sheet} />
         <Settings sheet={session.sheet} />
         <People sheet={session.sheet} />
         <Summary />

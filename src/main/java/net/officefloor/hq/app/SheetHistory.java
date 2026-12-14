@@ -40,6 +40,7 @@ final class SheetHistory {
             {"sheet_setting", "sheet_id = ?"},
             {"sheet_setting_dated", "sheet_id = ?"},
             {"sheet_delegation", "sheet_id = ?"},
+            {"holiday", "sheet_id = ?"},
     };
 
     /**
