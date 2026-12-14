@@ -16,12 +16,17 @@ import java.util.regex.Pattern;
  * settle, an amount 0.00 or more with up to two decimals (kept with two); blank means no limit.
  * floor: the least a claim's live due can be, an amount with up to two decimals (kept with two); it
  * starts at 1.00 and cannot be blank. Changing it moves the live figures, so it records the rollup.
+ * terms: the number of days after a claim's date it is due by, a whole number 0 or more; it starts
+ * at 14 and cannot be blank. An OPEN claim whose due-by is before the sheet's today is overdue.
  */
 public final class SettingController {
 
     static final String CLERK_LIMIT = "clerk-limit";
     static final String FLOOR = "floor";
     static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+    static final String TERMS = "terms";
+    static final int DEFAULT_TERMS = 14;
+    private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingController() {
@@ -41,6 +46,7 @@ public final class SettingController {
         try (Connection c = Database.dataSource().getConnection()) {
             settings.put(CLERK_LIMIT, value(c, sheet, CLERK_LIMIT));
             settings.put(FLOOR, floor(c, sheet).toPlainString());
+            settings.put(TERMS, String.valueOf(terms(c, sheet)));
         }
         ctx.json(settings);
     }
@@ -66,6 +72,12 @@ public final class SettingController {
                 value = new BigDecimal(text).setScale(2).toPlainString();
             } else {
                 throw new BadRequestResponse("floor must be an amount 0.00 or more with up to two decimals");
+            }
+        } else if (TERMS.equals(key)) {
+            if (DAYS.matcher(text).matches()) {
+                value = String.valueOf(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
             }
         } else {
             throw new BadRequestResponse("no such setting");
@@ -112,6 +124,12 @@ public final class SettingController {
     static BigDecimal floor(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, FLOOR);
         return v == null ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** The sheet's terms: the days after a claim's date it is due by (14 until set). */
+    static int terms(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, TERMS);
+        return v == null ? DEFAULT_TERMS : Integer.parseInt(v);
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

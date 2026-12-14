@@ -1,6 +1,8 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
 import { people } from './people.svelte';
+import { session } from './session.svelte';
+import { termsDays } from './settings.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -32,6 +34,17 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
 export function counts(c: Claim): boolean {
   if (c.status === 'SETTLED') return true;
   return c.status === 'OPEN' && !people.list.some((p) => p.id === c.personId && p.held);
+}
+/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
+export function dueBy(c: Claim): string {
+  const d = new Date(`${c.date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + termsDays());
+  return d.toISOString().slice(0, 10);
+}
+
+/** Overdue: OPEN with its due-by before the sheet's today. */
+export function overdue(c: Claim): boolean {
+  return c.status === 'OPEN' && session.today !== null && dueBy(c) < session.today;
 }
 export type ClaimInput = { amount: string; date: string; note: string };
 

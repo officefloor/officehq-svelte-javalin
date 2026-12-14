@@ -1,9 +1,10 @@
 // The active sheet's settings, by key; a value is null when blank. Re-read from the store whenever a
 // sheet is loaded. clerk-limit: the highest due a clerk may settle, two decimals; blank is no limit.
 // floor: the least a claim's live due can be, two decimals; it starts at 1.00 and cannot be blank.
+// terms: the days after a claim's date it is due by, a whole number; it starts at 14 and cannot be blank.
 import { getJson, putJson } from './api/http';
 
-export const SETTING_KEYS = ['clerk-limit', 'floor'] as const;
+export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const settings = $state<{ sheet: string | null; values: Partial<Record<SettingKey, string | null>> }>({
@@ -24,10 +25,19 @@ export function floorCents(): number {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
+/** The terms every sheet starts with. */
+export const DEFAULT_TERMS = '14';
+
+/** The sheet's terms in days. */
+export function termsDays(): number {
+  return Number(settings.values.terms ?? DEFAULT_TERMS);
+}
+
 /** A setting's value as entered: an amount 0.00 or more with up to two decimals; clerk-limit may also be blank. */
 export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (t === '') return key === 'clerk-limit';
+  if (key === 'terms') return /^\d{1,5}$/.test(t);
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 

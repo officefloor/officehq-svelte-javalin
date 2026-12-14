@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { DEFAULT_FLOOR, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
+  import { DEFAULT_FLOOR, DEFAULT_TERMS, saveSetting, settings, validSetting, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
   // Each field starts at the value in force; saving writes only the fields typed into since.
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false });
   let error = $state('');
   let saving = $state(false);
 
   const MESSAGES: Record<SettingKey, string> = {
     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
     floor: 'A floor is an amount 0.00 or more with up to two decimals.',
+    terms: 'Terms are a whole number of days, 0 or more.',
   };
 
   /** Show the values in force (on load, and after each save). */
@@ -19,8 +20,9 @@
     inputs = {
       'clerk-limit': settings.values['clerk-limit'] ?? '',
       floor: settings.values.floor ?? DEFAULT_FLOOR,
+      terms: settings.values.terms ?? DEFAULT_TERMS,
     };
-    edited = { 'clerk-limit': false, floor: false };
+    edited = { 'clerk-limit': false, floor: false, terms: false };
   });
 
   function typed(key: SettingKey): void {
@@ -44,7 +46,7 @@
       for (const [i, k] of keys.entries()) {
         await saveSetting(sheet, k, values[i]);
         edited[k] = false;
-        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : '');
+        inputs[k] = settings.values[k] ?? (k === 'floor' ? DEFAULT_FLOOR : k === 'terms' ? DEFAULT_TERMS : '');
       }
     } catch {
       error = 'Could not save the settings.';
@@ -67,6 +69,11 @@
       Floor
       <span data-testid="setting-floor-current">{settings.values.floor ?? DEFAULT_FLOOR}</span>
       <input data-testid="setting-floor" inputmode="decimal" bind:value={inputs.floor} oninput={() => typed('floor')} />
+    </label>
+    <label>
+      Terms (days)
+      <span data-testid="setting-terms-current">{settings.values.terms ?? DEFAULT_TERMS}</span>
+      <input data-testid="setting-terms" inputmode="numeric" bind:value={inputs.terms} oninput={() => typed('terms')} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save settings</button>
     {#if error}<p data-testid="settings-error" role="alert">{error}</p>{/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, claimsOf, claimedCents, cents, counts, money } from '../claims.svelte';
+  import { claims, claimsOf, claimedCents, cents, counts, overdue, money } from '../claims.svelte';
   import { claimDueCents, dueText, rateOn } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -73,6 +73,21 @@
     if (noRateToday && !counted.some((c) => (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null)) return null;
     return sum;
   };
+  /** A person's overdue claims that count, and the sum of their dues (skipping n/a). */
+  const personOverdue = (p: Person): { count: number; total: number } => {
+    const list = claimsOf(p.id).filter((c) => counts(c) && overdue(c));
+    const total = list.reduce((sum, c) => sum + (claimDueCents(c, p.grade) ?? 0), 0);
+    return { count: list.length, total };
+  };
+  const overdueTotals = $derived(
+    people.list.reduce(
+      (acc, p) => {
+        const o = personOverdue(p);
+        return { count: acc.count + o.count, total: acc.total + o.total };
+      },
+      { count: 0, total: 0 },
+    ),
+  );
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
 
@@ -131,7 +146,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -140,6 +155,8 @@
             <td data-testid="person-grade">{p.grade}</td>
             <td data-testid="person-claimed">{money(claimedCents(p.id))}</td>
             <td data-testid="person-due-total">{dueText(personDue(p))}</td>
+            <td data-testid="person-overdue-count">{personOverdue(p).count}</td>
+            <td data-testid="person-overdue-total">{money(personOverdue(p).total)}</td>
             <td data-testid="person-statement-count">{p.statementCount}</td>
             <td data-testid="person-stated-total">{p.statedTotal ?? ''}</td>
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
@@ -167,6 +184,8 @@
   {/if}
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
+  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueTotals.count}</strong>,
+    due <strong data-testid="rollup-overdue-total">{money(overdueTotals.total)}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <h4>{editingId === null ? 'Add a person' : 'Edit person'}</h4>

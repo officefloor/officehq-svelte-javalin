@@ -5,6 +5,8 @@
     changeClaimStatus,
     actionAllowed,
     claimsOf,
+    dueBy,
+    overdue,
     validAmount,
     cents,
     type Claim,
@@ -104,7 +106,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -115,6 +117,8 @@
             <td data-testid="claim-note">{c.note}</td>
             <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
             <td data-testid="claim-due">{dueText(claimDueCents(c, grade))}</td>
+            <td data-testid="claim-due-by">{dueBy(c)}</td>
+            <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
             <td>
