@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, addPatron, addAlias, mergePerson, transferPerson, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, setWatched, StaleEdit, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, claimedCents, claimsOf, cents, counts, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -225,6 +225,15 @@
       delete retireDates[p.id];
     } catch {
       personErrors[p.id] = 'Could not retire that person.';
+    }
+  }
+
+  async function unretire(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await unretirePerson(sheet, p.id);
+    } catch {
+      personErrors[p.id] = 'Only a retired person can be unretired.';
     }
   }
 
@@ -476,7 +485,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Came from</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Came from</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th>{/each}<th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -516,6 +525,11 @@
             <td data-testid="person-statement-date">{p.statementDate ?? ''}</td>
             <td data-testid="person-retired">{isRetired(p) ? 'yes' : 'no'}</td>
             <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+            <td>
+              {#each p.retirements as r, i (i)}
+                <div data-testid="person-retirement-line">{r.from} to {r.to}</div>
+              {/each}
+            </td>
             <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
             <td>
               <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span>
@@ -548,6 +562,7 @@
                 oninput={() => delete personErrors[p.id]}
               />
               <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+              <button type="button" data-testid="person-unretire" onclick={() => unretire(p)}>Unretire</button>
               <input
                 data-testid="person-hold-from"
                 placeholder="hold from yyyy-mm-dd"

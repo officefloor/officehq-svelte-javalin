@@ -6,6 +6,8 @@ import { addLoadedClaim, refreshClaims, replacePersonClaims, type Claim } from '
 export type Grade = 'A' | 'B' | 'C';
 /** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
 export type Hold = { from: string; to: string | null };
+/** A past retirement: from the date retired from to the sheet's today they were unretired on (yyyy-mm-dd). */
+export type Retirement = { from: string; to: string };
 /** A grade a person has from a date (yyyy-mm-dd); `from` null applies from the beginning of time. */
 export type GradeFrom = { grade: Grade; from: string | null };
 /** `version` rises by one on every save; an edit names the version it loaded. */
@@ -16,6 +18,8 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from (null when not retired). Set at all, they count as retired. */
   retiredFrom: string | null;
+  /** Their past retirements, oldest first: a claim dated after a from and before its to is refused. */
+  retirements: Retirement[];
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, in the order they were added: only their OPEN claims dated within one (and not
@@ -127,6 +131,11 @@ export async function cancelStatement(sheet: string, id: number): Promise<void> 
   const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement/cancel`, {});
   replacePersonClaims(sheet, id, r.claims);
   replace(sheet, r.person);
+}
+
+/** Unretire a retired person on the sheet's today, keeping the retirement as a past one. */
+export async function unretirePerson(sheet: string, id: number): Promise<void> {
+  replace(sheet, await postJson<Person>(`${base(sheet)}/${id}/unretire`, {}));
 }
 
 /** Retire the person from `date` (blank: the sheet's today). Their claims keep counting. */

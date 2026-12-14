@@ -18,6 +18,8 @@ import java.util.Set;
  * The people on a sheet: each has a name (required, stored trimmed, unique on the sheet without
  * regard to case) and a grade, one of A, B or C. A person may be retired from a date
  * (retiredFrom): set at all, they count as retired at once, and a claim dated after it is refused.
+ * A retired person may be unretired; the retirement is then kept as a past one (retirements), and a
+ * claim dated after its from-date and before its to-date is refused in the same way.
  * A person may have their own terms (a whole number of days, 0 or more, or none): a claim's due-by
  * is fixed from them, ahead of their grade's and the sheet's terms (see SettingController.dueBy).
  * A person may have aliases (stored trimmed): an alias shares the names' uniqueness, so no alias
@@ -52,13 +54,13 @@ public final class PersonController {
     record Person(long id, String name, String grade, int version, int statementCount, String statedTotal,
             String statementDate, String retiredFrom, boolean held, List<Long> patronIds,
             List<GradeFrom> grades, List<Hold> holds, Integer terms, String contact,
-            List<String> aliases, boolean clashing, String origin) {
+            List<String> aliases, boolean clashing, String origin, List<Retirement> retirements) {
 
         /** The person with clashing set from the names and aliases the rest of the sheet's tree uses. */
         Person clashing(Set<String> treeKeys) {
             boolean clash = treeKeys.contains(key(name)) || aliases.stream().anyMatch(a -> treeKeys.contains(key(a)));
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin);
+                    held, patronIds, grades, holds, terms, contact, aliases, clash, origin, retirements);
         }
     }
 
@@ -67,6 +69,10 @@ public final class PersonController {
     }
 
     record HoldInput(String from, String to) {
+    }
+
+    /** A past retirement: from the date retired from to the sheet's today on which they were unretired. */
+    record Retirement(String from, String to) {
     }
 
     /**
@@ -133,7 +139,9 @@ public final class PersonController {
             + "(SELECT LISTAGG(CAST(h.from_date AS VARCHAR) || ':' || COALESCE(CAST(h.to_date AS VARCHAR), ''), ',')"
             + " WITHIN GROUP (ORDER BY h.id) FROM person_hold h WHERE h.person_id = p.id), p.terms, p.contact, "
             + "(SELECT LISTAGG(a.alias, CHAR(31)) WITHIN GROUP (ORDER BY a.alias_key, a.alias)"
-            + " FROM person_alias a WHERE a.person_id = p.id), p.origin_sheet";
+            + " FROM person_alias a WHERE a.person_id = p.id), p.origin_sheet, "
+            + "(SELECT LISTAGG(CAST(r.from_date AS VARCHAR) || ':' || CAST(r.to_date AS VARCHAR), ',')"
+            + " WITHIN GROUP (ORDER BY r.id) FROM person_retirement r WHERE r.person_id = p.id)";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date taken = rs.getDate(7);
@@ -144,7 +152,18 @@ public final class PersonController {
                 patronIds(rs.getString(10)), grades(rs.getString(11)), holds(rs.getString(12)),
                 rs.getObject(13) == null ? null : rs.getInt(13), rs.getString(14),
                 rs.getString(15) == null ? List.of() : List.of(rs.getString(15).split(ALIAS_SEPARATOR)), false,
-                rs.getString(16));
+                rs.getString(16), retirements(rs.getString(17)));
+    }
+
+    private static List<Retirement> retirements(String joined) {
+        List<Retirement> retirements = new ArrayList<>();
+        if (joined != null && !joined.isBlank()) {
+            for (String entry : joined.split(",")) {
+                int at = entry.indexOf(':');
+                retirements.add(new Retirement(entry.substring(0, at).trim(), entry.substring(at + 1).trim()));
+            }
+        }
+        return retirements;
     }
 
     private static List<Hold> holds(String joined) {
@@ -699,6 +718,58 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unretire -> person. Unretires a retired person on the
+     * sheet's today: they are no longer retired, and the retirement is kept as a past one from its
+     * date to that today (see {@link #refuseIfRetired}). Their claims count again, so it records the
+     * rollup. Refused (409) for anyone not retired; (404) for a person not on the sheet.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        LocalDate today = SheetController.today(sheet);
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                Person p = find(c, sheet, personId);
+                if (p == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                if (p.retiredFrom() == null) {
+                    throw new ConflictResponse("the person is not retired");
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                c.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+                        ps.setLong(1, personId);
+                        ps.setDate(2, java.sql.Date.valueOf(p.retiredFrom()));
+                        ps.setDate(3, java.sql.Date.valueOf(today));
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET retired_from = NULL, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Audit.record("PERSON_UNRETIRED sheet=" + sheet + " by=" + user
+                        + " name=" + p.name() + " on=" + today);
+                // their OPEN and PENDING claims count in the totals again
+                Rollup.record(c, sheet, user, before);
+            }
+            ctx.json(find(c, sheet, personId));
+        }
+    }
+
     record BulkRetireInput(List<Long> ids, String date) {
     }
 
@@ -1010,6 +1081,7 @@ public final class PersonController {
                     // dropped with the merged person
                     update(c, "DELETE FROM statement WHERE person_id = ?", fromId);
                     update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
+                    update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
                     update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
                     update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
                     update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
@@ -1157,6 +1229,21 @@ public final class PersonController {
                         throw new ConflictResponse("the person is retired from " + retired.toLocalDate()
                                 + "; a claim cannot be dated after that");
                     }
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id"
+                        + " WHERE r.person_id = ? AND p.sheet_id = ? AND r.from_date < ? AND r.to_date > ?"
+                        + " ORDER BY r.id LIMIT 1")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, java.sql.Date.valueOf(claimDate));
+            ps.setDate(4, java.sql.Date.valueOf(claimDate));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("the person was retired from " + rs.getDate(1).toLocalDate()
+                            + " to " + rs.getDate(2).toLocalDate() + "; a claim cannot be dated within that");
                 }
             }
         }

@@ -217,6 +217,7 @@ public final class TransferController {
         update(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
+        update(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
         update(c, "DELETE FROM statement WHERE person_id = ?", personId);
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", personId);
         try (PreparedStatement ps = c.prepareStatement("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?")) {
