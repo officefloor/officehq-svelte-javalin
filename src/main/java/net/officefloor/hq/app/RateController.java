@@ -2,7 +2,9 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
+import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
@@ -70,6 +72,93 @@ public final class RateController {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             apply(c, sheet, user, rate);
+            ctx.json(rates(c, sheet));
+        });
+    }
+
+    public record WithdrawForm(String grade, String from) {
+    }
+
+    /**
+     * Withdraws a rate's newest version for a grade and from-date (null: from the start); only a steward
+     * may (403). The version before it, when there is one, applies again; with none the rate is gone.
+     * Refused (404) when the sheet has no such rate. Audits RATE_WITHDRAWN and the rollup.
+     */
+    public static void withdraw(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        WithdrawForm form = ctx.bodyAsClass(WithdrawForm.class);
+        String grade = form == null || form.grade() == null ? "" : form.grade().trim();
+        String fromText = date(form == null ? null : form.from());
+        Date from = fromText == null ? null : Date.valueOf(fromText);
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can withdraw a rate");
+            }
+            int deleted;
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setDate(3, from);
+                deleted = ps.executeUpdate();
+            }
+            if (deleted == 0) {
+                throw new NotFoundResponse("No such rate on this sheet");
+            }
+            Integer version = null;
+            BigDecimal restoredRate = null;
+            Date restoredTo = null;
+            Long restoredSeq = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version, rate, to_date, saved_seq FROM grade_rate_version WHERE sheet_id = ? AND grade = ?"
+                            + " AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setDate(3, from);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        version = rs.getInt(1);
+                        restoredRate = rs.getBigDecimal(2);
+                        restoredTo = rs.getDate(3);
+                        restoredSeq = rs.getObject(4) == null ? null : rs.getLong(4);
+                    }
+                }
+            }
+            if (version != null) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM grade_rate_version WHERE sheet_id = ? AND grade = ?"
+                                + " AND from_date IS NOT DISTINCT FROM ? AND version = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setDate(3, from);
+                    ps.setInt(4, version);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version, saved_seq)"
+                                + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setBigDecimal(3, restoredRate);
+                    ps.setDate(4, from);
+                    ps.setDate(5, restoredTo);
+                    ps.setInt(6, version);
+                    ps.setObject(7, restoredSeq);
+                    ps.executeUpdate();
+                }
+                History.rate(c, sheet, grade, restoredRate, from, restoredTo, restoredSeq);
+            } else {
+                History.rateGone(c, sheet, grade, from);
+            }
+            List<String> fields = new ArrayList<>(List.of("grade=" + grade));
+            if (fromText != null) {
+                fields.add("from=" + fromText);
+            }
+            Audit.change("RATE_WITHDRAWN", sheet, user, fields.toArray(String[]::new));
+            Rollup.audit(c, sheet, user, before);
             ctx.json(rates(c, sheet));
         });
     }

@@ -143,6 +143,26 @@
     }
   }
 
+  let withdrawing = $state(false);
+
+  /** Withdraws the rate's newest version (a steward only): the one before it applies again, or with none it is gone. */
+  async function withdraw(r: Rate): Promise<void> {
+    if (withdrawing) return;
+    error = '';
+    withdrawing = true;
+    try {
+      onsaved(await postJson<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates/withdraw`, {
+        grade: r.grade,
+        from: r.from ?? '',
+      }));
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : undefined;
+      error = typeof title === 'string' && title ? title : 'The rate could not be withdrawn.';
+    } finally {
+      withdrawing = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
@@ -265,6 +285,7 @@
         <span data-testid="rate-pct">{figure(r.rate)}</span>
         {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
         {#if r.version != null}(version <span data-testid="rate-version">{r.version}</span>){/if}
+        <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button>
       </li>
     {/each}
   </ul>

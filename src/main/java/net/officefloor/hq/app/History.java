@@ -55,6 +55,19 @@ final class History {
         }
     }
 
+    /** A rate for a grade and from-date (null: from the start) withdrawn with no version before it: it stands no more. */
+    static void rateGone(Connection c, String sheet, String grade, Date from) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE rate_history SET gone_on = ? WHERE sheet_id = ? AND grade = ?"
+                        + " AND from_date IS NOT DISTINCT FROM ? AND gone_on IS NULL")) {
+            ps.setDate(1, Date.valueOf(SheetController.today(c, sheet)));
+            ps.setString(2, sheet);
+            ps.setString(3, grade);
+            ps.setDate(4, from);
+            ps.executeUpdate();
+        }
+    }
+
     /** A dated setting's value (null: blank) from a date, replacing the one standing for it. */
     static void setting(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
         Date today = Date.valueOf(SheetController.today(c, sheet));
