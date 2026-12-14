@@ -1,0 +1,64 @@
+{
+  "checkpoint": 15,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp15_statements",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "00c50f9465492329ed16bb5dff9e5c11d7678d78",
+  "reset_sha": "",
+  "preagent_sha": "7862a9fa6a6a179284745b2bf7b26fda14a5e85f",
+  "prev_sha": "7862a9fa6a6a179284745b2bf7b26fda14a5e85f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.855701,
+    "input_tokens": 28,
+    "output_tokens": 12820,
+    "cache_read_tokens": 599625,
+    "cache_creation_tokens": 59908,
+    "num_turns": 15,
+    "duration_ms": 151392,
+    "duration_api_ms": 115914,
+    "model": "claude-opus-5-5",
+    "session_id": "5be25dd1-db1f-4a92-a289-dc4da633bcd9",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a statement button, and all 4 acceptance tests pass under `bin/e2e`.\n\n**What a statement does**\n- It writes `STATEMENT sheet=\u2026 by=\u2026 name=\u2026 due-total=\u2026 claims=\u2026` to the audit file.\n- Every claim of the person that counts (OPEN or SETTLED) is bound to the figure it shows at that moment. That is its settled figure if it has one, otherwise its existing bound figure, otherwise the figure from the current rate. Claims that don't count are unbound and go back to the current rate.\n- A bound claim keeps showing and adding up its bound figure through later rate or grade changes, until the person's next statement.\n- Each claim shows `claim-stated` yes/no. Each person shows `person-statement-count`, `person-stated-total` and `person-statement-date`, and the last two are blank until the first statement.\n- If the statement is refused, the row shows `person-error`.\n\n**Where the changes are**\n- **Stored data:** a new migration, `V13__statement.sql`, adds a `statement` table and `stated` / `stated_due` columns on `claim`.\n- **Server:** a new `StatementController` handles `POST /api/sheets/{id}/people/{personId}/statement`. The person and claim responses now include the statement fields.\n- **Front end:** the new fields and the button are in `People.svelte` and `PersonClaims.svelte`. Each claim's due and the totals use the bound figure.\n\n**Decisions the request didn't settle (the tests don't cover these):**\n- **Settling a bound claim** fixes the bound figure, not a new one from the current rate, so the claim's due doesn't change when it's settled.\n- **Voiding a bound claim** leaves it marked stated, showing its bound figure, until the next statement unbinds it. This is the one case here the tests do check.\n- **Editing a bound claim's amount** keeps the old bound figure.\n- **No rate today:** a person's due-total still counts as having a value if any claim has a bound figure, in the same way a settled figure already counts. If there's no rate in force today and no settled or bound figure, the statement records `due-total=n/a`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.855701,
+        "num_turns": 15,
+        "duration_ms": 151392,
+        "duration_api_ms": 115914,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp15.agent.jsonl",
+  "agent_diff_file": "cp15.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
