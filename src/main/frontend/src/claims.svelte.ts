@@ -154,6 +154,15 @@ export async function changeClaimStatus(sheet: string, id: number, action: Claim
   if (i >= 0) claims.list[i] = c;
 }
 
+/** Re-settles a SETTLED claim (a steward only): the store freezes it again at the figure it would
+ *  have today as an open claim bound by no statement, and answers with it as it is now. */
+export async function resettleClaim(sheet: string, id: number): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
 /** Moves a claim to another person: the store answers with it as it is now, listed as its new
  *  person's newest claim. */
 export async function reassignClaim(sheet: string, id: number, personId: number): Promise<void> {

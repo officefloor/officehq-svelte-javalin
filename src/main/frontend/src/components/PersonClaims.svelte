@@ -4,6 +4,7 @@
     updateClaim,
     changeClaimStatus,
     reassignClaim,
+    resettleClaim,
     reassignable,
     actionAllowed,
     claimsOf,
@@ -65,6 +66,20 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That move was refused.';
+    }
+  }
+
+  async function resettle(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    if (c.status !== 'SETTLED') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be re-settled.`;
+      return;
+    }
+    try {
+      await resettleClaim(sheet, c.id);
+    } catch (e) {
+      const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That re-settle was refused.';
     }
   }
 
@@ -196,6 +211,7 @@
               {#each ACTIONS as a (a.action)}
                 <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
               {/each}
+              <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
               <input
                 data-testid="claim-reject-reason"
                 placeholder="reason"

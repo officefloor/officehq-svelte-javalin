@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  * then, CLAIM_APPROVED) or rejects it with a reason (back to OPEN, CLAIM_REJECTED). A PENDING claim
  * is otherwise handled like an OPEN one (counts, goes overdue, can be voided), except that it is not
  * bound by its person's statement: it carries its live figure. A claim dated inside a closed period
- * cannot be added, edited (from or to such a date), opened, settled, approved, rejected or voided (409).
+ * cannot be added, edited (from or to such a date), opened, settled, approved, rejected, voided or
+ * re-settled (409). A steward may re-settle a SETTLED claim, freezing its due again (see resettle).
  *
  * <p>A claim with a negative amount is a correction: it is allowed only when the form names, by
  * number (corrects), a SETTLED claim of the same person; otherwise it is refused (400 when no number
@@ -474,6 +475,96 @@ public final class ClaimController {
             Audit.record(line);
             Rollup.record(c, sheet, user, before);
             return find(c, sheet, claimId);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle -> the claim. A steward re-settles a SETTLED
+     * claim: its due is frozen again at the figure it would have today as an OPEN claim bound by no
+     * statement (today's rates, grades, floor and late charge; null when no rate applies). Its status
+     * log gains a SETTLED line and CLAIM_RESETTLED is audited, ending old=<previous> new=<new>. Refused
+     * (409, writing nothing) for anyone but a steward, a claim that is not SETTLED, or a claim dated
+     * inside a closed period.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                BigDecimal oldSettled;
+                BigDecimal statedDue;
+                boolean statedNa;
+                LocalDate roundDate;
+                LocalDate dueBy;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, settled_due, stated_due, "
+                                + "corrects, " + SettingController.ROUND_DATE + ", due_by, stated, stated_na "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(9));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                        oldSettled = rs.getBigDecimal(7);
+                        statedDue = rs.getBigDecimal(8);
+                        roundDate = rs.getDate(10).toLocalDate();
+                        dueBy = rs.getDate(11).toLocalDate();
+                        statedNa = boundNa(status, rs.getBoolean(12), rs.getBoolean(13));
+                    }
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can re-settle a claim");
+                }
+                if (!"SETTLED".equals(status)) {
+                    throw new ConflictResponse("a " + status + " claim cannot be re-settled");
+                }
+                PeriodController.refuseIfClosed(c, sheet, claim.date());
+                SettingController.Late late = SettingController.late(c, sheet);
+                // The figure it has now (as its log would show it), and the one it gets.
+                BigDecimal oldDue = oldSettled != null ? oldSettled
+                        : statedDue != null ? statedDue
+                        : statedNa ? null
+                        : currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate);
+                BigDecimal newDue = late.withCharge("OPEN", claim.date(), dueBy,
+                        currentDue(c, sheet, personId, claim.amount(), claim.date(), roundDate));
+                String person = personName(c, sheet, personId);
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                c.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                        ps.setBigDecimal(1, newDue);
+                        ps.setLong(2, claimId);
+                        ps.setString(3, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new ConflictResponse("the claim's status has changed");
+                        }
+                    }
+                    log(c, sheet, user, claimId);
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Audit.record(claimLine("CLAIM_RESETTLED", sheet, user, person, claim, number)
+                        + " old=" + (oldDue == null ? "n/a" : money(oldDue))
+                        + " new=" + (newDue == null ? "n/a" : money(newDue)));
+                Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
         }
     }
 
