@@ -379,8 +379,9 @@ public final class Rollup {
 
     /**
      * The sheet's late charge: an OPEN claim whose due-by (fixed when it was created) is before today
-     * gains the late percent of its figure for every full 30 days it is overdue, rounded to two decimals
-     * by the claim's rounding (see {@link Policy}); the late percent is the one in force on the claim's date. The charge follows the sheet's today; a statement never binds it, settling freezes it.
+     * gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its due-by
+     * plus 30, 60, 90 ... days) of its figure, each rounded to two decimals by the claim's rounding (see
+     * {@link Policy}), the charges added up. The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
     record Late(LocalDate today, DatedSettings settings) {
         static Late of(Connection c, String sheet) throws SQLException {
@@ -393,14 +394,20 @@ public final class Rollup {
          * and zero for a correction (a negative figure), which takes no late charge.
          */
         BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
-            BigDecimal pct = settings.latePctOn(date);
-            if (figure == null || figure.signum() < 0 || today == null || !isOpen(status) || pct.signum() == 0) {
-                return BigDecimal.ZERO.setScale(2);
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            if (figure == null || figure.signum() < 0 || today == null || !isOpen(status)) {
+                return total;
             }
             long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
-            return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                    .setScale(2, mode);
+            // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
+            for (long k = 1; k <= periods; k++) {
+                BigDecimal pct = settings.latePctOn(dueBy.plusDays(30 * k));
+                if (pct.signum() != 0) {
+                    total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+                }
+            }
+            return total;
         }
 
         /** The figure with its late charge on top; null when there is no figure. */

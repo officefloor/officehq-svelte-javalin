@@ -105,15 +105,23 @@ function overduePeriods(c: Claim, today: string | null): number {
 }
 
 /**
- * The late charge on `figure` (cents) for a claim: an OPEN claim gains the late percent in force on its date of its
- * figure for every full 30 days it is overdue on the sheet's today, rounded by the claim's rounding. A statement
+ * The late charge on `figure` (cents) for a claim: for every full 30 days an OPEN claim is overdue on the sheet's
+ * today, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure,
+ * rounded by the claim's rounding; the charges added up. A statement
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
   if (!isOpen(c) || isDeferred(c) || figure < 0) return 0; // a correction, or a deferred claim, takes no late charge
   const periods = overduePeriods(c, session.today);
-  if (periods === 0) return 0;
-  return rounded(figure * hundredths(latePctOn(c.date)) * periods, 10000, roundingOf(c));
+  const due = Date.parse(dueBy(c));
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
+    const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
+    const pct = hundredths(latePctOn(boundary));
+    if (pct !== 0) total += rounded(figure * pct, 10000, roundingOf(c));
+  }
+  return total;
 }
 
 /**

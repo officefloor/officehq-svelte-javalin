@@ -174,14 +174,15 @@ export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
  * already recorded; then show the value now in force on the sheet's today (null: none).
  */
-async function saveDated(key: DatedKey, value: string, from: string): Promise<string | null> {
-  const r = await postJson<{ value: string | null; current: string | null }>('/api/settings', {
+async function saveDated(key: DatedKey, value: string, from: string, saved?: (r: { value: string | null; from: string }) => void): Promise<string | null> {
+  const r = await postJson<{ value: string | null; from: string; current: string | null }>('/api/settings', {
     sheet: session.sheet,
     user: session.user,
     key,
     value,
     from,
   });
+  saved?.(r);
   return r.current ?? null;
 }
 
@@ -231,10 +232,15 @@ export async function setGradeTerms(grade: Grade, value: string, from = ''): Pro
   settings.gradeTerms = next;
 }
 
-/** Set the late percent, what an overdue claim gains of its figure for every full 30 days overdue, from `from`. */
+/** Set the late percent from `from`: each full 30 days a claim is overdue, it gains the percent in force on that boundary date of its figure. */
 export async function setLatePct(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const current = await saveDated('late-pct', value, from);
+  const current = await saveDated('late-pct', value, from, (r) => {
+    if (settings.sheet !== sheet) return;
+    // each late charge takes the percent in force on its boundary date, so keep the series current
+    const rest = settings.latePctDated.filter((e) => e.from !== r.from);
+    settings.latePctDated = sortedByFrom([...rest, { from: r.from, value: r.value ?? DEFAULT_LATE_PCT }], DEFAULT_LATE_PCT);
+  });
   if (settings.sheet === sheet) settings.latePct = current ?? DEFAULT_LATE_PCT;
 }
 
