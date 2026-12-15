@@ -1,0 +1,185 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 5ba7bfab..ac9ca4f9 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -49,7 +49,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** Whether a steward waived the claim's late charge (it bears none from then on); null (or absent) in a reply
+    *  that does not report it. */
+   waived?: boolean | null;
+-  /** Whether the claim is held: an open claim held counts in no live total, unless a statement binds it; null (or
++  /** Whether the claim is held (a held claim still counts in every total); null (or
+    *  absent) in a reply that does not report it. */
+   held?: boolean | null };
+ 
+@@ -97,10 +97,11 @@ export function inHold(holds: Hold[], date: string): boolean {
+ /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
+ const ALWAYS: Hold = { from: '0000-01-01', to: null };
+ 
+-/** A person's holds as they apply to live totals: their own, and from the day the sheet's `today` reaches
+- *  their `retiredFrom` date, a hold over every date (their open claims leave every live total, unless bound). */
+-export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+-  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [...p.holds, ALWAYS] : p.holds;
++/** What applies to a person's live totals in place of their holds: a hold takes nothing out of a total (it only
++ *  keeps them from a pool's cut), but from the day the sheet's `today` reaches their `retiredFrom` date, a hold
++ *  over every date (their open claims leave every live total, unless bound). */
++export function liveHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
++  return claimedHolds(p, today);
+ }
+ 
+ /** A person's retirement as it applies to claimed: from the day the sheet's `today` reaches their `retiredFrom`
+@@ -123,7 +124,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
+   if (c.status === 'SETTLED') return true;
+   if (!isOpen(c) || isDeferred(c)) return false;
+   const bound = c.stated;
+-  return bound || !(c.held || inHold(holds, c.date));
++  return bound || !inHold(holds, c.date);
+ }
+ 
+ /** `used` is every tag the store says was ever used on the sheet, as last read. */
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 0f5f0413..9ce3a74c 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -52,8 +52,8 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
+   if (status === 'SETTLED') return true;
+   if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
+   const bound = c.stated;
+-  // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
+-  return bound || !(isOpen(c) && (c.held || inHold(holds, c.date)));
++  // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
++  return bound || !(isOpen(c) && inHold(holds, c.date));
+ }
+ 
+ /** A person's due-total for a period in cents: the figures (as shown now) of their claims whose due-by
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 23c11bbb..59a8fa0e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1200,8 +1200,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/claims/{id}/hold {sheet, user} -> the claim. Toggles whether an OPEN or PENDING claim is held:
+-     * CLAIM_HELD when it was not, CLAIM_RELEASED when it was. While held, the claim leaves every live total as a
+-     * held person's claims do (a figure a statement binds stays in). A claim in any other status is refused (409)
++     * CLAIM_HELD when it was not, CLAIM_RELEASED when it was. A held claim still counts in every
++     * total, as a held person's claims do. A claim in any other status is refused (409)
+      * and writes nothing.
+      */
+     public static void hold(Context ctx) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/Holds.java b/src/main/java/net/officefloor/hq/app/Holds.java
+index c6c31d1d..41fe87e6 100644
+--- a/src/main/java/net/officefloor/hq/app/Holds.java
++++ b/src/main/java/net/officefloor/hq/app/Holds.java
+@@ -13,9 +13,9 @@ import java.util.Map;
+ 
+ /**
+  * A person's holds: each runs from its from-date to its to-date (both inclusive; open-ended when there
+- * is no to-date). A person's OPEN claims dated within one of their holds count in no live due figure, unless
+- * a statement binds them. From the day the sheet's today reaches a person's retirement date, their open
+- * claims count in none either, as if held over every date (see {@link #live}).
++ * is no to-date). A hold takes nothing out of any total: it only keeps a person from a pool's cut while it is
++ * in force. From the day the sheet's today reaches a person's retirement date, their open claims count in no
++ * live due figure (unless a statement binds them), as if held over every date (see {@link #live}).
+  */
+ public record Holds(List<Hold> list) {
+ 
+@@ -90,18 +90,17 @@ public record Holds(List<Hold> list) {
+     /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
+     private static final Hold ALWAYS = new Hold(LocalDate.MIN, null);
+ 
+-    /** Holds over every date: what a held claim counts by in live totals, whatever its person's holds. */
++    /** Holds over every date: what a retired person's open claims count by in live totals. */
+     static final Holds ALL = new Holds(List.of(ALWAYS));
+ 
+-    /** These holds as they apply to live totals: with a hold over every date added when the person is
+-     *  retired from {@code retiredFrom} and the sheet's {@code today} is on or after it. */
++    /** What applies to live totals in place of these holds: a hold takes nothing out of a total, so none, but a
++     *  hold over every date when the person is retired from {@code retiredFrom} and the sheet's {@code today} is
++     *  on or after it. */
+     Holds live(LocalDate retiredFrom, LocalDate today) {
+         if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
+-            return this;
++            return NONE;
+         }
+-        List<Hold> all = new ArrayList<>(list);
+-        all.add(ALWAYS);
+-        return new Holds(all);
++        return ALL;
+     }
+ 
+     /** One person's holds as they apply to live totals (see {@link #live}). */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8112e9e2..bd5d4e1c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -381,19 +381,15 @@ public final class Rollup {
+         BigDecimal cap = dated.capToday();
+         List<Rate> rates = rates(c, sheet);
+         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
+-        java.util.Set<Long> heldClaims = new java.util.HashSet<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
+-                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id, c.held FROM claim c WHERE c.sheet_id = ?")) {
++                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id FROM claim c WHERE c.sheet_id = ?")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
+                             rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11), rs.getLong(12));
+                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
+-                    if (rs.getBoolean(13)) {
+-                        heldClaims.add(r.id());
+-                    }
+                 }
+             }
+         }
+@@ -407,8 +403,8 @@ public final class Rollup {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+                     Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
++                    // a hold takes a claim out of no total; only the person's retirement does
+                     Holds held = holds.getOrDefault(id, Holds.NONE);
+-                    // a hold leaves a claim in claimed; only the person's retirement takes it out
+                     Holds retired = Holds.NONE.live(rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), today);
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+@@ -418,7 +414,7 @@ public final class Rollup {
+                         if (!r.correction() && r.countsLive(retired)) {
+                             claimed = claimed.add(r.amount());
+                         }
+-                        if (!r.countsLive(heldClaims.contains(r.id()) ? Holds.ALL : held)) {
++                        if (!r.countsLive(held)) {
+                             continue;
+                         }
+                         RoundingMode mode = policy.mode(r.roundDate());
+@@ -512,9 +508,8 @@ public final class Rollup {
+                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
+                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getLong(11));
+                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
+-                    // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
+-                    Holds held = !isOpen(r.status()) ? Holds.NONE
+-                            : rs.getBoolean(12) ? Holds.ALL : holds.getOrDefault(rs.getLong(7), Holds.NONE);
++                    // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
++                    Holds held = !isOpen(r.status()) ? Holds.NONE : holds.getOrDefault(rs.getLong(7), Holds.NONE);
+                     if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held) || (carried && !isOpen(then))) {
+                         continue;
+                     }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 279d5f44..c40a0d1c 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -39,11 +39,11 @@ public final class StatementController {
+ 
+     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
+             boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, boolean held) {
+-        /** Whether the claim counts in the statement: as in every live total, an OPEN claim dated within
+-         *  one of the person's holds does not, unless an earlier statement binds it; a deferred claim does not
++        /** Whether the claim counts in the statement: as in every live total, an OPEN claim of a retired
++         *  person does not, unless an earlier statement binds it (a hold takes nothing out); a deferred claim does not
+          *  and is left unbound. */
+         boolean counts(Holds held) {
+-            return !deferred && Rollup.countsLive(status, stated, date, this.held ? Holds.ALL : held);
++            return !deferred && Rollup.countsLive(status, stated, date, held);
+         }
+     }
+ 
