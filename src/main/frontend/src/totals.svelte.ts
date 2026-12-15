@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, type Person } from './people.svelte';
-import { claims, claimedOf, claimsOf, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
 import { dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -36,6 +36,22 @@ export function excessOf(p: Person): number {
 /** A person's overdue claims that count: how many, and their due in cents. */
 export function overdueFor(p: Person): { count: number; cents: number } {
   return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
+}
+
+/** The first day (YYYY-MM-DD) of the 30 days up to and including `today`. */
+function activeFrom(today: string): string {
+  const d = new Date(today + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 29);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whether a person is active: they have an open (OPEN, PENDING) claim that counts, dated within the
+ *  30 days up to and including the sheet's today. */
+export function isActive(p: Person): boolean {
+  const today = session.today;
+  if (today === null) return false;
+  const from = activeFrom(today);
+  return claimsOf(p.id).some((c) => isOpen(c) && counts(c, p.holds) && from <= c.date && c.date <= today);
 }
 
 /** The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound). */

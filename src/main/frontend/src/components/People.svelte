@@ -7,7 +7,7 @@
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
-  import { dueTotalOf, excessOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
+  import { dueTotalOf, excessOf, isActive, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -415,7 +415,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
@@ -439,6 +439,7 @@
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
+          <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{patronsOf(p).map((x) => x.name).join(', ')}</td>
           <td data-testid="person-backing">{money(backingOf(p))}</td>
           <td>
