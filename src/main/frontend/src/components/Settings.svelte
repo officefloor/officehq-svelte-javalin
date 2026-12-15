@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -22,6 +22,7 @@
   let scoreLog = $state('');
   let scoreHigh = $state('');
   let reviewSla = $state('');
+  let pendingSla = $state('');
   let maxOpen = $state('');
   let proofKinds = $state('');
   let defaultGrade = $state('');
@@ -113,7 +114,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, scoreMid: false, scoreHigh: false, scoreLog: false, reviewSla: false, maxOpen: false, proofKinds: false, defaultGrade: false, fiscalStartMonth: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, scoreMid: false, scoreHigh: false, scoreLog: false, reviewSla: false, pendingSla: false, maxOpen: false, proofKinds: false, defaultGrade: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -198,6 +199,10 @@
   $effect(() => {
     const current = settings.reviewSla;
     if (!edited.reviewSla) reviewSla = current;
+  });
+  $effect(() => {
+    const current = settings.pendingSla;
+    if (!edited.pendingSla) pendingSla = current;
   });
   $effect(() => {
     const current = settings.maxOpen;
@@ -336,6 +341,11 @@
     const reviewSlaValue = reviewSla.trim();
     if (edited.reviewSla && reviewSlaValue !== '' && !DAYS.test(reviewSlaValue)) {
       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+      return;
+    }
+    const pendingSlaValue = pendingSla.trim();
+    if (edited.pendingSla && pendingSlaValue !== '' && !DAYS.test(pendingSlaValue)) {
+      settingsError = 'Type the pending SLA as a whole number of days, 0 or more, or leave it blank for none.';
       return;
     }
     const maxOpenValue = maxOpen.trim();
@@ -564,6 +574,11 @@
         await setReviewSla(reviewSlaValue);
         edited.reviewSla = false;
         reviewSla = settings.reviewSla; // the input shows the value now set
+      }
+      if (edited.pendingSla) {
+        await setPendingSla(pendingSlaValue);
+        edited.pendingSla = false;
+        pendingSla = settings.pendingSla;
       }
       if (edited.maxOpen) {
         await setMaxOpen(maxOpenValue);
@@ -840,6 +855,10 @@
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => ((settingsError = ''), (edited.reviewSla = true))} onkeydown={editKey('reviewSla')} />
     </label>
     <label>
+      Pending SLA (days)
+      <input data-testid="setting-pending-sla" inputmode="numeric" placeholder="blank: none" bind:value={pendingSla} oninput={() => ((settingsError = ''), (edited.pendingSla = true))} onkeydown={editKey('pendingSla')} />
+    </label>
+    <label>
       Max open claims per person
       <input data-testid="setting-max-open" inputmode="numeric" placeholder="blank: none" bind:value={maxOpen} oninput={() => ((settingsError = ''), (edited.maxOpen = true))} onkeydown={editKey('maxOpen')} />
     </label>
@@ -915,6 +934,7 @@
   <p>While both are set each person shows a band: HIGH at or above the high threshold, MID at or above the mid one, else LOW.</p>
   <p>Max open claims per person: <strong data-testid="setting-max-open-current">{settings.maxOpen}</strong>{#if settings.maxOpen === ''} (none){/if}</p>
   <p>Review SLA: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong>{#if settings.reviewSla === ''} (none){/if} days</p>
+  <p>Pending SLA: <strong data-testid="setting-pending-sla-current">{settings.pendingSla}</strong>{#if settings.pendingSla === ''} (none){/if} days</p>
   <p>A REVIEW claim whose review day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is late for review.</p>
   <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong>{#if settings.proofKinds === ''} (none){/if}</p>
   <p>While proof kinds are set, a claim whose due is above the proof threshold needs at least one proof of each listed kind before it can be settled or approved.</p>

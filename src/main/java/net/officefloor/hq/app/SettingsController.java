@@ -86,6 +86,7 @@ public final class SettingsController {
     private static final java.util.regex.Pattern WHOLE = java.util.regex.Pattern.compile("-?\\d{1,9}");
     /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
     static final String REVIEW_SLA = "review-sla";
+    static final String PENDING_SLA = "pending-sla";
     /** The maximum of OPEN and PENDING claims a person may have: opening one more is refused (blank: none; undated). */
     static final String MAX_OPEN = "max-open";
     /** The proof kinds: a comma separated list of the kinds a claim above the proof threshold needs a proof of each of
@@ -140,7 +141,7 @@ public final class SettingsController {
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -189,7 +190,7 @@ public final class SettingsController {
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
-                    scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet)));
+                    scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet), slaText(c, sheet, "pending_sla")));
         }
     }
 
@@ -295,6 +296,10 @@ public final class SettingsController {
         }
         if (REVIEW_SLA.equals(key)) {
             setReviewSla(ctx, sheet, user, text);
+            return;
+        }
+        if (PENDING_SLA.equals(key)) {
+            setSla(ctx, sheet, user, text, PENDING_SLA, "pending_sla", "pending SLA");
             return;
         }
         if (MAX_OPEN.equals(key)) {
@@ -798,14 +803,22 @@ public final class SettingsController {
      * figure the rollup audits.
      */
     private static void setReviewSla(Context ctx, String sheet, String user, String text) throws SQLException {
+        setSla(ctx, sheet, user, text, REVIEW_SLA, "review_sla", "review SLA");
+    }
+
+    /**
+     * Sets an SLA held in the sheet's column: a whole number of days, 0 or more, or blank for none. It is not
+     * dated, and moves no figure the rollup audits.
+     */
+    private static void setSla(Context ctx, String sheet, String user, String text, String key, String column, String label) throws SQLException {
         if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
-            throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more, or blank");
+            throw new BadRequestResponse("The " + label + " must be a whole number of days, 0 or more, or blank");
         }
         Integer days = text.isEmpty() ? null : Integer.parseInt(text);
         String shown = days == null ? "" : String.valueOf(days);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                 if (days == null) {
                     ps.setNull(1, java.sql.Types.INTEGER);
                 } else {
@@ -817,10 +830,10 @@ public final class SettingsController {
                     throw new NotFoundResponse("No such sheet");
                 }
             }
-            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + REVIEW_SLA + " value=" + shown);
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value=" + shown);
             c.commit();
         }
-        ctx.json(new Saved(sheet, user, REVIEW_SLA, shown.isEmpty() ? null : shown, null, shown));
+        ctx.json(new Saved(sheet, user, key, shown.isEmpty() ? null : shown, null, shown));
     }
 
     private static void setProofKinds(Context ctx, String sheet, String user, String text) throws SQLException {
@@ -954,7 +967,12 @@ public final class SettingsController {
 
     /** The sheet's review SLA as text: whole days, or blank when there is none. */
     private static String reviewSlaText(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+        return slaText(c, sheet, "review_sla");
+    }
+
+    /** An SLA held in the sheet's column as text: whole days, or blank when there is none. */
+    private static String slaText(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

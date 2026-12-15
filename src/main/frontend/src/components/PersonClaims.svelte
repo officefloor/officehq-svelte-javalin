@@ -47,7 +47,7 @@
   import { periodOf, closedPeriodOf } from '../periods.svelte';
   import { proofThresholdOn, noteThresholdOn, proofKindList, PROOF_KINDS } from '../settings.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
-  import { isReviewLate } from '../totals.svelte';
+  import { isReviewLate, isPendingLate } from '../totals.svelte';
   import ClaimTimeline from './ClaimTimeline.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
@@ -828,6 +828,7 @@
       <span data-testid="claim-due-by">{dueBy(c)}</span>
       <span data-testid="claim-overdue">{isOverdue(c, shownToday()) ? 'yes' : 'no'}</span>
       <span data-testid="claim-review-late">{isReviewLate(c, shownToday()) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-pending-late">{isPendingLate(c, shownToday()) ? 'yes' : 'no'}</span>
       <span data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>

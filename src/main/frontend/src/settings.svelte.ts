@@ -74,6 +74,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   scoreLog: string;
   /** The review SLA (whole days as text; blank means none), not dated: a REVIEW claim whose review day plus them is before the sheet's today is late. */
   reviewSla: string;
+  /** The pending SLA (whole days as text; blank means none), not dated: a PENDING claim whose pending day plus them is before the sheet's today is late. */
+  pendingSla: string;
   /** The maximum of OPEN and PENDING claims per person (blank: none; undated). */
   maxOpen: string;
   /** The proof kinds (a comma separated list of kinds; blank means none), not dated: a claim above the proof threshold
@@ -128,6 +130,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   scoreHigh: '',
   scoreLog: '',
   reviewSla: '',
+  pendingSla: '',
   maxOpen: '',
   proofKinds: '',
   defaultGrade: '',
@@ -227,6 +230,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.scoreHigh = '';
     settings.scoreLog = '';
     settings.reviewSla = '';
+    settings.pendingSla = '';
     settings.maxOpen = '';
     settings.proofKinds = '';
     settings.defaultGrade = '';
@@ -255,7 +259,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     rounding?: string | null; roundingDated?: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; maxOpen?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; pendingSla?: string | null; maxOpen?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
     gradeClerkLimit?: Partial<Record<Grade, string>> }>(
@@ -280,6 +284,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.scoreHigh = s.scoreHigh ?? '';
     settings.scoreLog = s.scoreLog ?? '';
     settings.reviewSla = s.reviewSla ?? '';
+    settings.pendingSla = s.pendingSla ?? '';
     settings.maxOpen = s.maxOpen ?? '';
     settings.proofKinds = s.proofKinds ?? '';
     settings.defaultGrade = s.defaultGrade ?? '';
@@ -556,6 +561,13 @@ export async function setReviewSla(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'review-sla', value });
   if (settings.sheet === sheet) settings.reviewSla = r.current ?? '';
+}
+
+/** Set the pending SLA in days (blank: none); a PENDING claim whose pending day plus them is before the sheet's today is late. */
+export async function setPendingSla(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'pending-sla', value });
+  if (settings.sheet === sheet) settings.pendingSla = r.current ?? '';
 }
 
 /** Set the maximum of OPEN and PENDING claims per person (blank: none); opening one more is refused. */

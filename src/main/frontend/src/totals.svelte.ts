@@ -201,6 +201,30 @@ export function reviewLateCount(): number {
   return claims.list.filter((c) => isReviewLate(c)).length;
 }
 
+/** The day (YYYY-MM-DD) a PENDING claim went to PENDING: the sheet's today of its latest PENDING log entry; null otherwise. */
+export function pendingDayOf(c: Claim): string | null {
+  if (c.status !== 'PENDING') return null;
+  for (let i = c.log.length - 1; i >= 0; i--) {
+    if (c.log[i].status === 'PENDING') return c.log[i].date;
+  }
+  return null;
+}
+
+/** Whether a claim is late pending: PENDING, and its pending day plus the sheet's pending SLA days is before
+ *  the sheet's today. With no SLA set, no claim is late. */
+export function isPendingLate(c: Claim, today: string | null = shownToday()): boolean {
+  const day = pendingDayOf(c);
+  if (day === null || today === null || settings.pendingSla === '') return false;
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + Number(settings.pendingSla));
+  return d.toISOString().slice(0, 10) < today;
+}
+
+/** How many claims on the sheet are late pending ({@link isPendingLate}). */
+export function pendingLateCount(): number {
+  return claims.list.filter((c) => isPendingLate(c)).length;
+}
+
 /** A person's settled-total and open-total in cents: the due of their SETTLED claims that count (at their
  *  frozen figures, corrections included) and of their open (OPEN, PENDING) claims that count. Together they
  *  make the sum of their figures before the cap ({@link figuresOf}); a claim with no figure adds 0. */

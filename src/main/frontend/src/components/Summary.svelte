@@ -7,7 +7,7 @@
   import { gradeOn } from '../rates.svelte';
   import { session, shownToday } from '../session.svelte';
   import { voidReasons } from '../voidReasons.svelte';
-  import { classicSheetDueCents, dueTotalOf, isActive, reviewLateCount, statusCounts } from '../totals.svelte';
+  import { classicSheetDueCents, dueTotalOf, isActive, pendingLateCount, reviewLateCount, statusCounts } from '../totals.svelte';
 
   // Per grade: the people (retired excluded) on it on the sheet's today, their due-totals added
   // up, skipping those that are n/a, and how many of them are active.
@@ -35,6 +35,7 @@
 
   const byStatus = $derived(statusCounts());
   const reviewLate = $derived(reviewLateCount());
+  const pendingLate = $derived(pendingLateCount());
 </script>
 
 <section data-testid="summary">
@@ -76,6 +77,10 @@
       <tr>
         <td>Late for review</td>
         <td data-testid="summary-review-late-count">{reviewLate}</td>
+      </tr>
+      <tr>
+        <td>Late pending</td>
+        <td data-testid="summary-pending-late-count">{pendingLate}</td>
       </tr>
     </tbody>
   </table>
