@@ -1,0 +1,172 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index ab56f723..93a2f5c4 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -2,10 +2,17 @@
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
+ import { userHeaders } from '../session.svelte';
+ 
++/** A non-2xx response; `status` lets a caller tell, say, a conflict (409) from other failures. */
++export class HttpError extends Error {
++  constructor(message: string, readonly status: number) {
++    super(message);
++  }
++}
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, { ...init, headers: { ...userHeaders(), ...(init?.headers ?? {}) } });
+   if (!res.ok) {
+-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fe91ff45..aa4a6e29 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+   import { people, type Grade, type Person } from '../people.svelte';
+-  import { postJson } from '../api/http';
++  import { HttpError, postJson } from '../api/http';
+ 
+   const grades: Grade[] = ['A', 'B', 'C'];
+ 
+@@ -49,8 +49,10 @@
+         if (i >= 0) people.list[i] = saved;
+       }
+       reset();
+-    } catch {
+-      formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
++    } catch (e) {
++      formError = e instanceof HttpError && e.status === 409
++        ? 'That name is already in use.'
++        : id === null ? 'The person could not be added.' : 'The person could not be saved.';
+     } finally {
+       saving = false;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 1545e76e..de3149c5 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1,15 +1,18 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.sql.SQLIntegrityConstraintViolationException;
+ import java.sql.Statement;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Set;
+ 
+ /** The people on a sheet: adding one and editing one's name and grade. */
+@@ -27,13 +30,14 @@ public final class PersonController {
+         PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            requireNameFree(c, sheet, req.name(), null);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, req.name());
+                 ps.setString(3, req.grade());
+-                ps.executeUpdate();
++                executeUnique(ps);
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.json(new Person(keys.getLong(1), req.name(), req.grade()));
+@@ -48,15 +52,17 @@ public final class PersonController {
+         Session.user(ctx);
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+-            ps.setString(1, req.name());
+-            ps.setString(2, req.grade());
+-            ps.setLong(3, personId);
+-            ps.setString(4, sheet);
+-            if (ps.executeUpdate() == 0) {
+-                throw new NotFoundResponse("no such person");
++        try (Connection c = Database.dataSource().getConnection()) {
++            requireNameFree(c, sheet, req.name(), personId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setString(1, req.name());
++                ps.setString(2, req.grade());
++                ps.setLong(3, personId);
++                ps.setString(4, sheet);
++                if (executeUnique(ps) == 0) {
++                    throw new NotFoundResponse("no such person");
++                }
+             }
+         }
+         ctx.json(new Person(personId, req.name(), req.grade()));
+@@ -77,6 +83,37 @@ public final class PersonController {
+         return people;
+     }
+ 
++    /** Refuses (409) a name another person on the sheet already has, ignoring case. */
++    private static void requireNameFree(Connection c, String sheet, String name, Long exceptId)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name FROM person WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                String key = nameKey(name);
++                while (rs.next()) {
++                    if ((exceptId == null || rs.getLong(1) != exceptId) && nameKey(rs.getString(2)).equals(key)) {
++                        throw new ConflictResponse("that name is already in use");
++                    }
++                }
++            }
++        }
++    }
++
++    /** Runs an insert or update, turning a clash on the unique name index into a 409. */
++    private static int executeUnique(PreparedStatement ps) throws SQLException {
++        try {
++            return ps.executeUpdate();
++        } catch (SQLIntegrityConstraintViolationException e) {
++            throw new ConflictResponse("that name is already in use");
++        }
++    }
++
++    private static String nameKey(String name) {
++        return name.strip().toLowerCase(Locale.ROOT);
++    }
++
++    /** Checks the body, returning it with the name's surrounding spaces removed. */
+     private static PersonRequest valid(PersonRequest req) {
+         if (req == null || req.name() == null || req.name().isBlank()) {
+             throw new BadRequestResponse("a name is required");
+@@ -84,7 +121,7 @@ public final class PersonController {
+         if (req.grade() == null || !GRADES.contains(req.grade())) {
+             throw new BadRequestResponse("grade must be A, B or C");
+         }
+-        return req;
++        return new PersonRequest(req.name().strip(), req.grade());
+     }
+ 
+     /** Body of an add or an edit. */
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 00000000..58fcf961
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,4 @@
++-- A person's name is unique on its sheet, compared without regard to case. Names are stored with
++-- surrounding spaces removed, so the key is just the lower-cased name.
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500) GENERATED ALWAYS AS (LOWER(name));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);
