@@ -151,23 +151,8 @@ public final class PersonController {
                 throw new ConflictResponse(NAME_IN_TREE);
             }
             refuseContactInUse(c, body, null);
-            try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?), ?)",
-                        Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, body.sheet());
-                ps.setString(2, body.name());
-                ps.setString(3, body.grade());
-                ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
-                ps.setString(5, body.sheet());
-                ps.setString(6, body.contactOrNull());
-                ps.executeUpdate();
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                audit("PERSON_ADDED", body, body.grade(), (body.termsDays() == null ? "" : " terms=" + body.termsDays())
-                        + (body.contactOrNull() == null ? "" : " contact=" + body.contactOrNull()));
+            try {
+                long id = insert(c, body);
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
                 ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, Holds.NONE, List.of(),
@@ -176,6 +161,100 @@ public final class PersonController {
                 throw nameInUseOr(e);
             }
         }
+    }
+
+    /** Store a new person the checks have passed, and record PERSON_ADDED; returns their id. */
+    private static long insert(Connection c, SavePerson body) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person (sheet_id, name, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?), ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, body.sheet());
+            ps.setString(2, body.name());
+            ps.setString(3, body.grade());
+            ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
+            ps.setString(5, body.sheet());
+            ps.setString(6, body.contactOrNull());
+            ps.executeUpdate();
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                id = keys.getLong(1);
+            }
+            audit("PERSON_ADDED", body, body.grade(), (body.termsDays() == null ? "" : " terms=" + body.termsDays())
+                    + (body.contactOrNull() == null ? "" : " contact=" + body.contactOrNull()));
+            return id;
+        }
+    }
+
+    record ImportPeople(String sheet, String user, String text) {
+    }
+
+    /**
+     * POST /api/people/import {sheet, user, text} -> {added}. Each non-blank line is name,grade[,terms[,contact]].
+     * Every line is checked first with the person form's rules (and a name or contact repeated within the
+     * paste is refused); when any fails nothing is stored. Otherwise each is added in order as the form would.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        ImportPeople body = ctx.bodyAsClass(ImportPeople.class);
+        String text = body.text() == null ? "" : body.text();
+        List<SavePerson> people = new ArrayList<>();
+        Set<String> names = new java.util.HashSet<>();
+        Set<String> contacts = new java.util.HashSet<>();
+        String[] lines = text.split("\\r?\\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": expected name,grade[,terms[,contact]]");
+            }
+            SavePerson p;
+            try {
+                p = valid(new SavePerson(body.sheet(), body.user(), f[0], f[1], null, null,
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""));
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": " + e.getMessage());
+            }
+            if (!names.add(key(p.name()))) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": that name is repeated in the paste");
+            }
+            if (p.contactOrNull() != null && !contacts.add(p.contactOrNull())) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": that contact is repeated in the paste");
+            }
+            people.add(p);
+        }
+        if (people.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one person");
+        }
+        SheetController.today(people.get(0).sheet()); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.of(c, people.get(0).sheet()); // takes the sheet's lock
+                for (SavePerson p : people) {
+                    refuseNameInUse(c, p, null);
+                    if (usedInTree(c, p.sheet(), p.name(), null)) {
+                        throw new ConflictResponse(NAME_IN_TREE);
+                    }
+                    refuseContactInUse(c, p, null);
+                }
+                for (SavePerson p : people) {
+                    Rollup rollup = Rollup.of(c, p.sheet());
+                    insert(c, p);
+                    rollup.audit(c, p.sheet(), p.user());
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw nameInUseOr(e);
+            } catch (RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("added", people.size()));
     }
 
     /**

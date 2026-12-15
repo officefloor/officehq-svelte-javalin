@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -384,6 +384,27 @@
   let bulkGradeError = $state('');
   let bulkGrading = false; // a bulk grade is waiting for its answer: a second press is dropped
 
+  // The import box: pasted lines of name,grade[,terms[,contact]], all added or none, and how many the
+  // last import added; the count is cleared while one runs, so two presses with the same result are told apart.
+  let importText = $state('');
+  let importAdded = $state<number | null>(null);
+  let importError = $state('');
+  let importing = false; // an import is waiting for its answer: a second press is dropped
+
+  async function submitImport(): Promise<void> {
+    if (importing) return;
+    importAdded = null;
+    importError = '';
+    importing = true;
+    try {
+      importAdded = await importPeople(importText);
+    } catch {
+      importError = 'Those people could not be imported: check every line (nothing was added).';
+    } finally {
+      importing = false;
+    }
+  }
+
   async function gradeSelected(): Promise<void> {
     if (bulkGrading) return;
     bulkGraded = null;
@@ -623,6 +644,16 @@
       refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong>
     {/if}
     {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
+  </div>
+
+  <div data-testid="import-people-box">
+    <label>
+      Import people (name,grade,terms,contact per line)
+      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="button" data-testid="import-submit" onclick={submitImport}>Import</button>
+    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </div>
 
   <div data-testid="bulk-grade-bar">
