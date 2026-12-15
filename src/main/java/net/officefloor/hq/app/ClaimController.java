@@ -876,6 +876,7 @@ public final class ClaimController {
                     }
                 }
                 PeriodController.refuseIfCapped(c, sheet, personId, dueBy);
+                SettingController.refuseIfMaxOpen(c, sheet, personId);
                 openedBy = user;
                 // A claim whose live due is above the review threshold in force on its date goes to
                 // REVIEW instead (a due of n/a is above no threshold).

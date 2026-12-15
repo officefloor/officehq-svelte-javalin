@@ -66,6 +66,8 @@ import java.util.regex.Pattern;
  * after the REMIND line, once per claim ever (see ClaimController.remind).
  * review-sla (not dated): a whole number of days 0 or more; blank means none. A REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is review-late.
+ * max-open (not dated): a whole number 0 or more; blank means none. Opening a claim (alone, by the bulk
+ * button or a paste) is refused while its person already has that many OPEN or PENDING claims.
  * score-mid, score-high (not dated): a whole number (it may be negative); blank means none. While both are
  * set, each person is shown a band: HIGH when their score is at or above score-high, MID when at or above
  * score-mid, else LOW (the front end works it out).
@@ -141,6 +143,8 @@ public final class SettingController {
     static final String ESCALATE_AFTER = "escalate-after";
     /** The review SLA, in days, after a claim's review day (not dated); blank means none. */
     static final String REVIEW_SLA = "review-sla";
+    /** The most OPEN or PENDING claims a person may have (not dated); blank means none. */
+    static final String MAX_OPEN = "max-open";
     /** The score thresholds (not dated): whole numbers, blank means none; both set shows each person's band. */
     static final String SCORE_MID = "score-mid";
     static final String SCORE_HIGH = "score-high";
@@ -221,6 +225,7 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
             values.put(REVIEW_SLA, value(c, sheet, REVIEW_SLA));
+            values.put(MAX_OPEN, value(c, sheet, MAX_OPEN));
             values.put(SCORE_MID, value(c, sheet, SCORE_MID));
             values.put(SCORE_HIGH, value(c, sheet, SCORE_HIGH));
             values.put(SCORE_LOG, value(c, sheet, SCORE_LOG));
@@ -280,6 +285,14 @@ public final class SettingController {
                 value = String.valueOf(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse(key + " must be a whole number of days, 0 or more, or blank");
+            }
+        } else if (MAX_OPEN.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (DAYS.matcher(text).matches()) {
+                value = String.valueOf(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse("max-open must be a whole number, 0 or more, or blank");
             }
         } else if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
             if (text.isEmpty()) {
@@ -674,6 +687,30 @@ public final class SettingController {
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, REVIEW_SLA);
         return v == null ? null : Integer.valueOf(v);
+    }
+
+    /** The sheet's maximum of OPEN or PENDING claims per person; null when none. */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        String v = value(c, sheet, MAX_OPEN);
+        return v == null ? null : Integer.valueOf(v);
+    }
+
+    /** Refuses opening a claim of a person who already has the sheet's max-open OPEN or PENDING claims. */
+    static void refuseIfMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) >= max) {
+                    throw new io.javalin.http.ConflictResponse("the person already has " + max + " open claims, the sheet's most");
+                }
+            }
+        }
     }
 
     /** Whether period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
