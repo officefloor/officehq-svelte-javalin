@@ -681,7 +681,7 @@ public final class PersonController {
      * and terms: bumps their version, records the grade (unless it is unchanged and no from-date was
      * given), and writes PERSON_EDITED and the rollup. Call holding the Audit lock.
      */
-    private static Person regrade(Connection c, String sheet, String user, Person p, String grade,
+    static Person regrade(Connection c, String sheet, String user, Person p, String grade,
             LocalDate from, boolean fromGiven) throws SQLException {
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         c.setAutoCommit(false);

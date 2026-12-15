@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { grades, retireGrade, isGradeRetired } from '../grades.svelte';
+  import { grades, retireGrade, isGradeRetired, mergeGrade } from '../grades.svelte';
   import { GRADES, type Grade } from '../people.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -12,6 +12,7 @@
     event.preventDefault();
     if (saving) return;
     error = '';
+    mergeError = '';
     if (isGradeRetired(chosen)) {
       error = `Grade ${chosen} is already retired.`;
       return;
@@ -23,6 +24,31 @@
       error = 'Could not retire that grade: it may already be retired.';
     } finally {
       saving = false;
+    }
+  }
+
+  let mergeFrom = $state<Grade>('A');
+  let mergeInto = $state<Grade>('B');
+  let mergeError = $state('');
+  let merging = $state(false);
+
+  async function merge(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (merging) return;
+    mergeError = '';
+    error = '';
+    grades.merged = null;
+    if (mergeFrom === mergeInto) {
+      mergeError = 'Choose two different grades to merge.';
+      return;
+    }
+    merging = true;
+    try {
+      await mergeGrade(sheet, mergeFrom, mergeInto);
+    } catch {
+      mergeError = 'Could not merge those grades: only a steward can, and not into a retired grade.';
+    } finally {
+      merging = false;
     }
   }
 </script>
@@ -50,5 +76,22 @@
     </label>
     <button type="submit" data-testid="grade-retire" disabled={saving}>Retire grade</button>
     {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
+  </form>
+  <form data-testid="grade-merge-form" onsubmit={merge}>
+    <label>
+      Merge grade
+      <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (mergeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      into
+      <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (mergeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="grade-merge" disabled={merging}>Merge grades</button>
+    {#if grades.merged !== null}<span>Moved <strong data-testid="grade-merged">{grades.merged}</strong></span>{/if}
+    {#if mergeError}<p data-testid="grade-error" role="alert">{mergeError}</p>{/if}
   </form>
 </section>

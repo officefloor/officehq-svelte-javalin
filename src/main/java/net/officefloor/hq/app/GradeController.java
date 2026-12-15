@@ -66,6 +66,63 @@ public final class GradeController {
         }
     }
 
+    record MergeInput(String from, String into) {
+    }
+
+    record MergeResult(int merged, List<PersonController.Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge {from, into} -> {merged, people}. A steward merges a grade
+     * into another: GRADE_MERGED, then every person whose grade in force today is the merged grade,
+     * in list order, is given the other from the sheet's today exactly as the person form would
+     * (PERSON_EDITED and the rollup). Refused (400/409), writing nothing, for an unknown grade, the
+     * same grade twice, a retired grade to merge into, or anyone but a steward.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        MergeInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(MergeInput.class);
+        String from = in == null || in.from() == null ? "" : in.from().trim();
+        String into = in == null || in.into() == null ? "" : in.into().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("grades must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new ConflictResponse("a grade cannot be merged into itself");
+        }
+        java.time.LocalDate today = SheetController.today(sheet); // refuses an unknown sheet
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can merge grades");
+                }
+                refuseIfRetired(c, sheet, into);
+                List<PersonController.Person> was = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY position")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            PersonController.Person p = PersonController.find(c, sheet, rs.getLong(1));
+                            if (p != null && from.equals(p.grade())) {
+                                was.add(p);
+                            }
+                        }
+                    }
+                }
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                Audit.record("GRADE_MERGED sheet=" + sheet + " by=" + user + " from=" + from + " into=" + into);
+                List<PersonController.Person> changed = new ArrayList<>();
+                for (PersonController.Person p : was) {
+                    changed.add(PersonController.regrade(c, sheet, user, p, into, today, false));
+                }
+                Rollup.record(c, sheet, user, before); // the merge's own rollup, over everyone it moved
+                ctx.json(new MergeResult(changed.size(), changed));
+            }
+        }
+    }
+
     /** Refuses (409) choosing a grade retired on the sheet. */
     static void refuseIfRetired(Connection c, String sheet, String grade) throws SQLException {
         if (retired(c, sheet).contains(grade)) {

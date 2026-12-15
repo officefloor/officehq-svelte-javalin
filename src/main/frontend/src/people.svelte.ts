@@ -150,6 +150,11 @@ function replace(sheet: string, p: Person): void {
   if (i >= 0) people.list[i] = p;
 }
 
+/** Puts people the server changed in place of their rows on the active sheet. */
+export function replacePeople(sheet: string, list: Person[]): void {
+  for (const p of list) replace(sheet, p);
+}
+
 /** Take the person's statement: binds their counting claims to their figures as of now, or as of
  *  `asOf` (a date on or before the sheet's today; blank: now). */
 export async function takeStatement(sheet: string, id: number, asOf = ''): Promise<void> {

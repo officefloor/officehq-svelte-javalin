@@ -41,12 +41,14 @@ export function personDueCents(p: Person): number | null {
   return Math.min(sum, Math.max(0, cap - Number(personCutCents(p.id))));
 }
 
-/** How far a person's figures (their due-total plus their cut total) are above the cap, in cents
- *  (0 when they are not, or n/a). */
+/** How far a person's figures (their due-total plus their cut total) are above the cap, in cents:
+ *  the part of their due-total the cap holds back (0 when none is, or n/a). A cut total alone above
+ *  the cap is no excess, as there is no due-total for the cap to hold back. */
 export function personExcessCents(p: Person): number {
   const sum = personUncappedDueCents(p);
   const cap = capCents();
-  return sum === null || cap === null ? 0 : Math.max(0, sum + Number(personCutCents(p.id)) - cap);
+  if (sum === null || cap === null) return 0;
+  return Math.max(0, sum - Math.max(0, cap - Number(personCutCents(p.id))));
 }
 
 /** A claim's figure in cents for its own person: its due less its holders' parts (null: n/a). */

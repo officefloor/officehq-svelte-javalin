@@ -2,11 +2,12 @@
 // people already on it but cannot be chosen for a new person or in an edit (the server refuses it).
 // Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
-import type { Grade } from './people.svelte';
+import { replacePeople, type Grade, type Person } from './people.svelte';
 
 export type GradeState = { grade: Grade; retired: boolean };
 
-export const grades = $state<{ sheet: string | null; list: GradeState[] }>({ sheet: null, list: [] });
+/** `merged`: how many people the last grade merge on this sheet moved (null: none yet, or one running). */
+export const grades = $state<{ sheet: string | null; list: GradeState[]; merged: number | null }>({ sheet: null, list: [], merged: null });
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
@@ -15,6 +16,7 @@ function base(sheet: string): string {
 export async function loadGrades(sheet: string): Promise<void> {
   grades.sheet = sheet;
   grades.list = [];
+  grades.merged = null;
   const list = await getJson<GradeState[]>(base(sheet));
   if (grades.sheet === sheet) grades.list = list;
 }
@@ -28,4 +30,13 @@ export function isGradeRetired(grade: string): boolean {
 export async function retireGrade(sheet: string, grade: Grade): Promise<void> {
   const list = await postJson<GradeState[]>(`${base(sheet)}/retire`, { grade });
   if (grades.sheet === sheet) grades.list = list;
+}
+
+/** Merges a grade into another (a steward only): everyone on `from` today is given `into` from the
+ *  sheet's today, as the person form would. Resolves to how many people were moved. */
+export async function mergeGrade(sheet: string, from: Grade, into: Grade): Promise<number> {
+  const r = await postJson<{ merged: number; people: Person[] }>(`${base(sheet)}/merge`, { from, into });
+  replacePeople(sheet, r.people);
+  if (grades.sheet === sheet) grades.merged = r.merged;
+  return r.merged;
 }
