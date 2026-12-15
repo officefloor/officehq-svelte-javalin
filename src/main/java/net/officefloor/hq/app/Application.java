@@ -123,6 +123,7 @@ public class Application {
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/descendants/figures", ConsolidatedController::figures);
+            config.routes.get("/api/sheets/{id}/tree/people", ConsolidatedController::treePeople);
             config.routes.get("/api/sheets/{id}/grade-due-totals", ConsolidatedController::gradeDueTotals);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/rates/inherited", AsOfView.wrap(RateController::inherited));

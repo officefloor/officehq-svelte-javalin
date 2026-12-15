@@ -118,6 +118,57 @@ public final class ConsolidatedController {
                 gradeDueTotals, statuses, personDues, personOverdues, personNames, overdueCount));
     }
 
+    /** A person of the tree as the tree export lists them: their sheet, name, grade in force (blank with none) and due-total. */
+    record TreePerson(String sheet, String name, String grade, String dueTotal) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/tree/people -> [{sheet, name, grade, dueTotal}]: the people of the whole
+     * tree the sheet is in (its topmost ancestor and all that one's descendants): the sheet's own
+     * first in list order, then the other sheets' by sheet id, each in list order; each sheet as it
+     * stands, or, while the screen is shown as of a date, as it stood at the end of that date.
+     */
+    public static void treePeople(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        LocalDate asOf = AsOfView.date(ctx);
+        LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
+        List<TreePerson> out = new ArrayList<>();
+        try (Connection c = Database.live().getConnection()) {
+            String root = sheet;
+            Set<String> seen = new HashSet<>(List.of(sheet));
+            for (String p = RateController.parentOf(c, sheet); p != null && !p.isBlank() && seen.add(p);
+                    p = RateController.parentOf(c, p)) {
+                root = p;
+            }
+            List<String> others = new ArrayList<>(descendants(c, root));
+            if (!root.equals(sheet)) {
+                others.add(root);
+            }
+            others.remove(sheet);
+            others.sort(null);
+            List<String> sheets = new ArrayList<>(List.of(sheet));
+            sheets.addAll(others);
+            for (String s : sheets) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                    ps.setString(1, s);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            continue;
+                        }
+                    }
+                }
+                for (Rollup.Figures p : snapshot(c, s, asOf, preview).snapshot().people().values()) {
+                    out.add(new TreePerson(s, p.name(), p.grade() == null ? "" : p.grade(), p.dueTotal()));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
     /**
      * GET /api/sheets/{id}/grade-due-totals -> {exists, gradeDueTotals}: per grade, the due-totals of
      * the sheet's people not retired on it added up (n/a skipped), as its summary shows them; while the

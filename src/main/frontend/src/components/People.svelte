@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
-  import { HttpError } from '../api/http';
+  import { HttpError, getJson } from '../api/http';
   import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { sheetGrades } from '../grades.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
@@ -573,6 +573,15 @@
     downloadCsv(lines, `periods-${sheet}.csv`);
   }
 
+  /** Download the people of the whole tree the sheet is in: this sheet's first in list order,
+   *  then the other sheets' by sheet id. */
+  async function exportTree(): Promise<void> {
+    const rows = await getJson<{ sheet: string; name: string; grade: string; dueTotal: string }[]>(
+      `/api/sheets/${encodeURIComponent(sheet)}/tree/people`);
+    downloadCsv([['sheet', 'name', 'grade', 'due-total'],
+      ...rows.map((r) => [r.sheet, r.name, r.grade, r.dueTotal])], `tree-${sheet}.csv`);
+  }
+
   /** Download the person's statement: each claim their last statement bound, oldest first, with
    *  the bound figure as the claim's row shows it. */
   function exportStatement(p: Person): void {
@@ -687,6 +696,7 @@
   </fieldset>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
   {#if people.list.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
