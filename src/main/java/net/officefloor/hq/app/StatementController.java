@@ -77,7 +77,7 @@ public final class StatementController {
                 }
             }
             Grades grades = Grades.of(c, personId, sheet);
-            Holds held = Holds.of(c, personId);
+            Holds held = Holds.liveOf(c, personId);
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + Rollup.ROUND_DATE

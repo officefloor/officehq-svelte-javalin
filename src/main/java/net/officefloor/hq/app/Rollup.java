@@ -169,7 +169,7 @@ public final class Rollup {
             }
         }
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
-        Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
+        Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -242,7 +242,7 @@ public final class Rollup {
         Late late = new Late(dated.today(), dated);
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
-        Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
+        Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
         Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {

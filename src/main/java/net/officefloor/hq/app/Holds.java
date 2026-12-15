@@ -14,7 +14,8 @@ import java.util.Map;
 /**
  * A person's holds: each runs from its from-date to its to-date (both inclusive; open-ended when there
  * is no to-date). A person's OPEN claims dated within one of their holds count in no live total, unless
- * a statement binds them.
+ * a statement binds them. From the day the sheet's today reaches a person's retirement date, their open
+ * claims count in none either, as if held over every date (see {@link #live}).
  */
 public record Holds(List<Hold> list) {
 
@@ -84,6 +85,59 @@ public record Holds(List<Hold> list) {
         Map<Long, Holds> holds = new HashMap<>();
         byPerson.forEach((id, l) -> holds.put(id, new Holds(l)));
         return holds;
+    }
+
+    /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
+    private static final Hold ALWAYS = new Hold(LocalDate.MIN, null);
+
+    /** These holds as they apply to live totals: with a hold over every date added when the person is
+     *  retired from {@code retiredFrom} and the sheet's {@code today} is on or after it. */
+    Holds live(LocalDate retiredFrom, LocalDate today) {
+        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
+            return this;
+        }
+        List<Hold> all = new ArrayList<>(list);
+        all.add(ALWAYS);
+        return new Holds(all);
+    }
+
+    /** One person's holds as they apply to live totals (see {@link #live}). */
+    static Holds liveOf(Connection c, long personId) throws SQLException {
+        Holds holds = of(c, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.retired_from, s.today FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return holds.live(date(rs.getDate(1)), date(rs.getDate(2)));
+                }
+            }
+        }
+        return holds;
+    }
+
+    /** Everyone's holds on the sheet as they apply to live totals (see {@link #live}), by person id (a
+     *  person with none is absent). */
+    static Map<Long, Holds> liveOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, Holds> holds = ofSheet(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.id, p.retired_from, s.today FROM person p JOIN sheet s ON s.id = p.sheet_id"
+                        + " WHERE p.sheet_id = ? AND p.retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Holds live = holds.getOrDefault(rs.getLong(1), NONE).live(date(rs.getDate(2)), date(rs.getDate(3)));
+                    if (live.any()) {
+                        holds.put(rs.getLong(1), live);
+                    }
+                }
+            }
+        }
+        return holds;
+    }
+
+    private static LocalDate date(Date d) {
+        return d == null ? null : d.toLocalDate();
     }
 
     /** Record a new hold for the person. */

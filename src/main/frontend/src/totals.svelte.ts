@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, type Person } from './people.svelte';
-import { claims, claimedOf, cents, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
 import { dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -15,7 +15,7 @@ function capCents(): number | null {
 /** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
  *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
 function figuresOf(p: Person): number | null {
-  return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds);
+  return dueTotalCents(claimsOf(p.id), p.grades, session.today, liveHolds(p));
 }
 
 /** A person's due-total in cents: the sum of their figures, at most the sheet's cap; null (n/a),
@@ -35,7 +35,7 @@ export function excessOf(p: Person): number {
 
 /** A person's overdue claims that count: how many, and their due in cents. */
 export function overdueFor(p: Person): { count: number; cents: number } {
-  return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
+  return overdueOf(claimsOf(p.id), p.grades, session.today, liveHolds(p));
 }
 
 /** The first day (YYYY-MM-DD) of the `days` days up to and including `today`. */
@@ -66,12 +66,12 @@ export function isActive(p: Person): boolean {
   const today = session.today;
   if (today === null) return false;
   const from = activeFrom(today);
-  return claimsOf(p.id).some((c) => isOpen(c) && counts(c, p.holds) && from <= c.date && c.date <= today);
+  return claimsOf(p.id).some((c) => isOpen(c) && counts(c, liveHolds(p)) && from <= c.date && c.date <= today);
 }
 
 /** The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound). */
 export function sheetClaimedCents(): number {
-  return people.list.reduce((sum, p) => sum + claimedOf(p.id, p.holds), 0);
+  return people.list.reduce((sum, p) => sum + claimedOf(p.id, liveHolds(p)), 0);
 }
 
 /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */

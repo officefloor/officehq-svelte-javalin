@@ -2,7 +2,7 @@
 // inclusive, no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { claims, cents, inHold, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
+import { claims, cents, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
 import { people, type Person } from './people.svelte';
 import { claimDueCents } from './rates.svelte';
 
@@ -57,7 +57,7 @@ export function personPeriodDueCents(person: Person, p: Period): number {
   let sum = 0;
   for (const c of claims.list) {
     if (c.personId !== person.id || c.date < p.from || c.date > p.to) continue;
-    if (countsAt(c, p.to, person.holds)) sum += claimDueCents(c, person.grades) ?? 0;
+    if (countsAt(c, p.to, liveHolds(person))) sum += claimDueCents(c, person.grades) ?? 0;
   }
   return sum;
 }

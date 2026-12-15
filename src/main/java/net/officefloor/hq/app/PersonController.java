@@ -247,6 +247,7 @@ public final class PersonController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
             String name;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
@@ -271,6 +272,8 @@ public final class PersonController {
                 ps.executeUpdate();
             }
             Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user + " name=" + name + " from=" + date);
+            // from the day the sheet's today reaches the date, the person's open claims leave the live totals
+            rollup.audit(c, sheet, user);
             c.commit();
         }
         ctx.json(Map.of("retiredFrom", date.toString()));

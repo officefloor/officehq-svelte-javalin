@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
+  import { claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
@@ -437,7 +437,7 @@
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-terms">{p.terms ?? ''}</td>
-          <td data-testid="person-claimed">{money(claimedOf(p.id, p.holds))}</td>
+          <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-excess">{money(excessOf(p))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>

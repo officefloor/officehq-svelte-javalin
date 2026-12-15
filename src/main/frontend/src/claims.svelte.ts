@@ -64,6 +64,15 @@ export function inHold(holds: Hold[], date: string): boolean {
   return holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
 }
 
+/** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
+const ALWAYS: Hold = { from: '0000-01-01', to: null };
+
+/** A person's holds as they apply to live totals: their own, and from the day the sheet's `today` reaches
+ *  their `retiredFrom` date, a hold over every date (their open claims leave every live total, unless bound). */
+export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [...p.holds, ALWAYS] : p.holds;
+}
+
 /** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and
  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
 export function counts(c: Claim, holds: Hold[] = []): boolean {
