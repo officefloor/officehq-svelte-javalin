@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+new file mode 100644
+index 00000000..73f7b042
+--- /dev/null
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -0,0 +1,67 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { gradeOn, money, people, periodDueCents, personDueCents, retired, type Grade } from '../people.svelte';
++
++  const grades: Grade[] = ['A', 'B', 'C'];
++  // PENDING is listed for completeness; no claim currently reaches it, so its count is 0.
++  const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++  // Per grade: the people not retired whose grade on the sheet's today is that grade, and their
++  // due-totals added up (n/a skipped), the same figures their rows show.
++  const byGrade = $derived(
++    grades.map((g) => {
++      const members = people.list.filter((p) => !retired(p) && gradeOn(p, session.today) === g);
++      return {
++        grade: g,
++        count: members.length,
++        due: money(members.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)),
++      };
++    }),
++  );
++
++  // Per status: every claim on the sheet, retired people's included.
++  const byStatus = $derived(
++    statuses.map((s) => ({
++      status: s,
++      count: people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0),
++    })),
++  );
++</script>
++
++<section data-testid="summary">
++  <h2>Summary</h2>
++  <table>
++    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each byGrade as g (g.grade)}
++        <tr>
++          <td>{g.grade}</td>
++          <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
++          <td data-testid="summary-grade-{g.grade}-due-total">{g.due}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table>
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each people.periods as p (p.name)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p))}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table>
++    <thead><tr><th>Status</th><th>Claims</th></tr></thead>
++    <tbody>
++      {#each byStatus as s (s.status)}
++        <tr>
++          <td>{s.status}</td>
++          <td data-testid="summary-status-{s.status}-count">{s.count}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 96e11037..327851bf 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -6,6 +6,7 @@
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
+   import SheetSettings from '../components/SheetSettings.svelte';
++  import Summary from '../components/Summary.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -116,7 +117,7 @@
+       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Rates /><SheetSettings /><Periods /><People />{/key}
++    {#key session.sheet}<Rates /><SheetSettings /><Periods /><People /><Summary />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
