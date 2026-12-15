@@ -5,7 +5,7 @@ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
 
-export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** The sheet's cap in cents; null when there is none. */
 function capCents(): number | null {

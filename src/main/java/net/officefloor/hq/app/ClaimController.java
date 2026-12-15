@@ -175,7 +175,9 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED", null),
-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED", "void"),
+            // A steward's review opens a REVIEW claim: CLAIM_REVIEWED, then CLAIM_OPENED with its number.
+            "review", new Transition(List.of("REVIEW"), "OPEN", "CLAIM_REVIEWED", null),
             "delete", new Transition(List.of("DRAFT"), "DELETED", "CLAIM_DELETED", null),
             "restore", new Transition(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED", null));
 
@@ -1698,28 +1700,41 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("The user who last edited a claim cannot approve it");
             }
-            boolean opening = t.event().equals("CLAIM_OPENED");
+            // Only a steward reviews a REVIEW claim; reviewing opens it.
+            boolean reviewing = t.event().equals("CLAIM_REVIEWED");
+            if (reviewing && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("Only a steward can review a claim");
+            }
+            boolean firstOpen = t.event().equals("CLAIM_OPENED");
+            boolean opening = firstOpen || reviewing;
             // A claim whose live due is above the note threshold in force on its date is not opened with an empty note.
-            if (opening && (claim.note() == null || claim.note().isBlank())) {
+            if (firstOpen && (claim.note() == null || claim.note().isBlank())) {
                 LocalDate claimDate = LocalDate.parse(claim.date());
                 BigDecimal threshold = DatedSettings.of(c, sheet).noteThresholdOn(claimDate);
                 if (threshold != null) {
-                    RoundingMode noteMode = Rollup.Policy.of(c, sheet).mode(roundDate);
-                    BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
-                            : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), noteMode);
-                    BigDecimal live = Rollup.Late.of(c, sheet).liveDue(figure, new BigDecimal(claim.amount()),
-                            Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, noteMode);
+                    BigDecimal live = liveDueOf(c, sheet, claim, grade, roundDate);
                     if (live != null && live.compareTo(threshold) > 0) {
                         c.rollback();
                         throw new ConflictResponse("The claim's due is above the note threshold: add a note first");
                     }
                 }
             }
-            String openedBy = opening ? user : claim.openedBy();
+            // A claim whose live due is above the review threshold in force on its date goes to REVIEW when opened,
+            // without a number, until a steward reviews it; who opened it is recorded.
+            boolean toReview = false;
+            if (firstOpen) {
+                BigDecimal threshold = DatedSettings.of(c, sheet).reviewThresholdOn(LocalDate.parse(claim.date()));
+                if (threshold != null) {
+                    BigDecimal live = liveDueOf(c, sheet, claim, grade, roundDate);
+                    toReview = live != null && live.compareTo(threshold) > 0;
+                }
+            }
+            String openedBy = firstOpen ? user : claim.openedBy();
             // Opening takes the sheet's next number; the sheet row is locked so two claims opened
             // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
             String number = claim.number();
-            if (opening) {
+            if (opening && !toReview) {
                 // nextNumber locks the sheet's row, so two opens for one person are counted one at a time.
                 number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
                 // A period with a cap opens no more of a person's claims due in it once that many are OPEN or PENDING.
@@ -1758,8 +1773,8 @@ public final class ClaimController {
             }
             // A clerk settles a claim whose due is above the sheet's clerk limit only as far as PENDING: it
             // waits, live, for a steward to approve or reject it. A due of n/a is within any limit; a steward settles anything.
-            String to = t.to();
-            String event = t.event();
+            String to = toReview ? "REVIEW" : t.to();
+            String event = toReview ? "CLAIM_REVIEW" : t.event();
             if (settling && !approving && due != null) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
                 if (limit != null && due.compareTo(limit) > 0
@@ -1782,6 +1797,11 @@ public final class ClaimController {
                 ps.executeUpdate();
             }
             ClaimLog.write(c, sheet, id, to, user);
+            if (reviewing) {
+                Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + personName
+                        + " amount=" + claim.amount() + " date=" + claim.date());
+                event = "CLAIM_OPENED";
+            }
             Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
@@ -1795,6 +1815,16 @@ public final class ClaimController {
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id),
                     claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id));
         }
+    }
+
+    /** A claim's live due as it would be opened: its bound figure, else its rate figure, plus its late charge and the floor; null for none. */
+    private static BigDecimal liveDueOf(Connection c, String sheet, Claim claim, String grade, LocalDate roundDate) throws SQLException {
+        LocalDate claimDate = LocalDate.parse(claim.date());
+        RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
+        BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), mode);
+        return Rollup.Late.of(c, sheet).liveDue(figure, new BigDecimal(claim.amount()),
+                Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
     }
 
     /** The sheet's today; null when it has none. */

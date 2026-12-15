@@ -44,6 +44,8 @@ public final class SettingsController {
     static final String PROOF_THRESHOLD = "proof-threshold";
     /** The note threshold: a claim whose due is above the one in force on its date cannot be opened with an empty note (blank: none). */
     static final String NOTE_THRESHOLD = "note-threshold";
+    /** The review threshold: a claim whose due is above the one in force on its date goes to REVIEW when opened (blank: none). */
+    static final String REVIEW_THRESHOLD = "review-threshold";
     static final String TERMS = "terms";
     /** The key prefix of a grade's own terms: terms-A, terms-B, terms-C. */
     static final String TERMS_PREFIX = "terms-";
@@ -116,7 +118,8 @@ public final class SettingsController {
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
-            String rounding, List<DatedSettings.Entry> roundingDated) {
+            String rounding, List<DatedSettings.Entry> roundingDated,
+            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -149,6 +152,7 @@ public final class SettingsController {
             BigDecimal cap = dated.capToday();
             BigDecimal threshold = dated.proofThresholdToday();
             BigDecimal noteThreshold = dated.noteThresholdOn(today);
+            BigDecimal reviewThreshold = dated.reviewThresholdOn(today);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
                     ClaimController.money(dated.floorOn(today)),
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
@@ -159,7 +163,8 @@ public final class SettingsController {
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
-                    dated.on(ROUNDING, today), dated.series(ROUNDING, "")));
+                    dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
+                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, "")));
         }
     }
 
@@ -251,7 +256,7 @@ public final class SettingsController {
         boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
         boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
         if (!gradeTerms && !gradeGrace && !gradeProof && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
-                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
+                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !REVIEW_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String shown;
@@ -300,8 +305,9 @@ public final class SettingsController {
             Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value=" + shown
                     + (given == null ? "" : " from=" + given));
             // The terms fix the due-by only of claims created later, so they move no figure the rollup audits.
-            // Nor do the proof and note thresholds: they only decide whether a claim may be settled or opened.
-            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !gradeProof) {
+            // Nor do the proof, note and review thresholds: they only decide how a claim may be settled or opened.
+            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)
+                    && !REVIEW_THRESHOLD.equals(key) && !gradeProof) {
                 rollup.audit(c, sheet, user);
             }
             DatedSettings dated = DatedSettings.of(c, sheet);

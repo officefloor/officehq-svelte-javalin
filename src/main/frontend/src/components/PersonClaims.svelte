@@ -157,14 +157,16 @@
     approve: ['PENDING'],
     reject: ['PENDING'],
     // A SETTLED claim is voided only by a steward within 7 days of its settlement: the store decides.
-    void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED'],
+    void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'REVIEW'],
     delete: ['DRAFT'],
     restore: ['DELETED'],
+    // Only a steward reviews a REVIEW claim: the store decides.
+    review: ['REVIEW'],
   };
 
   const VERB: Record<ClaimAction, string> = {
     open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
-    delete: 'deleted', restore: 'restored',
+    delete: 'deleted', restore: 'restored', review: 'reviewed',
   };
 
   /** The sheet's today a claim was last deleted on (its log's last DELETED line); null when never deleted. */
@@ -241,6 +243,8 @@
           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
           : refused && (action === 'open' || action === 'void')
           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
+          : refused && action === 'review'
+          ? 'The claim cannot be reviewed: only a steward may review it.'
           : refused && action === 'restore'
           ? 'A deleted claim can be restored only on the day it was deleted.'
           : 'The claim\'s status could not be changed.',
@@ -670,6 +674,7 @@
       <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
       <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+      <button type="button" data-testid="claim-review" onclick={() => act(c, 'review')}>Review</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>

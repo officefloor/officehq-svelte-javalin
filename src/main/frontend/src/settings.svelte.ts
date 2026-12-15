@@ -81,6 +81,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeProofThresholdDated: Partial<Record<Grade, DatedValue[]>>;
   /** The note threshold in force on the sheet's today (null means none), and its values by from-date. */
   noteThreshold: string | null; noteThresholdDated: DatedValue[];
+  /** The review threshold in force on the sheet's today (null means none), and its values by from-date. */
+  reviewThreshold: string | null; reviewThresholdDated: DatedValue[];
   /** The rounding mode in force on the sheet's today (null means none), and its values by from-date (a blank value: none):
    *  a claim whose rounding date has one in force rounds by it, otherwise by the policy date. */
   rounding: string | null; roundingDated: DatedValue[];
@@ -114,6 +116,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeProofThresholdDated: {},
   noteThreshold: null,
   noteThresholdDated: [],
+  reviewThreshold: null,
+  reviewThresholdDated: [],
   rounding: null,
   roundingDated: [],
   permissions: {},
@@ -202,6 +206,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeProofThresholdDated = {};
     settings.noteThreshold = null;
     settings.noteThresholdDated = [];
+    settings.reviewThreshold = null;
+    settings.reviewThresholdDated = [];
     settings.rounding = null;
     settings.roundingDated = [];
     settings.permissions = {};
@@ -212,7 +218,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     rounding?: string | null; roundingDated?: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
-    noteThreshold: string | null; noteThresholdDated: DatedValue[];
+    noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
@@ -247,6 +253,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeProofThresholdDated = proofDated;
     settings.noteThreshold = s.noteThreshold ?? null;
     settings.noteThresholdDated = sortedByFrom(s.noteThresholdDated, '');
+    settings.reviewThreshold = s.reviewThreshold ?? null;
+    settings.reviewThresholdDated = sortedByFrom(s.reviewThresholdDated ?? [], '');
     settings.rounding = s.rounding ?? null;
     settings.roundingDated = sortedByFrom(s.roundingDated, '');
     settings.permissions = s.permissions ?? {};
@@ -271,7 +279,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -321,6 +329,16 @@ export async function setNoteThreshold(value: string, from = ''): Promise<void> 
   const current = await saveDated('note-threshold', value, from);
   if (settings.sheet !== sheet) return;
   settings.noteThreshold = current;
+  if (sheet) await loadSettings(sheet);
+}
+
+/** Set the review threshold (blank: none) from `from`: a claim whose due is above the one in force on its date
+ *  goes to REVIEW when opened. */
+export async function setReviewThreshold(value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated('review-threshold', value, from);
+  if (settings.sheet !== sheet) return;
+  settings.reviewThreshold = current;
   if (sheet) await loadSettings(sheet);
 }
 
