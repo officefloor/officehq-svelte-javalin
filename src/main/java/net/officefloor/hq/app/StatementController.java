@@ -270,7 +270,7 @@ public final class StatementController {
         }
         boolean rateToday = ClaimController.currentDue(c, sheet, personId, null, BigDecimal.ONE, today, today) != null;
         String dueTotal = !rateToday && !fixedFigure ? "n/a"
-                : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet),
+                : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet, personId),
                         PoolController.cutTotals(c, sheet).get(personId)));
         return new Outcome(bindings, dueTotal, counted);
     }

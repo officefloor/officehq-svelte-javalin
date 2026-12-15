@@ -37,9 +37,19 @@ export function isActive(p: Person): boolean {
  *  (n/a is not capped). */
 export function personDueCents(p: Person): number | null {
   const sum = personUncappedDueCents(p);
-  const cap = capCents();
+  const cap = personCapCents(p);
   if (sum === null || cap === null) return sum;
   return Math.min(sum, Math.max(0, cap - Number(personCutCents(p.id))));
+}
+
+/** A person's cap in cents: the one in force on the date of their latest claim that counts (the
+ *  sheet's today when they have none); null when there is none. */
+function personCapCents(p: Person): number | null {
+  let latest: string | null = null;
+  for (const c of claimsOf(p.id)) {
+    if (counts(c) && (latest === null || c.date > latest)) latest = c.date;
+  }
+  return capCents(latest);
 }
 
 /** How far a person's figures (their due-total plus their cut total) are above the cap, in cents:
@@ -47,7 +57,7 @@ export function personDueCents(p: Person): number | null {
  *  the cap is no excess, as there is no due-total for the cap to hold back. */
 export function personExcessCents(p: Person): number {
   const sum = personUncappedDueCents(p);
-  const cap = capCents();
+  const cap = personCapCents(p);
   if (sum === null || cap === null) return 0;
   return Math.max(0, sum - Math.max(0, cap - Number(personCutCents(p.id))));
 }

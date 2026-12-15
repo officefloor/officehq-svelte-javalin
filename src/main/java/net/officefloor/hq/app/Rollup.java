@@ -89,7 +89,6 @@ public final class Rollup {
         }
         RateController.Chain rates = RateController.chain(c, sheet);
         SettingController.Late late = SettingController.late(c, sheet);
-        BigDecimal cap = late.dated().cap(today);
         LocalDate policy = late.policy();
         List<PersonRow> people = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -123,6 +122,8 @@ public final class Rollup {
         Map<Long, Integer> overdueCount = new HashMap<>();
         Map<Long, BigDecimal> settledSplit = new HashMap<>();
         Map<Long, BigDecimal> openSplit = new HashMap<>();
+        // the date of each person's latest claim that counts: their cap is the one in force on it
+        Map<Long, LocalDate> latest = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
                         + ", due_by, stated, stated_na, corrects, added_seq, waived, id FROM claim "
@@ -131,6 +132,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long personId = rs.getLong(1);
+                    latest.merge(personId, rs.getDate(3).toLocalDate(), (a, b) -> a.isAfter(b) ? a : b);
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal stated = rs.getBigDecimal(5);
@@ -209,7 +211,8 @@ public final class Rollup {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
             boolean rateToday = today != null && rates.on(gradeOn(gradesOf.get(p.id()), today), today) != null;
             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
-                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap,
+                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO),
+                            late.dated().cap(latest.getOrDefault(p.id(), today)),
                             cutTotals.get(p.id()));
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {

@@ -61,7 +61,8 @@
 // (blank: the sheet's today), keeping the others. The value in force on a date is the one with the latest
 // from-date on or before it, and before every from-date the key's starting value (floor 1.00, late-pct
 // 0.00, terms 14; the others none). A claim's floor is the one in force on its date (its late percent, that on each 30-day boundary); the
-// cap and the clerk limit those in force on the sheet's today. policy-date and period-numbering-from are
+// clerk limit the one in force on its date; a person's cap the one in force on the date of their latest
+// claim that counts. policy-date and period-numbering-from are
 // not dated.
 import { getJson, putJson } from './api/http';
 import { shownToday } from './session.svelte';
@@ -118,16 +119,35 @@ export function isDated(key: SettingKey): key is DatedKey {
 }
 type DatedValue = { from: string; value: string | null };
 
+/** The policy settings, versioned together: every save of one of them is a new policy version. */
+export const POLICY_KEYS = ['rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit'] as const;
+/** A policy version: its number (from 1, in the order made), the key whose change made it, and its
+ *  from-date (null: it counts always). */
+export type PolicyVersion = { version: number; key: string; from: string | null };
+
 /** values: the undated keys' values; dated: each dated key's recorded values, oldest from-date first. */
 export const settings = $state<{
   sheet: string | null;
   values: Partial<Record<SettingKey, string | null>>;
   dated: Partial<Record<DatedKey, DatedValue[]>>;
+  versions: PolicyVersion[];
 }>({
   sheet: null,
   values: {},
   dated: {},
+  versions: [],
 });
+
+/** The current policy version number: how many policy versions there are (0 with none). */
+export function policyVersion(): number {
+  return settings.versions.length;
+}
+
+/** The policy version in force on a date: the number of versions whose from-date is on or before
+ *  it (a version with no from-date counts always). */
+export function policyVersionOn(date: string): number {
+  return settings.versions.filter((v) => v.from === null || v.from <= date).length;
+}
 
 /** The starting value of a dated key, in force before every from-date; null for a key with none. */
 const STARTING: Record<DatedKey, string | null> = {
@@ -165,9 +185,9 @@ export function floorCents(date: string): number {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
-/** The cap in force on the sheet's today in cents; null when there is none. */
-export function capCents(): number | null {
-  const v = valueOn('cap', shownToday());
+/** The cap in force on a date (the sheet's today when null) in cents; null when there is none. */
+export function capCents(date: string | null = null): number | null {
+  const v = valueOn('cap', date ?? shownToday());
   if (v === null || v === undefined) return null;
   const [whole, frac = ''] = v.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
@@ -228,16 +248,18 @@ export function validSetting(key: SettingKey, text: string): boolean {
   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
 }
 
-type Loaded = { values: Partial<Record<SettingKey, string | null>>; dated: Partial<Record<DatedKey, DatedValue[]>> };
+type Loaded = { values: Partial<Record<SettingKey, string | null>>; dated: Partial<Record<DatedKey, DatedValue[]>>; versions: PolicyVersion[] };
 
 export async function loadSettings(sheet: string): Promise<void> {
   settings.sheet = sheet;
   settings.values = {};
   settings.dated = {};
+  settings.versions = [];
   const s = await getJson<Loaded>(base(sheet));
   if (settings.sheet === sheet) {
     settings.values = s.values;
     settings.dated = s.dated;
+    settings.versions = s.versions ?? [];
   }
 }
 
@@ -255,6 +277,11 @@ export async function saveSetting(sheet: string, key: SettingKey, value: string,
     settings.values[s.key] = s.value;
   }
   if (s.key === 'parent') await loadInherited(sheet);
+  if ((POLICY_KEYS as readonly string[]).includes(s.key)) {
+    // a new policy version: re-read them, as another user may have made one meanwhile
+    const fresh = await getJson<Loaded>(base(sheet));
+    if (settings.sheet === sheet) settings.versions = fresh.versions ?? [];
+  }
 }
 
 /** A from-date as entered: blank (the sheet's today) or yyyy-mm-dd and a real day. */

@@ -103,7 +103,7 @@ public final class CloneController {
             row.put("SHEET_ID", to);
             return row;
         };
-        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_role", "rate", "rate_version", "holiday",
+        for (String table : List.of("sheet_setting", "sheet_setting_dated", "policy_version", "sheet_role", "rate", "rate_version", "holiday",
                 "void_reason", "grade_retired", "sheet_grade", "claim_template", "sheet_tag", "pool")) {
             rows(c, table, "SELECT * FROM " + table + " WHERE sheet_id = ?", sheet, toSheet, false);
         }

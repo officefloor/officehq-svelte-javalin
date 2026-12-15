@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -140,6 +140,7 @@
 
 <section data-testid="settings">
   <h3>Settings</h3>
+  <p>Policy version <span data-testid="policy-version">{policyVersion()}</span></p>
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit

@@ -49,6 +49,7 @@ final class SheetHistory {
             {"sheet_role", "sheet_id = ?"},
             {"sheet_setting", "sheet_id = ?"},
             {"sheet_setting_dated", "sheet_id = ?"},
+            {"policy_version", "sheet_id = ?"},
             {"sheet_delegation", "sheet_id = ?"},
             {"holiday", "sheet_id = ?"},
             {"sheet_tag", "sheet_id = ?"},

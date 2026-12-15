@@ -57,8 +57,15 @@ import java.util.regex.Pattern;
  * recorded (one with the same from-date is replaced). The value in force on a date is the one with the
  * latest from-date on or before it; before every from-date the key has its starting value (floor 1.00,
  * late-pct 0.00, terms 14; the others none). A claim's floor is the one in force on the claim's date; the
- * terms that fix its due-by those in force on the day it was created (the sheet's today then); the clerk limit and the cap those in force on the
- * sheet's today. policy-date and period-numbering-from are not dated.
+ * terms that fix its due-by those in force on the day it was created (the sheet's today then); its clerk limit
+ * the one in force on the claim's date; a person's cap the one in force on the date of their latest claim
+ * that counts (the sheet's today with none). policy-date and period-numbering-from are not dated.
+ * <p>
+ * The policy settings (rounding, floor, cap, terms, late-pct, clerk-limit) are versioned together:
+ * every save of one of them is a new policy version, numbered from 1 in the order made (see
+ * {@link #POLICY}). The screen shows the current version number (how many there are), and each
+ * claim the version in force on its date: the number of versions whose from-date is on or before
+ * it (a version with no from-date counts always).
  * grace-days (not dated): a whole number 0 or more; blank means off. When the sheet's today is changed,
  * every open (not soft-closed) period whose to-date plus the grace days is before the new today is closed (see
  * PeriodController.autoClose).
@@ -194,6 +201,8 @@ public final class SettingController {
             LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, "grace-A", "grace-B", "grace-C",
             PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING,
             CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
+    /** The policy settings, versioned together: each save of one is a new policy version. */
+    static final List<String> POLICY = List.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
@@ -215,7 +224,11 @@ public final class SettingController {
      * The sheet's settings: values, the undated keys' values (null when blank); dated, every dated
      * key's recorded values, oldest from-date first.
      */
-    record Settings(Map<String, String> values, Map<String, List<DatedValue>> dated) {
+    record Settings(Map<String, String> values, Map<String, List<DatedValue>> dated, List<PolicyVersion> versions) {
+    }
+
+    /** A policy version: its number, the key whose change made it, and its from-date (null: always). */
+    record PolicyVersion(int version, String key, String from) {
     }
 
     /** GET /api/sheets/{id}/settings -> {values: {key: value-or-null}, dated: {key: [{from, value}]}}. */
@@ -224,7 +237,9 @@ public final class SettingController {
         String sheet = sheetId(ctx);
         Map<String, String> values = new LinkedHashMap<>();
         Map<String, List<DatedValue>> dated = new LinkedHashMap<>();
+        List<PolicyVersion> versions;
         try (Connection c = Database.dataSource().getConnection()) {
+            versions = versions(c, sheet);
             values.put(POLICY_DATE, value(c, sheet, POLICY_DATE));
             values.put(PERIOD_NUMBERING_FROM, value(c, sheet, PERIOD_NUMBERING_FROM));
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
@@ -251,7 +266,7 @@ public final class SettingController {
                         .map(e -> new DatedValue(e.getKey().toString(), e.getValue())).toList());
             }
         }
-        ctx.json(new Settings(values, dated));
+        ctx.json(new Settings(values, dated, versions));
     }
 
     /** PUT /api/sheets/{id}/settings {key, value} -> {key, value}: sets (or, blank, clears) a setting. */
@@ -426,6 +441,17 @@ public final class SettingController {
                         ps.setString(4, value);
                         ps.executeUpdate();
                     }
+                    if (POLICY.contains(key)) {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) VALUES (?, "
+                                        + "(SELECT COALESCE(MAX(version), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?)")) {
+                            ps.setString(1, sheet);
+                            ps.setString(2, sheet);
+                            ps.setString(3, key);
+                            ps.setDate(4, java.sql.Date.valueOf(from));
+                            ps.executeUpdate();
+                        }
+                    }
                 } else {
                     try (PreparedStatement ps = c.prepareStatement(
                             "MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
@@ -550,6 +576,22 @@ public final class SettingController {
         }
     }
 
+    /** The sheet's policy versions, in the order made. */
+    static List<PolicyVersion> versions(Connection c, String sheet) throws SQLException {
+        List<PolicyVersion> out = new java.util.ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT version, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date from = rs.getDate(3);
+                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toString()));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The sheet's dated settings as they stand in the store now. */
     static Dated dated(Connection c, String sheet) throws SQLException {
         Dated d = new Dated();
@@ -625,18 +667,31 @@ public final class SettingController {
     }
 
     /**
-     * The clerk limit in force for a person's claim on the sheet's today: their grade's (in force on
-     * today) when one is set, else the sheet's; null when there is none.
+     * The clerk limit in force for a person's claim on the claim's date: their grade's (in force on
+     * that date) when one is set, else the sheet's; null when there is none.
      */
-    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
-        LocalDate today = today(c, sheet);
-        String grade = today == null ? null : PersonController.gradeOn(c, personId, today);
-        return dated(c, sheet).clerkLimit(grade, today);
+    static BigDecimal clerkLimit(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+        String grade = claimDate == null ? null : PersonController.gradeOn(c, personId, claimDate);
+        return dated(c, sheet).clerkLimit(grade, claimDate);
     }
 
-    /** The cap in force on the sheet's today: the most a person's due-total can be; null when there is none. */
-    static BigDecimal cap(Connection c, String sheet) throws SQLException {
-        return dated(c, sheet).cap(today(c, sheet));
+    /**
+     * A person's cap: the one in force on the date of their latest claim that counts (the sheet's
+     * today when they have none); null when there is none.
+     */
+    static BigDecimal cap(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate on = today(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement("SELECT MAX(claim_date) FROM claim WHERE sheet_id = ? AND person_id = ? AND "
+                + Rollup.COUNTS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    on = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        return dated(c, sheet).cap(on);
     }
 
     /**
