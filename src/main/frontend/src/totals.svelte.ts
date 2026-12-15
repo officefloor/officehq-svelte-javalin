@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, type Person } from './people.svelte';
-import { claims, claimedOf, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, cents, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
 import { dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -38,11 +38,26 @@ export function overdueFor(p: Person): { count: number; cents: number } {
   return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
 }
 
+/** The first day (YYYY-MM-DD) of the `days` days up to and including `today`. */
+function windowFrom(today: string, days: number): string {
+  const d = new Date(today + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - (days - 1));
+  return d.toISOString().slice(0, 10);
+}
+
 /** The first day (YYYY-MM-DD) of the 30 days up to and including `today`. */
 function activeFrom(today: string): string {
-  const d = new Date(today + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() - 29);
-  return d.toISOString().slice(0, 10);
+  return windowFrom(today, 30);
+}
+
+/** A person's settled figure in cents: the dues frozen on their SETTLED claims dated within the 90 days
+ *  up to and including the sheet's today. */
+export function recentSettledCents(p: Person): number {
+  const today = session.today;
+  if (today === null) return 0;
+  const from = windowFrom(today, 90);
+  return claimsOf(p.id).reduce((sum, c) =>
+    sum + (c.status === 'SETTLED' && c.due !== null && from <= c.date && c.date <= today ? cents(c.due) : 0), 0);
 }
 
 /** Whether a person is active: they have an open (OPEN, PENDING) claim that counts, dated within the

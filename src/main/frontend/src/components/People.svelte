@@ -7,7 +7,7 @@
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
-  import { dueTotalOf, excessOf, isActive, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
+  import { dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -91,9 +91,10 @@
     return people.list.filter((x) => p.patrons.includes(x.id)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
-  /** The person's backing in cents: their patrons' due-totals added up, skipping those that are n/a. */
+  /** The person's backing in cents: their patrons' settled figures (SETTLED claims dated within the 90 days
+   *  up to and including the sheet's today, each at its frozen due) added up. */
   function backingOf(p: Person): number {
-    return patronsOf(p).reduce((sum, x) => sum + (dueTotalOf(x) ?? 0), 0);
+    return patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x), 0);
   }
 
   // The patron chosen on each person's row, and the row whose last patron add was refused.
