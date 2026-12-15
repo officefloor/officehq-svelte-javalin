@@ -430,7 +430,7 @@
       </label>
     {/if}
     <label>
-      Terms (days)
+      Terms (business days)
       <input data-testid="person-form-terms" inputmode="numeric" placeholder="blank: none" bind:value={terms} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save person'}</button>

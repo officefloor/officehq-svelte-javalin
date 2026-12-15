@@ -376,7 +376,7 @@
       <input data-testid="setting-cap-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.cap} oninput={() => ((settingsError = ''), (edited.cap = true))} onkeydown={editKey('cap')} />
     </label>
     <label>
-      Terms (days)
+      Terms (business days)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
     </label>
     <label>

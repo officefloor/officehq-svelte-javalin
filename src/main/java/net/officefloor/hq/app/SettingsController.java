@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: the role each user name holds (clerk, the default for any name, or steward)
  * the clerk limit, the largest due a clerk may settle (blank: no limit), and the floor, the least a
- * claim's live due can be (starts at 1.00), and the terms, the number of days after its date a claim is
+ * claim's live due can be (starts at 1.00), and the terms, the number of business days after its date a claim is
  * due by (starts at 14), and the late percent, the percent of its figure an overdue claim gains for
  * every full 30 days it is overdue (starts at 0.00), and the policy date (blank: the sheet's today), which
  * decides how a claim's live figures round: half up for a claim dated before it, half to even on or after,
@@ -276,18 +276,18 @@ public final class SettingsController {
     }
 
     /**
-     * The due-by of a claim created now for the person dated {@code date}: its date plus the first of the
-     * person's own terms, the terms of their grade in force on that date, and the sheet's terms, each as
+     * The due-by of a claim created now for the person dated {@code date}: the terms-th business day after
+     * its date (see {@link HolidayController#businessDaysAfter}), by the first of the person's own terms, the terms of their grade in force on that date, and the sheet's terms, each as
      * they stood on that date. It is fixed when the claim is created.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.termsOf(c, personId, sheet);
         if (own != null) {
-            return HolidayController.past(c, sheet, date.plusDays(own));
+            return HolidayController.dueBy(c, sheet, date, own);
         }
         Grades grades = Grades.of(c, personId, sheet);
         String grade = grades == null ? null : grades.on(date);
-        return HolidayController.past(c, sheet, date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date)));
+        return HolidayController.dueBy(c, sheet, date, DatedSettings.of(c, sheet).termsOf(grade, date));
     }
 
     /**

@@ -59,10 +59,10 @@ public final class QuickAddController {
                 Rollup rollup = Rollup.of(c, sheet);
                 LocalDate date = SheetController.entryDate(c, sheet); // the entry date while set, else today
                 PersonController.Person person = find(c, sheet, name);
-                // The claim belongs to the period of its due-by: its date plus the terms it gets (a new
+                // The claim belongs to the period of its due-by: the terms it gets in business days after its date (a new
                 // person's are those of the grade they are added at). Worked out before anything is written.
                 LocalDate dueBy = person != null ? SettingsController.dueBy(c, sheet, person.id(), date)
-                        : HolidayController.past(c, sheet, date.plusDays(DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date)));
+                        : HolidayController.dueBy(c, sheet, date, DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date));
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {
                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
