@@ -1,0 +1,64 @@
+{
+  "checkpoint": 213,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp213_parent-plans",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b386f8a16b71230e26cd928282e0e8f51d4cec94",
+  "reset_sha": "",
+  "preagent_sha": "713579aadf0627f739521e64a48eb03af0412fe7",
+  "prev_sha": "713579aadf0627f739521e64a48eb03af0412fe7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6324099999999999,
+    "input_tokens": 30,
+    "output_tokens": 6729,
+    "cache_read_tokens": 587310,
+    "cache_creation_tokens": 47531,
+    "num_turns": 15,
+    "duration_ms": 178899,
+    "duration_api_ms": 74537,
+    "model": "claude-opus-5-5",
+    "session_id": "319c1c7d-f2dc-462b-8044-844dbd341e2f",
+    "stop_reason": "success",
+    "result_text": "A plan can now name one of its sheet's descendants, and its claims are then generated on that sheet. `bin/e2e` passes all 4 tests in the spec.\n\n- **Data:** a new migration, `V97__plan_sheet.sql`, adds an optional `target_sheet` column to `plan`.\n- **Adding a plan** (`PlanController.add`):\n  - The plan form has a new `plan-form-sheet` field.\n  - If it's filled in, the sheet must be one of the plan's sheet's descendants. Anything else, including the sheet itself, is refused with `plan-error` and nothing is written.\n  - When a sheet is named, `PLAN_ADDED` ends with `sheet=<id>`. Plans without one keep the old line.\n- **Generating** (`PlanController.generate`):\n  - For a plan that names a sheet, the app looks for a person with the same name on that sheet (trimmed, ignoring case; aliases don't count). With no such person, it makes nothing.\n  - Otherwise the claims are made on that sheet by its own rules and written to its audit file. The plan still counts them in \"made\" and in the total the generate button shows.\n- **Front end:** a plan row now shows which sheet it targets, under a new `plan-sheet` test id.\n\nThree behaviours the request didn't spell out:\n- **Which \"today\":** how far a plan generates up to still comes from the plan's own sheet's today, not the target sheet's. The test expects this: the parent's today is 2026-03-12 while the child's is still 2026-03-01, and the 03-06 and 03-11 claims are made.\n- **Archived or viewer-only targets:** generating makes nothing on a target sheet that is archived, or where the user is only a viewer. This matches what the app already does on a plan's own sheet.\n- **Descendant check:** it only happens when the plan is added. If the parent link changes later, the plan keeps generating on that sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6324099999999999,
+        "num_turns": 15,
+        "duration_ms": 178899,
+        "duration_api_ms": 74537,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp213.agent.jsonl",
+  "agent_diff_file": "cp213.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
