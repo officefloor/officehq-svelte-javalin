@@ -50,6 +50,9 @@ public final class SettingsController {
     /** The key prefix of a grade's grace days: grace-A, grace-B, grace-C (dated; blank: none). A claim of that grade on its
      *  date is overdue, and gathers its late charge, only from its due-by plus them. */
     static final String GRACE_PREFIX = "grace-";
+
+    /** The key prefix of a grade's proof threshold: proof-threshold-A, -B, -C (dated; blank: the sheet's threshold). */
+    static final String PROOF_THRESHOLD_PREFIX = "proof-threshold-";
     static final List<String> GRADES = List.of("A", "B", "C");
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
@@ -98,7 +101,8 @@ public final class SettingsController {
             List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
             String graceDays, List<DelegationController.Delegation> delegations,
-            String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate) {
+            String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
+            Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -138,7 +142,8 @@ public final class SettingsController {
                     gradeTerms(dated), gradeGrace(dated), gradeGraceDated(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
-                    noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet)));
+                    noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
+                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX)));
         }
     }
 
@@ -212,7 +217,8 @@ public final class SettingsController {
         }
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
         boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
-        if (!gradeTerms && !gradeGrace && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
+        boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
+        if (!gradeTerms && !gradeGrace && !gradeProof && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
                 && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
@@ -258,7 +264,7 @@ public final class SettingsController {
                     + (given == null ? "" : " from=" + given));
             // The terms fix the due-by only of claims created later, so they move no figure the rollup audits.
             // Nor do the proof and note thresholds: they only decide whether a claim may be settled or opened.
-            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
+            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !gradeProof) {
                 rollup.audit(c, sheet, user);
             }
             DatedSettings dated = DatedSettings.of(c, sheet);
@@ -295,6 +301,27 @@ public final class SettingsController {
             }
         }
         return grace;
+    }
+
+    /** Each grade's own proof threshold in force on the sheet's today, by grade; a grade using the sheet's is absent. */
+    static Map<String, String> gradeProofThreshold(DatedSettings dated) {
+        Map<String, String> thresholds = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            String v = dated.on(PROOF_THRESHOLD_PREFIX + g, dated.today());
+            if (v != null && !v.isEmpty()) {
+                thresholds.put(g, v);
+            }
+        }
+        return thresholds;
+    }
+
+    /** Each grade's values of the setting {@code prefix}+grade by from-date; a blank value means none. */
+    static Map<String, List<DatedSettings.Entry>> gradeSeries(DatedSettings dated, String prefix) {
+        Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            series.put(g, dated.series(prefix + g, ""));
+        }
+        return series;
     }
 
     /** Each grade's grace days by from-date (a claim takes those in force on its date); a blank value means none. */

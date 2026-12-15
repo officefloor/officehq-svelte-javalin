@@ -67,6 +67,10 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   floorDated: DatedValue[]; latePctDated: DatedValue[];
   /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
   proofThreshold: string | null; proofThresholdDated: DatedValue[];
+  /** Each grade's own proof threshold in force on the sheet's today; a grade absent uses the sheet's. */
+  gradeProofThreshold: Partial<Record<Grade, string>>;
+  /** Each grade's own proof threshold by from-date (a blank value: none, the sheet's applies). */
+  gradeProofThresholdDated: Partial<Record<Grade, DatedValue[]>>;
   /** The note threshold in force on the sheet's today (null means none), and its values by from-date. */
   noteThreshold: string | null; noteThresholdDated: DatedValue[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
@@ -91,6 +95,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
   proofThreshold: null,
   proofThresholdDated: [],
+  gradeProofThreshold: {},
+  gradeProofThresholdDated: {},
   noteThreshold: null,
   noteThresholdDated: [],
   permissions: {},
@@ -124,8 +130,13 @@ export function graceOn(grade: Grade, date: string | null): number {
   return v === '' ? 0 : Number(v);
 }
 
-/** The proof threshold in force on `date` (a claim's date); null for none. */
-export function proofThresholdOn(date: string | null): string | null {
+/**
+ * The proof threshold in force on `date` (a claim's date) for a claim whose person's grade on that date is `grade`:
+ * the grade's own threshold in force then when one is set, else the sheet's; null for none.
+ */
+export function proofThresholdOn(date: string | null, grade?: Grade): string | null {
+  const own = grade === undefined ? '' : inForce(settings.gradeProofThresholdDated[grade] ?? [], date, '');
+  if (own !== '') return own;
   const v = inForce(settings.proofThresholdDated, date, '');
   return v === '' ? null : v;
 }
@@ -166,6 +177,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
     settings.proofThreshold = null;
     settings.proofThresholdDated = [];
+    settings.gradeProofThreshold = {};
+    settings.gradeProofThresholdDated = {};
     settings.noteThreshold = null;
     settings.noteThresholdDated = [];
     settings.permissions = {};
@@ -175,7 +188,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
-    noteThreshold: string | null; noteThresholdDated: DatedValue[] }>(
+    noteThreshold: string | null; noteThresholdDated: DatedValue[];
+    gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -199,6 +213,10 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
     settings.proofThreshold = s.proofThreshold ?? null;
     settings.proofThresholdDated = sortedByFrom(s.proofThresholdDated, '');
+    settings.gradeProofThreshold = s.gradeProofThreshold ?? {};
+    const proofDated: Partial<Record<Grade, DatedValue[]>> = {};
+    for (const [g, list] of Object.entries(s.gradeProofThresholdDated ?? {})) proofDated[g as Grade] = sortedByFrom(list, '');
+    settings.gradeProofThresholdDated = proofDated;
     settings.noteThreshold = s.noteThreshold ?? null;
     settings.noteThresholdDated = sortedByFrom(s.noteThresholdDated, '');
     settings.permissions = s.permissions ?? {};
@@ -223,7 +241,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -253,6 +271,18 @@ export async function setProofThreshold(value: string, from = ''): Promise<void>
   const sheet = session.sheet;
   const current = await saveDated('proof-threshold', value, from);
   if (settings.sheet === sheet) settings.proofThreshold = current;
+}
+
+/** Set a grade's own proof threshold (blank: the grade uses the sheet's) from `from`; the values by from-date are re-read so claims see it. */
+export async function setGradeProofThreshold(grade: Grade, value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated(`proof-threshold-${grade}`, value, from);
+  if (settings.sheet !== sheet) return;
+  const next = { ...settings.gradeProofThreshold };
+  if (current === null || current === '') delete next[grade];
+  else next[grade] = current;
+  settings.gradeProofThreshold = next;
+  if (sheet) await loadSettings(sheet);
 }
 
 /** Set the note threshold (blank: none) from `from`; the values by from-date are re-read so claims see it. */

@@ -210,6 +210,15 @@ final class DatedSettings {
         return v == null ? null : new BigDecimal(v);
     }
 
+    /**
+     * The proof threshold in force for a claim dated {@code date} whose person's grade on that date is {@code grade}:
+     * the grade's own threshold in force on that date when one is set, else the sheet's; null for none.
+     */
+    BigDecimal proofThresholdOf(String grade, LocalDate date) {
+        String v = grade == null ? null : on(SettingsController.PROOF_THRESHOLD_PREFIX + grade, date);
+        return v == null || v.isEmpty() ? proofThresholdOn(date) : new BigDecimal(v);
+    }
+
     /** The proof threshold in force on the sheet's today; null for none. */
     BigDecimal proofThresholdToday() {
         return proofThresholdOn(today);

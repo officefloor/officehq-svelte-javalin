@@ -32,7 +32,7 @@
   import { people, type GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
-  import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
+  import { claimDueCents, dueBy, gradeOn, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
   import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
 
@@ -48,7 +48,7 @@
 
   /** Whether a claim has no proof while its due is above the proof threshold in force on its date. */
   function needsProof(c: Claim): boolean {
-    const threshold = proofThresholdOn(c.date);
+    const threshold = proofThresholdOn(c.date, gradeOn(grades, c.date));
     const d = claimDueCents(c, grades);
     return c.proofs === 0 && threshold !== null && d !== null && d > cents(threshold);
   }

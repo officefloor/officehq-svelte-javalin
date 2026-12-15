@@ -1413,7 +1413,7 @@ public final class ClaimController {
             // A claim whose due is above the proof threshold in force on its date is not settled or approved
             // while it has no proofs; this comes before the clerk limit, so such a claim never goes to PENDING.
             if (settling && due != null && claim.proofs() == 0) {
-                BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOn(LocalDate.parse(claim.date()));
+                BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(grade, LocalDate.parse(claim.date()));
                 if (threshold != null && due.compareTo(threshold) > 0) {
                     c.rollback();
                     throw new ConflictResponse("The claim's due is above the proof threshold: add a proof first");

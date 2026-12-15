@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setGraceDays, setGradeTerms, setGradeGrace, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setGraceDays, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -35,6 +35,24 @@
       if (!graceEdited[g]) gradeGrace[g] = current;
     }
   });
+  // Each grade's own proof threshold as typed, and the from-date to save it from; blank means the sheet's.
+  let gradeProof = $state<Record<string, string>>({});
+  let proofFrom = $state<Record<string, string>>({});
+  const proofEdited: Record<string, boolean> = {};
+  $effect(() => {
+    for (const g of GRADES) {
+      const current = settings.gradeProofThreshold[g] ?? '';
+      if (!proofEdited[g]) gradeProof[g] = current;
+    }
+  });
+  function editProof(g: string): (event: KeyboardEvent) => void {
+    return (event) => {
+      if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
+        settingsError = '';
+        proofEdited[g] = true;
+      }
+    };
+  }
   function editGrace(g: string): (event: KeyboardEvent) => void {
     return (event) => {
       if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
@@ -220,6 +238,17 @@
         return;
       }
     }
+    for (const g of GRADES) {
+      const f = (proofFrom[g] ?? '').trim();
+      if (proofEdited[g] && f !== '' && !POLICY_DATE.test(f)) {
+        settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+        return;
+      }
+      if (proofEdited[g] && (gradeProof[g] ?? '').trim() !== '' && !LIMIT.test((gradeProof[g] ?? '').trim())) {
+        settingsError = `Type grade ${g}'s proof threshold as 0.00 or more with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
+    }
     for (const a of PERM_ACTIONS) {
       const v = (perms[a] ?? '').trim();
       if (permEdited[a] && v !== '' && !PERM_ROLES.test(v)) {
@@ -280,6 +309,14 @@
         edited.proofThreshold = false;
         from.proofThreshold = '';
         proofThreshold = settings.proofThreshold ?? ''; // the input shows the value now in force
+      }
+      for (const g of GRADES) {
+        if (proofEdited[g]) {
+          await setGradeProofThreshold(g, (gradeProof[g] ?? '').trim(), (proofFrom[g] ?? '').trim());
+          proofEdited[g] = false;
+          proofFrom[g] = '';
+          gradeProof[g] = settings.gradeProofThreshold[g] ?? ''; // the input shows the value now in force
+        }
       }
       if (edited.noteThreshold) {
         await setNoteThreshold(noteThresholdValue, from.noteThreshold.trim());
@@ -462,6 +499,18 @@
       Proof threshold from
       <input data-testid="setting-proof-threshold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.proofThreshold} oninput={() => ((settingsError = ''), (edited.proofThreshold = true))} onkeydown={editKey('proofThreshold')} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Proof threshold for grade {g}
+        <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" placeholder="blank: the sheet's" bind:value={gradeProof[g]}
+          oninput={() => ((settingsError = ''), (proofEdited[g] = true))} onkeydown={editProof(g)} />
+      </label>
+      <label>
+        Proof threshold for grade {g} from
+        <input data-testid="setting-proof-threshold-{g}-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={proofFrom[g]}
+          oninput={() => ((settingsError = ''), (proofEdited[g] = true))} onkeydown={editProof(g)} />
+      </label>
+    {/each}
     <label>
       Note threshold
       <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="blank: none" bind:value={noteThreshold} oninput={() => ((settingsError = ''), (edited.noteThreshold = true))} onkeydown={editKey('noteThreshold')} />
@@ -515,7 +564,10 @@
   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
-  <p>A claim whose due is above the proof threshold in force on its date cannot be settled or approved until it has a proof.</p>
+  {#each GRADES as g (g)}
+    <p>Grade {g} proof threshold: <strong data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</strong>{#if settings.gradeProofThreshold[g] === undefined} (the sheet's){/if}</p>
+  {/each}
+  <p>A claim whose due is above the proof threshold in force on its date — its person's grade's own on that date when one is set, else the sheet's — cannot be settled or approved until it has a proof.</p>
   <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
   <p>A claim whose due is above the note threshold in force on its date cannot be opened while its note is empty.</p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
