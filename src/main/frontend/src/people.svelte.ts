@@ -106,15 +106,16 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
  * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
  * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, and `roles` the
- * names given a role, by name.
+ * names given a role, by name. `cap` (two decimals; null for none) is the most a person's due-total
+ * can be (see `personDueCents`).
  */
-export type Settings = { clerkLimit: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+export type Settings = { clerkLimit: string | null; cap: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+  settings: { clerkLimit: null, cap: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
 });
 
 /**
@@ -312,16 +313,33 @@ function lateCents(c: Claim, figure: number): number {
 }
 
 /**
- * A person's due-total, in cents: the sum of the dues of their counted claims (those with a
- * figure). Null (n/a) when their grade on the sheet's today has no rate then, unless a counted claim
- * has a figure (fixed when settled or bound by a statement, or from the grade and rate in force on
- * its own date).
+ * The sum of a person's figures, in cents: the dues of their counted claims (those with a figure).
+ * Null (n/a) when their grade on the sheet's today has no rate then, unless a counted claim has a
+ * figure (fixed when settled or bound by a statement, or from the grade and rate in force on its
+ * own date).
  */
-export function personDueCents(p: Person): number | null {
+function figuresCents(p: Person): number | null {
   const counted = p.claims.filter((c) => countsLive(c, p));
   const dues = counted.map((c) => dueCents(c, p));
   if (rateOn(gradeOn(p, session.today), session.today) === undefined && dues.every((d) => d === null)) return null;
   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
+}
+
+/**
+ * A person's due-total, in cents: the sum of their figures, at most the sheet's cap. Null (n/a)
+ * as `figuresCents`; a due-total of n/a is not capped. Everything that adds up due-totals uses it.
+ */
+export function personDueCents(p: Person): number | null {
+  const sum = figuresCents(p);
+  const cap = people.settings.cap;
+  return sum !== null && cap != null ? Math.min(sum, cents(cap)) : sum;
+}
+
+/** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+export function excessCents(p: Person): number {
+  const sum = figuresCents(p);
+  const capped = personDueCents(p);
+  return sum === null || capped === null ? 0 : sum - capped;
 }
 
 /** Cents shown with two decimals, or n/a when there is no value. */

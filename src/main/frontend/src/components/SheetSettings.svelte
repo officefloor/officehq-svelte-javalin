@@ -8,6 +8,8 @@
 
   let clerkLimit = $state('');
   let floor = $state('');
+  let cap = $state('');
+  let capTouched = $state(false);
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
@@ -25,7 +27,7 @@
   let numberingTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | null>(null);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -59,16 +61,19 @@
     const numbering = numberingFrom.trim();
     const anyGradeTouched = GRADES.some((g) => gradeTouched[g]);
     const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    // The cap is saved when typed into, or when it was the field last focused while no other
+    // setting was typed into (blanking an already blank field types nothing).
+    const capChanged = capTouched || (!othersTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !policyTouched && lastFocused !== 'policy'
+      || (!othersTouched && !capChanged && !policyTouched && lastFocused !== 'policy'
         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !numberingTouched && lastFocused !== 'numbering'
+      || (!othersTouched && !capChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
-    const both = !othersTouched && !policyChanged && !numberingChanged;
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+    const both = !othersTouched && !capChanged && !policyChanged && !numberingChanged;
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -106,6 +111,14 @@
       }
       body.latePct = late;
     }
+    if (capChanged) {
+      const most = cap.trim();
+      if (most !== '' && !LIMIT.test(most)) {
+        settingsError = 'Type the cap as 0.00 or more, with up to two decimals, or leave it blank for no cap.';
+        return;
+      }
+      body.cap = most;
+    }
     if (policyChanged) {
       if (policy !== '' && !validDate(policy)) {
         settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
@@ -128,6 +141,7 @@
       termsTouched = false;
       gradeTouched = { A: false, B: false, C: false };
       lateTouched = false;
+      capTouched = false;
       policyTouched = false;
       numberingTouched = false;
       lastFocused = null;
@@ -198,6 +212,13 @@
       Late percent (of an overdue claim's figure, for every full 30 days overdue)
       <input data-testid="setting-late-pct" bind:value={latePct}
         oninput={() => { settingsError = ''; lateTouched = true; }} />
+    </label>
+    <p>Cap <strong data-testid="setting-cap-current">{people.settings.cap ?? ''}</strong></p>
+    <label>
+      Cap (the most a person's due-total can be; blank for no cap)
+      <input data-testid="setting-cap" bind:value={cap}
+        onfocus={() => (lastFocused = 'cap')}
+        oninput={() => { settingsError = ''; capTouched = true; }} />
     </label>
     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
     <label>

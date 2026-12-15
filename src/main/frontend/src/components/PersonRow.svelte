@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -210,6 +210,7 @@
   const backing = $derived(money(backingCents(person)));
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
+  const excess = $derived(money(excessCents(person)));
   const overdueCount = $derived(overdueClaims(person).length);
   const overdueTotal = $derived(money(overdueCents(person)));
 
@@ -301,6 +302,7 @@
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
+    <td data-testid="person-excess">{excess}</td>
     <td data-testid="person-overdue-count">{overdueCount}</td>
     <td data-testid="person-overdue-total">{overdueTotal}</td>
     <td data-testid="person-statement-count">{person.statementCount}</td>

@@ -40,6 +40,7 @@ public final class Rollup {
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -64,6 +65,7 @@ public final class Rollup {
                     // n/a when the grade in force today has no rate today, unless a counted claim has
                     // a figure (fixed, or from a grade or rate in force on its own date).
                     boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
+                    due = SettingsController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
                         dueTotal = dueTotal.add(due);

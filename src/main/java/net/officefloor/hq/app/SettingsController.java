@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
  * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
  * terms uses the sheet's). A claim's due-by is fixed when it is created: its date plus the terms of
- * its person's grade in force on that date.
+ * its person's grade in force on that date. Its cap (two decimals, or none): a person's due-total
+ * is at most the cap; a due-total of n/a is not capped.
  */
 public final class SettingsController {
 
@@ -35,7 +36,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom", "gradeTerms": {grade: days or blank}}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom", "gradeTerms": {grade: days or blank}, "cap"}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. Returns the settings.
@@ -50,8 +51,9 @@ public final class SettingsController {
         boolean setLate = req != null && req.latePct() != null;
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
+        boolean setCap = req != null && req.cap() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
-        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms) {
+        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -62,6 +64,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("the clerk limit must be 0.00 or more with up to two decimals, or blank");
                 }
                 limit = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal cap = null;
+        if (setCap) {
+            String text = req.cap().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the cap must be 0.00 or more with up to two decimals, or blank");
+                }
+                cap = new BigDecimal(text).setScale(2);
             }
         }
         BigDecimal floor = null;
@@ -217,6 +229,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "period-numbering-from", "value", numberingFrom == null ? "" : numberingFrom.toString()));
             }
+            if (setCap) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET cap = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, cap);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "cap", "value", cap == null ? "" : cap.toPlainString()));
+            }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
         }
@@ -273,6 +295,8 @@ public final class SettingsController {
         out.put("policyDate", policy == null ? "" : policy.toString());
         java.time.LocalDate numbering = periodNumberingFrom(c, sheet);
         out.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
+        BigDecimal cap = cap(c, sheet);
+        out.put("cap", cap == null ? null : cap.toPlainString());
         out.put("roles", roles);
         return out;
     }
@@ -286,6 +310,22 @@ public final class SettingsController {
                 return v == null ? null : v.setScale(2);
             }
         }
+    }
+
+    /** The sheet's cap: the most a person's due-total can be, or null when it has none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal v = rs.next() ? rs.getBigDecimal(1) : null;
+                return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
+    /** A person's due-total from the sum of their figures: the sum, or the cap when it is above it. */
+    static BigDecimal capped(BigDecimal sum, BigDecimal cap) {
+        return cap != null && sum.compareTo(cap) > 0 ? cap : sum;
     }
 
     /** The sheet's floor: the least a claim's live due can be (1.00 until it is changed). */
@@ -393,7 +433,7 @@ public final class SettingsController {
 
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-            Map<String, String> gradeTerms) {
+            Map<String, String> gradeTerms, String cap) {
     }
 
     /** Body of a role assignment. */
