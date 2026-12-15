@@ -140,6 +140,104 @@ public final class ClaimController {
         }
     }
 
+    /** A paste of claims: lines of name,amount,date,note. */
+    record Paste(String sheet, String user, String text) {
+    }
+
+    /** A pasted line checked: the claim and the person it is for. */
+    private record PastedClaim(Valid claim, long personId, String personName) {
+    }
+
+    /**
+     * POST /api/claims/paste {sheet, user, text} -> {added, claims}. Each non-blank line is
+     * name,amount,date,note (the note may hold commas; a blank date is the sheet's today; the note may be
+     * absent) and makes a DRAFT claim, in order, for the person of that name on the sheet (matched as names
+     * are: trimmed, without regard to case). Every line is checked first by the claim form's rules; if any
+     * fails, the paste is refused and nothing is written.
+     */
+    public static void paste(Context ctx) throws SQLException {
+        Paste body = ctx.bodyAsClass(Paste.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        List<String[]> lines = new ArrayList<>();
+        for (String line : (body.text() == null ? "" : body.text()).split("\\r?\\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] fields = line.split(",", 4);
+            if (fields.length < 2) {
+                throw new BadRequestResponse("Each line must be name,amount,date,note");
+            }
+            lines.add(fields);
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line of name,amount,date,note");
+        }
+        List<Claim> added = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup rollup = Rollup.of(c, sheet);
+                List<PastedClaim> checked = new ArrayList<>();
+                for (String[] f : lines) {
+                    Valid claim = valid(new SaveClaim(sheet, user, f[1], f.length > 2 ? f[2] : "",
+                            f.length > 3 ? f[3] : "", null));
+                    long personId;
+                    String personName;
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, f[0].trim());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                throw new ConflictResponse("No person named " + f[0].trim() + " on this sheet");
+                            }
+                            personId = rs.getLong(1);
+                            personName = rs.getString(2);
+                        }
+                    }
+                    PeriodController.refuseIfClosed(c, sheet, claim.date());
+                    PersonController.refuseIfRetired(c, personId, sheet, claim.date());
+                    refuseIfNotCorrecting(c, personId, claim);
+                    checked.add(new PastedClaim(claim, personId, personName));
+                }
+                for (PastedClaim p : checked) {
+                    Valid v = p.claim();
+                    LocalDate dueBy = SettingsController.dueBy(c, sheet, p.personId(), v.date());
+                    long id;
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, p.personId());
+                        ps.setBigDecimal(3, v.amount());
+                        ps.setDate(4, Date.valueOf(v.date()));
+                        ps.setString(5, v.note());
+                        ps.setDate(6, Date.valueOf(dueBy));
+                        ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            id = keys.getLong(1);
+                        }
+                    }
+                    ClaimLog.Entry drafted = ClaimLog.write(c, sheet, id, "DRAFT", user);
+                    audit("CLAIM_ADDED", v, p.personName(), null);
+                    added.add(new Claim(id, p.personId(), money(v.amount()), v.date().toString(), v.note(), "DRAFT",
+                            null, null, null, false, null, null, dueBy.toString(), List.of(drafted)));
+                }
+                rollup.audit(c, sheet, user);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("added", added.size(), "claims", added));
+    }
+
     /** POST /api/claims/{id} {sheet, user, amount, date, note} -> the claim. */
     public static void update(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle } from '../claims.svelte';
+  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -280,6 +280,32 @@
     }
   }
 
+  // The paste box: lines of name,amount,date,note make DRAFT claims, all or none.
+  let pasteText = $state('');
+  let pasteAdded = $state<number | null>(null);
+  let pasteError = $state('');
+  let pasting = false; // a paste is waiting for its answer: a second press is dropped
+
+  async function submitPaste(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return;
+    pasteAdded = null;
+    pasteError = '';
+    if (pasteText.trim() === '') {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    pasting = true;
+    try {
+      pasteAdded = await pasteClaims(pasteText);
+      pasteText = '';
+    } catch {
+      pasteError = 'Nothing was added: every line must name a person on the sheet and pass the claim form\'s rules.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   /** Someone else saved the person being edited: re-read the sheet and show their current values. */
   async function showCurrent(): Promise<void> {
     const id = editingId;
@@ -324,6 +350,16 @@
     <label>Amount <input data-testid="quick-amount" bind:value={quickAmount} inputmode="decimal" oninput={() => (quickError = '')} /></label>
     <button type="submit" data-testid="quick-submit">Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-form" onsubmit={submitPaste}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" bind:value={pasteText} rows="4" oninput={() => (pasteError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit">Add claims</button>
+    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
+    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
