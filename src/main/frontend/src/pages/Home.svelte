@@ -7,6 +7,35 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(false);
+  let todayInput = $state('');
+  let sheetActionError = $state('');
+  let savingToday = $state(false);
+
+  type Sheet = { id: string; today: string };
+
+  function show(sheet: Sheet): void {
+    session.sheet = sheet.id;
+    session.today = sheet.today;
+    todayInput = sheet.today;
+  }
+
+  async function saveToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetActionError = '';
+    const date = todayInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      sheetActionError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    savingToday = true;
+    try {
+      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { today: date }));
+    } catch {
+      sheetActionError = 'The date could not be set.';
+    } finally {
+      savingToday = false;
+    }
+  }
 
   function signIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -29,8 +58,8 @@
     }
     loading = true;
     try {
-      const sheet = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
-      session.sheet = sheet.id;
+      sheetActionError = '';
+      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {}));
     } catch {
       sheetError = 'The sheet could not be loaded.';
     } finally {
@@ -62,6 +91,20 @@
 
   {#if session.sheet !== ''}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <form data-testid="sheet-today-form" onsubmit={saveToday}>
+      <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+      <label>
+        Change today
+        <input
+          data-testid="sheet-today-input"
+          placeholder="yyyy-mm-dd"
+          bind:value={todayInput}
+          oninput={() => (sheetActionError = '')}
+        />
+      </label>
+      <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+    </form>
+    {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>

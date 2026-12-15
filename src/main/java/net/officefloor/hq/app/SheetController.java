@@ -2,33 +2,101 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Map;
 
-/** Loading a sheet by id: an id never used before starts an empty sheet. */
+/** Loading a sheet by id (an id never used before starts an empty sheet) and its today date. */
 public final class SheetController {
+
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
 
     private SheetController() {
     }
 
     /** POST /api/sheets/{id}/load with header X-User: returns the sheet as the store holds it now. */
     public static void load(Context ctx) throws SQLException {
-        String id = ctx.pathParam("id").trim();
+        String id = sheetId(ctx);
         String user = Session.user(ctx);
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO sheet (id, created_by, today) "
+                                + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+            ps.setString(1, id);
+            ps.setString(2, user);
+            // The only read of the real clock: a new sheet's today starts as the real date.
+            ps.setDate(3, Date.valueOf(LocalDate.now()));
+            ps.setString(4, id);
+            ps.executeUpdate();
+        }
+        ctx.json(view(id));
+    }
+
+    /** POST /api/sheets/{id}/today with body {"today": "yyyy-MM-dd"}: changes the sheet's today. */
+    public static void setToday(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        Session.user(ctx);
+        LocalDate today = parseDate(ctx.bodyAsClass(TodayRequest.class).today());
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(today));
+            ps.setString(2, id);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("no such sheet");
+            }
+        }
+        ctx.json(view(id));
+    }
+
+    /** The sheet's today as the store holds it now: the date every date decision uses. */
+    public static LocalDate today(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such sheet");
+                }
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
+    /** A strict yyyy-MM-dd date, or a 400. */
+    public static LocalDate parseDate(String text) {
+        if (text == null || text.isBlank()) {
+            throw new BadRequestResponse("a date is required");
+        }
+        try {
+            return LocalDate.parse(text.trim(), ISO_DATE);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("not a date: " + text);
+        }
+    }
+
+    private static Map<String, Object> view(String id) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return Map.of("id", id, "today", today(c, id).toString());
+        }
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
             throw new BadRequestResponse("sheet id is required");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO sheet (id, created_by) "
-                                + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
-            ps.setString(1, id);
-            ps.setString(2, user);
-            ps.setString(3, id);
-            ps.executeUpdate();
-        }
-        ctx.json(Map.of("id", id));
+        return id;
+    }
+
+    /** Body of a today change. */
+    public record TodayRequest(String today) {
     }
 }
