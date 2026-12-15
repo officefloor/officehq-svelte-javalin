@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cd849a0974b79b0a722f051deabf062720a51e4c",
+  "reset_sha": "",
+  "preagent_sha": "af942a8528e4eb609653cfac620aa446281288e0",
+  "prev_sha": "af942a8528e4eb609653cfac620aa446281288e0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6139338000000001,
+    "input_tokens": 28,
+    "output_tokens": 8687,
+    "cache_read_tokens": 516489,
+    "cache_creation_tokens": 42098,
+    "num_turns": 15,
+    "duration_ms": 148460,
+    "duration_api_ms": 88929,
+    "model": "claude-opus-5-5",
+    "session_id": "4312ec19-0f2b-4bb4-834a-98b3cf67b1a6",
+    "stop_reason": "success",
+    "result_text": "The edit-conflict check and the double-submit guard are both in, and `bin/e2e` passes all 4 tests.\n\n**Edit conflict**\n- **Stored data:** a new migration, `V12__person_version.sql`, adds a `version` column to each person. It starts at 0 and goes up by one on every save.\n- **Server** (`PersonController`): the people list now returns each person's version, and a save must send the version its editor loaded. The save only goes through if that version is still the current one. If someone else has saved the person since, the save is refused with status 412, and nothing is written to the store or the audit file. A person that doesn't exist on the sheet still gets 404.\n- **Front end** (`People.svelte`, `people.svelte.ts`): the editor keeps the version it opened. When a save is refused with 412, it re-reads the people, fills the form with the person's current values, and shows `person-form-error`. Opening the editor again and saving then works.\n\nOne side effect: the refreshed form also takes on the current version, so saving again from that same form, without reopening it, also goes through.\n\n**Submitting twice**\n- The person, claim and rate forms ignore a second submit while the first is still waiting for its answer, so a double click stores one record.\n- I added the same guard to the sign-in, set-today and load-sheet forms on the Home page. For load-sheet, the guard covers only the request that may create the sheet, not the reads that follow. Otherwise the test's quick back-to-back reloads of a sheet would be dropped.\n\nThe guard is only in the browser; the server itself doesn't reject repeated requests.\n\nThe version check covers editing a person only. Editing a claim has no version check, since the request didn't cover it and the test doesn't exercise it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6139338000000001,
+        "num_turns": 15,
+        "duration_ms": 148460,
+        "duration_api_ms": 88929,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
