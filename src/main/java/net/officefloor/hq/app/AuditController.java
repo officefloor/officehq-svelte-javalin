@@ -2,6 +2,8 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.Context;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 
@@ -17,14 +19,61 @@ public final class AuditController {
     /**
      * GET /api/sheets/{sheet}/audit?name=... -> ["line", ...] newest first. With a name, only the lines
      * carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are (case and surrounding
-     * spaces ignored).
+     * spaces ignored). When the name is of a person transferred to the sheet, the lines about them from
+     * the sheet they came from follow (up to the line of their transfer here), newest first, each as
+     * that sheet's file holds it — and so on, for a sheet they had come to by transfer in turn.
      */
     public static void list(Context ctx) {
         String sheet = ctx.pathParam("sheet").trim();
         String filter = ctx.queryParam("name");
         String key = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
+        List<String> all = Audit.lines();
+        List<String> out = new ArrayList<>(about(all, sheet, key, all.size()));
+        if (!key.isEmpty()) {
+            Set<String> seen = new HashSet<>();
+            seen.add(sheet);
+            String at = sheet;
+            List<String> here = out;
+            while (true) {
+                // the newest transfer line here (past, on an earlier sheet, the one of their leaving it):
+                // when it says they came from another sheet, they did
+                String from = null;
+                for (int i = at.equals(sheet) ? 0 : 1; i < here.size(); i++) {
+                    String[] parts = here.get(i).split(" ");
+                    if (parts[0].equals("PERSON_TRANSFERRED")) {
+                        from = valueOf(parts, "from");
+                        break;
+                    }
+                }
+                if (from == null || !seen.add(from)) {
+                    break;
+                }
+                // that sheet's lines about them, up to its line of their transfer to this one
+                int end = -1;
+                for (int i = all.size() - 1; i >= 0; i--) {
+                    String[] parts = all.get(i).split(" ");
+                    if (parts[0].equals("PERSON_TRANSFERRED") && carries(parts, "sheet", from)
+                            && carries(parts, "to", at) && aboutName(parts, key)) {
+                        end = i + 1;
+                        break;
+                    }
+                }
+                if (end < 0) {
+                    break;
+                }
+                here = about(all, from, key, end);
+                out.addAll(here);
+                at = from;
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The first {@code end} lines of the file for {@code sheet} (about {@code key}, when not blank), newest first. */
+    private static List<String> about(List<String> all, String sheet, String key, int end) {
         List<String> out = new ArrayList<>();
-        for (String line : Audit.lines()) {
+        for (int i = end - 1; i >= 0; i--) {
+            String line = all.get(i);
             String[] parts = line.split(" ");
             if (!carries(parts, "sheet", sheet)) {
                 continue;
@@ -34,8 +83,16 @@ public final class AuditController {
             }
             out.add(line);
         }
-        java.util.Collections.reverse(out);
-        ctx.json(out);
+        return out;
+    }
+
+    private static String valueOf(String[] parts, String field) {
+        for (String p : parts) {
+            if (p.startsWith(field + "=")) {
+                return p.substring(field.length() + 1);
+            }
+        }
+        return null;
     }
 
     private static boolean carries(String[] parts, String field, String value) {

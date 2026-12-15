@@ -40,7 +40,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   aliases: string[];
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
    *  descendants): every edit through the person form is refused until they are renamed clear of it. */
-  clashing: boolean };
+  clashing: boolean;
+  /** The sheet the person was transferred from (their last transfer); null when they were never transferred. */
+  origin: string | null };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
