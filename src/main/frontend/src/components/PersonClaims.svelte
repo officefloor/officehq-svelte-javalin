@@ -16,6 +16,8 @@
     addProof,
     addComment,
     commentsOf,
+    addLine,
+    linesOf,
     splitClaim,
     AMOUNT,
     isDeferred,
@@ -305,6 +307,57 @@
     }
   }
 
+  // The line typed on each claim (label, quantity, unit amount), by claim id.
+  let lineInputs = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+  let addingLine = false; // a line is waiting for its answer: a second press is dropped
+
+  function lineInput(id: number): { label: string; qty: string; unit: string } {
+    return (lineInputs[id] ??= { label: '', qty: '', unit: '' });
+  }
+
+  /** Add the line typed on a DRAFT claim: a label, a whole quantity of at least 1 and a unit amount. */
+  async function line(c: Claim): Promise<void> {
+    actionError = null;
+    const f = lineInput(c.id);
+    const typed = { label: f.label.trim(), qty: f.qty.trim(), unit: f.unit.trim() };
+    if (typed.label === '') {
+      actionError = { id: c.id, message: 'A line needs a label.' };
+      return;
+    }
+    if (!/^\d+$/.test(typed.qty) || Number(typed.qty) < 1) {
+      actionError = { id: c.id, message: 'The quantity must be a whole number of at least 1.' };
+      return;
+    }
+    if (!AMOUNT.test(typed.unit)) {
+      actionError = { id: c.id, message: 'Type a unit amount with up to two decimals.' };
+      return;
+    }
+    if (c.status !== 'DRAFT') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot gain a line.` };
+      return;
+    }
+    const closed = closedPeriodOf(c.dueBy);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    if (addingLine) return;
+    addingLine = true;
+    try {
+      await addLine(c.id, typed);
+      lineInputs[c.id] = { label: '', qty: '', unit: '' };
+      // The claim's amount is now its lines' total: an editor open on it shows that amount.
+      if (editingId === c.id) amount = list.find((x) => x.id === c.id)?.amount ?? amount;
+    } catch (e) {
+      actionError = { id: c.id, message: e instanceof HttpError && e.status === 409
+        ? (c.lockedBy && c.lockedBy !== session.user ? `The claim is being edited by ${c.lockedBy}.`
+          : 'The line could not be added: the claim may be locked by another user, or no longer a draft.')
+        : 'The line could not be added.' };
+    } finally {
+      addingLine = false;
+    }
+  }
+
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
 
@@ -477,6 +530,10 @@
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
     }
+    if (linesOf(c.id).length > 0 && cents(typed) !== cents(c.amount)) {
+      actionError = { id: c.id, message: 'The claim takes its amount from its lines.' };
+      return;
+    }
     if (inlineSaving) return;
     inlineSaving = true;
     try {
@@ -522,6 +579,10 @@
     const closed = editing ? closedPeriodOf(editing.dueBy) : undefined;
     if (closed) {
       error = `The claim is in the closed period ${closed.name}.`;
+      return;
+    }
+    if (editing && linesOf(editing.id).length > 0 && cents(f.amount) !== cents(editing.amount)) {
+      error = 'The claim takes its amount from its lines.';
       return;
     }
     submitting = true;
@@ -656,6 +717,21 @@
         value={commentTexts[c.id] ?? ''}
         oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-comment-add" onclick={() => comment(c)}>Comment</button>
+      <input data-testid="claim-line-label" aria-label="Line label" placeholder="Label"
+        value={lineInputs[c.id]?.label ?? ''}
+        oninput={(e) => { lineInput(c.id).label = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <input data-testid="claim-line-qty" aria-label="Line quantity" inputmode="numeric" placeholder="Qty"
+        value={lineInputs[c.id]?.qty ?? ''}
+        oninput={(e) => { lineInput(c.id).qty = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <input data-testid="claim-line-unit" aria-label="Line unit amount" inputmode="decimal" placeholder="Unit"
+        value={lineInputs[c.id]?.unit ?? ''}
+        oninput={(e) => { lineInput(c.id).unit = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-line-add" onclick={() => line(c)}>Add line</button>
+      <ol data-testid="claim-lines">
+        {#each linesOf(c.id) as l (l.id)}
+          <li data-testid="claim-lines-line">{l.label} {l.qty} x {l.unit}</li>
+        {/each}
+      </ol>
       <ol data-testid="claim-comments">
         {#each commentsOf(c.id) as m (m.id)}
           <li data-testid="claim-comments-line">{m.by} on {m.date}: {m.text}</li>

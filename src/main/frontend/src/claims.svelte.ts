@@ -102,7 +102,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
 /** `lastBatch` is the number of the sheet's last settle batch; null when there has been none. */
-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lastBatch: null });
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], lastBatch: null });
 
 /** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
 export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
@@ -117,6 +117,24 @@ export async function addComment(claimId: number, text: string): Promise<void> {
   const sheet = session.sheet;
   const m = await postJson<ClaimComment>(`/api/claims/${claimId}/comments`, { sheet, user: session.user, text });
   if (claims.sheet === sheet && !claims.comments.some((x) => x.id === m.id)) claims.comments = [...claims.comments, m];
+}
+
+/** A line of a DRAFT claim: its label, a whole quantity (at least 1) and a unit amount (two decimals). */
+export type ClaimLine = { id: number; claimId: number; label: string; qty: number; unit: string };
+
+/** A claim's lines, in the order they were added. */
+export function linesOf(claimId: number): ClaimLine[] {
+  return claims.lines.filter((l) => l.claimId === claimId);
+}
+
+/** Ask the store to add a line to a DRAFT claim; its amount becomes its lines' total. A refused line rejects. */
+export async function addLine(claimId: number, f: { label: string; qty: string; unit: string }): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ line: ClaimLine; amount: string }>(`/api/claims/${claimId}/lines`, { sheet, user: session.user, ...f });
+  if (claims.sheet !== sheet) return;
+  if (!claims.lines.some((x) => x.id === r.line.id)) claims.lines = [...claims.lines, r.line];
+  const c = claims.list.find((x) => x.id === claimId);
+  if (c) c.amount = r.amount;
 }
 
 /** A claim's tags as a list ([] for none). */
@@ -175,13 +193,15 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.list = [];
     claims.used = [];
     claims.comments = [];
+    claims.lines = [];
     claims.lastBatch = null;
     selection.ids = [];
   }
-  const [list, used, comments, batch] = await Promise.all([
+  const [list, used, comments, lines, batch] = await Promise.all([
     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
     getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
+    getJson<ClaimLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-lines`),
     getJson<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
   ]);
   if (session.sheet === sheet) {
@@ -189,6 +209,7 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.list = list;
     claims.used = used;
     claims.comments = comments;
+    claims.lines = lines;
     claims.lastBatch = batch.last;
   }
 }

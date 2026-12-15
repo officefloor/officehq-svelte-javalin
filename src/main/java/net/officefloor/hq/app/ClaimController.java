@@ -453,7 +453,7 @@ public final class ClaimController {
             Rollup rollup = Rollup.of(c, body.sheet());
             String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date, c.due_by, c.proofs, c.locked_by, c.ext_ref, c.tags FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date, c.due_by, c.proofs, c.locked_by, c.ext_ref, c.tags, c.amount FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, body.sheet());
@@ -480,6 +480,11 @@ public final class ClaimController {
                     }
                     // An edit leaves the due-by fixed at creation, so the claim stays in its period.
                     PeriodController.refuseIfClosed(c, body.sheet(), rs.getDate(10).toLocalDate());
+                    // A claim with lines takes its amount from them: an edit may not type another.
+                    if (rs.getBigDecimal(15).compareTo(body.amount()) != 0 && ClaimLineController.hasLines(c, id)) {
+                        c.rollback();
+                        throw new ConflictResponse("A claim with lines takes its amount from its lines");
+                    }
                 }
             }
             // Only a draft can be edited: an open claim is changed by voiding it and adding a new one.
