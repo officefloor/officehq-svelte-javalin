@@ -184,6 +184,9 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
+                if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
+                    throw new ForbiddenResponse("The user's role may not close a period");
+                }
                 Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
                 BigDecimal total = BigDecimal.ZERO.setScale(2);
                 Map<Long, String> people = new LinkedHashMap<>();
@@ -219,7 +222,7 @@ public final class PeriodController {
 
     /**
      * POST /api/periods/{id}/reopen {sheet, user} -> the period, open again with its due-total live;
-     * refused (403) for a user who is not a steward on the sheet, and (409) for a period not closed.
+     * refused (403) for a user whose role the permission matrix does not let reopen (by default: a steward only), and (409) for a period not closed.
      */
     public static void reopen(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
@@ -255,8 +258,8 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
-                if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
-                    throw new ForbiddenResponse("Only a steward can reopen a period");
+                if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_REOPEN)) {
+                    throw new ForbiddenResponse("The user's role may not reopen a period");
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {

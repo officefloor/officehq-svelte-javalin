@@ -2,7 +2,7 @@
 // inclusive, no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { claims, cents, inHold, isDeferred, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
+import { claims, cents, inHold, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
 import { people, type Person } from './people.svelte';
 import { claimDueCents } from './rates.svelte';
 
@@ -33,13 +33,14 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 }
 
 /** Whether a claim counts in a period ending `day`: by the status it had then (SETTLED, or open and
- *  either bound by a statement or outside its person's `holds`), and not deferred now. */
+ *  either bound by a statement or, while still open now, outside its person's `holds`), and not deferred now. */
 export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
   const status = statusAt(c, day);
   if (status === 'SETTLED') return true;
   if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
   const bound = c.stated && status !== 'PENDING';
-  return bound || !inHold(holds, c.date);
+  // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
+  return bound || !(isOpen(c) && inHold(holds, c.date));
 }
 
 /** A person's due-total for a period in cents: the figures (as shown now) of their claims whose date

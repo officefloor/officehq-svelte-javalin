@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -22,6 +22,23 @@
       if (!gradeEdited[g]) gradeTerms[g] = current;
     }
   });
+  // Each permission matrix entry as typed; blank means the action keeps its standing rule.
+  let perms = $state<Record<string, string>>({});
+  const permEdited: Record<string, boolean> = {};
+  $effect(() => {
+    for (const a of PERM_ACTIONS) {
+      const current = settings.permissions[a] ?? '';
+      if (!permEdited[a]) perms[a] = current;
+    }
+  });
+  function editPerm(a: string): (event: KeyboardEvent) => void {
+    return (event) => {
+      if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
+        settingsError = '';
+        permEdited[a] = true;
+      }
+    };
+  }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
   const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false };
   // Each input shows the value in force until it is typed into.
@@ -140,6 +157,13 @@
         return;
       }
     }
+    for (const a of PERM_ACTIONS) {
+      const v = (perms[a] ?? '').trim();
+      if (permEdited[a] && v !== '' && !PERM_ROLES.test(v)) {
+        settingsError = `Type who may ${a} as a comma separated list of ${ROLES.join(' and ')}, or leave it blank for the standing rule.`;
+        return;
+      }
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -193,6 +217,13 @@
       if (edited.periodNumberingFrom) {
         await setPeriodNumberingFrom(periodNumberingFromValue);
         edited.periodNumberingFrom = false;
+      }
+      for (const a of PERM_ACTIONS) {
+        if (permEdited[a]) {
+          await setPermission(a, (perms[a] ?? '').trim());
+          permEdited[a] = false;
+          perms[a] = settings.permissions[a] ?? '';
+        }
       }
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -309,6 +340,16 @@
       Period numbering from
       <input data-testid="setting-period-numbering-from" placeholder="YYYY-MM-DD (blank: off)" bind:value={periodNumberingFrom} oninput={() => ((settingsError = ''), (edited.periodNumberingFrom = true))} onkeydown={editKey('periodNumberingFrom')} />
     </label>
+    <fieldset>
+      <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
+      {#each PERM_ACTIONS as a (a)}
+        <label>
+          May {a}
+          <input data-testid="setting-perm-{a}" placeholder="blank: {PERM_DEFAULTS[a]}" bind:value={perms[a]}
+            oninput={() => ((settingsError = ''), (permEdited[a] = true))} onkeydown={editPerm(a)} />
+        </label>
+      {/each}
+    </fieldset>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -329,6 +370,11 @@
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
+  <h3>Permissions</h3>
+  {#each PERM_ACTIONS as a (a)}
+    <p>May {a}: <strong data-testid="setting-perm-{a}-current">{settings.permissions[a] ?? ''}</strong>{#if settings.permissions[a] === undefined} (standing rule: {PERM_DEFAULTS[a].replace(',', ' and ')}){/if}</p>
+  {/each}
+  <p>The opener still cannot settle their own claim, the clerk limit and the proof threshold still apply, and only a steward approves or rejects a pending claim.</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>

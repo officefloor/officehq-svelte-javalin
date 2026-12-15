@@ -21,7 +21,7 @@
     try {
       await closePeriod(p.id);
     } catch {
-      actionError = { id: p.id, message: 'The period could not be closed.' };
+      actionError = { id: p.id, message: 'The period could not be closed: your role may not close a period.' };
     }
   }
 
@@ -34,7 +34,7 @@
     try {
       await reopenPeriod(p.id);
     } catch {
-      actionError = { id: p.id, message: 'The period could not be reopened: only a steward can reopen a period.' };
+      actionError = { id: p.id, message: 'The period could not be reopened: your role may not reopen a period.' };
     }
   }
 

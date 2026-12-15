@@ -79,15 +79,16 @@ public final class ClaimController {
     }
 
     /** A status change: the statuses it may start from, the status it moves to and its audit event. */
-    private record Transition(List<String> from, String to, String event) {
+    /** A status change: the statuses it moves from, the one it moves to, its event and the permission-matrix action it takes (null: none). */
+    private record Transition(List<String> from, String to, String event, String permission) {
     }
 
     private static final Map<String, Transition> TRANSITIONS = Map.of(
-            "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
-            "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
-            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"));
+            "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
+            "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
+            "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
+            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED", null),
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED", "void"));
 
     record SaveClaim(String sheet, String user, String amount, String date, String note, String corrects) {
     }
@@ -358,7 +359,7 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/claims/{id}/reassign {sheet, user, personId} -> the claim. Only a steward moves a DRAFT, OPEN or
+     * POST /api/claims/{id}/reassign {sheet, user, personId} -> the claim. A user whose role may reassign (by default a steward) moves a DRAFT, OPEN or
      * PENDING claim to another person on the sheet; it keeps its number and date, loses any figure a statement
      * bound it to, and is listed as its new person's newest claim. A move not allowed is refused (409) and writes nothing.
      */
@@ -406,9 +407,9 @@ public final class ClaimController {
                     toName = rs.getString(1);
                 }
             }
-            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+            if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_REASSIGN)) {
                 c.rollback();
-                throw new ConflictResponse("Only a steward can reassign a claim");
+                throw new ConflictResponse("The user's role may not reassign a claim");
             }
             if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status())) {
                 c.rollback();
@@ -752,6 +753,11 @@ public final class ClaimController {
             if (!t.from().contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot become " + t.to());
+            }
+            // The sheet's permission matrix decides which roles may open, settle or void a claim.
+            if (t.permission() != null && !SettingsController.allowed(c, sheet, user, t.permission())) {
+                c.rollback();
+                throw new ConflictResponse("The user's role may not " + t.permission() + " a claim");
             }
             // A deferred claim cannot be settled until the sheet's today reaches the date it is deferred until.
             if (t.to().equals("SETTLED") && deferred) {

@@ -45,10 +45,31 @@ public final class SettingsController {
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
+    static final String PERM_PREFIX = "perm-";
+    static final String PERM_OPEN = "open";
+    static final String PERM_SETTLE = "settle";
+    static final String PERM_VOID = "void";
+    static final String PERM_REASSIGN = "reassign";
+    static final String PERM_CLOSE = "close";
+    static final String PERM_REOPEN = "reopen";
+    /** The actions of the permission matrix, each with its standing rule: the roles that may take it while its entry is blank. */
+    static final Map<String, List<String>> PERM_DEFAULTS = orderedDefaults();
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingsController() {
+    }
+
+    private static Map<String, List<String>> orderedDefaults() {
+        Map<String, List<String>> m = new LinkedHashMap<>();
+        m.put(PERM_OPEN, List.of(CLERK, STEWARD));
+        m.put(PERM_SETTLE, List.of(CLERK, STEWARD));
+        m.put(PERM_VOID, List.of(CLERK, STEWARD));
+        m.put(PERM_REASSIGN, List.of(STEWARD));
+        m.put(PERM_CLOSE, List.of(CLERK, STEWARD));
+        m.put(PERM_REOPEN, List.of(STEWARD));
+        return java.util.Collections.unmodifiableMap(m);
     }
 
     record Role(String user, String role) {
@@ -61,7 +82,7 @@ public final class SettingsController {
      */
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
-            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated) {
+            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -98,7 +119,8 @@ public final class SettingsController {
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
-                    threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, "")));
+                    threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
+                    permissions(c, sheet)));
         }
     }
 
@@ -156,6 +178,10 @@ public final class SettingsController {
         }
         if (PERIOD_NUMBERING_FROM.equals(key)) {
             setPeriodNumberingFrom(ctx, sheet, user, text);
+            return;
+        }
+        if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
+            setPermission(ctx, sheet, user, key, text);
             return;
         }
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
@@ -295,6 +321,84 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, PERIOD_NUMBERING_FROM, shown, null));
+    }
+
+    /**
+     * Sets an entry of the permission matrix: a comma separated list of roles (clerk, steward) that may take
+     * the action, or blank for its standing rule. It is not dated, and moves no figure the rollup audits.
+     */
+    private static void setPermission(Context ctx, String sheet, String user, String key, String text) throws SQLException {
+        String action = key.substring(PERM_PREFIX.length());
+        List<String> roles = new ArrayList<>();
+        if (!text.isEmpty()) {
+            for (String part : text.split(",", -1)) {
+                String role = part.trim();
+                if (!ROLES.contains(role)) {
+                    throw new BadRequestResponse("The roles must be a comma separated list of clerk and steward, or blank");
+                }
+                if (!roles.contains(role)) {
+                    roles.add(role);
+                }
+            }
+        }
+        String shown = String.join(",", roles);
+        SheetController.today(sheet); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (shown.isEmpty()) {
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, action);
+                    ps.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, action);
+                    ps.setString(3, shown);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, key, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The permission matrix entries set on the sheet, by action; an action absent keeps its standing rule. */
+    static Map<String, String> permissions(Connection c, String sheet) throws SQLException {
+        Map<String, String> set = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT action, roles FROM sheet_permission WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    set.put(rs.getString(1), rs.getString(2));
+                }
+            }
+        }
+        Map<String, String> ordered = new LinkedHashMap<>();
+        for (String action : PERM_DEFAULTS.keySet()) {
+            if (set.containsKey(action)) {
+                ordered.put(action, set.get(action));
+            }
+        }
+        return ordered;
+    }
+
+    /** Whether the role {@code user} holds on the sheet may take {@code action}, by the sheet's permission matrix. */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        List<String> roles = PERM_DEFAULTS.get(action);
+        try (PreparedStatement ps = c.prepareStatement("SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    roles = List.of(rs.getString(1).split(","));
+                }
+            }
+        }
+        return roles.contains(roleOf(c, sheet, user));
     }
 
     /** The sheet's period numbering from as set (YYYY-MM-DD); blank when it is off. */

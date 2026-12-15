@@ -134,9 +134,13 @@
         message: refused && (action === 'settle' || action === 'approve') && needsProof(c)
           ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it has no proof.`
           : refused && action === 'settle'
-          ? 'The claim cannot be settled: it is not yours to settle.'
+          ? 'The claim cannot be settled: it is not yours to settle, or your role may not settle.'
           : refused && (action === 'approve' || action === 'reject')
           ? `The claim cannot be ${VERB[action]}: only a steward may, and not the user who opened it.`
+          : refused && (action === 'open' || action === 'void')
+          ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
+          : refused && (action === 'open' || action === 'void')
+          ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
           : 'The claim\'s status could not be changed.',
       };
     }
@@ -243,7 +247,7 @@
       const refused = e instanceof HttpError && e.status === 409;
       actionError = {
         id: c.id,
-        message: refused ? 'The claim cannot be moved: only a steward may move an open or draft claim.'
+        message: refused ? 'The claim cannot be moved: your role may not move a claim, or it is not open or draft.'
           : 'The claim could not be moved.',
       };
     }

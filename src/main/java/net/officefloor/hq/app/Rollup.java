@@ -256,7 +256,9 @@ public final class Rollup {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
-                    if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), holds.getOrDefault(rs.getLong(7), Holds.NONE))) {
+                    // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
+                    Holds held = isOpen(r.status()) ? holds.getOrDefault(rs.getLong(7), Holds.NONE) : Holds.NONE;
+                    if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held)) {
                         continue;
                     }
                     RoundingMode mode = policy.mode(r.roundDate());

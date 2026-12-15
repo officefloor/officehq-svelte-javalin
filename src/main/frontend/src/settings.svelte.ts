@@ -17,6 +17,18 @@ export const ROLES: Role[] = ['clerk', 'steward'];
 
 export type RoleRow = { user: string; role: Role };
 
+/** The actions of the permission matrix. */
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+
+/** The standing rule of each action: the roles that may take it while its entry is blank. */
+export const PERM_DEFAULTS: Record<PermAction, string> = {
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
+};
+
+/** A permission entry the form accepts: a comma separated list of roles, or blank. */
+export const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/;
+
 /** A dated setting's value from a date; `from` is null for the sheet's starting value (before every from-date). */
 export type DatedValue = { from: string | null; value: string };
 
@@ -40,7 +52,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
   floorDated: DatedValue[]; latePctDated: DatedValue[];
   /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
-  proofThreshold: string | null; proofThresholdDated: DatedValue[] }>({
+  proofThreshold: string | null; proofThresholdDated: DatedValue[];
+  /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
+  permissions: Partial<Record<PermAction, string>> }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
@@ -55,6 +69,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
   proofThreshold: null,
   proofThresholdDated: [],
+  permissions: {},
 });
 
 /** The value of `list` in force on `date`: the one with the latest from-date on or before it, else the starting value. */
@@ -110,9 +125,11 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
     settings.proofThreshold = null;
     settings.proofThresholdDated = [];
+    settings.permissions = {};
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
-    floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[] }>(
+    floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+    permissions: Partial<Record<PermAction, string>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -130,6 +147,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
     settings.proofThreshold = s.proofThreshold ?? null;
     settings.proofThresholdDated = sortedByFrom(s.proofThresholdDated, '');
+    settings.permissions = s.permissions ?? {};
   }
 }
 
@@ -227,4 +245,15 @@ export async function setPeriodNumberingFrom(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'period-numbering-from', value });
   if (settings.sheet === sheet) settings.periodNumberingFrom = r.value ?? '';
+}
+
+/** Set the permission matrix entry of `action`: the comma separated roles that may take it (blank: its standing rule). */
+export async function setPermission(action: PermAction, value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: `perm-${action}`, value });
+  if (settings.sheet !== sheet) return;
+  const next = { ...settings.permissions };
+  if (r.current === null || r.current === '') delete next[action];
+  else next[action] = r.current;
+  settings.permissions = next;
 }
