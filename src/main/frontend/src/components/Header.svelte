@@ -2,7 +2,8 @@
   import { figure } from '../locale.svelte';
   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
   import { people } from '../people.svelte';
-  import { money } from '../claims.svelte';
+  import { money, reviewsAssignedTo } from '../claims.svelte';
+  import { session } from '../session.svelte';
   import { NA } from '../rates.svelte';
   import { crews, crewDueCents } from '../crews.svelte';
   import { dueTotalOf, myPerson, overdueFor, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
@@ -24,6 +25,8 @@
     const led = crews.list.filter((k) => k.leadId === me.id);
     return led.length === 0 ? '' : money(led.reduce((sum, k) => sum + crewDueCents(k), 0));
   });
+  // The REVIEW claims assigned to the signed-in user.
+  const myReviews = $derived(reviewsAssignedTo(session.user));
 </script>
 
 <header data-testid="header">
@@ -36,6 +39,7 @@
   <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
   <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
   <span>My crew due total <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 
 <style>

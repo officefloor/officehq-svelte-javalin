@@ -118,6 +118,8 @@ public class Application {
             config.routes.post("/api/claims/{id}/lines", ClaimLineController::add);
             config.routes.get("/api/sheets/{sheet}/claim-shares", ClaimShareController::list);
             config.routes.post("/api/claims/{id}/shares", ClaimShareController::add);
+            config.routes.get("/api/sheets/{sheet}/review-assignees", ReviewAssignController::list);
+            config.routes.post("/api/claims/{id}/review-assign", ReviewAssignController::assign);
             config.routes.post("/api/claims/{id}/lock", ClaimController::lock);
             config.routes.post("/api/claims/{id}/unlock", ClaimController::unlock);
             config.routes.post("/api/claims/{id}", ClaimController::update);

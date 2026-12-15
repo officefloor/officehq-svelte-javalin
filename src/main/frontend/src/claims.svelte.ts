@@ -129,7 +129,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
 /** `lastBatch` is the number of the sheet's last settle batch; null when there has been none. */
-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; shares: ClaimShare[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], shares: [], lastBatch: null });
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; shares: ClaimShare[]; assignees: ReviewAssignee[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], shares: [], assignees: [], lastBatch: null });
 
 /** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
 export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
@@ -188,6 +188,27 @@ export async function shareClaim(claimId: number, personId: number, share: strin
   const sheet = session.sheet;
   const s = await postJson<ClaimShare>(`/api/claims/${claimId}/shares`, { sheet, user: session.user, personId, share });
   if (claims.sheet === sheet && !claims.shares.some((x) => x.id === s.id)) claims.shares = [...claims.shares, s];
+}
+
+/** The user a steward assigned a REVIEW claim to (kept once the claim is reviewed). */
+export type ReviewAssignee = { claimId: number; user: string };
+
+/** The user a claim's review is assigned to; '' for none. */
+export function assigneeOf(claimId: number): string {
+  return claims.assignees.find((a) => a.claimId === claimId)?.user ?? '';
+}
+
+/** How many REVIEW claims are assigned to `user`. */
+export function reviewsAssignedTo(user: string | null): number {
+  if (!user) return 0;
+  return claims.list.filter((c) => c.status === 'REVIEW' && assigneeOf(c.id) === user).length;
+}
+
+/** Ask the store to assign a REVIEW claim's review to a user; a refused assignment rejects. */
+export async function assignReview(claimId: number, assignee: string): Promise<void> {
+  const sheet = session.sheet;
+  const a = await postJson<ReviewAssignee>(`/api/claims/${claimId}/review-assign`, { sheet, user: session.user, assignee });
+  if (claims.sheet === sheet) claims.assignees = [...claims.assignees.filter((x) => x.claimId !== a.claimId), a];
 }
 
 /** A claim's tags as a list ([] for none). */
@@ -250,15 +271,17 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.comments = [];
     claims.lines = [];
     claims.shares = [];
+    claims.assignees = [];
     claims.lastBatch = null;
     selection.ids = [];
   }
-  const [list, used, comments, lines, shares, batch] = await Promise.all([
+  const [list, used, comments, lines, shares, assignees, batch] = await Promise.all([
     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
     getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
     getJson<ClaimLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-lines`),
     getJson<ClaimShare[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-shares`),
+    getJson<ReviewAssignee[]>(`/api/sheets/${encodeURIComponent(sheet)}/review-assignees`),
     getJson<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
   ]);
   if (session.sheet === sheet) {
@@ -268,6 +291,7 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.comments = comments;
     claims.lines = lines;
     claims.shares = shares;
+    claims.assignees = assignees;
     claims.lastBatch = batch.last;
   }
 }

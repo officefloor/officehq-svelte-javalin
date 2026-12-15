@@ -24,6 +24,8 @@
     linesOf,
     sharesOf,
     shareClaim,
+    assigneeOf,
+    assignReview,
     splitClaim,
     settlePartClaim,
     AMOUNT,
@@ -660,6 +662,28 @@
     }
   }
 
+  // The user typed to assign each REVIEW claim's review to, by claim id.
+  let reviewUsers = $state<Record<number, string>>({});
+
+  async function assignTo(c: Claim): Promise<void> {
+    actionError = null;
+    const to = (reviewUsers[c.id] ?? '').trim();
+    if (to === '') {
+      actionError = { id: c.id, message: 'Type the user to assign the review to.' };
+      return;
+    }
+    if (c.status !== 'REVIEW') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be assigned for review.` };
+      return;
+    }
+    try {
+      await assignReview(c.id, to);
+      delete reviewUsers[c.id];
+    } catch {
+      actionError = { id: c.id, message: 'The review could not be assigned (only a steward can assign one).' };
+    }
+  }
+
   // The amount typed to change each draft's amount in its row, by claim id.
   let inlineAmounts = $state<Record<number, string>>({});
   let inlineSaving = false; // an inline save is waiting for its answer: a second press is dropped
@@ -884,6 +908,11 @@
         value={sharePcts[c.id] ?? ''}
         oninput={(e) => { sharePcts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button>
+      <span data-testid="claim-review-assigned" title="Review assigned to">{assigneeOf(c.id)}</span>
+      <input data-testid="claim-review-user" aria-label="Assign review to user" placeholder="Reviewer"
+        value={reviewUsers[c.id] ?? ''}
+        oninput={(e) => { reviewUsers[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-review-assign" onclick={() => assignTo(c)}>Assign review</button>
       <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="Amount"
         value={inlineAmounts[c.id] ?? ''}
         oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
