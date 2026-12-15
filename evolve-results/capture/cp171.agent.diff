@@ -1,0 +1,341 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index f60f4e6c..ee1f1362 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -39,6 +39,7 @@
+   import { periodOf, closedPeriodOf } from '../periods.svelte';
+   import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+   import { templates, claimFromTemplate } from '../templates.svelte';
++  import { isReviewLate } from '../totals.svelte';
+   import ClaimTimeline from './ClaimTimeline.svelte';
+ 
+   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
+@@ -658,6 +659,7 @@
+       <span data-testid="claim-date">{c.date}</span>
+       <span data-testid="claim-due-by">{dueBy(c)}</span>
+       <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>
++      <span data-testid="claim-review-late">{isReviewLate(c, session.today) ? 'yes' : 'no'}</span>
+       <span data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</span>
+       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
+       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index f5e966f1..f12386f8 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
++  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setReviewSla, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+   import { loadRates } from '../rates.svelte';
+ 
+@@ -18,6 +18,7 @@
+   let entryDate = $state('');
+   let graceDays = $state('');
+   let escalateAfter = $state('');
++  let reviewSla = $state('');
+   let fiscalStartMonth = $state('');
+   let pot = $state('');
+   let alertThreshold = $state('');
+@@ -88,7 +89,7 @@
+     };
+   }
+   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
+-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false };
++  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false };
+   // Each input shows the value in force until it is typed into.
+   $effect(() => {
+     const current = settings.clerkLimit ?? '';
+@@ -158,6 +159,10 @@
+     const current = settings.escalateAfter;
+     if (!edited.escalateAfter) escalateAfter = current;
+   });
++  $effect(() => {
++    const current = settings.reviewSla;
++    if (!edited.reviewSla) reviewSla = current;
++  });
+   $effect(() => {
+     const current = settings.fiscalStartMonth;
+     if (!edited.fiscalStartMonth) fiscalStartMonth = current;
+@@ -268,6 +273,11 @@
+       settingsError = 'Type the escalation gap as a whole number of days, 0 or more, or leave it blank for off.';
+       return;
+     }
++    const reviewSlaValue = reviewSla.trim();
++    if (edited.reviewSla && reviewSlaValue !== '' && !DAYS.test(reviewSlaValue)) {
++      settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
++      return;
++    }
+     const fiscalStartMonthValue = fiscalStartMonth.trim();
+     if (edited.fiscalStartMonth && !MONTH.test(fiscalStartMonthValue)) {
+       settingsError = 'Type the fiscal year start month as a month 1 to 12.';
+@@ -441,6 +451,11 @@
+         edited.escalateAfter = false;
+         escalateAfter = settings.escalateAfter; // the input shows the value now set
+       }
++      if (edited.reviewSla) {
++        await setReviewSla(reviewSlaValue);
++        edited.reviewSla = false;
++        reviewSla = settings.reviewSla; // the input shows the value now set
++      }
+       if (edited.fiscalStartMonth) {
+         await setFiscalStartMonth(fiscalStartMonthValue);
+         edited.fiscalStartMonth = false;
+@@ -672,6 +687,10 @@
+       Escalate after (days)
+       <input data-testid="setting-escalate-after" inputmode="numeric" placeholder="blank: off" bind:value={escalateAfter} oninput={() => ((settingsError = ''), (edited.escalateAfter = true))} onkeydown={editKey('escalateAfter')} />
+     </label>
++    <label>
++      Review SLA (days)
++      <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => ((settingsError = ''), (edited.reviewSla = true))} onkeydown={editKey('reviewSla')} />
++    </label>
+     <label>
+       Fiscal year start month
+       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => ((settingsError = ''), (edited.fiscalStartMonth = true))} onkeydown={editKey('fiscalStartMonth')} />
+@@ -727,6 +746,8 @@
+   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
+   <p>Escalate after: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong>{#if settings.escalateAfter === ''} (off){/if} days</p>
+   <p>Reminding a claim whose previous reminder was at least that many days before the sheet's today escalates it, once per claim.</p>
++  <p>Review SLA: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong>{#if settings.reviewSla === ''} (none){/if} days</p>
++  <p>A REVIEW claim whose review day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is late for review.</p>
+   <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>A fiscal year is named FY and the calendar year its first day falls in.</p>
+   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index c7625c84..f2323152 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -7,7 +7,7 @@
+   import { gradeOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+-  import { classicSheetDueCents, dueTotalOf, isActive, statusCounts } from '../totals.svelte';
++  import { classicSheetDueCents, dueTotalOf, isActive, reviewLateCount, statusCounts } from '../totals.svelte';
+ 
+   // Per grade: the people (retired excluded) on it on the sheet's today, their due-totals added
+   // up, skipping those that are n/a, and how many of them are active.
+@@ -34,6 +34,7 @@
+   const classicDue = $derived(classicSheetDueCents());
+ 
+   const byStatus = $derived(statusCounts());
++  const reviewLate = $derived(reviewLateCount());
+ </script>
+ 
+ <section data-testid="summary">
+@@ -72,6 +73,10 @@
+           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
+         </tr>
+       {/each}
++      <tr>
++        <td>Late for review</td>
++        <td data-testid="summary-review-late-count">{reviewLate}</td>
++      </tr>
+     </tbody>
+   </table>
+   <table>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 0249a4fd..eb1ed070 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -65,6 +65,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   graceDays: string;
+   /** The escalation gap (whole days as text; blank means off): a reminder at least this long after the previous one escalates the claim. */
+   escalateAfter: string;
++  /** The review SLA (whole days as text; blank means none), not dated: a REVIEW claim whose review day plus them is before the sheet's today is late. */
++  reviewSla: string;
+   /** The fiscal year start month (1 to 12, as text; 1 unless set), not dated. */
+   fiscalStartMonth: string;
+   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
+@@ -106,6 +108,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   parent: null,
+   graceDays: '',
+   escalateAfter: '',
++  reviewSla: '',
+   fiscalStartMonth: '1',
+   roles: [],
+   gradeTerms: {},
+@@ -197,6 +200,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.parent = null;
+     settings.graceDays = '';
+     settings.escalateAfter = '';
++    settings.reviewSla = '';
+     settings.fiscalStartMonth = '1';
+     settings.roles = [];
+     settings.gradeTerms = {};
+@@ -221,7 +225,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
+     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+     rounding?: string | null; roundingDated?: DatedValue[];
+-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
++    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; reviewSla?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
+     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
+@@ -241,6 +245,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.parent = s.parent ?? null;
+     settings.graceDays = s.graceDays ?? '';
+     settings.escalateAfter = s.escalateAfter ?? '';
++    settings.reviewSla = s.reviewSla ?? '';
+     settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
+     settings.roles = s.roles;
+     settings.gradeTerms = s.gradeTerms ?? {};
+@@ -480,6 +485,13 @@ export async function setEscalateAfter(value: string): Promise<void> {
+   if (settings.sheet === sheet) settings.escalateAfter = r.current ?? '';
+ }
+ 
++/** Set the review SLA in days (blank: none); a REVIEW claim whose review day plus them is before the sheet's today is late. */
++export async function setReviewSla(value: string): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'review-sla', value });
++  if (settings.sheet === sheet) settings.reviewSla = r.current ?? '';
++}
++
+ /** Set the fiscal year start month (1 to 12); refused (rejects) for anything else. */
+ export async function setFiscalStartMonth(value: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index ac9325a8..44eef526 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -1,6 +1,6 @@
+ // The sheet's figures, computed in one place so every panel that shows one shows the same value.
+ import { people, personTagsOf, type Person } from './people.svelte';
+-import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type ClaimStatus } from './claims.svelte';
++import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
+ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { settings } from './settings.svelte';
+@@ -118,6 +118,30 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
+ }
+ 
++/** The day (YYYY-MM-DD) a REVIEW claim went to REVIEW: the sheet's today of its latest REVIEW log entry; null otherwise. */
++export function reviewDayOf(c: Claim): string | null {
++  if (c.status !== 'REVIEW') return null;
++  for (let i = c.log.length - 1; i >= 0; i--) {
++    if (c.log[i].status === 'REVIEW') return c.log[i].date;
++  }
++  return null;
++}
++
++/** Whether a claim is late for review: REVIEW, and its review day plus the sheet's review SLA days is before
++ *  the sheet's today. With no SLA set, no claim is late. */
++export function isReviewLate(c: Claim, today: string | null = session.today): boolean {
++  const day = reviewDayOf(c);
++  if (day === null || today === null || settings.reviewSla === '') return false;
++  const d = new Date(day + 'T00:00:00Z');
++  d.setUTCDate(d.getUTCDate() + Number(settings.reviewSla));
++  return d.toISOString().slice(0, 10) < today;
++}
++
++/** How many claims on the sheet are late for review ({@link isReviewLate}). */
++export function reviewLateCount(): number {
++  return claims.list.filter((c) => isReviewLate(c)).length;
++}
++
+ /** A person's settled-total and open-total in cents: the due of their SETTLED claims that count (at their
+  *  frozen figures, corrections included) and of their open (OPEN, PENDING) claims that count. Together they
+  *  make the sum of their figures before the cap ({@link figuresOf}); a claim with no figure adds 0. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 4c90b680..88097148 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -74,6 +74,8 @@ public final class SettingsController {
+     static final String GRACE_DAYS = "grace-days";
+     /** The escalation gap in days: a reminder at least this long after the previous one escalates the claim (blank: off; undated). */
+     static final String ESCALATE_AFTER = "escalate-after";
++    /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
++    static final String REVIEW_SLA = "review-sla";
+     /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
+     static final String FISCAL_START_MONTH = "fiscal-start-month";
+     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
+@@ -121,7 +123,7 @@ public final class SettingsController {
+             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
+             String pot, String parent, String fiscalStartMonth, String alertThreshold,
+             String rounding, List<DatedSettings.Entry> roundingDated,
+-            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter) {
++            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla) {
+     }
+ 
+     record SetRole(String sheet, String user, String name, String role) {
+@@ -166,7 +168,7 @@ public final class SettingsController {
+                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
+                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
+                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
+-                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet)));
++                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet)));
+         }
+     }
+ 
+@@ -254,6 +256,10 @@ public final class SettingsController {
+             setEscalateAfter(ctx, sheet, user, text);
+             return;
+         }
++        if (REVIEW_SLA.equals(key)) {
++            setReviewSla(ctx, sheet, user, text);
++            return;
++        }
+         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
+             setPermission(ctx, sheet, user, key, text);
+             return;
+@@ -725,6 +731,50 @@ public final class SettingsController {
+         ctx.json(new Saved(sheet, user, ESCALATE_AFTER, shown.isEmpty() ? null : shown, null, shown));
+     }
+ 
++    /**
++     * Sets the review SLA: a whole number of days, 0 or more, or blank for none. It is not dated, and moves no
++     * figure the rollup audits.
++     */
++    private static void setReviewSla(Context ctx, String sheet, String user, String text) throws SQLException {
++        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
++            throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more, or blank");
++        }
++        Integer days = text.isEmpty() ? null : Integer.parseInt(text);
++        String shown = days == null ? "" : String.valueOf(days);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
++                if (days == null) {
++                    ps.setNull(1, java.sql.Types.INTEGER);
++                } else {
++                    ps.setInt(1, days);
++                }
++                ps.setString(2, sheet);
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new NotFoundResponse("No such sheet");
++                }
++            }
++            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + REVIEW_SLA + " value=" + shown);
++            c.commit();
++        }
++        ctx.json(new Saved(sheet, user, REVIEW_SLA, shown.isEmpty() ? null : shown, null, shown));
++    }
++
++    /** The sheet's review SLA as text: whole days, or blank when there is none. */
++    private static String reviewSlaText(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return "";
++                }
++                int v = rs.getInt(1);
++                return rs.wasNull() ? "" : String.valueOf(v);
++            }
++        }
++    }
++
+     /** The sheet's escalation gap in days; null when it is off. */
+     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V94__review_sla.sql b/src/main/resources/db/migration/V94__review_sla.sql
+new file mode 100644
+index 00000000..4b56c995
+--- /dev/null
++++ b/src/main/resources/db/migration/V94__review_sla.sql
+@@ -0,0 +1,3 @@
++-- The review SLA in days (null: none; undated): a REVIEW claim whose review day (the sheet's today when it went
++-- to REVIEW, from its claim log) plus these days is before the sheet's today is late for review.
++ALTER TABLE sheet ADD COLUMN review_sla INT;

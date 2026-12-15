@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "58b81a2bb43ddc1fd00e27a5c42c2913fd55af8f",
+  "reset_sha": "",
+  "preagent_sha": "e2569217e12b875baf09c7402768555519a4ecf1",
+  "prev_sha": "e2569217e12b875baf09c7402768555519a4ecf1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8127238000000001,
+    "input_tokens": 38,
+    "output_tokens": 9115,
+    "cache_read_tokens": 836999,
+    "cache_creation_tokens": 57859,
+    "num_turns": 19,
+    "duration_ms": 223411,
+    "duration_api_ms": 101960,
+    "model": "claude-opus-5-5",
+    "session_id": "65f99b32-7081-4eb3-b809-5b4165a856cb",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a review SLA setting, and REVIEW claims past it show `review-late` yes. All 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Setting:** `review-sla` is a whole number of days, or blank for none, and isn't dated. A new migration `V94__review_sla.sql` adds a `sheet.review_sla` column. Saving it writes `SETTING_CHANGED \u2026 key=review-sla value=<days>`, and an invalid value is refused with the usual settings error. I copied the existing `escalate-after` setting in `SettingsController` and the Settings panel (`setting-review-sla` and `setting-review-sla-current`).\n- **Review day:** I didn't add a new stored field for it. Each claim's status log already records the sheet's today at every status change, so the review day is the date of the latest REVIEW entry in that log.\n- **Late check:** a claim is late when it is in REVIEW, an SLA is set, and review day + SLA days is before the sheet's today. The check, `isReviewLate`, is in `totals.svelte.ts`.\n- **Screen:** each claim row shows `claim-review-late` (yes/no), and the summary's status table has a \"Late for review\" row (`summary-review-late-count`).\n\nCopying a sheet doesn't carry the review SLA over to the copy. The escalation gap isn't carried over either, and the request didn't ask for it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8127238000000001,
+        "num_turns": 19,
+        "duration_ms": 223411,
+        "duration_api_ms": 101960,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
