@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, importOpenings, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
   import { settings, fiscalYearOf } from '../settings.svelte';
@@ -157,6 +157,32 @@
       submitting = false;
     }
   }
+
+  // The opening balances box: lines of name,period,amount, all added or none, and how many the last paste added.
+  let openingText = $state('');
+  let openingDone = $state<number | null>(null);
+  let openingError = $state('');
+  let openingBusy = false; // a paste is waiting for its answer: a second press is dropped
+
+  async function submitOpenings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (openingBusy) return;
+    openingDone = null;
+    openingError = '';
+    if (openingText.trim() === '') {
+      openingError = 'Paste at least one line of name,period,amount.';
+      return;
+    }
+    openingBusy = true;
+    try {
+      openingDone = await importOpenings(openingText);
+      openingText = '';
+    } catch {
+      openingError = 'Nothing was added: every line must name a person and a period on the sheet and an amount of two decimals, 0.00 or more.';
+    } finally {
+      openingBusy = false;
+    }
+  }
 </script>
 
 <section data-testid="periods">
@@ -181,6 +207,16 @@
   <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
     <label>Fiscal year <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="opening-form" onsubmit={submitOpenings}>
+    <label>
+      Opening balances (name,period,amount per line)
+      <textarea data-testid="opening-import" bind:value={openingText} rows="3" oninput={() => (openingError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit">Add opening balances</button>
+    {#if openingDone !== null}<span>Went through: <span data-testid="opening-import-done">{openingDone}</span></span>{/if}
+    {#if openingError}<p data-testid="opening-error" role="alert">{openingError}</p>{/if}
   </form>
 
   <table data-testid="periods-list">

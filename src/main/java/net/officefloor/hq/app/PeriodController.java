@@ -38,7 +38,12 @@ public final class PeriodController {
      * due-total (by person id; a person not in it has 0.00), empty while it is open.
      */
     record Period(long id, String name, String from, String to, boolean closed, String total,
-            Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried) {
+            Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings) {
+
+        Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
+                boolean soft, Integer cap, Map<Long, String> carried) {
+            this(id, name, from, to, closed, total, people, soft, cap, carried, Map.of());
+        }
 
         Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
                 boolean soft, Integer cap) {
@@ -74,7 +79,7 @@ public final class PeriodController {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>()));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>(), new LinkedHashMap<>()));
                 }
             }
             try (PreparedStatement ps2 = c.prepareStatement(
@@ -88,6 +93,21 @@ public final class PeriodController {
                             if (p.id() == periodId) {
                                 p.people().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
                                 p.carried().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(4)));
+                            }
+                        }
+                    }
+                }
+            }
+            try (PreparedStatement ps3 = c.prepareStatement(
+                    "SELECT o.period_id, o.person_id, SUM(o.amount) FROM opening_balance o JOIN period p ON p.id = o.period_id "
+                            + "WHERE p.sheet_id = ? GROUP BY o.period_id, o.person_id ORDER BY o.person_id")) {
+                ps3.setString(1, sheet);
+                try (ResultSet rs = ps3.executeQuery()) {
+                    while (rs.next()) {
+                        long periodId = rs.getLong(1);
+                        for (Period p : periods) {
+                            if (p.id() == periodId) {
+                                p.openings().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
                             }
                         }
                     }

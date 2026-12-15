@@ -425,7 +425,12 @@ public final class Rollup {
      * person on the sheet, in the order they were added (0.00 when none is carried).
      */
     static Map<Long, BigDecimal> periodCarriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
-        return periodFigures(c, sheet, from, to, true);
+        Map<Long, BigDecimal> carried = periodFigures(c, sheet, from, to, true);
+        // the period's opening balances are carried into it too
+        for (Map.Entry<Long, BigDecimal> e : OpeningController.ofPeriod(c, sheet, from, to).entrySet()) {
+            carried.computeIfPresent(e.getKey(), (k, v) -> v.add(e.getValue()));
+        }
+        return carried;
     }
 
     private static Map<Long, BigDecimal> periodFigures(Connection c, String sheet, LocalDate from, LocalDate to, boolean carried)

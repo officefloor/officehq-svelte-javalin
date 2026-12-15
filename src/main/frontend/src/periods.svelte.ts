@@ -20,6 +20,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** Each person's carried figure fixed with their due-total when the period was closed or soft-closed
    * (by person id, two decimals); a person not in it has 0.00. Empty while the period is open. */
   carried: Record<string, string>;
+  /** Each person's opening balances pasted for the period, added up (by person id, two decimals); they
+   * add to the person's carried figure while it is open (a close fixes them into `carried`). */
+  openings?: Record<string, string>;
   /** The most OPEN or PENDING claims a person may have due in the period; null for no cap. */
   cap: number | null };
 
@@ -69,7 +72,7 @@ export function personPeriodDueCents(person: Person, p: Period): number {
 
 /** A person's carried figure for a period in cents: the figures (as shown now) of their claims that
  * belong to a period ending before `p` starts, that counted at the end of `p`'s last day and were then
- * still OPEN or PENDING (by the status log); for a closed or soft-closed period, the figure fixed when
+ * still OPEN or PENDING (by the status log), plus their opening balances for `p`; for a closed or soft-closed period, the figure fixed when
  * it was closed (0 for a person added later). */
 export function personPeriodCarriedCents(person: Person, p: Period): number {
   if (p.closed || p.soft) {
@@ -77,7 +80,8 @@ export function personPeriodCarriedCents(person: Person, p: Period): number {
     return fixed === undefined ? 0 : cents(fixed);
   }
   const holds = liveHolds(person);
-  let sum = 0;
+  const opening = p.openings?.[String(person.id)];
+  let sum = opening === undefined ? 0 : cents(opening);
   for (const c of claims.list) {
     if (c.personId !== person.id) continue;
     const own = periodOf(c.dueBy);
@@ -188,4 +192,14 @@ export async function reopenPeriod(id: number): Promise<void> {
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === id);
   if (i >= 0) periods.list[i] = p;
+}
+
+/** Paste opening balances, lines of name,period,amount (a person by name or alias, a period on the sheet,
+ * an amount of two decimals, 0.00 or more), each adding to the person's carried figure for the period;
+ * all go through or none (rejects). Resolves to how many lines went through. */
+export async function importOpenings(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ added: number }>('/api/openings/paste', { sheet, user: session.user, text });
+  if (sheet && periods.sheet === sheet) await loadPeriods(sheet);
+  return r.added;
 }
