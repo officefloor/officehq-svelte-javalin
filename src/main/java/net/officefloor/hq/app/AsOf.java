@@ -123,6 +123,20 @@ final class AsOf {
                 }
             }
         }
+        if (retiredFrom == null) {
+            // a past retirement, recorded by then and not yet ended by an unretire then
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT from_date FROM person_retirement WHERE person_id = ? AND retired_on IS NOT NULL AND retired_on <= ? AND to_date > ? ORDER BY id")) {
+                ps.setLong(1, personId);
+                ps.setDate(2, Date.valueOf(day));
+                ps.setDate(3, Date.valueOf(day));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        retiredFrom = rs.getDate(1).toLocalDate();
+                    }
+                }
+            }
+        }
         return new Holds(list).live(retiredFrom, day);
     }
 

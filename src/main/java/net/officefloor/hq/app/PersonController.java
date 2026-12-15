@@ -26,46 +26,56 @@ public final class PersonController {
     private PersonController() {
     }
 
+    /** A past retirement: retired from {@code from}, unretired on {@code to}. */
+    record Retirement(String from, String to) {
+    }
+
     /** A person as the screen shows them, with a summary of their statements; {@code retiredFrom} is
      *  the date they are retired from, null when they are not retired; {@code held} whether they have
      *  any hold; {@code terms} their own terms in days, null when they have none; {@code holds} their holds, in the order they were added (their OPEN claims dated within one
      *  count in no live total, unless a statement binds them). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
-            boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin) {
+            boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin,
+            List<Retirement> retirements) {
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null);
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of());
         }
 
         /** The person with the sheet they were transferred from ({@code null}: none). */
         Person withOrigin(String o) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements);
         }
 
         /** The person with their aliases, sorted as names are compared. */
         Person withAliases(List<String> a) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements);
         }
 
         /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
         Person withClashing(boolean x) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements);
         }
 
         Person withWatched(boolean w) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements);
         }
 
         /** The person with their contact ({@code null}: none). */
         Person withContact(String k) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements);
         }
 
         /** The person with their own terms in days ({@code null}: none). */
         Person withTerms(Integer t) {
             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
-                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin);
+                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements);
+        }
+
+        /** The person with their past retirements, oldest first. */
+        Person withRetirements(List<Retirement> r) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r);
         }
 
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
@@ -134,6 +144,7 @@ public final class PersonController {
             Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
             Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
             Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
+            Map<Long, List<Retirement>> retirements = retirementsOfSheet(c, sheet);
             Set<String> inTree = keysInTree(c, sheet, null);
             for (Person p : people) {
                 List<String> own = aliases.getOrDefault(p.id(), List.of());
@@ -141,7 +152,8 @@ public final class PersonController {
                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
                         p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
                         .withWatched(watched.contains(p.id())).withTerms(p.terms() == null ? null : Integer.valueOf(p.terms()))
-                        .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin()));
+                        .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
+                        .withRetirements(retirements.getOrDefault(p.id(), List.of())));
             }
         }
         ctx.json(shown);
@@ -417,14 +429,17 @@ public final class PersonController {
         boolean watched;
         List<String> aliases;
         String origin;
+        List<Retirement> retirements;
         try (Connection c = Database.dataSource().getConnection()) {
             watched = Watches.watches(c, id, body.user());
             aliases = aliasesOf(c, id);
             origin = originOf(c, id);
+            retirements = retirementsOf(c, id);
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
-                after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin));
+                after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
+                .withRetirements(retirements));
     }
 
     /** The sheet the person was transferred from; null when they were never transferred. */
@@ -649,6 +664,68 @@ public final class PersonController {
             c.commit();
         }
         ctx.json(Map.of("retiredFrom", date.toString()));
+    }
+
+    /**
+     * POST /api/people/{id}/unretire {sheet, user} -> {retirements}. The person is no longer retired;
+     * their retirement is kept as a past one, from its date to the sheet's today. Audited as
+     * PERSON_UNRETIRED, then the figures it moved. Anyone not retired is refused with 409 and nothing
+     * is stored.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Retire body = ctx.bodyAsClass(Retire.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        LocalDate today = SheetController.today(sheet);
+        List<Retirement> retirements;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            String name;
+            java.sql.Date from;
+            java.sql.Date retiredOn;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, retired_from, retired_on FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    if (rs.getDate(2) == null) {
+                        c.rollback();
+                        throw new ConflictResponse("This person is not retired");
+                    }
+                    name = rs.getString(1);
+                    from = rs.getDate(2);
+                    retiredOn = rs.getDate(3);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_retirement (person_id, from_date, to_date, retired_on) VALUES (?, ?, ?, ?)")) {
+                ps.setLong(1, id);
+                ps.setDate(2, from);
+                ps.setDate(3, java.sql.Date.valueOf(today));
+                ps.setDate(4, retiredOn);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("PERSON_UNRETIRED sheet=" + sheet + " by=" + user + " name=" + name + " on=" + today);
+            // the person's open claims are back in the live totals
+            rollup.audit(c, sheet, user);
+            retirements = retirementsOf(c, id);
+            c.commit();
+        }
+        ctx.json(Map.of("retirements", retirements));
     }
 
     /**
@@ -920,6 +997,54 @@ public final class PersonController {
             c.rollback();
             throw new ConflictResponse("The person is retired from " + retired + "; a claim cannot be dated after it");
         }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id"
+                        + " WHERE r.person_id = ? AND p.sheet_id = ? AND r.from_date < ? AND r.to_date > ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            ps.setDate(3, java.sql.Date.valueOf(date));
+            ps.setDate(4, java.sql.Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    LocalDate from = rs.getDate(1).toLocalDate();
+                    LocalDate to = rs.getDate(2).toLocalDate();
+                    c.rollback();
+                    throw new ConflictResponse("The person was retired from " + from + " to " + to + "; a claim cannot be dated within it");
+                }
+            }
+        }
+    }
+
+    /** The person's past retirements, oldest first. */
+    static List<Retirement> retirementsOf(Connection c, long id) throws SQLException {
+        List<Retirement> list = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date, to_date FROM person_retirement WHERE person_id = ? ORDER BY id")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new Retirement(rs.getDate(1).toLocalDate().toString(), rs.getDate(2).toLocalDate().toString()));
+                }
+            }
+        }
+        return list;
+    }
+
+    /** The past retirements of everyone on the sheet, by person, oldest first. */
+    static Map<Long, List<Retirement>> retirementsOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Retirement>> map = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.person_id, r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY r.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    map.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Retirement(rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString()));
+                }
+            }
+        }
+        return map;
     }
 
     private static boolean exists(Connection c, long id, String sheet) throws SQLException {

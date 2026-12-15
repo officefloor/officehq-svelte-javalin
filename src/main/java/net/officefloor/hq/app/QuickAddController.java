@@ -153,7 +153,8 @@ public final class QuickAddController {
                         PersonController.patrons(c, rs.getLong(1)), grades.shown())
                         .withTerms(PersonController.termsOf(c, rs.getLong(1), sheet))
                         .withContact(PersonController.contactOf(c, rs.getLong(1), sheet))
-                        .withAliases(PersonController.aliasesOf(c, rs.getLong(1)));
+                        .withAliases(PersonController.aliasesOf(c, rs.getLong(1)))
+                        .withRetirements(PersonController.retirementsOf(c, rs.getLong(1)));
             }
         }
     }

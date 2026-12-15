@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -292,6 +292,26 @@
       rowError = { id: p.id, message: 'The person could not be retired.' };
     } finally {
       retiring = false;
+    }
+  }
+
+  let unretiring = false; // an unretire is waiting for its answer: a second press is dropped
+
+  async function unretire(p: Person): Promise<void> {
+    if (unretiring) return;
+    rowError = null;
+    patronError = null;
+    if (p.retiredFrom === null) {
+      rowError = { id: p.id, message: 'This person is not retired.' };
+      return;
+    }
+    unretiring = true;
+    try {
+      await unretirePerson(p.id);
+    } catch {
+      rowError = { id: p.id, message: 'The person could not be unretired.' };
+    } finally {
+      unretiring = false;
     }
   }
 
@@ -732,7 +752,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -768,6 +788,9 @@
           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
           <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+          <td><ul data-testid="person-retirements">
+            {#each p.retirements ?? [] as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
+          </ul></td>
           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
@@ -793,6 +816,7 @@
             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+            <button type="button" data-testid="person-unretire" onclick={() => unretire(p)}>Unretire</button>
             <label>Alias <input data-testid="person-alias-input" bind:value={aliasText[p.id]}
               oninput={() => clearRowError(p)} /></label>
             <button type="button" data-testid="person-alias-add" onclick={() => addAliasTo(p)}>Add alias</button>

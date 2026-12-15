@@ -42,7 +42,13 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
    *  descendants): every edit through the person form is refused until they are renamed clear of it. */
   clashing: boolean;
   /** The sheet the person was transferred from (their last transfer); null when they were never transferred. */
-  origin: string | null };
+  origin: string | null;
+  /** The person's past retirements, oldest first: each from the date they were retired from to the
+   *  sheet's today when they were unretired. A claim dated strictly within one is refused. */
+  retirements: Retirement[] };
+
+/** A past retirement: retired from `from`, unretired on `to`. */
+export type Retirement = { from: string; to: string };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -137,6 +143,19 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
   if (p) p.retiredFrom = r.retiredFrom;
+}
+
+/** Unretire the person: they are no longer retired, their retirement kept as a past one (to the
+ *  sheet's today); refused (rejects) for anyone not retired. */
+export async function unretirePerson(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ retirements: Retirement[] }>(`/api/people/${id}/unretire`, { sheet, user: session.user });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) {
+    p.retiredFrom = null;
+    p.retirements = r.retirements;
+  }
 }
 
 /** Move the person `up` or `down` the list, swapping them with their neighbour; refused (rejects) for
