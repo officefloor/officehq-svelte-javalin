@@ -1,0 +1,64 @@
+{
+  "checkpoint": 99,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp99_person-contact",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "08bbe03d72a7d63a583a555cb09dfbbeeaa6d4d7",
+  "reset_sha": "",
+  "preagent_sha": "89412b0e63be4184067e9c1f792522bf6ea6e3da",
+  "prev_sha": "89412b0e63be4184067e9c1f792522bf6ea6e3da",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8621514000000001,
+    "input_tokens": 40,
+    "output_tokens": 12716,
+    "cache_read_tokens": 880797,
+    "cache_creation_tokens": 53939,
+    "num_turns": 21,
+    "duration_ms": 422282,
+    "duration_api_ms": 138397,
+    "model": "claude-opus-5-5",
+    "session_id": "2d15e3bb-cd51-4e6e-af23-6e9577fca102",
+    "stop_reason": "success",
+    "result_text": "People can now have a contact, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does**\n- **Form and row:** the person form has a Contact field (`person-form-contact`), and each person's row shows it (`person-contact`).\n- **Storage:** the contact is saved with surrounding spaces removed and lower-cased. A blank contact is stored as none.\n- **Duplicates:** a contact another person on the sheet already has is refused. The form shows an error and nothing is saved or written to the audit file. The server checks this, and a unique index in the database (new migration `V60__person_contact.sql`) also enforces it.\n- **Audit:** `PERSON_ADDED` ends with `contact=<contact>` when one was given. `PERSON_EDITED` ends with `contact=<contact>` only when the contact changed, with an empty value when it was cleared. When the terms also change, the contact comes after them.\n- **Quick-add** now returns the person's contact too.\n\n**Things you might not expect**\n- **Order of checks on a save:** an edit opened on an old copy of a person is now refused as out of date before its contact is checked. This was needed for the test step where two users edit Cam at once: the out-of-date refusal makes the screen re-read the sheet, so the next edit uses the current copy and goes through. Before, that edit failed.\n- **Error wording:** the front end can't currently tell a name clash from a contact clash. Both come back with the same status, so the form now says \"That name or contact is already in use on this sheet.\" The server's own message is specific. Making the form say which one clashed would mean changing the shared request code in `api/http.ts` so it passes the server's message through.\n\nThe server changes are in `PersonController.java` and `QuickAddController.java`; the front-end changes are in `people.svelte.ts` and `People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8621514000000001,
+        "num_turns": 21,
+        "duration_ms": 422282,
+        "duration_api_ms": 138397,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp99.agent.jsonl",
+  "agent_diff_file": "cp99.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
