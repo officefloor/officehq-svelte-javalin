@@ -1,0 +1,142 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.regex.Pattern;
+
+/**
+ * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today with an empty
+ * note for the named person (matched as person names are: trimmed, without regard to case). A name
+ * not on the sheet adds the person first, with grade A. The whole quick-add is one transaction, and
+ * every check is made before anything is written, so a refusal stores and audits nothing.
+ */
+public final class QuickAddController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+
+    private static final String NEW_GRADE = "A";
+
+    private QuickAddController() {
+    }
+
+    record QuickAdd(String sheet, String user, String name, String amount) {
+    }
+
+    /** The result: the person (new or found) and the new claim. */
+    record Added(PersonController.Person person, boolean personAdded, ClaimController.Claim claim) {
+    }
+
+    /** POST /api/quick-add {sheet, user, name, amount} -> {person, personAdded, claim}. */
+    public static void add(Context ctx) throws SQLException {
+        QuickAdd body = ctx.bodyAsClass(QuickAdd.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String name = trimmed(body.name());
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("A name is required");
+        }
+        String amountText = trimmed(body.amount());
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("The amount must be a number of 0.00 or more with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        SheetController.today(sheet); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup rollup = Rollup.of(c, sheet);
+                LocalDate date = today(c, sheet); // read under the sheet's lock
+                PeriodController.refuseIfClosed(c, sheet, date);
+                PersonController.Person person = find(c, sheet, name);
+                boolean personAdded = person == null;
+                if (personAdded) {
+                    long id;
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setString(3, NEW_GRADE);
+                        ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            id = keys.getLong(1);
+                        }
+                    }
+                    person = new PersonController.Person(id, name, NEW_GRADE, 0,
+                            new StatementController.Summary(0, null, null));
+                    Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
+                    rollup.audit(c, sheet, user);
+                    rollup = Rollup.of(c, sheet);
+                }
+                long claimId;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, '')",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, person.id());
+                    ps.setBigDecimal(3, amount);
+                    ps.setDate(4, Date.valueOf(date));
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        claimId = keys.getLong(1);
+                    }
+                }
+                Audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + user + " person=" + person.name()
+                        + " amount=" + ClaimController.money(amount) + " date=" + date);
+                rollup.audit(c, sheet, user);
+                c.commit();
+                ctx.json(new Added(person, personAdded, new ClaimController.Claim(claimId, person.id(),
+                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null)));
+            } catch (SQLException e) {
+                c.rollback();
+                if ("23505".equals(e.getSQLState())) {
+                    throw new ConflictResponse("That name is already in use on this sheet");
+                }
+                throw e;
+            }
+        }
+    }
+
+    /** The person on the sheet with this name, compared without regard to case; null when there is none. */
+    private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new PersonController.Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null);
+            }
+        }
+    }
+
+    private static LocalDate today(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
+    private static String trimmed(String s) {
+        return s == null ? "" : s.trim();
+    }
+}

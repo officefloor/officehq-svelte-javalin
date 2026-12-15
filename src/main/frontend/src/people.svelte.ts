@@ -1,7 +1,7 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { loadClaims } from './claims.svelte';
+import { loadClaims, claims, type Claim } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -52,4 +52,15 @@ export async function takeStatement(id: number): Promise<void> {
   await loadClaims(sheet);
   const p = people.list.find((x) => x.id === id);
   if (p) p.statements = st;
+}
+
+/** Quick-add: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the person
+ *  named `name` (matched without regard to case); a name not on the sheet adds the person with grade A
+ *  first. One change in the store: a refusal (rejects) adds neither. */
+export async function quickAdd(name: string, amount: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>('/api/quick-add',
+    { sheet, user: session.user, name, amount });
+  if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
+  if (claims.sheet === sheet) claims.list.unshift(r.claim);
 }
