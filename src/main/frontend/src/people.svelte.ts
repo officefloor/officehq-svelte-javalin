@@ -27,7 +27,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
    *  live total, unless a statement binds them. */
   holds: Hold[];
   /** The ids of the people on the sheet the person has named as their patrons. */
-  patrons: number[] };
+  patrons: number[];
+  /** Whether the signed-in user watches the person. */
+  watched: boolean };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -41,7 +43,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     people.sheet = sheet;
     people.list = [];
   }
-  const list = await getJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/people`);
+  const list = await getJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/people?user=${encodeURIComponent(session.user ?? '')}`);
   if (session.sheet === sheet) {
     people.sheet = sheet;
     people.list = list;
@@ -118,4 +120,14 @@ export async function addPatron(id: number, patronId: number): Promise<void> {
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
   if (p) p.patrons = r.patrons;
+}
+
+/** Start (`on`) or stop the signed-in user watching the person; refused (rejects) when they already
+ *  do (or already do not). */
+export async function watchPerson(id: number, on: boolean): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ watched: boolean }>(`/api/people/${id}/watch`, { sheet, user: session.user, on });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.watched = r.watched;
 }

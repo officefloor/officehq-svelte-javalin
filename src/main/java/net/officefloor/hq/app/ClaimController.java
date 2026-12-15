@@ -516,6 +516,7 @@ public final class ClaimController {
             Audit.record("CLAIM_RESETTLED sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
                     + " old=" + StatementController.shown(old) + " new=" + StatementController.shown(due));
+            Watches.notify(c, sheet, user, claim.personId(), personName, claim.number());
             rollup.audit(c, sheet, user);
             c.commit();
             ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), claim.status(), claim.number(),
@@ -982,6 +983,9 @@ public final class ClaimController {
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
                     + (rejecting ? " reason=" + reason : ""));
+            if (settling) {
+                Watches.notify(c, sheet, user, claim.personId(), personName, number);
+            }
             rollup.audit(c, sheet, user);
             c.commit();
             return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,

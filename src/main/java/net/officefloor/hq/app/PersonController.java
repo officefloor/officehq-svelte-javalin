@@ -31,11 +31,24 @@ public final class PersonController {
      *  any hold; {@code holds} their holds, in the order they were added (their OPEN claims dated within one
      *  count in no live total, unless a statement binds them). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
-            String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
+            String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
+            boolean watched) {
+        Person(long id, String name, String grade, int version, StatementController.Summary statements,
+                String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false);
+        }
+
+        Person withWatched(boolean w) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w);
+        }
+
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, Holds holds, List<Long> patrons, List<Grades.Shown> grades) {
             this(id, name, grade, version, statements, retiredFrom, holds.any(), patrons, grades, holds.shown());
         }
+    }
+
+    record Watch(String sheet, String user, Boolean on) {
     }
 
     record AddPatron(String sheet, String user, Long patron) {
@@ -52,8 +65,9 @@ public final class PersonController {
     record SavePerson(String sheet, String user, String name, String grade, Integer version, String gradeFrom) {
     }
 
-    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version, statements: {count, dueTotal, date}, ..., grades}]
-     *  in the order they were added; {@code grade} is the grade in force on the sheet's today. */
+    /** GET /api/sheets/{sheet}/people?user=<user> -> [{id, name, grade, version, statements: {count, dueTotal, date}, ..., grades, watched}]
+     *  in the order they were added; {@code grade} is the grade in force on the sheet's today; {@code watched}
+     *  whether the user (the query's {@code user}) watches them. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         LocalDate today;
@@ -77,10 +91,12 @@ public final class PersonController {
         try (Connection c = Database.dataSource().getConnection()) {
             Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
             Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
+            Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
             for (Person p : people) {
                 Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
-                        p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown()));
+                        p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
+                        .withWatched(watched.contains(p.id())));
             }
         }
         ctx.json(shown);
@@ -180,9 +196,13 @@ public final class PersonController {
             held = Holds.of(c, id);
             patrons = patrons(c, id);
         }
+        boolean watched;
+        try (Connection c = Database.dataSource().getConnection()) {
+            watched = Watches.watches(c, id, body.user());
+        }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
-                after.shown()));
+                after.shown()).withWatched(watched));
     }
 
     /**
@@ -354,6 +374,49 @@ public final class PersonController {
             c.commit();
             ctx.json(Map.of("patrons", patrons(c, id)));
         }
+    }
+
+    /**
+     * POST /api/people/{id}/watch {sheet, user, on} -> {watched}. Starts or stops the signed-in user
+     * watching the person (audited PERSON_WATCHED / PERSON_UNWATCHED). Watching a person already
+     * watched, or unwatching one not watched, is refused with 409 and nothing is stored.
+     */
+    public static void watch(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Watch body = ctx.bodyAsClass(Watch.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        if (body.on() == null) {
+            throw new BadRequestResponse("Whether to watch is required");
+        }
+        boolean on = body.on();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            if (Watches.watches(c, id, user) == on) {
+                c.rollback();
+                throw new ConflictResponse(on ? "You already watch this person" : "You do not watch this person");
+            }
+            Watches.set(c, id, user, on);
+            Audit.record((on ? "PERSON_WATCHED" : "PERSON_UNWATCHED") + " sheet=" + sheet + " by=" + user + " name=" + name);
+            c.commit();
+        }
+        ctx.json(Map.of("watched", on));
     }
 
     /** The ids of the person's patrons, in the order they were named. */

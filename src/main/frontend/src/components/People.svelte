@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -61,6 +61,22 @@
       rowError = { id: p.id, message: 'The person could not be put on hold (check its dates).' };
     } finally {
       holding = false;
+    }
+  }
+
+  let watching = $state(false);
+
+  async function watch(p: Person): Promise<void> {
+    if (watching) return;
+    rowError = null;
+    patronError = null;
+    watching = true;
+    try {
+      await watchPerson(p.id, !p.watched);
+    } catch {
+      rowError = { id: p.id, message: p.watched ? 'The person could not be unwatched.' : 'The person could not be watched.' };
+    } finally {
+      watching = false;
     }
   }
 
@@ -385,7 +401,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
@@ -407,11 +423,13 @@
           <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+          <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{patronsOf(p).map((x) => x.name).join(', ')}</td>
           <td data-testid="person-backing">{money(backingOf(p))}</td>
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+            <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{p.watched ? 'Unwatch' : 'Watch'}</button>
             <ul data-testid="person-holds">
               {#each p.holds as h, i (i)}<li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>{/each}
             </ul>
