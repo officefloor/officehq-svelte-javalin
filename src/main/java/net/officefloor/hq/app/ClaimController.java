@@ -474,8 +474,8 @@ public final class ClaimController {
 
     /**
      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
-     * whose from-date is the latest on or before it; one with no from-date applies from the beginning
-     * of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding), raised to the sheet's floor
+     * whose from-date is the latest on or before it, unless its to-date is before it; one with no from-date
+     * applies from the beginning of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding), raised to the sheet's floor
      * when below it (a correction, with its negative amount, has no floor); null when no rate applies. The
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
@@ -483,14 +483,16 @@ public final class ClaimController {
             RoundingMode mode) throws SQLException {
         BigDecimal pct = null;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
+                "SELECT pct, from_date, to_date FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(2);
                     if (from == null || !from.toLocalDate().isAfter(date)) {
-                        pct = rs.getBigDecimal(1);
+                        Date to = rs.getDate(3);
+                        // a rate applies through its to-date; past it, with no later rate, there is none
+                        pct = to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
                     }
                 }
             }

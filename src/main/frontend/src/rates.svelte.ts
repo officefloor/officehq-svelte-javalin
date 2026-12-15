@@ -1,13 +1,14 @@
 // The active sheet's rates: a percent with two decimals, travelling as text, with an optional
 // from-date (YYYY-MM-DD; null means from the beginning of time). A grade may have several rates;
-// on a date, the one in force is the one whose from-date is the latest on or before it.
+// on a date, the one in force is the one whose from-date is the latest on or before it. A rate may
+// carry a to-date (null: no end) and applies through it; past it, with no later rate, there is none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade, GradeFrom } from './people.svelte';
 import { cents, claims, counts, isOpen, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
-export type Rate = { grade: Grade; pct: string; from: string | null };
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
 /** `list` is ordered by grade, then from-date (the one with none first). */
 export const rates = $state<{ sheet: string | null; list: Rate[] }>({
@@ -47,11 +48,12 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
 
 /** `grade`'s rate in force on `date` (YYYY-MM-DD); undefined when none applies. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {
-  let pct: string | undefined;
+  let found: Rate | undefined;
   for (const r of rates.list) {
-    if (r.grade === grade && (r.from === null || (date !== null && r.from <= date))) pct = r.pct;
+    if (r.grade === grade && (r.from === null || (date !== null && r.from <= date))) found = r;
   }
-  return pct;
+  if (found === undefined || (found.to !== null && date !== null && found.to < date)) return undefined;
+  return found.pct;
 }
 
 /** How a claim's live figures round: half up (away from zero) or half to even. */
@@ -168,10 +170,11 @@ export async function loadRates(sheet: string): Promise<void> {
   }
 }
 
-/** Set `grade`'s rate from `from` (null: from the beginning of time), replacing one already there. */
-export async function setRate(grade: Grade, pct: string, from: string | null): Promise<void> {
+/** Set `grade`'s rate from `from` (null: from the beginning of time) through `to` (null: no end),
+ *  replacing one already there. */
+export async function setRate(grade: Grade, pct: string, from: string | null, to: string | null = null): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<Rate>('/api/rates', { sheet, user: session.user, grade, pct, from });
+  const r = await postJson<Rate>('/api/rates', { sheet, user: session.user, grade, pct, from, to });
   if (rates.sheet !== sheet) return;
   const others = rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from));
   rates.list = [...others, r].sort(byGradeAndFrom);

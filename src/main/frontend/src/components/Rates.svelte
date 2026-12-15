@@ -6,6 +6,7 @@
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
+  let to = $state('');
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
@@ -22,11 +23,21 @@
       error = 'Type a from-date as YYYY-MM-DD, or leave it blank.';
       return;
     }
+    const toDate = to.trim();
+    if (toDate !== '' && !DATE.test(toDate)) {
+      error = 'Type a to-date as YYYY-MM-DD, or leave it blank.';
+      return;
+    }
+    if (toDate !== '' && fromDate !== '' && toDate < fromDate) {
+      error = 'The to-date cannot be before the from-date.';
+      return;
+    }
     submitting = true;
     try {
-      await setRate(grade, pct.trim(), fromDate === '' ? null : fromDate);
+      await setRate(grade, pct.trim(), fromDate === '' ? null : fromDate, toDate === '' ? null : toDate);
       pct = '';
       from = '';
+      to = '';
     } catch {
       error = 'The rate could not be set.';
     } finally {
@@ -46,17 +57,19 @@
     </label>
     <label>Rate % <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} oninput={() => (error = '')} /></label>
     <label>From <input type="date" data-testid="rate-form-from" bind:value={from} oninput={() => (error = '')} /></label>
+    <label>To <input type="date" data-testid="rate-form-to" bind:value={to} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>Rate %</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr></thead>
     <tbody>
       {#each rates.list as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
           <td>{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? ''}</td>
+          <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{r.pct}</td>
         </tr>
       {/each}

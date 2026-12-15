@@ -34,7 +34,7 @@ public final class Rollup {
         }
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from) {
+    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
@@ -129,12 +129,13 @@ public final class Rollup {
         }
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate()));
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate(),
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
                 }
             }
         }
@@ -195,12 +196,13 @@ public final class Rollup {
     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date f = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate()));
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
                 }
             }
         }
@@ -265,12 +267,13 @@ public final class Rollup {
         } else {
             List<Rate> rates = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         Date f = rs.getDate(3);
-                        rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate()));
+                        rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
                     }
                 }
             }
@@ -281,13 +284,14 @@ public final class Rollup {
     }
 
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
-        BigDecimal pct = null;
+        // The rate whose from-date is the latest on or before the date; none when that one ended before it.
+        Rate found = null;
         for (Rate r : rates) {
             if (r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date))) {
-                pct = r.pct();
+                found = r;
             }
         }
-        return pct;
+        return found == null || (found.to() != null && found.to().isBefore(date)) ? null : found.pct();
     }
 
     private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor,

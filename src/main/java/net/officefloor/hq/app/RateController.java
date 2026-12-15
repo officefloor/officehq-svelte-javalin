@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 
 /**
  * The sheet's rates for each grade: a percent (0.00 or more, up to two decimals) with an optional
- * from-date. A claim uses its grade's rate whose from-date is the latest on or before the claim's
- * date; a rate with no from-date applies from the beginning of time.
+ * from-date and an optional to-date. A claim uses its grade's rate whose from-date is the latest on or
+ * before the claim's date; a rate with no from-date applies from the beginning of time. A rate applies
+ * through its to-date: a claim dated after it (with no later rate) has no rate.
  */
 public final class RateController {
 
@@ -29,15 +30,15 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A rate as the screen shows it: the percent with two decimals, the from-date as YYYY-MM-DD or null. */
-    record Rate(String grade, String pct, String from) {
+    /** A rate as the screen shows it: the percent with two decimals, the from- and to-dates as YYYY-MM-DD or null. */
+    record Rate(String grade, String pct, String from, String to) {
     }
 
-    record SetRate(String sheet, String user, String grade, String pct, String from) {
+    record SetRate(String sheet, String user, String grade, String pct, String from, String to) {
     }
 
     /**
-     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from}] by grade, then from-date (none first);
+     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from, to}] by grade, then from-date (none first);
      * a grade with no rate is absent.
      */
     public static void list(Context ctx) throws SQLException {
@@ -45,13 +46,15 @@ public final class RateController {
         List<Rate> rates = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                        "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2)),
-                            from == null ? null : from.toLocalDate().toString()));
+                            from == null ? null : from.toLocalDate().toString(),
+                            to == null ? null : to.toLocalDate().toString()));
                 }
             }
         }
@@ -59,8 +62,9 @@ public final class RateController {
     }
 
     /**
-     * POST /api/rates {sheet, user, grade, pct, from?} -> {grade, pct, from}; sets the grade's rate from
-     * that date (or from the beginning of time when none is given), replacing one already there.
+     * POST /api/rates {sheet, user, grade, pct, from?, to?} -> {grade, pct, from, to}; sets the grade's rate from
+     * that date (or from the beginning of time when none is given) through the to-date (or with no end),
+     * replacing one already there. A to-date before the from-date is refused.
      */
     public static void set(Context ctx) throws SQLException {
         SetRate body = ctx.bodyAsClass(SetRate.class);
@@ -87,6 +91,18 @@ public final class RateController {
                 throw new BadRequestResponse("The from-date must be a date (YYYY-MM-DD)");
             }
         }
+        String toText = trimmed(body.to());
+        LocalDate to = null;
+        if (!toText.isEmpty()) {
+            try {
+                to = LocalDate.parse(toText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The to-date must be a date (YYYY-MM-DD)");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new BadRequestResponse("The to-date cannot be before the from-date");
+            }
+        }
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -94,29 +110,31 @@ public final class RateController {
             Rollup rollup = Rollup.of(c, sheet);
             int updated;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                 ps.setBigDecimal(1, pct);
-                ps.setString(2, sheet);
-                ps.setString(3, grade);
-                ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+                ps.setObject(2, to == null ? null : Date.valueOf(to), Types.DATE);
+                ps.setString(3, sheet);
+                ps.setString(4, grade);
+                ps.setObject(5, from == null ? null : Date.valueOf(from), Types.DATE);
                 updated = ps.executeUpdate();
             }
             if (updated == 0) {
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setBigDecimal(3, pct);
                     ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+                    ps.setObject(5, to == null ? null : Date.valueOf(to), Types.DATE);
                     ps.executeUpdate();
                 }
             }
             Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
-                    + (from == null ? "" : " from=" + from));
+                    + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
             rollup.audit(c, sheet, user);
             c.commit();
         }
-        ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString()));
+        ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString()));
     }
 
     private static String pct(BigDecimal pct) {
