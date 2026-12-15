@@ -1,18 +1,23 @@
-// The active sheet's rate for each grade: a percent with two decimals, travelling as text.
-// A grade with no rate is absent from `byGrade`.
+// The active sheet's rates: a percent with two decimals, travelling as text, with an optional
+// from-date (YYYY-MM-DD; null means from the beginning of time). A grade may have several rates;
+// on a date, the one in force is the one whose from-date is the latest on or before it.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 
-export type Rate = { grade: Grade; pct: string };
+export type Rate = { grade: Grade; pct: string; from: string | null };
 
-export const rates = $state<{ sheet: string | null; byGrade: Partial<Record<Grade, string>> }>({
+/** `list` is ordered by grade, then from-date (the one with none first). */
+export const rates = $state<{ sheet: string | null; list: Rate[] }>({
   sheet: null,
-  byGrade: {},
+  list: [],
 });
 
 /** A rate the form accepts: 0.00 or more, up to two decimals. */
 export const PCT = /^\d{1,5}(\.\d{1,2})?$/;
+
+/** A from-date the form accepts (or blank, for no from-date). */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Shown in place of a due that has no rate to work from. */
 export const NA = 'n/a';
@@ -23,12 +28,26 @@ function hundredths(text: string): number {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
+function byGradeAndFrom(a: Rate, b: Rate): number {
+  if (a.grade !== b.grade) return a.grade < b.grade ? -1 : 1;
+  return (a.from ?? '').localeCompare(b.from ?? '');
+}
+
+/** `grade`'s rate in force on `date` (YYYY-MM-DD); undefined when none applies. */
+export function rateOn(grade: Grade, date: string | null): string | undefined {
+  let pct: string | undefined;
+  for (const r of rates.list) {
+    if (r.grade === grade && (r.from === null || (date !== null && r.from <= date))) pct = r.pct;
+  }
+  return pct;
+}
+
 /**
- * The due on `amountCents` at `grade`'s rate, in cents: amount × rate / 100, rounded half up
- * (away from zero) to two decimals; null when the grade has no rate.
+ * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
+ * rounded half up (away from zero) to two decimals; null when no rate applies.
  */
-export function dueCents(amountCents: number, grade: Grade): number | null {
-  const pct = rates.byGrade[grade];
+export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
+  const pct = rateOn(grade, date);
   if (pct === undefined) return null;
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
   return Math.floor((amountCents * hundredths(pct) + 5000) / 10000);
@@ -38,17 +57,20 @@ export function dueCents(amountCents: number, grade: Grade): number | null {
 export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet !== sheet) {
     rates.sheet = sheet;
-    rates.byGrade = {};
+    rates.list = [];
   }
   const list = await getJson<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`);
   if (session.sheet === sheet) {
     rates.sheet = sheet;
-    rates.byGrade = Object.fromEntries(list.map((r) => [r.grade, r.pct]));
+    rates.list = list;
   }
 }
 
-export async function setRate(grade: Grade, pct: string): Promise<void> {
+/** Set `grade`'s rate from `from` (null: from the beginning of time), replacing one already there. */
+export async function setRate(grade: Grade, pct: string, from: string | null): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<Rate>('/api/rates', { sheet, user: session.user, grade, pct });
-  if (rates.sheet === sheet) rates.byGrade[r.grade] = r.pct;
+  const r = await postJson<Rate>('/api/rates', { sheet, user: session.user, grade, pct, from });
+  if (rates.sheet !== sheet) return;
+  const others = rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from));
+  rates.list = [...others, r].sort(byGradeAndFrom);
 }

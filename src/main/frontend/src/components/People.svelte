@@ -3,13 +3,15 @@
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, cents, counts, claimedOf, money } from '../claims.svelte';
   import { dueCents, NA } from '../rates.svelte';
+  import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
 
-  /** A person's due-total in cents: their claimed at their grade's rate; null when it has no rate. */
+  /** A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
+   *  null when none applies. */
   function dueTotalOf(p: Person): number | null {
-    return dueCents(claimedOf(p.id), p.grade);
+    return dueCents(claimedOf(p.id), p.grade, session.today);
   }
 
   function shownDue(d: number | null): string {

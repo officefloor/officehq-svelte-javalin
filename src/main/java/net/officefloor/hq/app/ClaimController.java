@@ -204,10 +204,10 @@ public final class ClaimController {
                 number = nextNumber(c, sheet);
             }
             Integer stored = t.to().equals("VOID") ? null : number;
-            // Settling fixes the claim's due at its person's grade rate as it is now; with no rate
+            // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate
             // there is no figure to keep, and the due stays live.
             boolean settling = t.to().equals("SETTLED");
-            BigDecimal due = settling ? dueNow(c, sheet, grade, new BigDecimal(claim.amount())) : null;
+            BigDecimal due = settling ? dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount())) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, t.to());
@@ -227,22 +227,28 @@ public final class ClaimController {
     }
 
     /**
-     * The due on {@code amount} at {@code grade}'s rate on the sheet: amount x rate / 100, rounded half up
-     * to two decimals; null when the grade has no rate. The rate row is locked so it cannot change
-     * between being read and the settle being committed.
+     * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
+     * whose from-date is the latest on or before it; one with no from-date applies from the beginning
+     * of time): amount x rate / 100, rounded half up to two decimals; null when no rate applies. The
+     * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
-    private static BigDecimal dueNow(Connection c, String sheet, String grade, BigDecimal amount) throws SQLException {
+    private static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount)
+            throws SQLException {
+        BigDecimal pct = null;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct FROM rate WHERE sheet_id = ? AND grade = ? FOR UPDATE")) {
+                "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
+                while (rs.next()) {
+                    Date from = rs.getDate(2);
+                    if (from == null || !from.toLocalDate().isAfter(date)) {
+                        pct = rs.getBigDecimal(1);
+                    }
                 }
-                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
             }
         }
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
     }
 
     /** The sheet's next claim number, taken under a lock on the sheet's row (within the caller's transaction). */

@@ -4,15 +4,23 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** The sheet's rate for each grade: a percent (0.00 or more, up to two decimals). */
+/**
+ * The sheet's rates for each grade: a percent (0.00 or more, up to two decimals) with an optional
+ * from-date. A claim uses its grade's rate whose from-date is the latest on or before the claim's
+ * date; a rate with no from-date applies from the beginning of time.
+ */
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -21,31 +29,39 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A grade's rate as the screen shows it: the percent with two decimals. */
-    record Rate(String grade, String pct) {
+    /** A rate as the screen shows it: the percent with two decimals, the from-date as YYYY-MM-DD or null. */
+    record Rate(String grade, String pct, String from) {
     }
 
-    record SetRate(String sheet, String user, String grade, String pct) {
+    record SetRate(String sheet, String user, String grade, String pct, String from) {
     }
 
-    /** GET /api/sheets/{sheet}/rates -> [{grade, pct}] by grade; a grade with no rate is absent. */
+    /**
+     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from}] by grade, then from-date (none first);
+     * a grade with no rate is absent.
+     */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         List<Rate> rates = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
+                        "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2))));
+                    Date from = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2)),
+                            from == null ? null : from.toLocalDate().toString()));
                 }
             }
         }
         ctx.json(rates);
     }
 
-    /** POST /api/rates {sheet, user, grade, pct} -> {grade, pct}; sets (or replaces) the grade's rate. */
+    /**
+     * POST /api/rates {sheet, user, grade, pct, from?} -> {grade, pct, from}; sets the grade's rate from
+     * that date (or from the beginning of time when none is given), replacing one already there.
+     */
     public static void set(Context ctx) throws SQLException {
         SetRate body = ctx.bodyAsClass(SetRate.class);
         String sheet = trimmed(body.sheet());
@@ -62,20 +78,47 @@ public final class RateController {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
+        String fromText = trimmed(body.from());
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be a date (YYYY-MM-DD)");
+            }
+        }
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+            // Lock the sheet's row so two sets of the same grade and from-date cannot both insert.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
                 ps.setString(1, sheet);
-                ps.setString(2, grade);
-                ps.setBigDecimal(3, pct);
-                ps.executeUpdate();
+                ps.executeQuery().close();
             }
-            Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct));
+            int updated;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setBigDecimal(1, pct);
+                ps.setString(2, sheet);
+                ps.setString(3, grade);
+                ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setBigDecimal(3, pct);
+                    ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
+                    + (from == null ? "" : " from=" + from));
             c.commit();
         }
-        ctx.json(new Rate(grade, pct(pct)));
+        ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString()));
     }
 
     private static String pct(BigDecimal pct) {
