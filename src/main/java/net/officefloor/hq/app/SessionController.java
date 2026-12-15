@@ -28,7 +28,7 @@ public final class SessionController {
         ctx.json(Map.of("name", name));
     }
 
-    /** POST /api/sheets/load {id, user} -> {id}; a sheet never loaded before starts empty. */
+    /** POST /api/sheets/load {id, user} -> {id, today}; a sheet never loaded before starts empty. */
     public static void loadSheet(Context ctx) throws SQLException {
         LoadSheet body = ctx.bodyAsClass(LoadSheet.class);
         String id = trimmed(body.id());
@@ -45,7 +45,7 @@ public final class SessionController {
             ps.setString(3, id);
             ps.executeUpdate();
         }
-        ctx.json(Map.of("id", id));
+        ctx.json(Map.of("id", id, "today", SheetController.today(id).toString()));
     }
 
     private static String trimmed(String s) {

@@ -1,10 +1,25 @@
 <script lang="ts">
-  import { session, signIn, loadSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday } from '../session.svelte';
 
   let name = $state('');
   let signinError = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
+  let todayInput = $state('');
+
+  async function submitToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetError = '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInput.trim())) {
+      sheetError = 'Type a date as YYYY-MM-DD.';
+      return;
+    }
+    try {
+      await setToday(todayInput.trim());
+    } catch {
+      sheetError = 'The date could not be set.';
+    }
+  }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -52,5 +67,13 @@
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {:else}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+    <form data-testid="sheet-today-form" onsubmit={submitToday}>
+      <label>
+        Change today
+        <input type="date" data-testid="sheet-today-input" bind:value={todayInput} oninput={() => (sheetError = '')} />
+      </label>
+      <button type="submit" data-testid="sheet-today-save">Set today</button>
+    </form>
   {/if}
 {/if}
