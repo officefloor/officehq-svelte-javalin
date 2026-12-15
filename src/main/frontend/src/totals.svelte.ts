@@ -288,9 +288,10 @@ export function bandOf(p: Person): '' | 'HIGH' | 'MID' | 'LOW' {
   return 'LOW';
 }
 
-/** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
+/** The sheet's settled-total and open-total: everyone's added up, each trimmed as for {@link trimmedSum}. */
 export function sheetSplitTotals(): { settled: number; open: number } {
-  return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
+  const each = people.list.map(splitTotalsOf);
+  return { settled: trimmedSum(each.map((s) => s.settled)), open: trimmedSum(each.map((s) => s.open)) };
 }
 
 /** The due-total of every tag ever used on the sheet, sorted by tag: the due of the claims that count which carry

@@ -24,15 +24,17 @@ public final class ConsolidatedController {
     /**
      * One descendant person's figures, for the screen to trim once over the whole tree and count each person once:
      * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total; and, for the
-     * tree export, their sheet, name and grade in force on that sheet's today. Each sheet's people come in list order.
+     * tree export, their sheet, name and grade in force on that sheet's today; then their settled-total, open-total
+     * and cut total, which the screen also trims once over the tree. Each sheet's people come in list order.
      */
     record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal, String sheet, String name,
-            String grade) {
+            String grade, String settledTotal, String openTotal, String cutTotal) {
     }
 
     /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
     private static java.util.List<PersonFigures> persons(Connection c, String sheet, int[] overdueCounts) throws SQLException {
         java.util.Map<Long, Rollup.Figures> figures = Rollup.figures(c, sheet);
+        java.util.Map<Long, BigDecimal> cuts = PoolCuts.personTotals(c, sheet);
         java.util.Map<Long, java.util.List<String>> aliases = new java.util.HashMap<>();
         try (java.sql.PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
@@ -50,7 +52,9 @@ public final class ConsolidatedController {
             keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
             BigDecimal due = e.getValue().dueTotal();
             out.add(new PersonFigures(keys, due == null ? null : ClaimController.money(due),
-                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade()));
+                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade(),
+                    ClaimController.money(e.getValue().settledTotal()), ClaimController.money(e.getValue().openTotal()),
+                    ClaimController.money(cuts.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)))));
         }
         return out;
     }

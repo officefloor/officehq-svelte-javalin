@@ -28,9 +28,11 @@ import java.util.Objects;
  */
 public final class Rollup {
 
-    /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
+    /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals); and
+     *  their settled-total and open-total as the screen shows them (the due of their SETTLED, and open, claims that
+     *  count, shared parts moved in and out by the claim's status). */
     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
-            int overdueCount, String grade) {
+            int overdueCount, String grade, BigDecimal settledTotal, BigDecimal openTotal) {
         /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
          *  nothing) divided by 100, minus 5 for every
          *  overdue claim that counts, rounded half to even to a whole number. */
@@ -475,10 +477,13 @@ public final class Rollup {
         Map<Long, Map<Long, BigDecimal>> shares = ClaimShareController.ofSheet(c, sheet);
         // each person's figures before the cap, then the parts of shared claims they hold
         record Raw(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled, int overdueCount,
-                boolean shown, String grade) {
+                boolean shown, String grade, BigDecimal settledTotal, BigDecimal openTotal) {
         }
         Map<Long, Raw> raw = new LinkedHashMap<>();
         Map<Long, BigDecimal> heldParts = new HashMap<>();
+        // the parts held of others' claims, by the claim's status: SETTLED, or any other (open)
+        Map<Long, BigDecimal> heldSettled = new HashMap<>();
+        Map<Long, BigDecimal> heldOpen = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
@@ -493,6 +498,8 @@ public final class Rollup {
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     BigDecimal settled = BigDecimal.ZERO.setScale(2);
+                    BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
+                    BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
                     int overdueCount = 0;
                     boolean kept = false;
                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
@@ -515,6 +522,12 @@ public final class Rollup {
                             BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
+                            boolean settledClaim = r.status().equals("SETTLED");
+                            if (settledClaim) {
+                                settledTotal = settledTotal.add(shownDue);
+                            } else if (isOpen(r.status())) {
+                                openTotal = openTotal.add(shownDue);
+                            }
                             // a shared claim's holders each take their part (at their own grade's rate; a settled
                             // claim's parts frozen with its due); its own person the rest
                             for (Map.Entry<Long, BigDecimal> sh : shares.getOrDefault(r.id(), Map.of()).entrySet()) {
@@ -527,7 +540,13 @@ public final class Rollup {
                                     continue;
                                 }
                                 due = due.subtract(part);
+                                if (settledClaim) {
+                                    settledTotal = settledTotal.subtract(part);
+                                } else {
+                                    openTotal = openTotal.subtract(part);
+                                }
                                 heldParts.merge(sh.getKey(), part, BigDecimal::add);
+                                (settledClaim ? heldSettled : heldOpen).merge(sh.getKey(), part, BigDecimal::add);
                                 moves.merge(id, part.negate(), BigDecimal::add);
                                 moves.merge(sh.getKey(), part, BigDecimal::add);
                             }
@@ -542,7 +561,7 @@ public final class Rollup {
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
-                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today)));
+                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today), settledTotal, openTotal));
                 }
             }
         }
@@ -553,7 +572,9 @@ public final class Rollup {
             BigDecimal part = heldParts.get(e.getKey());
             BigDecimal due = part == null ? f.due() : f.due().add(part);
             figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
-                    f.overdue(), f.settled(), f.overdueCount(), f.grade()));
+                    f.overdue(), f.settled(), f.overdueCount(), f.grade(),
+                    f.settledTotal().add(heldSettled.getOrDefault(e.getKey(), BigDecimal.ZERO)),
+                    f.openTotal().add(heldOpen.getOrDefault(e.getKey(), BigDecimal.ZERO))));
         }
         return figures;
     }

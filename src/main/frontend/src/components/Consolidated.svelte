@@ -5,7 +5,8 @@
   import { gradeOn } from '../rates.svelte';
   import { session, shownToday } from '../session.svelte';
   import { cents, money } from '../claims.svelte';
-  import { dueTotalOf, nameKey, overdueFor, statusCounts, trimmedSum } from '../totals.svelte';
+  import { dueTotalOf, nameKey, overdueFor, splitTotalsOf, statusCounts, trimmedSum } from '../totals.svelte';
+  import { personCutCents } from '../cuts.svelte';
   import { descendants } from '../consolidated.svelte';
 
   // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
@@ -15,12 +16,17 @@
     ...people.list.map((p) => ({
       keys: [p.name, ...p.aliases].map(nameKey),
       due: dueTotalOf(p),
-      overdue: overdueFor(p).cents
+      overdue: overdueFor(p).cents,
+      ...splitTotalsOf(p),
+      cut: Number(personCutCents(p.id))
     })),
     ...(below.persons ?? []).map((p) => ({
       keys: p.keys,
       due: p.dueTotal === null ? null : cents(p.dueTotal),
-      overdue: cents(p.overdueTotal)
+      overdue: cents(p.overdueTotal),
+      settled: cents(p.settledTotal ?? '0.00'),
+      open: cents(p.openTotal ?? '0.00'),
+      cut: cents(p.cutTotal ?? '0.00')
     }))
   ]);
   // Each person once across the tree: people whose names or aliases match, as names are compared, are one.
@@ -40,6 +46,9 @@
   // The trim rule once over the whole tree: every person's figure, leaving out the single highest and lowest.
   const dueTotal = $derived(trimmedSum(tree.map((p) => p.due).filter((d): d is number => d !== null)));
   const overdueTotal = $derived(trimmedSum(tree.map((p) => p.overdue)));
+  const settledTotal = $derived(trimmedSum(tree.map((p) => p.settled)));
+  const openTotal = $derived(trimmedSum(tree.map((p) => p.open)));
+  const cutTotal = $derived(trimmedSum(tree.map((p) => p.cut)));
 
   // Per grade: the sheet's own due-totals of the people on it (retired left out, as its summary shows them)
   // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
@@ -58,6 +67,9 @@
     People <strong data-testid="consolidated-people-count">{peopleCount}</strong>
     Due total <strong data-testid="consolidated-due-total">{figure(money(dueTotal))}</strong>
     Overdue total <strong data-testid="consolidated-overdue-total">{figure(money(overdueTotal))}</strong>
+    Settled total <strong data-testid="consolidated-settled-total">{figure(money(settledTotal))}</strong>
+    Open total <strong data-testid="consolidated-open-total">{figure(money(openTotal))}</strong>
+    Cut total <strong data-testid="consolidated-cut-total">{figure(money(cutTotal))}</strong>
   </p>
   <table>
     <thead><tr><th>Grade</th><th>Due total</th></tr></thead>

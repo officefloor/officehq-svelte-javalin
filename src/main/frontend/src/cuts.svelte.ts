@@ -162,9 +162,17 @@ export function personCutCents(personId: number): bigint {
   return personTotals.get(personId) ?? 0n;
 }
 
-/** The sheet's cut total in cents: everyone's cut totals added up. */
+/** The sheet's cut total in cents: everyone's cut totals (0 for a person no pool shows a cut) added up,
+ *  leaving out the single highest and the single lowest when there are three or more. */
 export function sheetCutCents(): bigint {
+  const values = people.list.map((p) => personCutCents(p.id));
   let t = 0n;
-  for (const v of personTotals.values()) t += v;
-  return t;
+  for (const v of values) t += v;
+  if (values.length < 3) return t;
+  let hi = values[0], lo = values[0];
+  for (const v of values) {
+    if (v > hi) hi = v;
+    if (v < lo) lo = v;
+  }
+  return t - hi - lo;
 }

@@ -23,7 +23,7 @@ export type Descendants = {
 };
 
 /** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
- *  when n/a) and overdue-total; and their sheet, plain name and grade in force on that sheet's today. Each
+ *  when n/a), overdue-total, settled-total, open-total and cut total; and their sheet, plain name and grade in force on that sheet's today. Each
  *  sheet's people come in list order. */
 export type PersonFigures = {
   keys: string[];
@@ -32,6 +32,10 @@ export type PersonFigures = {
   sheet: string;
   name: string;
   grade: string;
+  /** Their settled-total, open-total and cut total, trimmed by the screen once over the whole tree. */
+  settledTotal: string;
+  openTotal: string;
+  cutTotal: string;
 };
 
 const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [], overdueCount: 0 };
