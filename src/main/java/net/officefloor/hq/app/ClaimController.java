@@ -327,12 +327,45 @@ public final class ClaimController {
      */
     public static void bulkOpen(Context ctx) throws SQLException {
         BulkOpen body = ctx.bodyAsClass(BulkOpen.class);
-        String sheet = trimmed(body.sheet());
-        String user = trimmed(body.user());
+        Bulk done = bulk(body.sheet(), body.user(), body.ids(), TRANSITIONS.get("open"));
+        ctx.json(new BulkOpened(done.claims().size(), done.refused(), done.claims()));
+    }
+
+    /** A bulk settle asked for: who asks, on which sheet, and the claims selected. */
+    record BulkSettle(String sheet, String user, List<Long> ids) {
+    }
+
+    /** What a bulk settle did: how many it settled (a claim that went to PENDING counts) and refused, and those claims. */
+    record BulkSettled(int settled, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/claims/bulk-settle {sheet, user, ids} -> {settled, refused, claims}. Each selected claim is
+     * settled on its own by the rules of settling one claim, in list order (people in list order, a person's
+     * newest claim first); one that goes to PENDING counts as settled, one the settle is refused for is left
+     * as it is and counted as refused.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        BulkSettle body = ctx.bodyAsClass(BulkSettle.class);
+        Bulk done = bulk(body.sheet(), body.user(), body.ids(), TRANSITIONS.get("settle"));
+        ctx.json(new BulkSettled(done.claims().size(), done.refused(), done.claims()));
+    }
+
+    /** What a bulk status change did: the claims it moved, and how many it refused. */
+    private record Bulk(List<Claim> claims, int refused) {
+    }
+
+    /**
+     * Move each selected claim on by {@code t}, each in its own transaction, in list order; a claim the
+     * change is refused for (or one not on this sheet) is left as it is and counted as refused.
+     */
+    private static Bulk bulk(String rawSheet, String rawUser, List<Long> ids, Transition t) throws SQLException {
+        String sheet = trimmed(rawSheet);
+        String user = trimmed(rawUser);
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        List<Long> selected = body.ids() == null ? List.of() : body.ids().stream().distinct().toList();
+        List<Long> selected = ids == null ? List.of() : ids.stream().distinct().toList();
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
@@ -346,17 +379,16 @@ public final class ClaimController {
                 }
             }
         }
-        Transition open = TRANSITIONS.get("open");
-        List<Claim> opened = new ArrayList<>();
-        int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be opened
+        List<Claim> moved = new ArrayList<>();
+        int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be moved
         for (long id : ordered) {
             try {
-                opened.add(transition(sheet, user, id, open, ""));
+                moved.add(transition(sheet, user, id, t, ""));
             } catch (HttpResponseException e) {
                 refused++;
             }
         }
-        ctx.json(new BulkOpened(opened.size(), refused, opened));
+        return new Bulk(moved, refused);
     }
 
     /**

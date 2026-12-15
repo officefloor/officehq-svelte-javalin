@@ -150,12 +150,13 @@ export function setSelected(id: number, on: boolean): void {
   if (!on) selection.ids = selection.ids.filter((x) => x !== id);
 }
 
-/** Open the selected claims together: the store opens each that can be, in list order, and
- *  leaves each that cannot as it is. The selection is cleared. */
-export async function bulkOpen(): Promise<{ opened: number; refused: number }> {
+/** Move the selected claims on together through a bulk endpoint: the store moves each that can be,
+ *  in list order, and leaves each that cannot as it is. The claims it moved replace the shown ones;
+ *  the selection is cleared. */
+async function bulkChange(path: string): Promise<{ done: number; refused: number }> {
   const sheet = session.sheet;
   const ids = [...selection.ids];
-  const r = await postJson<{ opened: number; refused: number; claims: Claim[] }>('/api/claims/bulk-open', { sheet, user: session.user, ids });
+  const r = await postJson<{ refused: number; claims: Claim[] }>(path, { sheet, user: session.user, ids });
   if (claims.sheet === sheet) {
     for (const c of r.claims) {
       const i = claims.list.findIndex((x) => x.id === c.id);
@@ -163,5 +164,18 @@ export async function bulkOpen(): Promise<{ opened: number; refused: number }> {
     }
   }
   selection.ids = selection.ids.filter((x) => !ids.includes(x));
-  return { opened: r.opened, refused: r.refused };
+  return { done: r.claims.length, refused: r.refused };
+}
+
+/** Open the selected claims together; each takes the sheet's next number. */
+export async function bulkOpen(): Promise<{ opened: number; refused: number }> {
+  const r = await bulkChange('/api/claims/bulk-open');
+  return { opened: r.done, refused: r.refused };
+}
+
+/** Settle the selected claims together, each by the rules of settling one claim; one that goes to
+ *  PENDING counts as settled. */
+export async function bulkSettle(): Promise<{ settled: number; refused: number }> {
+  const r = await bulkChange('/api/claims/bulk-settle');
+  return { settled: r.done, refused: r.refused };
 }

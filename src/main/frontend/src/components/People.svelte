@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen } from '../claims.svelte';
+  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -180,6 +180,25 @@
     }
   }
 
+  // What the last bulk settle did; cleared while one runs, so two presses with the same result are told apart.
+  let bulkSettleResult = $state<{ settled: number; refused: number } | null>(null);
+  let bulkSettleError = $state('');
+  let bulkSettling = false; // a bulk settle is waiting for its answer: a second press is dropped
+
+  async function settleSelected(): Promise<void> {
+    if (bulkSettling) return;
+    bulkSettleResult = null;
+    bulkSettleError = '';
+    bulkSettling = true;
+    try {
+      bulkSettleResult = await bulkSettle();
+    } catch {
+      bulkSettleError = 'The selected claims could not be settled.';
+    } finally {
+      bulkSettling = false;
+    }
+  }
+
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
@@ -315,6 +334,15 @@
       refused <strong data-testid="bulk-refused">{bulkOpenResult.refused}</strong>
     {/if}
     {#if bulkOpenError}<p data-testid="bulk-open-error" role="alert">{bulkOpenError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-settle-bar">
+    <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected claims</button>
+    {#if bulkSettleResult}
+      Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong>,
+      refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong>
+    {/if}
+    {#if bulkSettleError}<p data-testid="bulk-settle-error" role="alert">{bulkSettleError}</p>{/if}
   </div>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
