@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 4f60f23b..183118c2 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { periods, addPeriod, closePeriod, periodDueCents, type Period } from '../periods.svelte';
++  import { periods, addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+   import { money } from '../claims.svelte';
+   import { DATE } from '../rates.svelte';
+ 
+@@ -25,6 +25,19 @@
+     }
+   }
+ 
++  async function reopen(p: Period): Promise<void> {
++    actionError = null;
++    if (!p.closed) {
++      actionError = { id: p.id, message: 'The period is not closed.' };
++      return;
++    }
++    try {
++      await reopenPeriod(p.id);
++    } catch {
++      actionError = { id: p.id, message: 'The period could not be reopened: only a steward can reopen a period.' };
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (submitting) return;
+@@ -89,6 +102,7 @@
+           <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+           <td>
+             <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
++            <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
+             {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
+           </td>
+         </tr>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 8183ab75..fdf76291 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -67,3 +67,13 @@ export async function closePeriod(id: number): Promise<void> {
+   const i = periods.list.findIndex((x) => x.id === id);
+   if (i >= 0) periods.list[i] = p;
+ }
++
++/** Reopen a closed period, making its due-total live again; refused (rejects) for a user who is not a
++ * steward, or a period not closed. */
++export async function reopenPeriod(id: number): Promise<void> {
++  const sheet = session.sheet;
++  const p = await postJson<Period>(`/api/periods/${id}/reopen`, { sheet, user: session.user });
++  if (periods.sheet !== sheet) return;
++  const i = periods.list.findIndex((x) => x.id === id);
++  if (i >= 0) periods.list[i] = p;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d8d2c287..1224e55b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -54,6 +54,7 @@ public class Application {
+             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
+             config.routes.post("/api/periods", PeriodController::add);
+             config.routes.post("/api/periods/{id}/close", PeriodController::close);
++            config.routes.post("/api/periods/{id}/reopen", PeriodController::reopen);
+             config.routes.get("/api/sheets/{sheet}/settings", SettingsController::get);
+             config.routes.post("/api/roles", SettingsController::setRole);
+             config.routes.post("/api/settings", SettingsController::setSetting);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 0b21f1b2..b4b8b1d6 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -182,6 +183,63 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * POST /api/periods/{id}/reopen {sheet, user} -> the period, open again with its due-total live;
++     * refused (403) for a user who is not a steward on the sheet, and (409) for a period not closed.
++     */
++    public static void reopen(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        ClosePeriod body = ctx.bodyAsClass(ClosePeriod.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    ps.executeQuery().close();
++                }
++                String name;
++                LocalDate from;
++                LocalDate to;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such period on this sheet");
++                        }
++                        if (!rs.getBoolean(4)) {
++                            throw new ConflictResponse("The period is not closed");
++                        }
++                        name = rs.getString(1);
++                        from = rs.getDate(2).toLocalDate();
++                        to = rs.getDate(3).toLocalDate();
++                    }
++                }
++                if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                    throw new ForbiddenResponse("Only a steward can reopen a period");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
++                c.commit();
++                ctx.json(new Period(id, name, from.toString(), to.toString(), false, null));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * Refuse (409) a change to a claim dated {@code date} when a closed period on the sheet contains it;
+      * within the caller's transaction, after it has locked the sheet's row.
