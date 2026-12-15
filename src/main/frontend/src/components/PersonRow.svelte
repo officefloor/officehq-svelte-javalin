@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, money, people, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, personDueCents, type Claim, type Person } from '../people.svelte';
   import { postJson } from '../api/http';
 
   let { person, onEdit }: { person: Person; onEdit: (p: Person) => void } = $props();
@@ -13,6 +13,7 @@
   let saving = $state(false);
 
   const claimed = $derived(money(claimedCents(person)));
+  const dueTotal = $derived(moneyOrNa(personDueCents(person)));
 
   function reset(): void {
     amount = '';
@@ -74,10 +75,11 @@
     <td data-testid="person-name">{person.name}</td>
     <td data-testid="person-grade">{person.grade}</td>
     <td data-testid="person-claimed">{claimed}</td>
+    <td data-testid="person-due-total">{dueTotal}</td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
   </tr>
   <tr>
-    <td colspan="4">
+    <td colspan="5">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -108,6 +110,7 @@
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
+      <td data-testid="claim-due">{moneyOrNa(dueCents(c.amount, person.grade))}</td>
       <td>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

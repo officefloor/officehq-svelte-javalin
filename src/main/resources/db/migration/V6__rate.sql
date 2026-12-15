@@ -1,0 +1,7 @@
+-- Each sheet's rate per grade: a percent with two decimals. A grade with no row has no rate.
+CREATE TABLE rate (
+    sheet_id VARCHAR(200)  NOT NULL REFERENCES sheet (id),
+    grade    CHAR(1)       NOT NULL CHECK (grade IN ('A', 'B', 'C')),
+    pct      DECIMAL(9, 2) NOT NULL CHECK (pct >= 0),
+    PRIMARY KEY (sheet_id, grade)
+);

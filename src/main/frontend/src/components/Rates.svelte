@@ -1,0 +1,69 @@
+<script lang="ts">
+  import { session } from '../session.svelte';
+  import { people, type Grade } from '../people.svelte';
+  import { postJson } from '../api/http';
+
+  const grades: Grade[] = ['A', 'B', 'C'];
+  const PCT = /^\d{1,7}(\.\d{1,2})?$/;
+
+  let grade = $state<Grade>('A');
+  let pct = $state('');
+  let formError = $state('');
+  let saving = $state(false);
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = '';
+    if (!PCT.test(pct.trim())) {
+      formError = 'Type a percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    saving = true;
+    try {
+      people.rates = await postJson<Partial<Record<Grade, string>>>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/rates`, { grade, pct: pct.trim() });
+    } catch {
+      formError = 'The rate could not be set.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section data-testid="rates">
+  <h2>Rates</h2>
+  <table data-testid="rates-list">
+    <thead><tr><th>Grade</th><th>Rate (%)</th></tr></thead>
+    <tbody>
+      {#each grades as g (g)}
+        {#if people.rates[g] !== undefined}
+          <tr data-testid="rate-row-{g}-start">
+            <td>{g}</td>
+            <td data-testid="rate-pct">{people.rates[g]}</td>
+          </tr>
+        {/if}
+      {/each}
+    </tbody>
+  </table>
+  <p>
+    Current:
+    {#each grades as g (g)}
+      {g} <strong data-testid="rate-current-{g}">{people.rates[g] ?? 'n/a'}</strong>{' '}
+    {/each}
+  </p>
+
+  <form data-testid="rate-form" onsubmit={submit}>
+    <label>
+      Grade
+      <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (formError = '')}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Rate (%)
+      <input data-testid="rate-form-pct" bind:value={pct} oninput={() => (formError = '')} />
+    </label>
+    <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
+    {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
+  </form>
+</section>

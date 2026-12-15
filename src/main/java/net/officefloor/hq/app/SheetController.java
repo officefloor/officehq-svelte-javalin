@@ -85,7 +85,8 @@ public final class SheetController {
     private static Map<String, Object> view(String id) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             return Map.of("id", id, "today", today(c, id).toString(),
-                    "people", PersonController.list(c, id));
+                    "people", PersonController.list(c, id),
+                    "rates", RateController.bySheet(c, id));
         }
     }
 

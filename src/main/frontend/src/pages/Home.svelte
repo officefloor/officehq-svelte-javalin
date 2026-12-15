@@ -1,8 +1,9 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, type Person } from '../people.svelte';
+  import { people, type Grade, type Person } from '../people.svelte';
   import People from '../components/People.svelte';
+  import Rates from '../components/Rates.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -13,13 +14,14 @@
   let sheetActionError = $state('');
   let savingToday = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[] };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Partial<Record<Grade, string>> };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
     session.today = sheet.today;
     todayInput = sheet.today;
     people.list = sheet.people;
+    people.rates = sheet.rates;
   }
 
   async function saveToday(event: SubmitEvent): Promise<void> {
@@ -108,7 +110,7 @@
       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<People />{/key}
+    {#key session.sheet}<Rates /><People />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
