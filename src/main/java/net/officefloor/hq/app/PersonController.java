@@ -36,65 +36,70 @@ public final class PersonController {
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
             boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, String tags, List<String> snapshots, String flag, String approver) {
+            List<Retirement> retirements, String tags, List<String> snapshots, String flag, String approver, List<String> timeline) {
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of(), "", "");
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of(), "", "", List.of());
         }
 
         /** The person with the sheet they were transferred from ({@code null}: none). */
         Person withOrigin(String o) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person with their aliases, sorted as names are compared. */
         Person withAliases(List<String> a) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
         Person withClashing(boolean x) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         Person withWatched(boolean w) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person with their contact ({@code null}: none). */
         Person withContact(String k) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person with their own terms in days ({@code null}: none). */
         Person withTerms(Integer t) {
             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
-                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person with their tags, sorted and comma separated ("" for none). */
         Person withTags(String t) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots, flag, approver, timeline);
         }
 
         /** The person with their past retirements, oldest first. */
         Person withRetirements(List<Retirement> r) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots, flag, approver, timeline);
         }
 
         /** The person with their snapshot lines, oldest first: the day being left and their due-total then. */
         Person withSnapshots(List<String> l) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l, flag, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l, flag, approver, timeline);
         }
 
         /** The person with the reason of their flag in force by the sheet's today ("" for none). */
         Person withFlag(String f) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, f == null ? "" : f, approver);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, f == null ? "" : f, approver, timeline);
         }
 
         /** The person with the user who may approve or reject their PENDING claims ("" for none). */
         Person withApprover(String a) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, a == null ? "" : a);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, a == null ? "" : a, timeline);
+        }
+
+        /** The person with their timeline lines: one per dated thing about them, in date order. */
+        Person withTimeline(List<String> t) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver, t);
         }
 
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
@@ -173,6 +178,7 @@ public final class PersonController {
             Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
             Map<Long, List<Retirement>> retirements = retirementsOfSheet(c, sheet);
             Map<Long, List<String>> snapshots = snapshotsOfSheet(c, sheet);
+            Map<Long, List<String>> timelines = timelinesOfSheet(c, sheet);
             Set<String> inTree = keysInTree(c, sheet, null);
             for (Person p : people) {
                 List<String> own = aliases.getOrDefault(p.id(), List.of());
@@ -183,7 +189,8 @@ public final class PersonController {
                                 datedTerms.get(p.id()), today))
                         .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
                         .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags())
-                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())).withFlag(p.flag()).withApprover(p.approver()));
+                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())).withFlag(p.flag()).withApprover(p.approver())
+                        .withTimeline(timelines.getOrDefault(p.id(), List.of())));
             }
         }
         ctx.json(shown);
@@ -1487,6 +1494,83 @@ public final class PersonController {
     }
 
     /** The snapshot lines of everyone on the sheet, by person, oldest first: "<day left> <due-total>". */
+    /** One dated thing on a person's timeline: its date, its kind's rank within a date, the order it was recorded in. */
+    private record TimelineEntry(LocalDate date, int rank, long seq, String line) {
+    }
+
+    /**
+     * Each person's timeline on the sheet: one line per dated thing about them, in date order, and on one
+     * date their grade changes, then claims, then holds, then retirements, then unretirements (each kind
+     * ordered by its line's text, then the order it was recorded in): "<date> grade <grade>", "<date> claim <amount> <status>",
+     * "<date> hold [to <date>]", "<date> retired", "<date> unretired".
+     */
+    static Map<Long, List<String>> timelinesOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<TimelineEntry>> entries = new java.util.HashMap<>();
+        java.util.function.BiConsumer<Long, TimelineEntry> add = (person, e) ->
+                entries.computeIfAbsent(person, k -> new ArrayList<>()).add(e);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.person_id, g.from_date, g.grade FROM person_grade g JOIN person p ON p.id = g.person_id WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate d = rs.getDate(2).toLocalDate();
+                    add.accept(rs.getLong(1), new TimelineEntry(d, 0, 0, d + " grade " + rs.getString(3)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, id, claim_date, amount, status FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate d = rs.getDate(3).toLocalDate();
+                    add.accept(rs.getLong(1), new TimelineEntry(d, 1, rs.getLong(2),
+                            d + " claim " + StatementController.shown(rs.getBigDecimal(4)) + " " + rs.getString(5)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT h.person_id, h.id, h.from_date, h.to_date FROM person_hold h JOIN person p ON p.id = h.person_id WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate d = rs.getDate(3).toLocalDate();
+                    java.sql.Date to = rs.getDate(4);
+                    add.accept(rs.getLong(1), new TimelineEntry(d, 2, rs.getLong(2),
+                            d + " hold" + (to == null ? "" : " to " + to.toLocalDate())));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.person_id, r.id, r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate from = rs.getDate(3).toLocalDate();
+                    LocalDate to = rs.getDate(4).toLocalDate();
+                    add.accept(rs.getLong(1), new TimelineEntry(from, 3, rs.getLong(2), from + " retired"));
+                    add.accept(rs.getLong(1), new TimelineEntry(to, 4, rs.getLong(2), to + " unretired"));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate d = rs.getDate(2).toLocalDate();
+                    // the current retirement was recorded after every past one
+                    add.accept(rs.getLong(1), new TimelineEntry(d, 3, Long.MAX_VALUE, d + " retired"));
+                }
+            }
+        }
+        Map<Long, List<String>> map = new java.util.HashMap<>();
+        java.util.Comparator<TimelineEntry> order = java.util.Comparator.comparing(TimelineEntry::date)
+                .thenComparingInt(TimelineEntry::rank).thenComparing(TimelineEntry::line).thenComparingLong(TimelineEntry::seq);
+        entries.forEach((person, list) -> map.put(person, list.stream().sorted(order).map(TimelineEntry::line).toList()));
+        return map;
+    }
+
     static Map<Long, List<String>> snapshotsOfSheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<String>> map = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(

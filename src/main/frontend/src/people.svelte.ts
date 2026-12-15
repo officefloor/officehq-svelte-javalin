@@ -56,6 +56,10 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** The person's snapshot lines, oldest first: one per SNAPSHOT written for them when the sheet's
    *  today changed, as "<the day being left> <due-total>"; absent in a reply that does not report them. */
   snapshots?: string[];
+  /** The person's timeline, one line per dated thing about them in date order (on one date: grade changes,
+   *  claims, holds, retirements, unretirements), as "<date> grade <grade>", "<date> claim <amount> <status>",
+   *  "<date> hold [to <date>]", "<date> retired", "<date> unretired"; absent in a reply that does not report it. */
+  timeline?: string[];
   /** The reason of the person's flag while the sheet's today (when the person was read) is on or before
    *  its until date; '' (or absent) when no flag is in force. While one is, only a steward opens their claims. */
   flag?: string;

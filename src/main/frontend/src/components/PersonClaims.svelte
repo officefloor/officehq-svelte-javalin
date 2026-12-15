@@ -763,6 +763,8 @@
     event.preventDefault();
     if (submitting) return;
     error = '';
+    // Submitting the person's claim form is the next action on their claims: an earlier claim's refusal is cleared.
+    actionError = null;
     if (!SIGNED_AMOUNT.test(amount.trim())) {
       error = 'Type an amount with up to two decimals.';
       return;
@@ -790,6 +792,8 @@
       return;
     }
     if (editing && linesOf(editing.id).length > 0 && cents(f.amount) !== cents(editing.amount)) {
+      // The amount is not the editor's to change: the editor closes (its lock released) and the form is back to adding.
+      cancel();
       error = 'The claim takes its amount from its lines.';
       return;
     }
