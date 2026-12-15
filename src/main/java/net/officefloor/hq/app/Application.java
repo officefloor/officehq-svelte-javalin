@@ -125,6 +125,8 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{sheet}/holidays", HolidayController::list);
             config.routes.post("/api/holidays", HolidayController::add);
+            config.routes.get("/api/sheets/{sheet}/notes", NoteController::list);
+            config.routes.post("/api/notes", NoteController::add);
             config.routes.get("/api/sheets/{sheet}/void-reasons", VoidReasonController::list);
             config.routes.post("/api/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{sheet}/pools", PoolController::list);

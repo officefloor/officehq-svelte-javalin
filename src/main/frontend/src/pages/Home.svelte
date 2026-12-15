@@ -6,6 +6,7 @@
   import { loadPeriods } from '../periods.svelte';
   import { loadSettings, settings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
+  import { loadNotes } from '../notes.svelte';
   import { loadVoidReasons } from '../voidReasons.svelte';
   import { loadTemplates } from '../templates.svelte';
   import { loadPools } from '../pools.svelte';
@@ -17,6 +18,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Notes from '../components/Notes.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
   import Pools from '../components/Pools.svelte';
@@ -140,7 +142,7 @@
   async function reload(): Promise<void> {
     await loadSheet(session.sheet!);
     const sheet = session.sheet!;
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadCrews(sheet), loadPlans(sheet), loadDescendants(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadNotes(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadCrews(sheet), loadPlans(sheet), loadDescendants(sheet)]);
   }
 
   async function submitAsOf(event: SubmitEvent): Promise<void> {
@@ -192,7 +194,7 @@
       const sheet = session.sheet!;
       clonedTo = '';
       loadedSheet = null;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadCrews(sheet), loadPlans(sheet), loadDescendants(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadNotes(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadCrews(sheet), loadPlans(sheet), loadDescendants(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -259,6 +261,6 @@
       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
     </form>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer />{/key}
   {/if}
 {/if}
