@@ -71,11 +71,12 @@ export async function updatePerson(id: number, version: number, name: string, gr
   }
 }
 
-/** Take a statement for the person: their counting claims are bound to their figures now, so the
- *  sheet's claims are re-read along with the person's statement summary. */
-export async function takeStatement(id: number): Promise<void> {
+/** Take a statement for the person: their counting claims are bound to their figures now — or, with an
+ *  `asof` date (on or before the sheet's today), to their figures as they stood at the end of that date —
+ *  so the sheet's claims are re-read along with the person's statement summary. A refused one rejects. */
+export async function takeStatement(id: number, asof = ''): Promise<void> {
   const sheet = session.sheet;
-  const st = await postJson<Statements>(`/api/people/${id}/statement`, { sheet, user: session.user });
+  const st = await postJson<Statements>(`/api/people/${id}/statement`, { sheet, user: session.user, asof: asof.trim() });
   if (people.sheet !== sheet || !sheet) return;
   await loadClaims(sheet);
   const p = people.list.find((x) => x.id === id);

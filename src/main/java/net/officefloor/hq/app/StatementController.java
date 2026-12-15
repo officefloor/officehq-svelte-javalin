@@ -25,7 +25,7 @@ public final class StatementController {
     private StatementController() {
     }
 
-    record TakeStatement(String sheet, String user) {
+    record TakeStatement(String sheet, String user, String asof) {
     }
 
     /** A person's statements as the screen shows them: how many, and the last one's due-total and date. */
@@ -42,7 +42,11 @@ public final class StatementController {
         }
     }
 
-    /** POST /api/people/{id}/statement {sheet, user} -> the person's statement summary. */
+    /**
+     * POST /api/people/{id}/statement {sheet, user, asof?} -> the person's statement summary. With an as-of date
+     * (on or before the sheet's today, and not before the person was added) the statement is taken as of it:
+     * see {@link #takeAsOf}.
+     */
     public static void take(Context ctx) throws SQLException {
         long personId = ctx.pathParamAsClass("id", Long.class).get();
         TakeStatement body = ctx.bodyAsClass(TakeStatement.class);
@@ -50,6 +54,18 @@ public final class StatementController {
         String user = trimmed(body.user());
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String asofText = trimmed(body.asof());
+        if (!asofText.isEmpty()) {
+            LocalDate asof;
+            try {
+                asof = LocalDate.parse(asofText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse("The statement date must be a date (YYYY-MM-DD)");
+            }
+            takeAsOf(sheet, user, personId, asof);
+            ctx.json(summary(sheet, personId));
+            return;
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -122,6 +138,7 @@ public final class StatementController {
                 }
                 ps.executeBatch();
             }
+            ClaimLog.versionPerson(c, sheet, personId);
             BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.cap(c, sheet)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
@@ -199,12 +216,113 @@ public final class StatementController {
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.versionPerson(c, sheet, personId);
             Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + name
                     + " due-total=" + shown(dueTotal));
             rollup.audit(c, sheet, user);
             c.commit();
         }
         ctx.json(summary(sheet, personId));
+    }
+
+    /**
+     * Take the person's statement as of {@code asof}: it binds their claims that counted at the end of that day to
+     * their figures as they stood then (every change made while the sheet's today was on or before it counts, no
+     * later one does, and the day stands in for the sheet's today in every figure); every other claim of theirs is
+     * left unbound. Its due-total is that day's. Refused (409), writing nothing, for a day after the sheet's today
+     * or before the person was added.
+     */
+    private static void takeAsOf(String sheet, String user, long personId, LocalDate asof) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            LocalDate today = SheetController.today(sheet);
+            if (asof.isAfter(today)) {
+                c.rollback();
+                throw new ConflictResponse("A statement cannot be taken as of a date after the sheet's today");
+            }
+            if (!AsOf.personExisted(c, sheet, personId, asof)) {
+                c.rollback();
+                throw new ConflictResponse("This person was not on the sheet on that date");
+            }
+            DatedSettings dated = DatedSettings.asOf(c, sheet, asof);
+            Rollup.Late late = new Rollup.Late(asof, dated);
+            Rollup.Policy policy = AsOf.policy(c, sheet, asof);
+            List<Rollup.Rate> rates = AsOf.rates(c, sheet, asof);
+            Grades grades = AsOf.grades(c, sheet, personId, asof);
+            Holds held = AsOf.holds(c, personId, asof);
+            java.util.Map<Long, AsOf.Claim> then = AsOf.claims(c, sheet, personId, asof);
+            java.util.Map<Long, LocalDate> roundDates = AsOf.roundDates(c, sheet, personId);
+            boolean rateThen = Rollup.rateOn(rates, grades.on(asof), asof) != null;
+            boolean kept = false;
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            int count = 0;
+            List<Long> ids = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY id FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ids.add(rs.getLong(1));
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                for (long id : ids) {
+                    AsOf.Claim r = then.get(id);
+                    boolean counts = r != null && !r.deferred(asof)
+                            && Rollup.countsLive(r.status(), r.stated(), r.date(), held);
+                    BigDecimal figure = null;
+                    if (counts) {
+                        count++;
+                        RoundingMode mode = policy.mode(roundDates.getOrDefault(id, r.date()));
+                        figure = r.settledDue() != null ? r.settledDue()
+                                : Rollup.boundBy(r.status(), r.stated()) ? r.statedDue()
+                                : Rollup.dueOn(rates, grades.on(r.date()), r.date(), r.amount(), mode);
+                        if (figure != null) {
+                            kept = true;
+                            total = total.add(r.settledDue() != null ? figure
+                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode));
+                        }
+                    }
+                    ps.setBoolean(1, counts);
+                    ps.setBigDecimal(2, figure);
+                    ps.setLong(3, id);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            ClaimLog.versionPerson(c, sheet, personId);
+            BigDecimal dueTotal = rateThen || kept ? Rollup.capped(total, dated.capToday()) : null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims, asof) VALUES (?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setDate(3, Date.valueOf(today));
+                ps.setBigDecimal(4, dueTotal);
+                ps.setInt(5, count);
+                ps.setDate(6, Date.valueOf(asof));
+                ps.executeUpdate();
+            }
+            Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
+                    + " due-total=" + shown(dueTotal) + " claims=" + count + " asof=" + asof);
+            rollup.audit(c, sheet, user);
+            c.commit();
+        }
     }
 
     /** A claim's figure now: its settled due, else its bound figure, else live; null when it has none. */
@@ -222,7 +340,7 @@ public final class StatementController {
     static Summary summary(String sheet, long personId) throws SQLException {
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT taken_on, due_total, (SELECT COUNT(*) FROM statement s2 WHERE s2.person_id = s.person_id) "
+                        "SELECT COALESCE(asof, taken_on), due_total, (SELECT COUNT(*) FROM statement s2 WHERE s2.person_id = s.person_id) "
                                 + "FROM statement s WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);

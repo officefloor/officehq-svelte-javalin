@@ -29,17 +29,22 @@
   // The person whose last row action (a statement) was refused, and why.
   let rowError = $state<{ id: number; message: string } | null>(null);
   let stating = false; // a statement is waiting for its answer: a second press is dropped
+  // The as-of date typed beside each person's statement button: blank takes the statement now. It is
+  // cleared once the statement has been answered, so it never carries into the next one.
+  let statementAsOf = $state<Record<number, string>>({});
 
   async function statement(p: Person): Promise<void> {
     if (stating) return;
     rowError = null;
     patronError = null;
     stating = true;
+    const asof = statementAsOf[p.id] ?? '';
     try {
-      await takeStatement(p.id);
+      await takeStatement(p.id, asof);
     } catch {
-      rowError = { id: p.id, message: 'The statement could not be taken.' };
+      rowError = { id: p.id, message: asof.trim() ? 'The statement could not be taken as of that date.' : 'The statement could not be taken.' };
     } finally {
+      statementAsOf[p.id] = '';
       stating = false;
     }
   }
@@ -459,6 +464,8 @@
           <td data-testid="person-backing">{money(backingOf(p))}</td>
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+            <label>Statement as of <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)"
+              bind:value={statementAsOf[p.id]} oninput={() => clearRowError(p)} /></label>
             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
             <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
             <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{p.watched ? 'Unwatch' : 'Watch'}</button>

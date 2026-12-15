@@ -374,6 +374,7 @@ public final class ClaimController {
                 ps.setString(6, body.sheet());
                 ps.executeUpdate();
             }
+            ClaimLog.version(c, body.sheet(), id);
             // A save closes the editor: the claim is no longer locked.
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE id = ?")) {
                 ps.setLong(1, id);
@@ -575,6 +576,7 @@ public final class ClaimController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.version(c, sheet, id);
             Audit.record("CLAIM_REASSIGNED sheet=" + sheet + " by=" + user + " person=" + toName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
                     + " from=" + fromName + " to=" + toName);
@@ -773,6 +775,7 @@ public final class ClaimController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.version(c, sheet, id);
             Audit.record("CLAIM_DEFERRED sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
                     + " until=" + until);
@@ -853,6 +856,7 @@ public final class ClaimController {
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.version(c, sheet, id);
             Audit.record("CLAIM_REDATED sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + date + numbered(number)
                     + " old=" + old + " new=" + date);
@@ -968,6 +972,7 @@ public final class ClaimController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.version(c, sheet, id);
             String number = nextNumber(c, sheet, date);
             LocalDate dueBy = SettingsController.dueBy(c, sheet, claim.personId(), date);
             long newId;

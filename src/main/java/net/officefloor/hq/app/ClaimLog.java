@@ -48,7 +48,33 @@ final class ClaimLog {
             ps.setBigDecimal(6, due);
             ps.executeUpdate();
         }
+        version(c, sheet, claimId);
         return new Entry(status, user, today.toLocalDate().toString(), StatementController.shown(due));
+    }
+
+    private static final String VERSION = "INSERT INTO claim_version (claim_id, person_id, amount, claim_date, due_by, deferred_until,"
+            + " stated, stated_due, made_on) SELECT c.id, c.person_id, c.amount, c.claim_date, c.due_by, c.deferred_until,"
+            + " c.stated, c.stated_due, s.today FROM claim c JOIN sheet s ON s.id = c.sheet_id WHERE c.sheet_id = ? AND ";
+
+    /**
+     * Keep the claim's person, amount, date, due-by, deferral and statement binding as they are now, made on the
+     * sheet's today; called within a change's transaction after it writes any of them (see {@link AsOf}).
+     */
+    static void version(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(VERSION + "c.id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** {@link #version} for every claim of a person. */
+    static void versionPerson(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(VERSION + "c.person_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
     }
 
     /** The log of one claim, oldest first. */

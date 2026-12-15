@@ -74,6 +74,28 @@ final class DatedSettings {
         return new DatedSettings(today, start, recorded);
     }
 
+    /**
+     * The sheet's dated settings as they stood at the end of {@code day}: only the values saved while the
+     * sheet's today was on or before it count (the latest saved for a key and from-date), and {@code day}
+     * stands in for the sheet's today.
+     */
+    static DatedSettings asOf(Connection c, String sheet, LocalDate day) throws SQLException {
+        DatedSettings now = of(c, sheet);
+        Map<String, TreeMap<LocalDate, String>> recorded = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT setting_key, from_date, setting FROM setting_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(day));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    recorded.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return new DatedSettings(day, now.start, recorded);
+    }
+
     /** Record {@code value} (blank for none) for {@code key} from {@code from}, replacing a value already recorded from that date. */
     static void record(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -83,6 +105,16 @@ final class DatedSettings {
             ps.setString(2, key);
             ps.setDate(3, Date.valueOf(from));
             ps.setString(4, value == null ? "" : value);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO setting_log (sheet_id, setting_key, from_date, setting, made_on)"
+                        + " VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setString(4, value == null ? "" : value);
+            ps.setString(5, sheet);
             ps.executeUpdate();
         }
     }

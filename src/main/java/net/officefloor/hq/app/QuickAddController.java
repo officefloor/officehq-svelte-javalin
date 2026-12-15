@@ -67,11 +67,12 @@ public final class QuickAddController {
                 if (personAdded) {
                     long id;
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                            "INSERT INTO person (sheet_id, name, grade, added_on) VALUES (?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setString(2, name);
                         ps.setString(3, NEW_GRADE);
+                        ps.setString(4, sheet);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();

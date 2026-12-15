@@ -129,6 +129,17 @@ public final class RateController {
                     ps.executeUpdate();
                 }
             }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setBigDecimal(3, pct);
+                ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+                ps.setObject(5, to == null ? null : Date.valueOf(to), Types.DATE);
+                ps.setString(6, sheet);
+                ps.executeUpdate();
+            }
             Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
                     + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
             rollup.audit(c, sheet, user);

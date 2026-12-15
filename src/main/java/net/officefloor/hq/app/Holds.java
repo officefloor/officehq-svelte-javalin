@@ -143,10 +143,12 @@ public record Holds(List<Hold> list) {
     /** Record a new hold for the person. */
     static void add(Connection c, long personId, LocalDate from, LocalDate to) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+                "INSERT INTO person_hold (person_id, from_date, to_date, made_on) VALUES (?, ?, ?,"
+                        + " (SELECT s.today FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.id = ?))")) {
             ps.setLong(1, personId);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, to == null ? null : Date.valueOf(to));
+            ps.setLong(4, personId);
             ps.executeUpdate();
         }
     }

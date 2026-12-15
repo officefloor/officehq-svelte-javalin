@@ -111,5 +111,14 @@ record Grades(String first, List<Dated> dated) {
             ps.setString(3, grade);
             ps.executeUpdate();
         }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO grade_log (person_id, from_date, grade, made_on) VALUES (?, ?, ?,"
+                        + " (SELECT s.today FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.id = ?))")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setString(3, grade);
+            ps.setLong(4, personId);
+            ps.executeUpdate();
+        }
     }
 }

@@ -122,12 +122,13 @@ public final class PersonController {
             Rollup rollup = Rollup.of(c, body.sheet());
             refuseNameInUse(c, body, null);
             try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, grade, terms, added_on) VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))",
                         Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, body.sheet());
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
                 ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
+                ps.setString(5, body.sheet());
                 ps.executeUpdate();
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -265,7 +266,7 @@ public final class PersonController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = sheet_id) WHERE id = ? AND sheet_id = ?")) {
                 ps.setDate(1, java.sql.Date.valueOf(date));
                 ps.setLong(2, id);
                 ps.setString(3, sheet);

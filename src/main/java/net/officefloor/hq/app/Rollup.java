@@ -35,7 +35,7 @@ public final class Rollup {
         }
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
@@ -352,7 +352,7 @@ public final class Rollup {
                 : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), mode);
     }
 
-    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
+    static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
         // The rate whose from-date is the latest on or before the date; none when that one ended before it.
         Rate found = null;
         for (Rate r : rates) {
@@ -364,7 +364,7 @@ public final class Rollup {
     }
 
     /** The rate figure on {@code amount}: amount x rate / 100, rounded by {@code mode}; no floor; null when no rate applies. */
-    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, RoundingMode mode) {
+    static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, RoundingMode mode) {
         BigDecimal pct = rateOn(rates, grade, date);
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
