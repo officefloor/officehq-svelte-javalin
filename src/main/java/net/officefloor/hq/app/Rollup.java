@@ -36,18 +36,19 @@ public final class Rollup {
     public static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
-                    boolean held = rs.getBoolean(3);
+                    List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         if (!PersonController.countsLive(claim, held)) {

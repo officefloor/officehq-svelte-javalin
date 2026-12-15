@@ -56,8 +56,10 @@ export type Claim = {
  * the due-total (two decimals, or n/a) and date of the last one (null before the first).
  * `retiredFrom` is the date (yyyy-MM-dd) they are retired from, null when not retired: a person
  * with one counts as retired at once, whatever the date, and no claim dated after it can be added.
- * `held` is whether they are on hold: their OPEN claims then count in no live total (their own
- * claimed and due-total, the sheet's totals, a period's total); their SETTLED claims still do.
+ * `holds` is their holds in from-date order, each from a from-date to an optional to-date (both
+ * inclusive); `held` is whether they have any. Their OPEN claims dated within a hold count in no
+ * live total (their own claimed and due-total, the sheet's totals, a period's total) unless a
+ * statement bound them; their other open claims and their SETTLED claims still do.
  * `patrons` is the ids of the other people on the sheet they named as patrons, each at most once.
  * `grades` is their dated grades, the beginning of time first: the first grade they were given has
  * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
@@ -73,10 +75,14 @@ export type Person = {
   statedTotal: string | null;
   statementDate: string | null;
   retiredFrom: string | null;
+  holds: Hold[];
   held: boolean;
   claims: Claim[];
   patrons: number[];
 };
+/** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
+export type Hold = { from: string; to: string | null };
+
 /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
 export type DatedGrade = { grade: Grade; from: string | null };
 /** A grade's rate from a from-date (null: from the beginning of time). */
@@ -211,9 +217,15 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether a person's claim counts in the live totals: as `counts`, but not open while they are held. */
+/** Whether a claim is dated within one of its person's holds. */
+export function withinHold(c: Claim, p: Person): boolean {
+  return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+}
+
+/** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
+ *  within one of their holds, unless a statement bound it. */
 export function countsLive(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && !p.held);
+  return c.status === 'SETTLED' || (isOpen(c) && (c.stated || !withinHold(c, p)));
 }
 
 /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
@@ -326,7 +338,7 @@ export function overdue(c: Claim): boolean {
   return isOpen(c) && dueBy(c) < session.today;
 }
 
-/** A person's overdue claims that count live (none while they are held). */
+/** A person's overdue claims that count live. */
 export function overdueClaims(p: Person): Claim[] {
   return p.claims.filter((c) => overdue(c) && countsLive(c, p));
 }

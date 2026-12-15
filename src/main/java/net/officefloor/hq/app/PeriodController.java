@@ -135,10 +135,10 @@ public final class PeriodController {
                 }
             }
             BigDecimal total = BigDecimal.ZERO.setScale(2);
-            Set<Long> held = PersonController.heldIds(c, sheet);
+            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
             for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
                 for (ClaimController.Claim claim : e.getValue()) {
-                    if (!PersonController.countsLive(claim, held.contains(e.getKey()))) {
+                    if (!PersonController.countsLive(claim, holds.getOrDefault(e.getKey(), List.of()))) {
                         continue;
                     }
                     LocalDate date = LocalDate.parse(claim.date());

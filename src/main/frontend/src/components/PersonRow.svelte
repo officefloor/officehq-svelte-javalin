@@ -145,21 +145,33 @@
     }
   }
 
+  let holdFrom = $state('');
+  let holdTo = $state('');
   let holding = $state(false);
 
-  /** Puts the person on hold, or takes them off it when they are held. */
-  async function toggleHold(): Promise<void> {
+  /** Adds a hold from the from-date typed (the sheet's today when blank) to the to-date (none when blank). */
+  async function addHold(): Promise<void> {
     if (holding) return; // a second press before the first has answered
     patronError = '';
     personError = '';
+    const from = holdFrom.trim();
+    const to = holdTo.trim();
+    if ((from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      personError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    if (to !== '' && to < (from === '' ? session.today : from)) {
+      personError = 'A hold cannot end before it starts.';
+      return;
+    }
     holding = true;
     try {
       onSaved(await postJson<Person>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/hold`, { held: !person.held }));
-    } catch (e) {
-      personError = e instanceof HttpError && e.status === 409
-        ? (person.held ? 'This person is no longer on hold.' : 'This person is on hold already.')
-        : 'The hold could not be changed.';
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/hold`, { from, to }));
+      holdFrom = '';
+      holdTo = '';
+    } catch {
+      personError = 'The hold could not be added.';
     } finally {
       holding = false;
     }
@@ -298,9 +310,14 @@
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
     <td>
       <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
-      <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={toggleHold}>
-        {person.held ? 'Release' : 'Hold'}
-      </button>
+      <ul>
+        {#each person.holds as h, i (i)}
+          <li data-testid="person-hold-line">{h.from} – {h.to ?? 'no end'}</li>
+        {/each}
+      </ul>
+      <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
+      <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
+      <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
     </td>
     <td data-testid="person-patrons">{patronNames}</td>
     <td data-testid="person-backing">{backing}</td>

@@ -58,6 +58,7 @@
       p.statedTotal = saved.statedTotal;
       p.statementDate = saved.statementDate;
       p.retiredFrom = saved.retiredFrom;
+      p.holds = saved.holds;
       p.held = saved.held;
       p.claims = saved.claims;
       p.patrons = saved.patrons;
