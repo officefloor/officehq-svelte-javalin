@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
 
   let limit = $state('');
   let floor = $state('');
   let terms = $state('');
   let latePct = $state('');
   let policyDate = $state('');
+  let periodNumberingFrom = $state('');
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, terms: false, latePct: false, policyDate: false };
+  const edited = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -28,6 +29,10 @@
   $effect(() => {
     const current = settings.policyDate;
     if (!edited.policyDate) policyDate = current;
+  });
+  $effect(() => {
+    const current = settings.periodNumberingFrom;
+    if (!edited.periodNumberingFrom) periodNumberingFrom = current;
   });
   let settingsError = $state('');
 
@@ -76,6 +81,11 @@
       settingsError = 'Type a policy date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
       return;
     }
+    const periodNumberingFromValue = periodNumberingFrom.trim();
+    if (edited.periodNumberingFrom && periodNumberingFromValue !== '' && !POLICY_DATE.test(periodNumberingFromValue)) {
+      settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
+      return;
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -97,6 +107,10 @@
       if (edited.policyDate) {
         await setPolicyDate(policyDateValue);
         edited.policyDate = false;
+      }
+      if (edited.periodNumberingFrom) {
+        await setPeriodNumberingFrom(periodNumberingFromValue);
+        edited.periodNumberingFrom = false;
       }
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -155,6 +169,10 @@
       Policy date
       <input data-testid="setting-policy-date" placeholder="YYYY-MM-DD (blank: today)" bind:value={policyDate} oninput={() => ((settingsError = ''), (edited.policyDate = true))} onkeydown={editKey('policyDate')} />
     </label>
+    <label>
+      Period numbering from
+      <input data-testid="setting-period-numbering-from" placeholder="YYYY-MM-DD (blank: off)" bind:value={periodNumberingFrom} oninput={() => ((settingsError = ''), (edited.periodNumberingFrom = true))} onkeydown={editKey('periodNumberingFrom')} />
+    </label>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -164,6 +182,8 @@
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
+  <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
+  <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>

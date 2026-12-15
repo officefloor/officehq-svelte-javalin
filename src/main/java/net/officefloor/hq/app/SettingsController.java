@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * claim's live due can be (starts at 1.00), and the terms, the number of days after its date a claim is
  * due by (starts at 14), and the late percent, the percent of its figure an overdue claim gains for
  * every full 30 days it is overdue (starts at 0.00), and the policy date (blank: the sheet's today), which
- * decides how a claim's live figures round: half up for a claim dated before it, half to even on or after.
+ * decides how a claim's live figures round: half up for a claim dated before it, half to even on or after,
+ * and the period numbering from (blank: off), from which on a claim opened is numbered within its period.
  */
 public final class SettingsController {
 
@@ -34,6 +35,7 @@ public final class SettingsController {
     static final String TERMS = "terms";
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
+    static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -44,7 +46,7 @@ public final class SettingsController {
     }
 
     /** The settings as the screen shows them: the clerk limit (two decimals, or null), the floor, the terms (days) and the roles set. */
-    record Settings(String clerkLimit, String floor, String terms, String latePct, String policyDate, List<Role> roles) {
+    record Settings(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -71,7 +73,7 @@ public final class SettingsController {
             BigDecimal floor = Rollup.floor(c, sheet);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
                     ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), String.valueOf(terms(c, sheet)),
-                    ClaimController.money(latePct(c, sheet)), policyDate(c, sheet), roles));
+                    ClaimController.money(latePct(c, sheet)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles));
         }
     }
 
@@ -120,7 +122,7 @@ public final class SettingsController {
         }
         String key = trimmed(body.key());
         if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !TERMS.equals(key) && !LATE_PCT.equals(key)
-                && !POLICY_DATE.equals(key)) {
+                && !POLICY_DATE.equals(key) && !PERIOD_NUMBERING_FROM.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String text = trimmed(body.value());
@@ -130,6 +132,10 @@ public final class SettingsController {
         }
         if (POLICY_DATE.equals(key)) {
             setPolicyDate(ctx, sheet, user, text);
+            return;
+        }
+        if (PERIOD_NUMBERING_FROM.equals(key)) {
+            setPeriodNumberingFrom(ctx, sheet, user, text);
             return;
         }
         BigDecimal value = null;
@@ -210,6 +216,46 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, POLICY_DATE, shown));
+    }
+
+    /**
+     * Sets the period numbering from: a date (YYYY-MM-DD), or blank for off. It changes only how claims
+     * opened later are numbered, so it moves no figure the rollup audits.
+     */
+    private static void setPeriodNumberingFrom(Context ctx, String sheet, String user, String text) throws SQLException {
+        LocalDate date = null;
+        if (!text.isEmpty()) {
+            try {
+                date = LocalDate.parse(text);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The period numbering from must be a date (YYYY-MM-DD) or blank");
+            }
+        }
+        String shown = date == null ? "" : date.toString();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                ps.setDate(1, date == null ? null : Date.valueOf(date));
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + PERIOD_NUMBERING_FROM + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, PERIOD_NUMBERING_FROM, shown));
+    }
+
+    /** The sheet's period numbering from as set (YYYY-MM-DD); blank when it is off. */
+    static String periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? "" : d.toLocalDate().toString();
+            }
+        }
     }
 
     /** The sheet's policy date as set (YYYY-MM-DD); blank when it follows the sheet's today. */

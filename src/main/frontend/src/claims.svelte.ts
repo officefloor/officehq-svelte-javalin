@@ -6,7 +6,7 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** The sheet's number for the claim, given when it is opened and kept when it is voided; none for a draft. */
-  number: number | null;
+  number: string | null;
   /** The due fixed when the claim was settled (two decimals); null while its due is live. */
   due: string | null;
   /** The user who opened the claim; null for a claim never opened. */
@@ -16,7 +16,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The figure the claim was bound to (two decimals); null when it had none. */
   statedDue: string | null;
   /** The number of the SETTLED claim a correction (a negative amount) corrects; null for an ordinary claim. */
-  corrects: number | null };
+  corrects: string | null };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'void';
@@ -35,8 +35,9 @@ export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 /** An amount the claim form accepts: AMOUNT, or a negative one for a correction. */
 export const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
-/** A claim number, as a correction names the claim it corrects. */
-export const NUMBER = /^\d+$/;
+/** A claim number, as a correction names the claim it corrects: a sheet-wide number, or one within
+ *  a period (<period name>-<n>, X-<n> for a claim in no period). */
+export const NUMBER = /^(\d+|.+-\d+)$/;
 
 /** An amount (two decimals) in whole cents, so sums are exact. */
 export function cents(amount: string): number {

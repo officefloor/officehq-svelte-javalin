@@ -4,7 +4,8 @@
 // the number of days after its date a claim is due by (whole days as text; they start at 14), and the
 // late percent, what an overdue claim gains of its figure for every full 30 days overdue (two decimals
 // as text; it starts at 0.00), and the policy date (YYYY-MM-DD; blank means the sheet's today): a claim
-// dated before it rounds its live figures half up, one dated on or after it half to even.
+// dated before it rounds its live figures half up, one dated on or after it half to even, and the period
+// numbering from (YYYY-MM-DD; blank means off): from it on, a claim opened is numbered within its period.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -25,13 +26,14 @@ export const DEFAULT_LATE_PCT = '0.00';
 /** Terms the form accepts: a whole number of days, 0 or more. */
 export const DAYS = /^\d{1,4}$/;
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; roles: RoleRow[] }>({
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
   terms: DEFAULT_TERMS,
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
+  periodNumberingFrom: '',
   roles: [],
 });
 
@@ -47,9 +49,10 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.terms = DEFAULT_TERMS;
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
+    settings.periodNumberingFrom = '';
     settings.roles = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; roles: RoleRow[] }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -59,6 +62,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.terms = s.terms;
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate ?? '';
+    settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
     settings.roles = s.roles;
   }
 }
@@ -112,4 +116,11 @@ export async function setPolicyDate(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'policy-date', value });
   if (settings.sheet === sheet) settings.policyDate = r.value ?? '';
+}
+
+/** Set the period numbering from (blank: off); from it on, claims opened are numbered within their period. */
+export async function setPeriodNumberingFrom(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'period-numbering-from', value });
+  if (settings.sheet === sheet) settings.periodNumberingFrom = r.value ?? '';
 }
