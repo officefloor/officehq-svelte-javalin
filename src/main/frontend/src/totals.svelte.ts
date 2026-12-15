@@ -3,7 +3,7 @@ import { people, personTagsOf, type Person } from './people.svelte';
 import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
-import { settings } from './settings.svelte';
+import { settings, type Role } from './settings.svelte';
 
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
@@ -207,4 +207,25 @@ export function myPerson(): Person | null {
   if (user === null) return null;
   const key = nameKey(user);
   return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+}
+
+/** The role the signed-in user acts in on the sheet's today (the as-of date while one is shown): a steward while
+ *  a delegation of the steward role to them holds that day, else the role set for them (clerk unless set). */
+export function myRole(): Role {
+  const user = session.user;
+  const today = session.today;
+  if (user === null) return 'clerk';
+  if (today !== null && settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return 'steward';
+  return settings.roles.find((r) => r.user === user)?.role ?? 'clerk';
+}
+
+/** The steward's dashboard: how many claims on the sheet are PENDING, how many REVIEW, and how many are overdue
+ *  claims that count; null when the signed-in user is not a steward. */
+export function stewardDashboard(): { pending: number; review: number; overdue: number } | null {
+  if (myRole() !== 'steward') return null;
+  return {
+    pending: claims.list.filter((c) => c.status === 'PENDING').length,
+    review: claims.list.filter((c) => c.status === 'REVIEW').length,
+    overdue: sheetOverdue().count,
+  };
 }
