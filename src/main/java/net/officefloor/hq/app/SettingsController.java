@@ -64,6 +64,9 @@ public final class SettingsController {
     static final String PARENT = "parent";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
     static final String GRACE_DAYS = "grace-days";
+    /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
+    static final String FISCAL_START_MONTH = "fiscal-start-month";
+    private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
     static final String PERM_PREFIX = "perm-";
     static final String PERM_OPEN = "open";
@@ -106,7 +109,7 @@ public final class SettingsController {
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
-            String pot, String parent) {
+            String pot, String parent, String fiscalStartMonth) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -148,7 +151,7 @@ public final class SettingsController {
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
-                    parent(c, sheet)));
+                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet))));
         }
     }
 
@@ -218,6 +221,10 @@ public final class SettingsController {
         }
         if (PARENT.equals(key)) {
             setParent(ctx, sheet, user, text);
+            return;
+        }
+        if (FISCAL_START_MONTH.equals(key)) {
+            setFiscalStartMonth(ctx, sheet, user, text);
             return;
         }
         if (GRACE_DAYS.equals(key)) {
@@ -587,6 +594,42 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new Saved(sheet, user, GRACE_DAYS, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /**
+     * Sets the fiscal year start month: a whole month 1 to 12. It is not dated, and moves no figure the rollup
+     * audits; anything else is refused (400).
+     */
+    private static void setFiscalStartMonth(Context ctx, String sheet, String user, String text) throws SQLException {
+        int month = MONTH.matcher(text).matches() ? Integer.parseInt(text) : 0;
+        if (month < 1 || month > 12) {
+            throw new BadRequestResponse("The fiscal year start month must be a month 1 to 12");
+        }
+        String shown = String.valueOf(month);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                ps.setInt(1, month);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + FISCAL_START_MONTH + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, FISCAL_START_MONTH, shown, null, shown));
+    }
+
+    /** The sheet's fiscal year start month, 1 to 12 (1 for a sheet not found). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
+            }
+        }
     }
 
     /** The sheet's grace days; null when they are off. */

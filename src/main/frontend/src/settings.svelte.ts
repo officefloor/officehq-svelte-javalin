@@ -61,6 +61,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   parent: string | null;
   /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
   graceDays: string;
+  /** The fiscal year start month (1 to 12, as text; 1 unless set), not dated. */
+  fiscalStartMonth: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, string>>;
   /** Each grade's grace days in force on the sheet's today; a grade absent has none. */
@@ -93,6 +95,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   pot: null,
   parent: null,
   graceDays: '',
+  fiscalStartMonth: '1',
   roles: [],
   gradeTerms: {},
   gradeGrace: {},
@@ -177,6 +180,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.pot = null;
     settings.parent = null;
     settings.graceDays = '';
+    settings.fiscalStartMonth = '1';
     settings.roles = [];
     settings.gradeTerms = {};
     settings.gradeGrace = {};
@@ -195,7 +199,7 @@ export async function loadSettings(sheet: string): Promise<void> {
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
@@ -213,6 +217,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.pot = s.pot ?? null;
     settings.parent = s.parent ?? null;
     settings.graceDays = s.graceDays ?? '';
+    settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
     settings.gradeGrace = s.gradeGrace ?? {};
@@ -403,6 +408,24 @@ export async function setGraceDays(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'grace-days', value });
   if (settings.sheet === sheet) settings.graceDays = r.current ?? '';
+}
+
+/** Set the fiscal year start month (1 to 12); refused (rejects) for anything else. */
+export async function setFiscalStartMonth(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'fiscal-start-month', value });
+  if (settings.sheet === sheet) settings.fiscalStartMonth = r.current ?? '1';
+}
+
+/** A fiscal year start month the form accepts: a whole month 1 to 12. */
+export const MONTH = /^(0?[1-9]|1[0-2])$/;
+
+/** The name of the fiscal year `date` (YYYY-MM-DD) falls in, FY<yyyy> by the calendar year of its first
+ *  day, for a fiscal year starting in month `start` (1 to 12). */
+export function fiscalYearOf(date: string, start: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return `FY${month >= start ? year : year - 1}`;
 }
 
 /** Set the permission matrix entry of `action`: the comma separated roles that may take it (blank: its standing rule). */

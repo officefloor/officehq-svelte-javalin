@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -14,6 +14,7 @@
   let periodNumberingFrom = $state('');
   let entryDate = $state('');
   let graceDays = $state('');
+  let fiscalStartMonth = $state('');
   let pot = $state('');
   let parent = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
@@ -82,7 +83,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -135,6 +136,10 @@
   $effect(() => {
     const current = settings.graceDays;
     if (!edited.graceDays) graceDays = current;
+  });
+  $effect(() => {
+    const current = settings.fiscalStartMonth;
+    if (!edited.fiscalStartMonth) fiscalStartMonth = current;
   });
   let settingsError = $state('');
 
@@ -220,6 +225,11 @@
     const graceDaysValue = graceDays.trim();
     if (edited.graceDays && graceDaysValue !== '' && !DAYS.test(graceDaysValue)) {
       settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave it blank for off.';
+      return;
+    }
+    const fiscalStartMonthValue = fiscalStartMonth.trim();
+    if (edited.fiscalStartMonth && !MONTH.test(fiscalStartMonthValue)) {
+      settingsError = 'Type the fiscal year start month as a month 1 to 12.';
       return;
     }
     const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
@@ -367,6 +377,11 @@
         await setGraceDays(graceDaysValue);
         edited.graceDays = false;
         graceDays = settings.graceDays; // the input shows the value now set
+      }
+      if (edited.fiscalStartMonth) {
+        await setFiscalStartMonth(fiscalStartMonthValue);
+        edited.fiscalStartMonth = false;
+        fiscalStartMonth = settings.fiscalStartMonth; // the input shows the value now set
       }
       for (const a of PERM_ACTIONS) {
         if (permEdited[a]) {
@@ -570,6 +585,10 @@
       Grace days
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
     </label>
+    <label>
+      Fiscal year start month
+      <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => ((settingsError = ''), (edited.fiscalStartMonth = true))} onkeydown={editKey('fiscalStartMonth')} />
+    </label>
     <fieldset>
       <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
       {#each PERM_ACTIONS as a (a)}
@@ -615,6 +634,8 @@
   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
+  <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+  <p>A fiscal year is named FY and the calendar year its first day falls in.</p>
   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
   <h3>Permissions</h3>

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
+  import { settings, fiscalYearOf } from '../settings.svelte';
 
   let name = $state('');
   let from = $state('');
@@ -83,6 +84,31 @@
     }
   }
 
+  // The fiscal year generator: its year as typed (the count and error are the month generator's).
+  let fyYear = $state('');
+
+  async function generateFy(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = fyYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the fiscal year as YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateFiscalYear(y);
+    } catch {
+      genError = 'The fiscal year\'s periods could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
+  const fiscalStart = $derived(Number(settings.fiscalStartMonth) || 1);
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (submitting) return;
@@ -143,14 +169,20 @@
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 
+  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
+    <label>Fiscal year <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
+    <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each periods.list as p (p.id)}
         <tr data-testid="period-row-{p.name}">
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
+          <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStart)}</td>
           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>

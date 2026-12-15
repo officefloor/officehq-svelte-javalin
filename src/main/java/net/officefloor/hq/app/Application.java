@@ -129,6 +129,7 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
             config.routes.post("/api/periods", PeriodController::add);
             config.routes.post("/api/periods/generate", PeriodController::generate);
+            config.routes.post("/api/periods/generate-fy", PeriodController::generateFiscalYear);
             config.routes.post("/api/periods/{id}/close", PeriodController::close);
             config.routes.post("/api/periods/{id}/soft-close", PeriodController::softClose);
             config.routes.post("/api/periods/{id}/reopen", PeriodController::reopen);
