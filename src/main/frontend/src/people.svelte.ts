@@ -77,7 +77,9 @@ export function gradeOn(grades: GradeFrom[], date: string): Grade | null {
   return found?.grade ?? null;
 }
 
-export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
+/** `addedHere`: the people this screen added since the sheet was loaded. They stay listed for a
+ *  restricted user, who may not otherwise see them, until the sheet is loaded again. */
+export const people = $state<{ sheet: string | null; list: Person[]; addedHere: number[] }>({ sheet: null, list: [], addedHere: [] });
 
 /** Whether retired people are listed. Belongs to the screen: off when it is first opened, and left
  *  as it is when a sheet is loaded. */
@@ -113,6 +115,7 @@ export function togglePersonSelected(id: number, on: boolean): void {
 export async function loadPeople(sheet: string): Promise<void> {
   people.sheet = sheet;
   people.list = [];
+  people.addedHere = [];
   personSelection.ids = [];
   watches.ids = [];
   const [list, watched] = await Promise.all([getJson<Person[]>(base(sheet)),
@@ -138,6 +141,7 @@ export async function addPerson(sheet: string, name: string, grade: Grade, terms
   const p = await postJson<Person>(base(sheet), { name, grade, terms, termsFrom, contact, tags });
   if (people.sheet === sheet) keepSheetTags(p.tags);
   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
+  if (people.sheet === sheet) people.addedHere.push(p.id);
 }
 
 function replace(sheet: string, p: Person): void {
@@ -273,6 +277,7 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
   const r = await postJson<{ person: Person; claim: Claim; personAdded: boolean }>(
     `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount });
   if (people.sheet === sheet && !people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
+  if (people.sheet === sheet && r.personAdded) people.addedHere.push(r.person.id);
   addLoadedClaim(sheet, r.claim);
 }
 
