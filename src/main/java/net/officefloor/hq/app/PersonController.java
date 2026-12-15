@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -48,17 +49,21 @@ public final class PersonController {
     public static void add(Context ctx) throws SQLException {
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
         SheetController.today(body.sheet()); // the sheet must exist
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
+        try (Connection c = Database.dataSource().getConnection()) {
+            refuseNameInUse(c, body, null);
+            try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, body.sheet());
-            ps.setString(2, body.name());
-            ps.setString(3, body.grade());
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                keys.next();
-                ctx.json(new Person(keys.getLong(1), body.name(), body.grade()));
+                ps.setString(1, body.sheet());
+                ps.setString(2, body.name());
+                ps.setString(3, body.grade());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.json(new Person(keys.getLong(1), body.name(), body.grade()));
+                }
+            } catch (SQLException e) {
+                throw nameInUseOr(e);
             }
         }
     }
@@ -67,29 +72,33 @@ public final class PersonController {
     public static void update(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
+        try (Connection c = Database.dataSource().getConnection()) {
+            refuseNameInUse(c, body, id);
+            try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
-            ps.setString(1, body.name());
-            ps.setString(2, body.grade());
-            ps.setLong(3, id);
-            ps.setString(4, body.sheet());
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such person on this sheet");
+                ps.setString(1, body.name());
+                ps.setString(2, body.grade());
+                ps.setLong(3, id);
+                ps.setString(4, body.sheet());
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+            } catch (SQLException e) {
+                throw nameInUseOr(e);
             }
         }
         ctx.json(new Person(id, body.name(), body.grade()));
     }
 
-    /** The request with its sheet and user trimmed, refused when a required value is missing. */
+    /** The request with its sheet, user and name trimmed, refused when a required value is missing. */
     private static SavePerson valid(SavePerson body) {
         String sheet = trimmed(body.sheet());
         String user = trimmed(body.user());
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        String name = body.name() == null ? "" : body.name();
-        if (name.isBlank()) {
+        String name = trimmed(body.name());
+        if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
         String grade = trimmed(body.grade());
@@ -97,6 +106,31 @@ public final class PersonController {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
         return new SavePerson(sheet, user, name, grade);
+    }
+
+    private static final String NAME_IN_USE = "That name is already in use on this sheet";
+
+    /** Refuse a name another person on the sheet (other than {@code self}) already has. */
+    private static void refuseNameInUse(Connection c, SavePerson body, Long self) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+            ps.setString(1, body.sheet());
+            ps.setString(2, body.name());
+            ps.setLong(3, self == null ? -1 : self);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+            }
+        }
+    }
+
+    /** A unique-index violation (a concurrent save of the same name) is a refusal, not a failure. */
+    private static RuntimeException nameInUseOr(SQLException e) {
+        if ("23505".equals(e.getSQLState())) {
+            return new ConflictResponse(NAME_IN_USE);
+        }
+        return new RuntimeException(e);
     }
 
     private static String trimmed(String s) {
