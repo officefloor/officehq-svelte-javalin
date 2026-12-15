@@ -86,6 +86,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
+            PeriodController.refuseIfClosed(c, body.sheet(), body.date());
             String personName;
             try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
@@ -135,7 +136,7 @@ public final class ClaimController {
             Rollup rollup = Rollup.of(c, body.sheet());
             String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, body.sheet());
@@ -151,8 +152,10 @@ public final class ClaimController {
                     openedBy = rs.getString(6);
                     stated = rs.getBoolean(7);
                     statedDue = moneyOrNull(rs.getBigDecimal(8));
+                    PeriodController.refuseIfClosed(c, body.sheet(), rs.getDate(9).toLocalDate());
                 }
             }
+            PeriodController.refuseIfClosed(c, body.sheet(), body.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, body.amount());
@@ -208,6 +211,7 @@ public final class ClaimController {
                     grade = rs.getString(9);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
             if (!t.from().contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot become " + t.to());

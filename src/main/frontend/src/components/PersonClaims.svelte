@@ -12,7 +12,7 @@
   import type { Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { claimDueCents, NA } from '../rates.svelte';
-  import { periodOf } from '../periods.svelte';
+  import { periodOf, closedPeriodOf } from '../periods.svelte';
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
 
@@ -33,6 +33,11 @@
 
   function openEditor(c: Claim): void {
     actionError = null;
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -63,6 +68,11 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.` };
       return;
     }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
     if (action === 'settle' && c.openedBy === session.user) {
       actionError = { id: c.id, message: 'The user who opened a claim cannot settle it.' };
       return;
@@ -83,6 +93,11 @@
       return;
     }
     const f = { amount: amount.trim(), date: date.trim(), note };
+    const closed = closedPeriodOf(f.date === '' ? (session.today ?? '') : f.date);
+    if (closed) {
+      error = `The date is in the closed period ${closed.name}.`;
+      return;
+    }
     submitting = true;
     try {
       if (editingId === null) await addClaim(personId, f);

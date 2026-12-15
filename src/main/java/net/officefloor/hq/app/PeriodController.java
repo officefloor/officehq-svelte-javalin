@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -23,8 +25,14 @@ public final class PeriodController {
     private PeriodController() {
     }
 
-    /** A period as the screen shows it: dates as YYYY-MM-DD. */
-    record Period(long id, String name, String from, String to) {
+    /**
+     * A period as the screen shows it: dates as YYYY-MM-DD; {@code total} is the due-total fixed when it
+     * was closed (two decimals), null while it is open.
+     */
+    record Period(long id, String name, String from, String to, boolean closed, String total) {
+    }
+
+    record ClosePeriod(String sheet, String user) {
     }
 
     record AddPeriod(String sheet, String user, String name, String from, String to) {
@@ -36,12 +44,12 @@ public final class PeriodController {
         List<Period> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
-                            rs.getDate(4).toLocalDate().toString()));
+                            rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6))));
                 }
             }
         }
@@ -113,7 +121,88 @@ public final class PeriodController {
                 throw e;
             }
         }
-        ctx.json(new Period(id, name, from.toString(), to.toString()));
+        ctx.json(new Period(id, name, from.toString(), to.toString(), false, null));
+    }
+
+    /**
+     * POST /api/periods/{id}/close {sheet, user} -> the period, closed with its due-total fixed at this
+     * moment; refused (409) for a period already closed.
+     */
+    public static void close(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        ClosePeriod body = ctx.bodyAsClass(ClosePeriod.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                // Lock the sheet's row, so the total is taken while no claim or rate on it changes.
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                String name;
+                LocalDate from;
+                LocalDate to;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such period on this sheet");
+                        }
+                        if (rs.getBoolean(4)) {
+                            throw new ConflictResponse("The period is already closed");
+                        }
+                        name = rs.getString(1);
+                        from = rs.getDate(2).toLocalDate();
+                        to = rs.getDate(3).toLocalDate();
+                    }
+                }
+                BigDecimal total = Rollup.periodDue(c, sheet, from, to);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, total);
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name + " total="
+                        + ClaimController.money(total));
+                c.commit();
+                ctx.json(new Period(id, name, from.toString(), to.toString(), true, ClaimController.money(total)));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Refuse (409) a change to a claim dated {@code date} when a closed period on the sheet contains it;
+     * within the caller's transaction, after it has locked the sheet's row.
+     */
+    static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    c.rollback();
+                    throw new ConflictResponse("The claim's date is in the closed period " + rs.getString(1));
+                }
+            }
+        }
+    }
+
+    private static String total(BigDecimal d) {
+        return d == null ? null : ClaimController.money(d);
     }
 
     private static LocalDate date(String text, String which) {

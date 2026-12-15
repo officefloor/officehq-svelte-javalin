@@ -163,6 +163,48 @@ public final class Rollup {
         return figures;
     }
 
+    /**
+     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count: each
+     * claim's figure (settled, else stated, else live at its person's grade rate on its date) added up.
+     */
+    static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date f = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate()));
+                }
+            }
+        }
+        BigDecimal due = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade FROM claim c "
+                        + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+                    if (!r.counts()) {
+                        continue;
+                    }
+                    BigDecimal figure = r.settledDue() != null ? r.settledDue()
+                            : r.stated() ? r.statedDue()
+                            : dueOn(rates, rs.getString(7), r.date(), r.amount());
+                    if (figure != null) {
+                        due = due.add(figure);
+                    }
+                }
+            }
+        }
+        return due;
+    }
+
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
         BigDecimal pct = null;
         for (Rate r : rates) {
