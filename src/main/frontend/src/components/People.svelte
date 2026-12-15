@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
+  import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
@@ -498,6 +498,7 @@
 
   <div data-testid="bulk-settle-bar">
     <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected claims</button>
+    <span title="Last settle batch">Last batch <strong data-testid="bulk-settle-batch">{claims.lastBatch ?? ''}</strong></span>
     {#if bulkSettleResult}
       Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong>,
       refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong>

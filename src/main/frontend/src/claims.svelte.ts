@@ -39,7 +39,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The claim's external reference ('' for none); null (or absent) in a reply that does not report it. */
   ref?: string | null;
   /** The claim's tags, sorted and comma separated ('' for none); null (or absent) in a reply that does not report them. */
-  tags?: string | null };
+  tags?: string | null;
+  /** The number of the bulk settle (batch) that settled the claim; null for none, absent in a reply that does not report it. */
+  batch?: number | null };
 
 /** A claim from a reply, keeping the late entry, reminded date, reference and tags `old` had when the reply does not report them
  *  (a reminded date is never cleared). */
@@ -50,6 +52,7 @@ function kept(old: Claim, c: Claim): Claim {
     remindedOn: c.remindedOn ?? old.remindedOn ?? null,
     ref: c.ref ?? old.ref ?? '',
     tags: c.tags ?? old.tags ?? '',
+    batch: c.batch ?? old.batch ?? null,
   };
 }
 
@@ -97,7 +100,8 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
 }
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[] }>({ sheet: null, list: [], used: [], comments: [] });
+/** `lastBatch` is the number of the sheet's last settle batch; null when there has been none. */
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lastBatch: null });
 
 /** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
 export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
@@ -170,18 +174,21 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.list = [];
     claims.used = [];
     claims.comments = [];
+    claims.lastBatch = null;
     selection.ids = [];
   }
-  const [list, used, comments] = await Promise.all([
+  const [list, used, comments, batch] = await Promise.all([
     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
     getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
+    getJson<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
   ]);
   if (session.sheet === sheet) {
     claims.sheet = sheet;
     claims.list = list;
     claims.used = used;
     claims.comments = comments;
+    claims.lastBatch = batch.last;
   }
 }
 
@@ -336,8 +343,9 @@ export function setSelected(id: number, on: boolean): void {
 async function bulkChange(path: string): Promise<{ done: number; refused: number }> {
   const sheet = session.sheet;
   const ids = [...selection.ids];
-  const r = await postJson<{ refused: number; claims: Claim[] }>(path, { sheet, user: session.user, ids });
+  const r = await postJson<{ refused: number; claims: Claim[]; batch?: number | null }>(path, { sheet, user: session.user, ids });
   if (claims.sheet === sheet) {
+    if (r.batch != null) claims.lastBatch = r.batch;
     for (const c of r.claims) {
       const i = claims.list.findIndex((x) => x.id === c.id);
       if (i >= 0) claims.list[i] = kept(claims.list[i], c);

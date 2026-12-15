@@ -95,12 +95,13 @@ public final class SheetController {
                         throw new NotFoundResponse("No such sheet");
                     }
                 }
-                // The user acts as a steward by the new today.
-                DelegationController.noteActingFor(c, id, user);
-                // Each person's due-total as it stood on the day being left, before any period closes.
+                // Each person's due-total as it stood on the day being left, before any period closes; the
+                // user acts for whom they acted for on that day.
                 if (changed) {
                     rollup.snapshot(id, user);
                 }
+                // The user acts as a steward by the new today.
+                DelegationController.noteActingFor(c, id, user);
                 // With grace days set, the periods now past their grace are closed, as by hand.
                 PeriodController.autoClose(c, id, user, today);
                 // Changing today has no line of its own; only the figures it moves are audited.

@@ -46,7 +46,20 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-            Boolean lateEntry, String remindedOn, String ref, String tags) {
+            Boolean lateEntry, String remindedOn, String ref, String tags, Integer batch) {
+
+        /** A claim whose settle batch this reply does not report (the screen keeps what it had). */
+        Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+                List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                Boolean lateEntry, String remindedOn, String ref, String tags) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, null);
+        }
+
+        /** The claim with the number of the bulk settle that settled it (null for none). */
+        Claim withBatch(Integer batch) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
+        }
 
         /** A claim whose tags this reply does not report (the screen keeps what it had). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -109,37 +122,37 @@ public final class ClaimController {
 
         /** The claim with its status log. */
         Claim withLog(List<ClaimLog.Entry> log) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
         }
 
         /** The claim with its proofs count. */
         Claim withProofs(int proofs) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
         }
 
         /** The claim with the number of the claim it was split from. */
         Claim withSplitFrom(String splitFrom) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
         }
 
         /** The claim with the date it is deferred until. */
         Claim withDeferredUntil(String deferredUntil) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
         }
 
         /** The claim with its external reference ("" for none). */
         Claim withRef(String ref) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref == null ? "" : ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref == null ? "" : ref, tags, batch);
         }
 
         /** The claim with its tags, sorted and comma separated ("" for none). */
         Claim withTags(String tags) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags == null ? "" : tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags == null ? "" : tags, batch);
         }
 
         /** The claim with whether it is a late entry. */
         Claim withLateEntry(boolean lateEntry) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
         }
     }
 
@@ -179,7 +192,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, settle_batch FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -188,7 +201,7 @@ public final class ClaimController {
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                             moneyOrNull(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                             moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18), dateOrNull(rs.getDate(19)), rs.getString(20) == null ? "" : rs.getString(20), rs.getString(21) == null ? "" : rs.getString(21)));
+                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18), dateOrNull(rs.getDate(19)), rs.getString(20) == null ? "" : rs.getString(20), rs.getString(21) == null ? "" : rs.getString(21), (Integer) rs.getObject(22, Integer.class)));
                 }
             }
         }
@@ -1187,7 +1200,58 @@ public final class ClaimController {
     }
 
     /** What a bulk settle did: how many it settled (a claim that went to PENDING counts) and refused, and those claims. */
-    record BulkSettled(int settled, int refused, List<Claim> claims) {
+    record BulkSettled(int settled, int refused, List<Claim> claims, Integer batch) {
+    }
+
+    /** GET /api/sheets/{sheet}/settle-batch -> {last}: the number of the sheet's last settle batch, null for none. */
+    public static void lastBatch(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        Integer last = null;
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT settle_batches FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    last = rs.getInt(1);
+                }
+            }
+        }
+        ctx.json(java.util.Collections.singletonMap("last", last));
+    }
+
+    /** Number the claims a bulk settle settled as the sheet's next batch, and give that number. */
+    private static int numberBatch(String sheet, List<Claim> settled) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET settle_batches = settle_batches + 1 WHERE id = ?")) {
+                    ps.setString(1, sheet);
+                    ps.executeUpdate();
+                }
+                int batch;
+                try (PreparedStatement ps = c.prepareStatement("SELECT settle_batches FROM sheet WHERE id = ?")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        batch = rs.getInt(1);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
+                    for (Claim claim : settled) {
+                        ps.setInt(1, batch);
+                        ps.setLong(2, claim.id());
+                        ps.setString(3, sheet);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                c.commit();
+                return batch;
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
     }
 
     /**
@@ -1199,7 +1263,13 @@ public final class ClaimController {
     public static void bulkSettle(Context ctx) throws SQLException {
         BulkSettle body = ctx.bodyAsClass(BulkSettle.class);
         Bulk done = bulk(body.sheet(), body.user(), body.ids(), TRANSITIONS.get("settle"));
-        ctx.json(new BulkSettled(done.claims().size(), done.refused(), done.claims()));
+        if (done.claims().isEmpty()) {
+            ctx.json(new BulkSettled(0, done.refused(), done.claims(), null));
+            return;
+        }
+        int batch = numberBatch(trimmed(body.sheet()), done.claims());
+        List<Claim> settled = done.claims().stream().map(claim -> claim.withBatch(batch)).toList();
+        ctx.json(new BulkSettled(settled.size(), done.refused(), settled, batch));
     }
 
     /** What a bulk status change did: the claims it moved, and how many it refused. */
