@@ -39,6 +39,28 @@ public final class Audit {
         }
     }
 
+    /**
+     * Commits the connection's transaction and appends its record, under the same lock, so the
+     * lines follow the order the changes reach the store. A change refused before this point
+     * (validation, conflict, not found) is rolled back by the caller and writes no line.
+     */
+    public static synchronized void commit(java.sql.Connection c, String entry) throws java.sql.SQLException {
+        c.commit();
+        record(entry);
+    }
+
+    /**
+     * One record: the event, then sheet=&lt;id&gt; and by=&lt;user&gt;, then each field as
+     * key=value, separated by single spaces. Fields come as alternating key, value pairs.
+     */
+    public static String line(String event, String sheet, String user, String... fields) {
+        StringBuilder sb = new StringBuilder(event).append(" sheet=").append(sheet).append(" by=").append(user);
+        for (int i = 0; i + 1 < fields.length; i += 2) {
+            sb.append(' ').append(fields[i]).append('=').append(fields[i + 1]);
+        }
+        return sb.toString();
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

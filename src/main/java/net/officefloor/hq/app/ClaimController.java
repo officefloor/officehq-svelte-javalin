@@ -28,13 +28,14 @@ public final class ClaimController {
     /** POST /api/sheets/{id}/people/{personId}/claims with body {"amount", "date", "note"}. */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
-        Session.user(ctx);
+        String user = Session.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         ClaimRequest req = ctx.bodyAsClass(ClaimRequest.class);
         BigDecimal amount = amount(req);
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             LocalDate date = date(c, sheet, req);
-            requirePerson(c, sheet, personId);
+            String person = personName(c, sheet, personId);
             String note = note(req);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -47,7 +48,10 @@ public final class ClaimController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.json(new Claim(keys.getLong(1), personId, amount.toPlainString(), date.toString(), note));
+                    long id = keys.getLong(1);
+                    Audit.commit(c, Audit.line("CLAIM_ADDED", sheet, user,
+                            "person", person, "amount", amount.toPlainString(), "date", date.toString()));
+                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note));
                 }
             }
         }
@@ -56,11 +60,12 @@ public final class ClaimController {
     /** POST /api/sheets/{id}/claims/{claimId} with body {"amount", "date", "note"}: saves an edit. */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
-        Session.user(ctx);
+        String user = Session.user(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         ClaimRequest req = ctx.bodyAsClass(ClaimRequest.class);
         BigDecimal amount = amount(req);
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             LocalDate date = date(c, sheet, req);
             String note = note(req);
             long personId;
@@ -84,6 +89,9 @@ public final class ClaimController {
                 ps.setString(5, sheet);
                 ps.executeUpdate();
             }
+            Audit.commit(c, Audit.line("CLAIM_EDITED", sheet, user,
+                    "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
+                    "date", date.toString()));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note));
         }
     }
@@ -106,14 +114,16 @@ public final class ClaimController {
         return out;
     }
 
-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+    /** The name of a person on the sheet; a 404 when there is no such person. */
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such person");
                 }
+                return rs.getString(1);
             }
         }
     }
