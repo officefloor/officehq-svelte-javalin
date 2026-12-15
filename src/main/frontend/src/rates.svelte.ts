@@ -8,7 +8,9 @@ import { people, type Grade, type GradeFrom } from './people.svelte';
 import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
 
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
+/** `version` counts the rate's versions for its grade and from-date (the newest, in force, is the rate shown);
+ *  an inherited rate carries none. */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number | null };
 
 /** `list` is ordered by grade, then from-date (the one with none first). `inherited` holds the rates of the
  *  sheet's parent, its parent's parent and the one above (nearest first), each ordered as `list`. */

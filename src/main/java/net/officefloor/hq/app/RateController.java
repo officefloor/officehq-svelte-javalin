@@ -31,14 +31,14 @@ public final class RateController {
     }
 
     /** A rate as the screen shows it: the percent with two decimals, the from- and to-dates as YYYY-MM-DD or null. */
-    record Rate(String grade, String pct, String from, String to) {
+    record Rate(String grade, String pct, String from, String to, Integer version) {
     }
 
     record SetRate(String sheet, String user, String grade, String pct, String from, String to) {
     }
 
     /**
-     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from, to}] by grade, then from-date (none first);
+     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from, to, version}] by grade, then from-date (none first);
      * a grade with no rate is absent.
      */
     public static void list(Context ctx) throws SQLException {
@@ -46,7 +46,7 @@ public final class RateController {
         List<Rate> rates = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                        "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -54,7 +54,7 @@ public final class RateController {
                     Date to = rs.getDate(4);
                     rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2)),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString()));
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
                 }
             }
         }
@@ -75,7 +75,7 @@ public final class RateController {
                     levels.add(new ArrayList<>());
                 }
                 levels.get(r.level() - 1).add(new Rate(r.grade(), pct(r.pct()), r.from() == null ? null : r.from().toString(),
-                        r.to() == null ? null : r.to().toString()));
+                        r.to() == null ? null : r.to().toString(), null));
             }
         }
         ctx.json(levels);
@@ -97,10 +97,10 @@ public final class RateController {
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            apply(c, sheet, user, v);
+            int version = apply(c, sheet, user, v);
             c.commit();
+            ctx.json(v.shown(version));
         }
-        ctx.json(v.shown());
     }
 
     record ImportRates(String sheet, String user, String text) {
@@ -155,8 +155,9 @@ public final class RateController {
 
     /** A rate that passed the form's rules. */
     private record Valid(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-        Rate shown() {
-            return new Rate(grade, RateController.pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString());
+        Rate shown(int version) {
+            return new Rate(grade, RateController.pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString(),
+                    version);
         }
     }
 
@@ -195,18 +196,29 @@ public final class RateController {
 
     /**
      * Sets a checked rate on {@code c} (in the caller's transaction): replaces the grade's rate with the same
-     * from-date or adds it, logs it, audits RATE_SET and how the sheet's figures moved.
+     * from-date with its next version (keeping the one it replaces in rate_version) or adds it as version 1, logs
+     * it, audits RATE_SET and how the sheet's figures moved. Returns the version now in force.
      */
-    private static void apply(Connection c, String sheet, String user, Valid v) throws SQLException {
+    private static int apply(Connection c, String sheet, String user, Valid v) throws SQLException {
         String grade = v.grade();
         BigDecimal pct = v.pct();
         LocalDate from = v.from();
         LocalDate to = v.to();
         // Locks the sheet's row, so two sets of the same grade and from-date cannot both insert.
         Rollup rollup = Rollup.of(c, sheet);
+        // keep the version being replaced, if there is one
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
+                        + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate"
+                        + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setObject(3, from == null ? null : Date.valueOf(from), Types.DATE);
+            ps.executeUpdate();
+        }
         int updated;
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                "UPDATE rate SET pct = ?, to_date = ?, version = version + 1 WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
             ps.setBigDecimal(1, pct);
             ps.setObject(2, to == null ? null : Date.valueOf(to), Types.DATE);
             ps.setString(3, sheet);
@@ -239,6 +251,16 @@ public final class RateController {
         Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
                 + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
         rollup.audit(c, sheet, user);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setObject(3, from == null ? null : Date.valueOf(from), Types.DATE);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 
     record Preview(String grade, String pct, int count, String diff) {

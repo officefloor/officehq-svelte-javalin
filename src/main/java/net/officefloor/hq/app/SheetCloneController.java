@@ -112,7 +112,7 @@ public final class SheetCloneController {
         Map<String, Function<Map<String, Object>, Object>> sheetOnly = Map.of("SHEET_ID", r -> to);
         // what is kept by sheet alone
         for (String[] t : new String[][] {
-                {"rate", "from_key, grade"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"setting_value", "setting_key, from_date"},
+                {"rate", "from_key, grade"}, {"rate_version", "from_key, grade, version"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"setting_value", "setting_key, from_date"},
                 {"setting_log", "id"}, {"sheet_role", "user_name"}, {"sheet_permission", "action"},
                 {"sheet_delegation", "id"}, {"holiday", "holiday_date"}, {"void_reason", "added_seq"},
                 {"claim_template", "added_seq"}, {"pool", "added_seq"}, {"sheet_tag", "tag"}}) {
