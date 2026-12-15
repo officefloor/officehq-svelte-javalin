@@ -121,14 +121,15 @@ public record Holds(List<Hold> list) {
     /** Everyone's holds on the sheet as they apply to live totals (see {@link #live}), by person id (a
      *  person with none is absent). */
     static Map<Long, Holds> liveOfSheet(Connection c, String sheet) throws SQLException {
-        Map<Long, Holds> holds = ofSheet(c, sheet);
+        // A person's own holds take nothing out of a live total: only a retirement in force does.
+        Map<Long, Holds> holds = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.id, p.retired_from, s.today FROM person p JOIN sheet s ON s.id = p.sheet_id"
                         + " WHERE p.sheet_id = ? AND p.retired_from IS NOT NULL")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Holds live = holds.getOrDefault(rs.getLong(1), NONE).live(date(rs.getDate(2)), date(rs.getDate(3)));
+                    Holds live = NONE.live(date(rs.getDate(2)), date(rs.getDate(3)));
                     if (live.any()) {
                         holds.put(rs.getLong(1), live);
                     }
