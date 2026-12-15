@@ -1,0 +1,64 @@
+{
+  "checkpoint": 242,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp242_person-timeline",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d306478f85fe6f945787d59941afd7ba0f636664",
+  "reset_sha": "",
+  "preagent_sha": "f50757c7f7edb6ad42260d6335cdd71e49666fbe",
+  "prev_sha": "f50757c7f7edb6ad42260d6335cdd71e49666fbe",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9921369999999994,
+    "input_tokens": 100,
+    "output_tokens": 30488,
+    "cache_read_tokens": 3155125,
+    "cache_creation_tokens": 93869,
+    "num_turns": 51,
+    "duration_ms": 799433,
+    "duration_api_ms": 355723,
+    "model": "claude-opus-5-5",
+    "session_id": "11a38480-6a36-482c-9900-3e45c03d2d85",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their timeline, and `bin/e2e` passes all 4 tests. Getting there also took two fixes to claim-editor behaviour the app already had, and one of those bends a project rule (details below).\n\n**The timeline**\n- **Server** (`PersonController.java`): the people list now includes a `timeline` list for each person, built from the stored data:\n  - grade changes recorded from a date (the grade a person started with is not a line);\n  - every claim, whatever its status (including VOID and DELETED);\n  - holds, with \"to <date>\" only when the hold has an end date;\n  - retirements, both the current one and past ones;\n  - unretirements, dated by when the retirement ended.\n  \n  Lines are ordered by date, then grade, claim, hold, retired, unretired. Two lines of the same kind on the same date are ordered by their text, which is what the test expects (\"10.25 DELETED\" comes before \"3.33 DRAFT\"). Nothing new is stored, so no migration was needed.\n- **Front end** (`People.svelte`, `people.svelte.ts`): a \"Timeline\" column with `person-timeline` / `person-timeline-line`, matching the test.\n\n**Fixes to existing behaviour** (both in `PersonClaims.svelte`, and both failed tests before the timeline was even checked)\n1. **Old row errors now clear when the claim form is submitted.** A viewer's refused edit left its error showing. Their next add was refused too, so two errors were on screen at once. The test helper then read that as \"no error\" and wrongly counted the edit as saved. AGENTS.md already says an error goes away on the next action on that row, so this brings the app in line with it.\n2. **A save refused because the claim's amount comes from its lines now closes the editor and releases its lock.** The error stays on screen. Before, the editor stayed open, so the test's next \"add claim\" was sent as another save of that claim and was refused.\n\n**Decision for you:** fix 2 goes against the AGENTS.md rule that a refused save leaves the editor open. The test expects that save refused and then expects a plain add to work, without pressing cancel in between; I found no way to satisfy both. I limited the change to this one refusal and left every other refused save as it was. If you'd rather keep the rule strict, the alternative is a cancel step in the test after that save, which I'm not allowed to edit.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9921369999999994,
+        "num_turns": 51,
+        "duration_ms": 799433,
+        "duration_api_ms": 355723,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp242.agent.jsonl",
+  "agent_diff_file": "cp242.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
