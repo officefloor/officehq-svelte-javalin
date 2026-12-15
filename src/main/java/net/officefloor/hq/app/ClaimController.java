@@ -229,7 +229,7 @@ public final class ClaimController {
     /**
      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
      * whose from-date is the latest on or before it; one with no from-date applies from the beginning
-     * of time): amount x rate / 100, rounded half up to two decimals; null when no rate applies. The
+     * of time): amount x rate / 100, rounded half to even to two decimals; null when no rate applies. The
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
     private static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount)
@@ -248,7 +248,7 @@ public final class ClaimController {
                 }
             }
         }
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /** The sheet's next claim number, taken under a lock on the sheet's row (within the caller's transaction). */

@@ -4,6 +4,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
+import { cents, counts, type Claim } from './claims.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null };
 
@@ -44,13 +45,36 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
 
 /**
  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded half up (away from zero) to two decimals; null when no rate applies.
+ * rounded half to even to two decimals; null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
   const pct = rateOn(grade, date);
   if (pct === undefined) return null;
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
-  return Math.floor((amountCents * hundredths(pct) + 5000) / 10000);
+  const n = amountCents * hundredths(pct);
+  const q = Math.floor(n / 10000);
+  const r = n - q * 10000;
+  return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
+}
+
+/**
+ * A claim's due in cents: the one fixed when it was settled, else live at `grade`'s rate in force on
+ * the claim's date; null when it has neither.
+ */
+export function claimDueCents(c: Claim, grade: Grade): number | null {
+  if (c.due !== null) return cents(c.due);
+  return dueCents(cents(c.amount), grade, c.date);
+}
+
+/**
+ * A due-total over `list` (one person's claims) in cents: the sum of the counted claims' figures.
+ * n/a (null) when `grade` has no rate on `today`, unless a counted settled claim keeps a figure —
+ * then it is the sum of the figures there are.
+ */
+export function dueTotalCents(list: Claim[], grade: Grade, today: string | null): number | null {
+  const counted = list.filter(counts);
+  if (rateOn(grade, today) === undefined && !counted.some((c) => c.due !== null)) return null;
+  return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
 }
 
 /** Re-read the rates of `sheet` from the store; a reply for a sheet no longer active is dropped. */

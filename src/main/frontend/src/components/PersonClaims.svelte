@@ -4,21 +4,19 @@
     addClaim,
     updateClaim,
     changeStatus,
-    cents,
     money,
     AMOUNT,
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
   import type { Grade } from '../people.svelte';
-  import { dueCents, NA } from '../rates.svelte';
+  import { claimDueCents, NA } from '../rates.svelte';
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
 
   /** A claim's due: the one fixed when it was settled, else live at the person's grade rate in force on the claim's date. */
   function dueOf(c: Claim): string {
-    if (c.due !== null) return c.due;
-    const d = dueCents(cents(c.amount), grade, c.date);
+    const d = claimDueCents(c, grade);
     return d === null ? NA : money(d);
   }
 

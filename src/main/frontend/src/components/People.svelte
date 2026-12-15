@@ -1,17 +1,17 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, cents, counts, claimedOf, money } from '../claims.svelte';
-  import { dueCents, NA } from '../rates.svelte';
+  import { claims, cents, counts, claimedOf, claimsOf, money } from '../claims.svelte';
+  import { dueTotalCents, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
 
-  /** A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
-   *  null when none applies. */
+  /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
+   *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function dueTotalOf(p: Person): number | null {
-    return dueCents(claimedOf(p.id), p.grade, session.today);
+    return dueTotalCents(claimsOf(p.id), p.grade, session.today);
   }
 
   function shownDue(d: number | null): string {
