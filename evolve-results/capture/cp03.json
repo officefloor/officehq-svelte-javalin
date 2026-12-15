@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "772532072e3744ecc29d3ec49530ab22239391a7",
+  "reset_sha": "",
+  "preagent_sha": "7ef401e86cd3d3ec23ad2fdee491b1446426f5e0",
+  "prev_sha": "7ef401e86cd3d3ec23ad2fdee491b1446426f5e0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.45013880000000006,
+    "input_tokens": 16,
+    "output_tokens": 6585,
+    "cache_read_tokens": 217474,
+    "cache_creation_tokens": 34360,
+    "num_turns": 8,
+    "duration_ms": 96283,
+    "duration_api_ms": 62251,
+    "model": "claude-opus-5-5",
+    "session_id": "ace4d960-6bf4-400f-98eb-d670869c3bcf",
+    "stop_reason": "success",
+    "result_text": "I've added the list of people to the sheet, and `bin/e2e` passes (1 test).\n\n**What it does now**\n- Each sheet keeps its own people, each with a name and a grade (A, B or C).\n- People are shown in the order they were added, with their name and grade. Each row has an Edit button that fills the form with that person's values. Saving updates the row and puts the form back to \"add\".\n- An empty name, or one that is only spaces, is refused with an error on the form, and nothing is saved. The server refuses it too, along with any grade other than A, B or C. The error goes away as soon as you change the form or submit it again.\n- Names are saved and shown exactly as typed, spaces included (the test checks that `\" ada \"` comes back as typed).\n- Loading or re-loading a sheet re-reads its people from the database.\n\n**What changed**\n- **Database:** a new migration, `src/main/resources/db/migration/V3__person.sql`, adds a `person` table, kept per sheet.\n- **Server:** a new `PersonController` lists, adds and updates people. Its three endpoints are registered in `Application`.\n- **Front end:** `people.svelte.ts` holds the people for the current sheet. It ignores a slow reply that arrives after you've already switched sheets. `components/People.svelte` has the form and the list. `pages/Home.svelte` shows it and loads the people whenever a sheet is loaded.\n\nAdding or editing a person writes nothing to the audit file, because neither the request nor the test asks for a record. The edit form also has a Cancel button, which the test doesn't use.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.45013880000000006,
+        "num_turns": 8,
+        "duration_ms": 96283,
+        "duration_api_ms": 62251,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
