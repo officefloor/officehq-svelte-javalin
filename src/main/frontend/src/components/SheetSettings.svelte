@@ -7,6 +7,10 @@
   const ROLES = ['clerk', 'steward'];
 
   let clerkLimit = $state('');
+  let floor = $state('');
+  // The settings typed into since the last save: only those are saved.
+  let limitTouched = $state(false);
+  let floorTouched = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -22,13 +26,29 @@
     if (savingSettings) return; // a second submit before the first has answered
     settingsError = '';
     const limit = clerkLimit.trim();
-    if (limit !== '' && !LIMIT.test(limit)) {
-      settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
-      return;
+    const least = floor.trim();
+    // With nothing typed into, the save sends both settings as they are typed.
+    const both = !limitTouched && !floorTouched;
+    const body: { clerkLimit?: string; floor?: string } = {};
+    if (limitTouched || both) {
+      if (limit !== '' && !LIMIT.test(limit)) {
+        settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
+        return;
+      }
+      body.clerkLimit = limit;
+    }
+    if (floorTouched || (both && least !== '')) {
+      if (!LIMIT.test(least)) {
+        settingsError = 'Type the floor as 0.00 or more, with up to two decimals.';
+        return;
+      }
+      body.floor = least;
     }
     savingSettings = true;
     try {
-      people.settings = await postJson<Settings>(`${base()}/settings`, { clerkLimit: limit });
+      people.settings = await postJson<Settings>(`${base()}/settings`, body);
+      limitTouched = false;
+      floorTouched = false;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -67,7 +87,14 @@
     <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{people.settings.clerkLimit ?? ''}</strong></p>
     <label>
       Clerk limit (blank for no limit)
-      <input data-testid="setting-clerk-limit" bind:value={clerkLimit} oninput={() => (settingsError = '')} />
+      <input data-testid="setting-clerk-limit" bind:value={clerkLimit}
+        oninput={() => { settingsError = ''; limitTouched = true; }} />
+    </label>
+    <p>Floor <strong data-testid="setting-floor-current">{people.settings.floor}</strong></p>
+    <label>
+      Floor (the least a claim's live due can be)
+      <input data-testid="setting-floor" bind:value={floor}
+        oninput={() => { settingsError = ''; floorTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}

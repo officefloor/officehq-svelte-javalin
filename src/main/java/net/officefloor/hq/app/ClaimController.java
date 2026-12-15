@@ -248,8 +248,8 @@ public final class ClaimController {
 
     /**
      * A claim's due as it shows now: the figure fixed when it was settled, otherwise the figure its
-     * last statement bound it to, otherwise its amount times its grade's rate in force on its date;
-     * null (n/a) when there is none.
+     * last statement bound it to, otherwise its amount times its grade's rate in force on its date,
+     * raised to the sheet's floor; null (n/a) when there is none.
      */
     public static BigDecimal dueNow(Connection c, String sheet, Claim claim) throws SQLException {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
@@ -263,8 +263,14 @@ public final class ClaimController {
         if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        return due(new BigDecimal(claim.amount()),
+        BigDecimal live = due(new BigDecimal(claim.amount()),
                 RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date())));
+        if (live == null) {
+            return null;
+        }
+        // A live due is at least the sheet's floor.
+        BigDecimal floor = SettingsController.floor(c, sheet);
+        return live.compareTo(floor) < 0 ? floor : live;
     }
 
     /** An amount times a percent, divided by 100, rounded half to even to cents; null with no rate. */

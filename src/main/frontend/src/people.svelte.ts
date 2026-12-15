@@ -8,7 +8,7 @@
 //   people.list    // Person[]
 //   people.rates   // Rate[]
 //   people.periods // Period[], by from-date
-//   people.settings // Settings: the clerk limit and the roles
+//   people.settings // Settings: the clerk limit, the floor and the roles
 
 import { session } from './session.svelte';
 
@@ -72,16 +72,16 @@ export type Period = { name: string; from: string; to: string; closed: boolean; 
 export type Role = { user: string; role: 'clerk' | 'steward' };
 /**
  * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
- * may settle (a due of n/a is within any limit; stewards settle anything), and `roles` the names
- * given a role, by name.
+ * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
+ * the least a claim's live due can be, and `roles` the names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', roles: [] } as Settings,
 });
 
 /**
@@ -179,14 +179,14 @@ function fixed(c: Claim): boolean {
 
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
- * statement bound it to, otherwise its amount times its grade's rate in force on the claim's date;
- * null when it has no figure (n/a).
+ * statement bound it to, otherwise its amount times its grade's rate in force on the claim's date,
+ * raised to the sheet's floor; null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, grade: Grade): number | null {
   if (frozen(c)) return cents(c.settledDue!);
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
-  return pct === undefined ? null : applyRate(cents(c.amount), pct);
+  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct), cents(people.settings.floor));
 }
 
 /**
