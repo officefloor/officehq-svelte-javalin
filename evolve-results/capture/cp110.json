@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8d5634da9ac98fe769d98b16884d4a60d1cae343",
+  "reset_sha": "",
+  "preagent_sha": "98c7b7fe6ce5c0d3c3cb3946e0db3c0a047ec129",
+  "prev_sha": "98c7b7fe6ce5c0d3c3cb3946e0db3c0a047ec129",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7394885999999999,
+    "input_tokens": 26,
+    "output_tokens": 7533,
+    "cache_read_tokens": 547423,
+    "cache_creation_tokens": 59905,
+    "num_turns": 14,
+    "duration_ms": 200180,
+    "duration_api_ms": 87080,
+    "model": "claude-opus-5-5",
+    "session_id": "30af9f9d-275a-4ead-a315-962f086062da",
+    "stop_reason": "success",
+    "result_text": "I added the consolidated figures panel, and all 4 acceptance tests pass with `bin/e2e`.\n\nThe panel sits under \"Parent sheet\" on the main screen. It shows three figures for the sheet plus all its descendants, at any depth: the number of people, the due-total and the overdue-total. It takes each sheet's due-total and overdue-total as that sheet's own header shows them, so the cap, trimming, holds, late charges and the rates a sheet inherits from its parents all apply. A sheet with no children just shows its own figures.\n\n**How it's built**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{sheet}/descendants` in `ConsolidatedController.java`, adds up the figures of every sheet below this one. It finds them by walking the sheets that name each one as their parent, visiting each sheet only once. It reuses the calculation in `Rollup.java` that already produces the `TOTALS` audit lines, so its numbers match what each sheet shows. No database change was needed, because the parent link already existed.\n- **Front end:** the new `consolidated.svelte.ts` loads those figures whenever the sheet is loaded or re-loaded. The panel, `components/Consolidated.svelte`, adds them to the current sheet's own live figures. The current sheet's own part updates as soon as you change it. A change made on a child sheet shows up the next time this sheet is loaded.\n\n**Behaviours to know about**\n- **Child sheets update only on re-load.** The current sheet's own part is always live, but what comes from child sheets only refreshes when this sheet is loaded again.\n- **As-of view:** the current sheet's own part follows the as-of date, but the child sheets' figures are always today's. That's because which sheet is a parent isn't stored with a date, so there's no way to know the family tree as it stood on an earlier day. The tests don't cover this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7394885999999999,
+        "num_turns": 14,
+        "duration_ms": 200180,
+        "duration_api_ms": 87080,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
