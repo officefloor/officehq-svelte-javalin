@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { money } from '../claims.svelte';
+  import { claims, money } from '../claims.svelte';
   import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
   import { dueText } from '../rates.svelte';
   import { people } from '../people.svelte';
@@ -31,6 +31,12 @@
     const led = crews.list.filter((w) => w.leadId !== null && mine.has(w.leadId));
     if (led.length === 0) return null;
     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
+  });
+  /** How many REVIEW claims of the sheet are assigned to the signed-in user. */
+  const myReviews = $derived.by(() => {
+    const user = session.user?.trim();
+    if (!user) return 0;
+    return claims.list.filter((c) => c.status === 'REVIEW' && c.reviewAssigned === user).length;
   });
   /** Over the sheet and all its descendants (while the screen is shown as of a date, every sheet as
    *  it stood at the end of that date): each person counted once across the tree (names or aliases
@@ -68,6 +74,7 @@
   <span>My due <strong data-testid="my-due-total">{fig(me ? dueText(personDueCents(me)) : '')}</strong></span>
   <span>My overdue <strong data-testid="my-overdue-total">{fig(me ? money(personOverdue(me).total) : '')}</strong></span>
   <span>My crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 <p data-testid="consolidated-figures">
   With its descendants:

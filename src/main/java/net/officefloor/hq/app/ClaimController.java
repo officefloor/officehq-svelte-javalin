@@ -90,13 +90,14 @@ public final class ClaimController {
      * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
      * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
-     * are receipts. held is whether the claim itself is on hold (see hold).
+     * are receipts. held is whether the claim itself is on hold (see hold). reviewAssigned is the user a
+     * steward assigned its review to (see assignReview; null when never assigned).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares, String reviewAssigned) {
     }
 
     /** A share of a claim held by another person of the sheet: the holder's id and name, and the share percent (two decimals). */
@@ -278,7 +279,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held, review_assigned FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -301,7 +302,7 @@ public final class ClaimController {
                             (Integer) rs.getObject(24),
                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
                             rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29),
-                            shares.getOrDefault(rs.getLong(1), List.of())));
+                            shares.getOrDefault(rs.getLong(1), List.of()), rs.getString(30)));
                 }
             }
         }
@@ -1152,6 +1153,72 @@ public final class ClaimController {
                 }
                 Audit.record(claimLine("CLAIM_DEFERRED", sheet, user, person, claim, number) + " until=" + until);
                 Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /** The body of an assignment of a claim's review: the user it is assigned to. */
+    record AssignReviewInput(String user) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/assign-review {user} -> the claim. A steward assigns a
+     * REVIEW claim's review to a user: REVIEW_ASSIGNED is audited (a claim line ending user=<user>).
+     * Refused (400) for a blank user; refused (409, writing nothing) for anyone but a steward or a
+     * claim in any other status.
+     */
+    public static void assignReview(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        AssignReviewInput in = ctx.bodyAsClass(AssignReviewInput.class);
+        String to = in.user() == null ? "" : in.user().trim();
+        if (to.isEmpty()) {
+            throw new BadRequestResponse("a user to assign the review to is required");
+        }
+        if (to.contains(" ")) {
+            throw new BadRequestResponse("a user name has no spaces");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                    }
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can assign a claim's review");
+                }
+                if (!"REVIEW".equals(status)) {
+                    throw new ConflictResponse("only a REVIEW claim's review can be assigned");
+                }
+                String person = personName(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET review_assigned = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
+                    ps.setString(1, to);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                Audit.record(claimLine("REVIEW_ASSIGNED", sheet, user, person, claim, number) + " user=" + to);
                 ctx.json(find(c, sheet, claimId));
             }
         }

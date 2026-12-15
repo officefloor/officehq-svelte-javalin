@@ -19,6 +19,7 @@
     lineText,
     remindClaim,
     waiveClaim,
+    assignClaimReview,
     holdClaim,
     shareClaim,
     sharesText,
@@ -344,6 +345,33 @@
     }
   }
 
+  /** The user typed to assign each claim's review to, by claim id. */
+  let reviewUser = $state<Record<number, string>>({});
+
+  async function assignReview(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const to = (reviewUser[c.id] ?? '').trim();
+    if (to === '') {
+      claimErrors[c.id] = 'Type the user to assign the review to.';
+      return;
+    }
+    if (/\s/.test(to)) {
+      claimErrors[c.id] = 'A user name has no spaces.';
+      return;
+    }
+    if (c.status !== 'REVIEW') {
+      claimErrors[c.id] = `A ${c.status} claim's review cannot be assigned.`;
+      return;
+    }
+    try {
+      await assignClaimReview(sheet, c.id, to);
+      delete reviewUser[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That assignment was refused.';
+    }
+  }
+
   async function toggleHold(c: Claim): Promise<void> {
     delete claimErrors[c.id];
     if (c.status !== 'OPEN' && c.status !== 'PENDING') {
@@ -632,7 +660,7 @@
   {#if list.length > 0}
     <table data-testid="claims-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Reviewer</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each list as c (c.id)}
@@ -655,6 +683,16 @@
             <td data-testid="claim-due-by">{dueBy(c)}</td>
             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-review-late">{reviewLate(c) ? 'yes' : 'no'}</td>
+            <td>
+              <span data-testid="claim-review-assigned">{c.reviewAssigned ?? ''}</span>
+              <input
+                data-testid="claim-review-user"
+                aria-label="Assign review to"
+                value={reviewUser[c.id] ?? ''}
+                oninput={(e) => { reviewUser[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(c)}>Assign review</button>
+            </td>
             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-deferred">{shownDeferred(c) ? 'yes' : 'no'}</td>
             <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>

@@ -70,7 +70,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Its shares held by other people of the sheet, in the order they were added: each holder's
    *  due-total takes the claim's due times their share / 100 (rounded half to even), and the claim's
    *  own person's keeps the rest (see sharePartCents). */
-  shares: ClaimShare[] };
+  shares: ClaimShare[];
+  /** The user a steward assigned its review to; null when never assigned. */
+  reviewAssigned: string | null };
 export type ClaimShare = { personId: number; name: string; share: string };
 
 /** A claim's holders as shown: "<name> <share>", comma and space separated. */
@@ -405,6 +407,14 @@ export async function remindClaim(sheet: string, id: number): Promise<void> {
 /** Waives an OPEN or PENDING claim's late charge (a steward only, once); the store answers with it as it is now. */
 export async function waiveClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/waive`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Assigns a REVIEW claim's review to a user (a steward only); the store answers with the claim as it is now. */
+export async function assignClaimReview(sheet: string, id: number, user: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/assign-review`, { user });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;
