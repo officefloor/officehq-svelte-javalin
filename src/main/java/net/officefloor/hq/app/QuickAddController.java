@@ -62,7 +62,7 @@ public final class QuickAddController {
                 // The claim belongs to the period of its due-by: the terms it gets in business days after its date (a new
                 // person's are those of the grade they are added at). Worked out before anything is written.
                 int terms = person != null ? SettingsController.terms(c, sheet, person.id(), date)
-                        : DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date);
+                        : DatedSettings.of(c, sheet).termsOf(NEW_GRADE, DatedSettings.of(c, sheet).today());
                 LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {

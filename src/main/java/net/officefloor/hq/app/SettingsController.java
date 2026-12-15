@@ -398,8 +398,8 @@ public final class SettingsController {
 
     /**
      * The due-by of a claim created now for the person dated {@code date}: the terms-th business day after
-     * its date (see {@link HolidayController#businessDaysAfter}), by the first of the person's own terms, the terms of their grade in force on that date, and the sheet's terms, each as
-     * they stood on that date. It is fixed when the claim is created.
+     * its date (see {@link HolidayController#businessDaysAfter}), by the first of the person's own terms, the terms of the grade they had on the sheet's today, and the sheet's terms, each as
+     * they stand on the sheet's today (the day the claim is created). It is fixed when the claim is created.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         return HolidayController.dueBy(c, sheet, date, terms(c, sheet, personId, date));
@@ -407,17 +407,21 @@ public final class SettingsController {
 
     /**
      * The terms (business days) a claim created now for the person dated {@code date} is fixed with: the first
-     * of the person's own terms, the terms of their grade in force on that date, and the sheet's terms. They are
+     * of the person's own terms, the terms of the grade they have on the sheet's today, and the sheet's terms, each
+     * looked up on the sheet's today (the day the claim is created), not on its date. They are
      * kept with the claim, so its due-by can be worked out again when a holiday is added.
      */
     static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = PersonController.termsOn(c, personId, sheet, date);
+        // The terms in force on the day the claim is created (the sheet's today), not on the claim's date.
+        DatedSettings dated = DatedSettings.of(c, sheet);
+        LocalDate created = dated.today();
+        Integer own = PersonController.termsOn(c, personId, sheet, created);
         if (own != null) {
             return own;
         }
         Grades grades = Grades.of(c, personId, sheet);
-        String grade = grades == null ? null : grades.on(date);
-        return DatedSettings.of(c, sheet).termsOf(grade, date);
+        String grade = grades == null ? null : grades.on(created);
+        return dated.termsOf(grade, created);
     }
 
     /**
