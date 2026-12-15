@@ -46,7 +46,7 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
   const status = statusAt(c, day);
   if (status === 'SETTLED') return true;
   if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
-  const bound = c.stated && status !== 'PENDING';
+  const bound = c.stated;
   // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
   return bound || !(isOpen(c) && inHold(holds, c.date));
 }

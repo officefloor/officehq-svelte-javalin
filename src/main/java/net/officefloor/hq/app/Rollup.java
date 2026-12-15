@@ -159,9 +159,10 @@ public final class Rollup {
         return status.equals("SETTLED") || (isOpen(status) && (boundBy(status, stated) || !holds.covers(date)));
     }
 
-    /** Whether a claim of {@code status} is bound by a statement that included it: a PENDING claim is not, it stays live. */
+    /** Whether a claim of {@code status} is bound by a statement that included it: any claim that counted when it
+     *  was taken, a PENDING one included. */
     static boolean boundBy(String status, boolean stated) {
-        return stated && !status.equals("PENDING");
+        return stated;
     }
 
     private final Map<Long, Figures> before;
@@ -562,7 +563,7 @@ public final class Rollup {
 
     /**
      * One claim's due as the screen shows it now: the one fixed when it was settled, else the figure its
-     * person's last statement bound it to (not for a PENDING claim), else live at the rate of its person's
+     * person's last statement bound it to, else live at the rate of its person's
      * grade in force on its date (at least the floor) — with its late charge on top; null (n/a) when it has no figure.
      */
     static BigDecimal claimDue(Connection c, String sheet, long claimId) throws SQLException {

@@ -1783,10 +1783,10 @@ public final class ClaimController {
             boolean settling = t.to().equals("SETTLED");
             // The claim rounds by the sheet's policy date, against its own date (a correction: the date of the claim it corrects).
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
-            // A PENDING claim is not bound by a statement: it is approved at its live figure.
+            // A PENDING claim bound by a statement is approved at its bound figure, like any bound claim.
             BigDecimal due = voidingSettled ? (claim.due() == null ? null : new BigDecimal(claim.due()))
                     : !settling ? null
-                    : claim.stated() && !approving ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                    : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode, claim.id());
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {

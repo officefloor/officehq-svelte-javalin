@@ -167,8 +167,7 @@ export function lateCents(c: Claim, figure: number): number {
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
-  // a PENDING claim is not bound by a statement: it shows its live figure
-  const figure = c.stated && c.status !== 'PENDING' ? (c.statedDue === null ? null : cents(c.statedDue))
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
     : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
   return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
 }

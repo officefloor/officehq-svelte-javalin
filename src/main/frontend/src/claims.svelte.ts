@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN but stays live.
+/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN and, like any claim that counts, is bound by a statement.
  *  REVIEW: opened with a due above the review threshold, awaiting a steward's review; it has no number yet and counts nowhere.
  *  DELETED: a deleted draft; it counts nowhere and can be restored to DRAFT on the sheet's today it was deleted. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -97,7 +97,7 @@ export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, toda
 export function counts(c: Claim, holds: Hold[] = []): boolean {
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c) || isDeferred(c)) return false;
-  const bound = c.stated && c.status !== 'PENDING';
+  const bound = c.stated;
   return bound || !inHold(holds, c.date);
 }
 
