@@ -2148,12 +2148,12 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's due is above the proof threshold: add a proof first");
                 }
             }
-            // A clerk settles a claim whose due is above the sheet's clerk limit only as far as PENDING: it
+            // A clerk settles a claim whose due is above the clerk limit in force for it (its person's grade's, else the sheet's) only as far as PENDING: it
             // waits, live, for a steward to approve or reject it. A due of n/a is within any limit; a steward settles anything.
             String to = toReview ? "REVIEW" : t.to();
             String event = toReview ? "CLAIM_REVIEW" : t.event();
             if (settling && !approving && due != null) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet, claim.personId());
                 if (limit != null && due.compareTo(limit) > 0
                         && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                     to = "PENDING";

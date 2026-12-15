@@ -88,6 +88,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeProofThreshold: Partial<Record<Grade, string>>;
   /** Each grade's own proof threshold by from-date (a blank value: none, the sheet's applies). */
   gradeProofThresholdDated: Partial<Record<Grade, DatedValue[]>>;
+  /** Each grade's own clerk limit in force on the sheet's today; a grade absent uses the sheet's. */
+  gradeClerkLimit: Partial<Record<Grade, string>>;
   /** The note threshold in force on the sheet's today (null means none), and its values by from-date. */
   noteThreshold: string | null; noteThresholdDated: DatedValue[];
   /** The review threshold in force on the sheet's today (null means none), and its values by from-date. */
@@ -127,6 +129,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   proofThresholdDated: [],
   gradeProofThreshold: {},
   gradeProofThresholdDated: {},
+  gradeClerkLimit: {},
   noteThreshold: null,
   noteThresholdDated: [],
   reviewThreshold: null,
@@ -221,6 +224,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.proofThresholdDated = [];
     settings.gradeProofThreshold = {};
     settings.gradeProofThresholdDated = {};
+    settings.gradeClerkLimit = {};
     settings.noteThreshold = null;
     settings.noteThresholdDated = [];
     settings.reviewThreshold = null;
@@ -236,7 +240,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     rounding?: string | null; roundingDated?: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; reviewSla?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
-    gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
+    gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
+    gradeClerkLimit?: Partial<Record<Grade, string>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -272,6 +277,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     const proofDated: Partial<Record<Grade, DatedValue[]>> = {};
     for (const [g, list] of Object.entries(s.gradeProofThresholdDated ?? {})) proofDated[g as Grade] = sortedByFrom(list, '');
     settings.gradeProofThresholdDated = proofDated;
+    settings.gradeClerkLimit = s.gradeClerkLimit ?? {};
     settings.noteThreshold = s.noteThreshold ?? null;
     settings.noteThresholdDated = sortedByFrom(s.noteThresholdDated, '');
     settings.reviewThreshold = s.reviewThreshold ?? null;
@@ -300,7 +306,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -323,6 +329,17 @@ export async function setClerkLimit(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
   const current = await saveDated('clerk-limit', value, from);
   if (settings.sheet === sheet) settings.clerkLimit = current;
+}
+
+/** Set a grade's own clerk limit (blank: the grade uses the sheet's) from `from`. */
+export async function setGradeClerkLimit(grade: Grade, value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated(`clerk-limit-${grade}`, value, from);
+  if (settings.sheet !== sheet) return;
+  const next = { ...settings.gradeClerkLimit };
+  if (current === null || current === '') delete next[grade];
+  else next[grade] = current;
+  settings.gradeClerkLimit = next;
 }
 
 /** Set the proof threshold (blank: none) from `from`. */

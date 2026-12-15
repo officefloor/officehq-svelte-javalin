@@ -37,6 +37,8 @@ public final class SettingsController {
     /** The roles the permission matrix may name: a viewer may take no action. */
     private static final Set<String> PERM_ROLE_NAMES = Set.of(CLERK, STEWARD);
     static final String CLERK_LIMIT = "clerk-limit";
+    /** The key prefix of a grade's clerk limit: clerk-limit-A, -B, -C (dated; blank: the sheet's limit). */
+    static final String CLERK_LIMIT_PREFIX = "clerk-limit-";
     static final String FLOOR = "floor";
     /** The cap: the most a person's due-total can be (blank: none). */
     static final String CAP = "cap";
@@ -128,7 +130,7 @@ public final class SettingsController {
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade) {
+            String defaultGrade, Map<String, String> gradeClerkLimit) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -174,7 +176,7 @@ public final class SettingsController {
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
-                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet)));
+                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, CLERK_LIMIT_PREFIX)));
         }
     }
 
@@ -281,7 +283,8 @@ public final class SettingsController {
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
         boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
         boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
-        if (!gradeTerms && !gradeGrace && !gradeProof && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
+        boolean gradeClerk = key.startsWith(CLERK_LIMIT_PREFIX) && GRADES.contains(key.substring(CLERK_LIMIT_PREFIX.length()));
+        if (!gradeTerms && !gradeGrace && !gradeProof && !gradeClerk && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
                 && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !REVIEW_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
@@ -382,6 +385,18 @@ public final class SettingsController {
             }
         }
         return thresholds;
+    }
+
+    /** Each grade's own value of the setting {@code prefix}+grade in force on the sheet's today, by grade; a grade with none is absent. */
+    static Map<String, String> gradeOwn(DatedSettings dated, String prefix) {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            String v = dated.on(prefix + g, dated.today());
+            if (v != null && !v.isEmpty()) {
+                values.put(g, v);
+            }
+        }
+        return values;
     }
 
     /** Each grade's values of the setting {@code prefix}+grade by from-date; a blank value means none. */
@@ -1077,6 +1092,15 @@ public final class SettingsController {
     /** The sheet's clerk limit in force on its today; null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return DatedSettings.of(c, sheet).clerkLimitToday();
+    }
+
+    /**
+     * The clerk limit in force for a claim of the person {@code personId}: their grade's own limit in force on the
+     * sheet's today when one is set, else the sheet's; null when there is none.
+     */
+    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
+        DatedSettings dated = DatedSettings.of(c, sheet);
+        return dated.clerkLimitOf(Grades.of(c, personId, sheet).on(dated.today()));
     }
 
     private static String trimmed(String s) {

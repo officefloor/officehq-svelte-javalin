@@ -204,6 +204,15 @@ final class DatedSettings {
         return v == null ? null : new BigDecimal(v);
     }
 
+    /**
+     * The clerk limit in force on the sheet's today for a claim whose person's grade is {@code grade}: the grade's own
+     * limit when one is set, else the sheet's; null for none.
+     */
+    BigDecimal clerkLimitOf(String grade) {
+        String v = grade == null ? null : on(SettingsController.CLERK_LIMIT_PREFIX + grade, today);
+        return v == null || v.isEmpty() ? clerkLimitToday() : new BigDecimal(v);
+    }
+
     /** The proof threshold in force on {@code date} (a claim's date); null for none. */
     BigDecimal proofThresholdOn(LocalDate date) {
         String v = on(SettingsController.PROOF_THRESHOLD, date);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setReviewSla, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setReviewSla, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -57,6 +57,24 @@
       if (!proofEdited[g]) gradeProof[g] = current;
     }
   });
+  // Each grade's own clerk limit as typed, and the from-date to save it from; blank means the sheet's.
+  let gradeLimit = $state<Record<string, string>>({});
+  let limitFrom = $state<Record<string, string>>({});
+  const limitEdited: Record<string, boolean> = {};
+  $effect(() => {
+    for (const g of GRADES) {
+      const current = settings.gradeClerkLimit[g] ?? '';
+      if (!limitEdited[g]) gradeLimit[g] = current;
+    }
+  });
+  function editLimit(g: string): (event: KeyboardEvent) => void {
+    return (event) => {
+      if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
+        settingsError = '';
+        limitEdited[g] = true;
+      }
+    };
+  }
   function editProof(g: string): (event: KeyboardEvent) => void {
     return (event) => {
       if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
@@ -336,6 +354,17 @@
       }
     }
     for (const g of GRADES) {
+      const f = (limitFrom[g] ?? '').trim();
+      if (limitEdited[g] && f !== '' && !POLICY_DATE.test(f)) {
+        settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+        return;
+      }
+      if (limitEdited[g] && (gradeLimit[g] ?? '').trim() !== '' && !LIMIT.test((gradeLimit[g] ?? '').trim())) {
+        settingsError = `Type grade ${g}'s clerk limit as 0.00 or more with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
+    }
+    for (const g of GRADES) {
       const f = (proofFrom[g] ?? '').trim();
       if (proofEdited[g] && f !== '' && !POLICY_DATE.test(f)) {
         settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
@@ -406,6 +435,14 @@
         edited.proofThreshold = false;
         from.proofThreshold = '';
         proofThreshold = settings.proofThreshold ?? ''; // the input shows the value now in force
+      }
+      for (const g of GRADES) {
+        if (limitEdited[g]) {
+          await setGradeClerkLimit(g, (gradeLimit[g] ?? '').trim(), (limitFrom[g] ?? '').trim());
+          limitEdited[g] = false;
+          limitFrom[g] = '';
+          gradeLimit[g] = settings.gradeClerkLimit[g] ?? ''; // the input shows the value now in force
+        }
       }
       for (const g of GRADES) {
         if (proofEdited[g]) {
@@ -583,6 +620,18 @@
       Clerk limit from
       <input data-testid="setting-clerk-limit-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.limit} oninput={() => ((settingsError = ''), (edited.limit = true))} onkeydown={editKey('limit')} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Clerk limit for grade {g}
+        <input data-testid="setting-clerk-limit-{g}" inputmode="decimal" placeholder="blank: the sheet's" bind:value={gradeLimit[g]}
+          oninput={() => ((settingsError = ''), (limitEdited[g] = true))} onkeydown={editLimit(g)} />
+      </label>
+      <label>
+        Clerk limit for grade {g} from
+        <input data-testid="setting-clerk-limit-{g}-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={limitFrom[g]}
+          oninput={() => ((settingsError = ''), (limitEdited[g] = true))} onkeydown={editLimit(g)} />
+      </label>
+    {/each}
     <label>
       Floor
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} onkeydown={editKey('floor')} />
@@ -747,6 +796,10 @@
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{figure(settings.clerkLimit ?? '')}</strong></p>
+  {#each GRADES as g (g)}
+    <p>Grade {g} clerk limit: <strong data-testid="setting-clerk-limit-{g}-current">{figure(settings.gradeClerkLimit[g] ?? '')}</strong>{#if settings.gradeClerkLimit[g] === undefined} (the sheet's){/if}</p>
+  {/each}
+  <p>A clerk settles a claim whose due is above the clerk limit in force — its person's grade's own on the sheet's today when one is set, else the sheet's — only as far as PENDING.</p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
   <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
