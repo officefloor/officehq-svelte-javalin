@@ -1,10 +1,33 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../people.svelte';
-  import { grades, isRetired, retireGrade } from '../grades.svelte';
+  import { grades, isRetired, retireGrade, mergeGrade } from '../grades.svelte';
 
   let grade = $state<Grade>('A');
   let error = $state('');
   let submitting = false; // a retire is waiting for its answer: a second one is dropped
+  let mergeFrom = $state<Grade>('A');
+  let mergeInto = $state<Grade>('B');
+  let merged = $state<number | null>(null); // how many people the last merge moved; cleared while one runs
+  let merging = false;
+
+  async function merge(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (merging) return;
+    error = '';
+    merged = null;
+    if (mergeFrom === mergeInto) {
+      error = 'A grade cannot be merged into itself.';
+      return;
+    }
+    merging = true;
+    try {
+      merged = await mergeGrade(mergeFrom, mergeInto);
+    } catch {
+      error = 'The grade could not be merged.';
+    } finally {
+      merging = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -45,6 +68,20 @@
       </select>
     </label>
     <button type="submit" data-testid="grade-retire">Retire grade</button>
-    {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
   </form>
+  <form data-testid="grade-merge-form" onsubmit={merge}>
+    <label>Merge
+      <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>into
+      <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="grade-merge">Merge grade</button>
+    <span data-testid="grade-merged">{merged ?? ''}</span>
+  </form>
+  {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
 </section>

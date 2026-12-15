@@ -132,6 +132,7 @@ public class Application {
             config.routes.post("/api/plans/{id}/amount", PlanController::changeAmount);
             config.routes.get("/api/sheets/{sheet}/grades", GradeController::list);
             config.routes.post("/api/grades/retire", GradeController::retire);
+            config.routes.post("/api/grades/merge", PersonController::mergeGrade);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
             config.routes.post("/api/rates", RateController::set);
             config.routes.post("/api/rates/import", RateController::importRates);

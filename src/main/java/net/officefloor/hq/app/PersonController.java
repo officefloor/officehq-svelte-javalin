@@ -682,6 +682,78 @@ public final class PersonController {
         ctx.json(Map.of("graded", graded));
     }
 
+    /** A grade merged into another. */
+    record MergeGrade(String sheet, String user, String from, String into) {
+    }
+
+    /**
+     * POST /api/grades/merge {sheet, user, from, into} -> {merged}. A steward merges grade {@code from}
+     * into {@code into}: audited GRADE_MERGED, then every person whose grade in force on the sheet's today
+     * is {@code from}, in list order, is given {@code into} from the sheet's today exactly as a save of the
+     * person form would (PERSON_EDITED, then the figures that save moved); then the figures the whole merge
+     * moved. Refused, storing nothing, for
+     * anyone but a steward, the same grade twice, a bad grade, or a retired {@code into}.
+     */
+    public static void mergeGrade(Context ctx) throws SQLException {
+        MergeGrade body = ctx.bodyAsClass(MergeGrade.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String from = trimmed(body.from());
+        String into = trimmed(body.into());
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("A grade cannot be merged into itself");
+        }
+        int merged = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup whole = Rollup.of(c, sheet); // takes the sheet's lock; the figures before the merge
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("Only a steward may merge grades");
+                }
+                LocalDate today = SheetController.today(sheet);
+                List<Long> order = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            order.add(rs.getLong(1));
+                            names.add(rs.getString(2));
+                        }
+                    }
+                }
+                List<Integer> chosen = new ArrayList<>();
+                for (int i = 0; i < order.size(); i++) {
+                    Grades g = Grades.of(c, order.get(i), sheet);
+                    if (g != null && from.equals(g.on(today))) {
+                        GradeController.refuseChoice(c, sheet, order.get(i), into, null, today);
+                        chosen.add(i);
+                    }
+                }
+                Audit.record("GRADE_MERGED sheet=" + sheet + " by=" + user + " from=" + from + " into=" + into);
+                for (int i : chosen) {
+                    gradeFromToday(c, Rollup.of(c, sheet), sheet, user, order.get(i), names.get(i), into, null, today);
+                    merged++;
+                }
+                // then the figures the merge as a whole moved, since before it
+                whole.audit(c, sheet, user);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("merged", merged));
+    }
+
     /** {@code ids} the selected people; {@code date} blank is the sheet's today. */
     record BulkRetire(String sheet, String user, List<Long> ids, String date) {
     }
