@@ -1,0 +1,168 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A person's statements. Taking one records the person's due-total at that moment and binds each of
+ * their counting claims (OPEN or SETTLED) to the figure it has then; their other claims are left
+ * unbound (live). A bound claim shows and totals its bound figure until the person's next statement.
+ */
+public final class StatementController {
+
+    private StatementController() {
+    }
+
+    record TakeStatement(String sheet, String user) {
+    }
+
+    /** A person's statements as the screen shows them: how many, and the last one's due-total and date. */
+    record Summary(int count, String dueTotal, String date) {
+    }
+
+    private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
+            boolean stated, BigDecimal statedDue) {
+        boolean counts() {
+            return status.equals("OPEN") || status.equals("SETTLED");
+        }
+    }
+
+    /** POST /api/people/{id}/statement {sheet, user} -> the person's statement summary. */
+    public static void take(Context ctx) throws SQLException {
+        long personId = ctx.pathParamAsClass("id", Long.class).get();
+        TakeStatement body = ctx.bodyAsClass(TakeStatement.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            String name;
+            String grade;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                    grade = rs.getString(2);
+                }
+            }
+            LocalDate today;
+            try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                    today = rs.getDate(1).toLocalDate();
+                }
+            }
+            List<Row> rows = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, amount, claim_date, status, settled_due, stated, stated_due FROM claim "
+                            + "WHERE person_id = ? AND sheet_id = ? ORDER BY id FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        rows.add(new Row(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
+                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7)));
+                    }
+                }
+            }
+            // The due-total as the screen shows it: the sum of the counting claims' figures; n/a (null)
+            // when the grade has no rate on today and no counting claim keeps a figure.
+            boolean rateToday = ClaimController.dueNow(c, sheet, grade, today, BigDecimal.ONE) != null;
+            boolean kept = false;
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            int count = 0;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                for (Row r : rows) {
+                    BigDecimal figure = null;
+                    if (r.counts()) {
+                        count++;
+                        figure = figureOf(c, sheet, grade, r);
+                        if (r.settledDue() != null || (r.stated() && r.statedDue() != null)) {
+                            kept = true;
+                        }
+                        if (figure != null) {
+                            total = total.add(figure);
+                        }
+                    }
+                    ps.setBoolean(1, r.counts());
+                    ps.setBigDecimal(2, figure);
+                    ps.setLong(3, r.id());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            BigDecimal dueTotal = rateToday || kept ? total : null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setDate(3, Date.valueOf(today));
+                ps.setBigDecimal(4, dueTotal);
+                ps.setInt(5, count);
+                ps.executeUpdate();
+            }
+            Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
+                    + " due-total=" + shown(dueTotal) + " claims=" + count);
+            c.commit();
+        }
+        ctx.json(summary(sheet, personId));
+    }
+
+    /** A claim's figure now: its settled due, else its bound figure, else live; null when it has none. */
+    private static BigDecimal figureOf(Connection c, String sheet, String grade, Row r) throws SQLException {
+        if (r.settledDue() != null) {
+            return r.settledDue();
+        }
+        if (r.stated()) {
+            return r.statedDue();
+        }
+        return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount());
+    }
+
+    /** The person's statement summary. */
+    static Summary summary(String sheet, long personId) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT taken_on, due_total, (SELECT COUNT(*) FROM statement s2 WHERE s2.person_id = s.person_id) "
+                                + "FROM statement s WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return new Summary(0, null, null);
+                }
+                return new Summary(rs.getInt(3), shown(rs.getBigDecimal(2)), rs.getDate(1).toLocalDate().toString());
+            }
+        }
+    }
+
+    /** A due-total as shown: two decimals, or n/a. */
+    static String shown(BigDecimal total) {
+        return total == null ? "n/a" : ClaimController.money(total);
+    }
+
+    private static String trimmed(String s) {
+        return s == null ? "" : s.trim();
+    }
+}

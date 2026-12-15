@@ -15,7 +15,7 @@
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
 
-  /** A claim's due: the one fixed when it was settled, else live at the person's grade rate in force on the claim's date. */
+  /** A claim's due: the one fixed when it was settled, else the one its last statement bound, else live at the person's grade rate in force on the claim's date. */
   function dueOf(c: Claim): string {
     const d = claimDueCents(c, grade);
     return d === null ? NA : money(d);
@@ -112,6 +112,7 @@
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-status">{c.status}</span>
+      <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>

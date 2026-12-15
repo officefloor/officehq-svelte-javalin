@@ -24,13 +24,14 @@ public final class PersonController {
     private PersonController() {
     }
 
-    record Person(long id, String name, String grade, int version) {
+    /** A person as the screen shows them, with a summary of their statements. */
+    record Person(long id, String name, String grade, int version, StatementController.Summary statements) {
     }
 
     record SavePerson(String sheet, String user, String name, String grade, Integer version) {
     }
 
-    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version}] in the order they were added. */
+    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version, statements: {count, dueTotal, date}}] in the order they were added. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         List<Person> people = new ArrayList<>();
@@ -40,11 +41,15 @@ public final class PersonController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null));
                 }
             }
         }
-        ctx.json(people);
+        List<Person> shown = new ArrayList<>();
+        for (Person p : people) {
+            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id())));
+        }
+        ctx.json(shown);
     }
 
     /** POST /api/people {sheet, user, name, grade} -> {id, name, grade}. */
@@ -68,7 +73,7 @@ public final class PersonController {
                 }
                 audit("PERSON_ADDED", body);
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade(), 0));
+                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null)));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -107,7 +112,8 @@ public final class PersonController {
                 throw nameInUseOr(e);
             }
         }
-        ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1));
+        ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1,
+                StatementController.summary(body.sheet(), id)));
     }
 
     private static boolean exists(Connection c, long id, String sheet) throws SQLException {

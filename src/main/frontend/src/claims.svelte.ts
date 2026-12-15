@@ -10,7 +10,11 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The due fixed when the claim was settled (two decimals); null while its due is live. */
   due: string | null;
   /** The user who opened the claim; null for a claim never opened. */
-  openedBy: string | null };
+  openedBy: string | null;
+  /** Whether the person's last statement bound the claim to a figure. */
+  stated: boolean;
+  /** The figure the claim was bound to (two decimals); null when it had none. */
+  statedDue: string | null };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'void';

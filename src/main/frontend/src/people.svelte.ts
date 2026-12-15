@@ -1,11 +1,15 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import { loadClaims } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
-export type Person = { id: number; name: string; grade: Grade; version: number };
+/** A person's statements: how many, and the last one's due-total (two decimals or n/a) and date. */
+export type Statements = { count: number; dueTotal: string | null; date: string | null };
+
+export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements };
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
 
@@ -37,4 +41,15 @@ export async function updatePerson(id: number, version: number, name: string, gr
     const i = people.list.findIndex((x) => x.id === id);
     if (i >= 0) people.list[i] = p;
   }
+}
+
+/** Take a statement for the person: their counting claims are bound to their figures now, so the
+ *  sheet's claims are re-read along with the person's statement summary. */
+export async function takeStatement(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const st = await postJson<Statements>(`/api/people/${id}/statement`, { sheet, user: session.user });
+  if (people.sheet !== sheet || !sheet) return;
+  await loadClaims(sheet);
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.statements = st;
 }

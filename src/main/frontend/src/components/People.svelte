@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, loadPeople, addPerson, updatePerson, takeStatement, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, cents, counts, claimedOf, claimsOf, money } from '../claims.svelte';
   import { dueTotalCents, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -28,7 +28,25 @@
   let grade = $state<Grade>('A');
   let error = $state('');
 
+  // The person whose last row action (a statement) was refused, and why.
+  let rowError = $state<{ id: number; message: string } | null>(null);
+  let stating = false; // a statement is waiting for its answer: a second press is dropped
+
+  async function statement(p: Person): Promise<void> {
+    if (stating) return;
+    rowError = null;
+    stating = true;
+    try {
+      await takeStatement(p.id);
+    } catch {
+      rowError = { id: p.id, message: 'The statement could not be taken.' };
+    } finally {
+      stating = false;
+    }
+  }
+
   function openEditor(p: Person): void {
+    rowError = null;
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
@@ -98,7 +116,7 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as p (p.id)}
         <tr data-testid="person-row-{p.id}">
@@ -106,7 +124,14 @@
           <td data-testid="person-grade">{p.grade}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
-          <td><button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button></td>
+          <td data-testid="person-statement-count">{p.statements.count}</td>
+          <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
+          <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
+          <td>
+            <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+            <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+            {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
+          </td>
           <td><PersonClaims personId={p.id} grade={p.grade} /></td>
         </tr>
       {/each}
