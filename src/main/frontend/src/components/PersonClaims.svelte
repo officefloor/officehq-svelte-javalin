@@ -11,6 +11,7 @@
   } from '../claims.svelte';
   import type { Grade } from '../people.svelte';
   import { session } from '../session.svelte';
+  import { HttpError } from '../api/http';
   import { claimDueCents, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
 
@@ -83,8 +84,14 @@
     }
     try {
       await changeStatus(c.id, action);
-    } catch {
-      actionError = { id: c.id, message: 'The claim\'s status could not be changed.' };
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused && action === 'settle'
+          ? 'The claim cannot be settled: its due is above the clerk limit, or it is not yours to settle.'
+          : 'The claim\'s status could not be changed.',
+      };
     }
   }
 

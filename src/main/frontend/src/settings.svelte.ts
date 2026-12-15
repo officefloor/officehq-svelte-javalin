@@ -1,0 +1,55 @@
+// The active sheet's settings: the role each user name holds (a name with none is a clerk) and the
+// clerk limit, the largest due a clerk may settle (two decimals as text; null means no limit).
+import { getJson, postJson } from './api/http';
+import { session } from './session.svelte';
+
+export type Role = 'clerk' | 'steward';
+export const ROLES: Role[] = ['clerk', 'steward'];
+
+export type RoleRow = { user: string; role: Role };
+
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; roles: RoleRow[] }>({
+  sheet: null,
+  clerkLimit: null,
+  roles: [],
+});
+
+/** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
+export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+
+/** Re-read the settings of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+export async function loadSettings(sheet: string): Promise<void> {
+  if (settings.sheet !== sheet) {
+    settings.sheet = sheet;
+    settings.clerkLimit = null;
+    settings.roles = [];
+  }
+  const s = await getJson<{ clerkLimit: string | null; roles: RoleRow[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/settings`,
+  );
+  if (session.sheet === sheet) {
+    settings.sheet = sheet;
+    settings.clerkLimit = s.clerkLimit;
+    settings.roles = s.roles;
+  }
+}
+
+/** Assign `role` to the user `name` on the active sheet. */
+export async function setRole(name: string, role: Role): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<RoleRow>('/api/roles', { sheet, user: session.user, name, role });
+  if (settings.sheet !== sheet) return;
+  settings.roles = [...settings.roles.filter((x) => x.user !== r.user), r].sort((a, b) => a.user.localeCompare(b.user));
+}
+
+/** Set the clerk limit (blank: no limit). */
+export async function setClerkLimit(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', {
+    sheet,
+    user: session.user,
+    key: 'clerk-limit',
+    value,
+  });
+  if (settings.sheet === sheet) settings.clerkLimit = r.value;
+}

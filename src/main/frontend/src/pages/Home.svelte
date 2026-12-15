@@ -4,9 +4,11 @@
   import { loadClaims } from '../claims.svelte';
   import { loadRates } from '../rates.svelte';
   import { loadPeriods } from '../periods.svelte';
+  import { loadSettings } from '../settings.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import Settings from '../components/Settings.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -71,7 +73,7 @@
       // does not, so the next load can follow as soon as this one has answered.
       await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -103,6 +105,6 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
-    {#key session.sheet}<Rates /><Periods /><People />{/key}
+    {#key session.sheet}<Settings /><Rates /><Periods /><People />{/key}
   {/if}
 {/if}

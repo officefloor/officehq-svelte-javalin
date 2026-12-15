@@ -242,6 +242,16 @@ public final class ClaimController {
             BigDecimal due = !settling ? null
                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()));
+            // A clerk settles only a claim whose due is at or below the sheet's clerk limit; a due of n/a is
+            // within any limit. A steward settles anything.
+            if (settling && due != null) {
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                if (limit != null && due.compareTo(limit) > 0
+                        && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                    c.rollback();
+                    throw new ConflictResponse("A clerk cannot settle a claim whose due is above the clerk limit");
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, t.to());
