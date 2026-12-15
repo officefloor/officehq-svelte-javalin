@@ -1,7 +1,7 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
   import { GRADES, type Grade } from '../people.svelte';
-  import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
+  import { rates, rateOn, setRate, withdrawRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
   import { session, shownToday } from '../session.svelte';
 
   // The rate calendar: the first day of each month of the sheet's today's calendar year (YYYY-MM-01).
@@ -65,6 +65,22 @@
       importError = 'Those rates could not be imported: check every line (nothing was set).';
     } finally {
       importing = false;
+    }
+  }
+
+  let withdrawing = false; // a withdrawal is waiting for its answer: a second press is dropped
+
+  /** Withdraw a rate row's newest version; a refusal shows on the rate form's error. */
+  async function withdraw(g: Grade, rowFrom: string | null): Promise<void> {
+    if (withdrawing) return;
+    error = '';
+    withdrawing = true;
+    try {
+      await withdrawRate(g, rowFrom);
+    } catch {
+      error = 'The rate could not be withdrawn (only a steward may withdraw a rate).';
+    } finally {
+      withdrawing = false;
     }
   }
 
@@ -149,7 +165,7 @@
   </div>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th><th></th></tr></thead>
     <tbody>
       {#each rates.list as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
@@ -158,6 +174,7 @@
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{figure(r.pct)}</td>
           <td data-testid="rate-version">{r.version ?? ''}</td>
+          <td><button type="button" data-testid="rate-withdraw" onclick={() => withdraw(r.grade, r.from)}>Withdraw</button></td>
         </tr>
       {/each}
     </tbody>

@@ -66,12 +66,23 @@ final class AsOf {
         // every version set by then, oldest first (the sort below keeps that order within a grade and from-date)
         List<Rollup.Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date, forward_after FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
+                "SELECT grade, pct, from_date, to_date, forward_after, withdrawn FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(day));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     LocalDate from = date(rs.getDate(3));
+                    if (rs.getBoolean(6)) {
+                        // a withdrawal undoes the latest version of that grade and from-date set before it
+                        for (int i = rates.size() - 1; i >= 0; i--) {
+                            Rollup.Rate r = rates.get(i);
+                            if (r.grade().equals(rs.getString(1)) && java.util.Objects.equals(r.from(), from)) {
+                                rates.remove(i);
+                                break;
+                            }
+                        }
+                        continue;
+                    }
                     Long forward = rs.getObject(5) == null ? null : rs.getLong(5);
                     rates.add(new Rollup.Rate(rs.getString(1), rs.getBigDecimal(2), from,
                             date(rs.getDate(4)), level, forward));

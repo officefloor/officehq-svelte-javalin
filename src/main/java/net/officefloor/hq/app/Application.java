@@ -140,6 +140,7 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
             config.routes.post("/api/rates", RateController::set);
             config.routes.post("/api/rates/import", RateController::importRates);
+            config.routes.post("/api/rates/withdraw", RateController::withdraw);
             config.routes.get("/api/sheets/{sheet}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{sheet}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{sheet}/holidays", HolidayController::list);

@@ -287,3 +287,12 @@ export async function importRates(text: string): Promise<number> {
   if (sheet !== null) await loadRates(sheet);
   return r.set;
 }
+
+/** Withdraw `grade`'s rate from `from` (null: from the beginning of time), a steward only: its newest version is
+ *  removed and the one before it, if any, applies again; with none the rate is gone. Rejects when refused; the
+ *  rates are re-read from the store. */
+export async function withdrawRate(grade: Grade, from: string | null): Promise<void> {
+  const sheet = session.sheet;
+  await postJson('/api/rates/withdraw', { sheet, user: session.user, grade, from });
+  if (sheet !== null) await loadRates(sheet);
+}
