@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8c152a4348b7030fe3c46a3d1bdc23b126a8cb09",
+  "reset_sha": "",
+  "preagent_sha": "9f7c0351f9bd834c2bf60c7df9b076d3313796a2",
+  "prev_sha": "9f7c0351f9bd834c2bf60c7df9b076d3313796a2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8085636000000002,
+    "input_tokens": 38,
+    "output_tokens": 10347,
+    "cache_read_tokens": 868598,
+    "cache_creation_tokens": 53469,
+    "num_turns": 20,
+    "duration_ms": 288244,
+    "duration_api_ms": 113012,
+    "model": "claude-opus-5-5",
+    "session_id": "de14e9ae-e1eb-46c4-8e51-a1c2261f158d",
+    "stop_reason": "success",
+    "result_text": "People can now name other people on the sheet as their patrons, and each row shows their patrons and their backing. `bin/e2e` passes all 4 tests.\n\n**How it works**\n- **Adding a patron:** each person's row has a picker listing everyone else on the sheet, and an \"Add patron\" button. The server turns the add down if the person picks themselves or a patron they already have. The row then shows `person-patron-error`, and nothing is written to the store or the audit file. That error clears when the picker changes, when the button is pressed again, or when any other action on the row is taken.\n- **Audit:** a successful add writes `PATRON_ADDED sheet=\u2026 by=\u2026 name=<name> patron=<patron name>`.\n- **Display:** `person-patrons` shows the names sorted, joined by \", \". `person-backing` adds up the patrons' due-totals and skips any that are n/a, showing 0.00 when there are none. Backing is worked out on screen from the patrons' current figures, so it changes straight away when a patron is held, their rates change, or their claims change.\n\n**Changes**\n- **Stored data:** new migration `V22__person_patron.sql` adds a `person_patron` table. It stores patrons by id, so if a patron is renamed, the new name shows up. The database also blocks self-patrons and duplicates.\n- **Server:** in `PersonController`, `addPatron` handles a new endpoint, `POST /api/sheets/{id}/people/{personId}/patrons`, registered in `Application`. Every person sent to the screen now carries a list of patron ids.\n- **Front end:** `people.svelte.ts` gets `patronsOf` and `backingCents`. `PersonRow.svelte` gets the new cells, the picker and the error, and `People.svelte` gets the new column headers. `People.svelte` also had to copy `patrons` when saving a row: until it did, adds went through but the screen didn't update.\n\nAnyone can add a patron, whatever their role, and retired or held people can be picked like anyone else. The request didn't say either way, so I didn't add restrictions.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8085636000000002,
+        "num_turns": 20,
+        "duration_ms": 288244,
+        "duration_api_ms": 113012,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
