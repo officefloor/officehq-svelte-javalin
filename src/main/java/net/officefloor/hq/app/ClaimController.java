@@ -42,7 +42,14 @@ public final class ClaimController {
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
-            List<ClaimLog.Entry> log, String deferredUntil, int proofs) {
+            List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom) {
+
+        /** A claim not split off another. */
+        Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+                List<ClaimLog.Entry> log, String deferredUntil, int proofs) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, null);
+        }
 
         /** A claim with no proofs. */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -60,17 +67,22 @@ public final class ClaimController {
 
         /** The claim with its status log. */
         Claim withLog(List<ClaimLog.Entry> log) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom);
         }
 
         /** The claim with its proofs count. */
         Claim withProofs(int proofs) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom);
+        }
+
+        /** The claim with the number of the claim it was split from. */
+        Claim withSplitFrom(String splitFrom) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom);
         }
 
         /** The claim with the date it is deferred until. */
         Claim withDeferredUntil(String deferredUntil) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom);
         }
     }
 
@@ -103,7 +115,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -112,7 +124,7 @@ public final class ClaimController {
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                             moneyOrNull(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                             moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15)));
+                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16)));
                 }
             }
         }
@@ -435,7 +447,7 @@ public final class ClaimController {
                     + " from=" + fromName + " to=" + toName);
             rollup.audit(c, sheet, user);
             c.commit();
-            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)));
+            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
         }
     }
 
@@ -508,7 +520,7 @@ public final class ClaimController {
             c.commit();
             ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), claim.status(), claim.number(),
                     moneyOrNull(due), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, sheet, id), claim.deferredUntil(), claim.proofs()));
+                    ClaimLog.of(c, sheet, id), claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id)));
         }
     }
 
@@ -560,7 +572,7 @@ public final class ClaimController {
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
                     + " proofs=" + claim.proofs());
             c.commit();
-            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)));
+            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
         }
     }
 
@@ -631,7 +643,133 @@ public final class ClaimController {
                     + " until=" + until);
             rollup.audit(c, sheet, user);
             c.commit();
-            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)));
+            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+        }
+    }
+
+    /** A split asked for: who asks, on which sheet, and the amount split off. */
+    record Split(String sheet, String user, String amount) {
+    }
+
+    /**
+     * POST /api/claims/{id}/split {sheet, user, amount} -> {claim, split}. An OPEN claim outside every closed period, not
+     * deferred, has an amount (more than 0.00 and less than its own) split off: it keeps the rest and loses any figure a
+     * statement bound it to; a new OPEN claim with the split-off amount, the same date and note, the sheet's next number,
+     * opened by the user (whose role must be allowed to open a claim) and due by the terms in force on the date, names the
+     * original's number as the claim it was split from. A split not allowed is refused (400/409) and writes nothing.
+     */
+    public static void split(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Split body = ctx.bodyAsClass(Split.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String amountText = trimmed(body.amount());
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("The amount must be a number with up to two decimals");
+        }
+        BigDecimal part = new BigDecimal(amountText).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            Claim claim;
+            String personName;
+            boolean deferred;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.corrects, c.due_by, c.deferred_until, "
+                            + Rollup.DEFERRED + ", c.proofs, c.split_from FROM claim c "
+                            + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    claim = new Claim(id, rs.getLong(1), money(rs.getBigDecimal(2)),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), moneyOrNull(rs.getBigDecimal(8)), rs.getString(9),
+                            false, null, rs.getString(10), rs.getDate(11).toLocalDate().toString(), List.of(),
+                            dateOrNull(rs.getDate(12)), rs.getInt(14), rs.getString(15));
+                    personName = rs.getString(6);
+                    deferred = rs.getBoolean(13);
+                }
+            }
+            if (!claim.status().equals("OPEN")) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be split");
+            }
+            if (deferred) {
+                c.rollback();
+                throw new ConflictResponse("The claim is deferred until " + claim.deferredUntil());
+            }
+            LocalDate date = LocalDate.parse(claim.date());
+            PeriodController.refuseIfClosed(c, sheet, date);
+            if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_OPEN)) {
+                c.rollback();
+                throw new ConflictResponse("The user's role may not open a claim");
+            }
+            BigDecimal whole = new BigDecimal(claim.amount());
+            if (part.signum() <= 0 || part.compareTo(whole) >= 0) {
+                c.rollback();
+                throw new ConflictResponse("The amount split off must be more than 0.00 and less than the claim's amount");
+            }
+            BigDecimal rest = whole.subtract(part).setScale(2);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, rest);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            String number = nextNumber(c, sheet, date);
+            LocalDate dueBy = SettingsController.dueBy(c, sheet, claim.personId(), date);
+            long newId;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, opened_by, due_by, split_from) "
+                            + "VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claim.personId());
+                ps.setBigDecimal(3, part);
+                ps.setDate(4, Date.valueOf(date));
+                ps.setString(5, claim.note());
+                ps.setString(6, number);
+                ps.setString(7, user);
+                ps.setDate(8, Date.valueOf(dueBy));
+                ps.setString(9, claim.number());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    newId = keys.getLong(1);
+                }
+            }
+            ClaimLog.Entry opened = ClaimLog.write(c, sheet, newId, "OPEN", user);
+            Audit.record("CLAIM_SPLIT sheet=" + sheet + " by=" + user + " person=" + personName
+                    + " amount=" + money(rest) + " date=" + claim.date() + numbered(claim.number())
+                    + " into=" + number);
+            Audit.record("CLAIM_OPENED sheet=" + sheet + " by=" + user + " person=" + personName
+                    + " amount=" + money(part) + " date=" + claim.date() + numbered(number));
+            rollup.audit(c, sheet, user);
+            c.commit();
+            Claim kept = new Claim(id, claim.personId(), money(rest), claim.date(), claim.note(), claim.status(), claim.number(),
+                    claim.due(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id),
+                    claim.deferredUntil(), claim.proofs(), claim.splitFrom());
+            Claim made = new Claim(newId, claim.personId(), money(part), claim.date(), claim.note(), "OPEN", number,
+                    null, user, false, null, null, dueBy.toString(), List.of(opened), null, 0, claim.number());
+            ctx.json(Map.of("claim", kept, "split", made));
+        }
+    }
+
+    /** The number of the claim {@code id} was split from; null for one not split off another. */
+    private static String splitFrom(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT split_from FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
         }
     }
 
@@ -848,7 +986,7 @@ public final class ClaimController {
             c.commit();
             return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id),
-                    claim.deferredUntil(), claim.proofs());
+                    claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id));
         }
     }
 

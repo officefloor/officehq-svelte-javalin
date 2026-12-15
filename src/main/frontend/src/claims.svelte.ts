@@ -25,7 +25,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The date (YYYY-MM-DD) an OPEN claim was deferred until; null when never deferred. */
   deferredUntil: string | null;
   /** How many proofs the claim has. */
-  proofs: number };
+  proofs: number;
+  /** The number of the claim this one was split off; null for a claim not split off another. */
+  splitFrom?: string | null };
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
@@ -175,6 +177,18 @@ export async function resettleClaim(id: number): Promise<void> {
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;
+  }
+}
+
+/** Ask the store to split an amount (more than 0.00, less than the claim's) off an OPEN claim: the claim keeps
+ *  the rest, unbound by any statement, and a new OPEN claim with the amount is listed as its person's newest. A refused split rejects. */
+export async function splitClaim(id: number, amount: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ claim: Claim; split: Claim }>(`/api/claims/${id}/split`, { sheet, user: session.user, amount });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = r.claim;
+    claims.list.unshift(r.split);
   }
 }
 

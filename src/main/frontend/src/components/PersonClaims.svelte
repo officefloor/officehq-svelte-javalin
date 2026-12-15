@@ -8,6 +8,8 @@
     resettleClaim,
     deferClaim,
     addProof,
+    splitClaim,
+    AMOUNT,
     isDeferred,
     isSelected,
     setSelected,
@@ -218,6 +220,42 @@
     }
   }
 
+  // The amount typed to split off each claim, by claim id.
+  let splitAmounts = $state<Record<number, string>>({});
+
+  async function split(c: Claim): Promise<void> {
+    actionError = null;
+    const part = (splitAmounts[c.id] ?? '').trim();
+    if (c.status !== 'OPEN') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be split.` };
+      return;
+    }
+    if (isDeferred(c)) {
+      actionError = { id: c.id, message: `The claim is deferred until ${c.deferredUntil}.` };
+      return;
+    }
+    if (!AMOUNT.test(part) || cents(part) <= 0 || cents(part) >= cents(c.amount)) {
+      actionError = { id: c.id, message: 'Type an amount more than 0.00 and less than the claim\'s amount.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    try {
+      await splitClaim(c.id, part);
+      delete splitAmounts[c.id];
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? 'The claim cannot be split: your role may not open a claim, or it is not open.'
+          : 'The claim could not be split.',
+      };
+    }
+  }
+
   // The person picked to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
 
@@ -318,6 +356,7 @@
       <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
+      <span data-testid="claim-split-from">{c.splitFrom ?? ''}</span>
       <span data-testid="claim-status">{c.status}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
@@ -336,6 +375,10 @@
       <input type="date" data-testid="claim-defer-date" aria-label="Defer until" value={deferDates[c.id] ?? ''}
         oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+      <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="Split amount"
+        value={splitAmounts[c.id] ?? ''}
+        oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
       <select data-testid="claim-reassign-to" aria-label="Move to person" value={reassignTo[c.id] ?? ''}
         onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
