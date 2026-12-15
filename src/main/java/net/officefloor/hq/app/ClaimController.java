@@ -582,7 +582,15 @@ public final class ClaimController {
         if (sheet.isEmpty() || user.isEmpty() || body.personId() == null) {
             throw new BadRequestResponse("A sheet id, a signed-in user and the person to move to are required");
         }
-        long toId = body.personId();
+        ctx.json(reassignOne(sheet, user, id, body.personId(), false));
+    }
+
+    /**
+     * Move claim {@code id} to person {@code toId} in its own transaction by the rules of moving one claim and
+     * return it; a move not allowed is refused (an HTTP error response) and writes nothing. {@code sameAllowed}
+     * lets a claim be moved to the person it is already with (a bulk move re-lists it as their newest).
+     */
+    private static Claim reassignOne(String sheet, String user, long id, long toId, boolean sameAllowed) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
@@ -626,7 +634,7 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be reassigned");
             }
-            if (toId == fromId) {
+            if (toId == fromId && !sameAllowed) {
                 c.rollback();
                 throw new ConflictResponse("The claim is already this person's");
             }
@@ -647,8 +655,33 @@ public final class ClaimController {
                     + " from=" + fromName + " to=" + toName);
             rollup.audit(c, sheet, user);
             c.commit();
-            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+            return claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id));
         }
+    }
+
+    /** A bulk reassignment asked for: who asks, on which sheet, the claims selected and the person they move to. */
+    record BulkReassign(String sheet, String user, List<Long> ids, Long personId) {
+    }
+
+    /** What a bulk reassignment did: how many it moved and refused, and the claims it moved. */
+    record BulkReassigned(int reassigned, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/claims/bulk-reassign {sheet, user, ids, personId} -> {reassigned, refused, claims}. Each selected
+     * claim is moved to the person on its own by the rules of moving one claim, in list order (people in list
+     * order, a person's newest claim first); one the move is refused for is left as it is and counted as refused.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        BulkReassign body = ctx.bodyAsClass(BulkReassign.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty() || body.personId() == null) {
+            throw new BadRequestResponse("A sheet id, a signed-in user and the person to move to are required");
+        }
+        long toId = body.personId();
+        Bulk done = bulkEach(sheet, user, body.ids(), id -> reassignOne(sheet, user, id, toId, true));
+        ctx.json(new BulkReassigned(done.claims().size(), done.refused(), done.claims()));
     }
 
     /**
@@ -1177,6 +1210,20 @@ public final class ClaimController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
+        return bulkEach(sheet, user, ids, id -> transition(sheet, user, id, t, ""));
+    }
+
+    /** One claim's change in a bulk action: the claim changed, or an HTTP error response when refused. */
+    @FunctionalInterface
+    private interface BulkStep {
+        Claim apply(long id) throws SQLException;
+    }
+
+    /**
+     * Apply {@code step} to each selected claim, each in its own transaction, in list order; a claim the
+     * change is refused for (or one not on this sheet) is left as it is and counted as refused.
+     */
+    private static Bulk bulkEach(String sheet, String user, List<Long> ids, BulkStep step) throws SQLException {
         List<Long> selected = ids == null ? List.of() : ids.stream().distinct().toList();
         if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
             // a viewer, or anyone on an archived sheet, changes nothing: every item is refused
@@ -1199,7 +1246,7 @@ public final class ClaimController {
         int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be moved
         for (long id : ordered) {
             try {
-                moved.add(transition(sheet, user, id, t, ""));
+                moved.add(step.apply(id));
             } catch (HttpResponseException e) {
                 refused++;
             }

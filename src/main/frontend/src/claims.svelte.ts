@@ -359,3 +359,21 @@ export async function bulkSettle(): Promise<{ settled: number; refused: number }
   const r = await bulkChange('/api/claims/bulk-settle');
   return { settled: r.done, refused: r.refused };
 }
+
+/** Move the selected claims to another person together, each by the rules of moving one claim, in list
+ *  order; each moved claim is listed as its new person's newest, and each that cannot be moved is left as
+ *  it is. The selection is cleared. */
+export async function bulkReassign(personId: number): Promise<{ reassigned: number; refused: number }> {
+  const sheet = session.sheet;
+  const ids = [...selection.ids];
+  const r = await postJson<{ reassigned: number; refused: number; claims: Claim[] }>('/api/claims/bulk-reassign',
+    { sheet, user: session.user, ids, personId });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const old = claims.list.find((x) => x.id === c.id);
+      claims.list = [old ? kept(old, c) : c, ...claims.list.filter((x) => x.id !== c.id)];
+    }
+  }
+  selection.ids = selection.ids.filter((x) => !ids.includes(x));
+  return { reassigned: r.reassigned, refused: r.refused };
+}

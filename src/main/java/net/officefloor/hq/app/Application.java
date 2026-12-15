@@ -81,6 +81,7 @@ public class Application {
             config.routes.post("/api/claims/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/claims/paste", ClaimController::paste);
             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
+            config.routes.post("/api/claims/bulk-reassign", ClaimController::bulkReassign);
             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
             config.routes.post("/api/claims/{id}/defer", ClaimController::defer);
             config.routes.post("/api/claims/{id}/remind", ClaimController::remind);
