@@ -1,6 +1,6 @@
 // The claims on the active sheet, newest first. Amounts travel as text with two decimals.
 import { getJson, postJson } from './api/http';
-import { session } from './session.svelte';
+import { session, shownToday } from './session.svelte';
 
 /** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN and, like any claim that counts, is bound by a statement.
  *  REVIEW: opened with a due above the review threshold, awaiting a steward's review; it has no number yet and counts nowhere.
@@ -82,7 +82,7 @@ export function isOpen(c: Claim): boolean {
 
 /** Whether a claim is deferred on `today`: OPEN, deferred until a date `today` has not reached. A deferred
  *  claim counts in no total, is not overdue and cannot be settled; from that date on it is OPEN like any other. */
-export function isDeferred(c: Claim, today: string | null = session.today): boolean {
+export function isDeferred(c: Claim, today: string | null = shownToday()): boolean {
   return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
 }
 
@@ -100,13 +100,13 @@ const ALWAYS: Hold = { from: '0000-01-01', to: null };
 /** What applies to a person's live totals in place of their holds: a hold takes nothing out of a total (it only
  *  keeps them from a pool's cut), but from the day the sheet's `today` reaches their `retiredFrom` date, a hold
  *  over every date (their open claims leave every live total, unless bound). */
-export function liveHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+export function liveHolds(p: { retiredFrom: string | null }, today: string | null = shownToday()): Hold[] {
   return claimedHolds(p, today);
 }
 
 /** A person's retirement as it applies to claimed: from the day the sheet's `today` reaches their `retiredFrom`
  *  date, a hold over every date; their own holds do not take a claim out of claimed. */
-export function claimedHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+export function claimedHolds(p: { retiredFrom: string | null }, today: string | null = shownToday()): Hold[] {
   return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [ALWAYS] : [];
 }
 

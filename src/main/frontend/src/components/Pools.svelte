@@ -2,7 +2,7 @@
   import { figure } from '../locale.svelte';
   import { pools, addPool, addPoolMember, type Pool, type PoolMember } from '../pools.svelte';
   import { people } from '../people.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
   import { periods, type Period } from '../periods.svelte';
@@ -17,12 +17,12 @@
 
   /** The periods whose to-date is on or before the sheet's today, and every closed or soft-closed one: each
    *  member's line shows their cut at its end, or as fixed when it was closed. */
-  const pastPeriods = $derived(periods.list.filter((p) => fixed(p) || (session.today !== null && p.to <= session.today)));
+  const pastPeriods = $derived(periods.list.filter((p) => fixed(p) || (shownToday() !== null && p.to <= shownToday()!)));
 
   // The cuts at the end of the past periods are re-read whenever the sheet, its today, its periods or its pools change.
   $effect(() => {
     const sheet = session.sheet;
-    const today = session.today;
+    const today = shownToday();
     const list = periods.list;
     void pools.list;
     void settings.pot;

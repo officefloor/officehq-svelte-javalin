@@ -36,6 +36,7 @@
   import Duplicates from '../components/Duplicates.svelte';
   import SnapshotCompare from '../components/SnapshotCompare.svelte';
   import { asOf } from '../asof.svelte';
+  import { preview } from '../preview.svelte';
   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
 
   let name = $state('');
@@ -48,8 +49,10 @@
   let todayInput = $state('');
   let asofInput = $state('');
   let asofError = $state('');
+  let previewInput = $state('');
+  let previewError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
+  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, preview: false, clone: false };
   let cloneTo = $state('');
   // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
   let clonedTo = $state('');
@@ -185,6 +188,40 @@
     });
   }
 
+  async function submitPreview(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    return once('preview', async () => {
+      previewError = '';
+      const date = previewInput.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        previewError = 'Type a date as YYYY-MM-DD.';
+        return;
+      }
+      const was = preview.date;
+      preview.date = date;
+      try {
+        await reload();
+      } catch {
+        preview.date = was;
+        previewError = 'The sheet could not be previewed on that date.';
+      }
+    });
+  }
+
+  async function clearPreview(): Promise<void> {
+    return once('preview', async () => {
+      previewError = '';
+      const was = preview.date;
+      preview.date = null;
+      try {
+        await reload();
+      } catch {
+        preview.date = was;
+        previewError = 'The sheet could not be shown at its today.';
+      }
+    });
+  }
+
   async function submitSheet(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy.sheet) return;
@@ -255,6 +292,16 @@
       Showing as of <strong data-testid="sheet-asof">{asOf.date ?? ''}</strong>
       {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
     </form>
+    <form data-testid="preview-form" onsubmit={submitPreview}>
+      <label>
+        Preview on
+        <input type="date" data-testid="preview-date" bind:value={previewInput} oninput={() => (previewError = '')} />
+      </label>
+      <button type="submit" data-testid="preview-set">Preview</button>
+      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Stop preview</button>
+      Previewing <strong data-testid="sheet-preview">{preview.date ?? ''}</strong>
+      {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
+    </form>
     <p>Parent sheet <strong data-testid="sheet-parent">{settings.parent ?? ''}</strong></p>
     <Consolidated />
     {#key session.sheet}<TreeSearch />{/key}
@@ -267,6 +314,6 @@
       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
     </form>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Grades /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Compare /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}|${preview.date ?? ""}`}<Settings /><Rates /><Grades /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Compare /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
   {/if}
 {/if}

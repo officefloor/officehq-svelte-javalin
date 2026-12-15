@@ -3,7 +3,7 @@
 // on a date, the one in force is the one whose from-date is the latest on or before it. A rate may
 // carry a to-date (null: no end) and applies through it; past it, with no later rate, there is none.
 import { getJson, postJson } from './api/http';
-import { session } from './session.svelte';
+import { session, shownToday } from './session.svelte';
 import { people, type Grade, type GradeFrom } from './people.svelte';
 import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
@@ -57,7 +57,7 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
 /** How the screen shows a person's name: `<name> (<grade in force on the sheet's today>)`. Exports, audit
  *  lines, the import and paste boxes and name selects use the plain name instead. */
 export function shownName(p: { name: string; grades: GradeFrom[] }): string {
-  return `${p.name} (${gradeOn(p.grades, session.today)})`;
+  return `${p.name} (${gradeOn(p.grades, shownToday())})`;
 }
 
 /** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
@@ -105,7 +105,7 @@ export function roundingOf(c: Claim): Rounding {
   }
   const set = roundingOn(date);
   if (set !== null) return set;
-  const policy = settings.policyDate !== '' ? settings.policyDate : session.today;
+  const policy = settings.policyDate !== '' ? settings.policyDate : shownToday();
   return policy !== null && date < policy ? 'half-up' : 'half-even';
 }
 
@@ -152,7 +152,7 @@ function overduePeriods(c: Claim, today: string | null): number {
  */
 export function lateCents(c: Claim, figure: number): number {
   if (!isOpen(c) || isDeferred(c) || c.waived || figure < 0) return 0; // a correction, a deferred claim or a waived one takes no late charge
-  const periods = overduePeriods(c, session.today);
+  const periods = overduePeriods(c, shownToday());
   const due = Date.parse(gracedDueBy(c));
   let total = 0;
   for (let k = 1; k <= periods; k++) {

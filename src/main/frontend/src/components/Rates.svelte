@@ -2,11 +2,11 @@
   import { figure } from '../locale.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
 
   // The rate calendar: the first day of each month of the sheet's today's calendar year (YYYY-MM-01).
   const monthStarts = $derived.by(() => {
-    const year = session.today?.slice(0, 4);
+    const year = shownToday()?.slice(0, 4);
     if (!year) return [];
     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}-01`);
   });
@@ -165,7 +165,7 @@
   <p>
     Rates in force today:
     {#each GRADES as g (g)}
-      {g} <strong data-testid="rate-current-{g}">{figure(rateOn(g, session.today) ?? NA)}</strong>{' '}
+      {g} <strong data-testid="rate-current-{g}">{figure(rateOn(g, shownToday()) ?? NA)}</strong>{' '}
     {/each}
   </p>
 

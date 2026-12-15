@@ -67,6 +67,33 @@ final class AsOfView {
         }
     }
 
+    /** Whether this thread answers a read of a preview (the sheet's current rows with another today). */
+    private static final ThreadLocal<Boolean> PREVIEWING = ThreadLocal.withInitial(() -> false);
+
+    /**
+     * The preview date a read carries (the {@code preview} query parameter): the screen of a user previewing the
+     * sheet's current records as if that date were its today; null when none (or while an as-of date is shown).
+     */
+    static LocalDate previewOf(Context ctx) {
+        if (of(ctx) != null) {
+            return null;
+        }
+        String v = ctx.queryParam("preview");
+        if (v == null || v.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(v.trim());
+        } catch (DateTimeParseException e) {
+            throw new io.javalin.http.BadRequestResponse("The preview date must be a date (YYYY-MM-DD)");
+        }
+    }
+
+    /** Whether this thread's reads go to a preview of the sheet's current rows (not a past as-of view). */
+    static boolean previewing() {
+        return Database.usingScratch() && PREVIEWING.get();
+    }
+
     /** Before every request: a change made from a screen viewing an as-of date is refused (409). */
     static void refuseChange(Context ctx) {
         if (!"POST".equals(ctx.method().name()) || ctx.header(HEADER) == null || ctx.header(HEADER).isBlank()) {
@@ -82,12 +109,14 @@ final class AsOfView {
     /** Before every request: a read of a sheet as of a date is answered from the scratch database. */
     static void enter(Context ctx) throws SQLException {
         Database.useScratch(false);
+        PREVIEWING.set(false);
         if (!"GET".equals(ctx.method().name())) {
             return;
         }
         LocalDate asof = of(ctx);
+        LocalDate preview = asof == null ? previewOf(ctx) : null;
         String path = ctx.path();
-        if (asof == null || !path.startsWith("/api/sheets/")) {
+        if ((asof == null && preview == null) || !path.startsWith("/api/sheets/")) {
             return;
         }
         String[] parts = path.split("/");
@@ -98,18 +127,24 @@ final class AsOfView {
         ReentrantLock lock = LOCKS.computeIfAbsent(sheet, k -> new ReentrantLock());
         lock.lock();
         try {
-            load(sheet, asof);
+            if (asof != null) {
+                load(sheet, asof);
+            } else {
+                loadPreview(sheet, preview);
+            }
         } catch (RuntimeException | SQLException e) {
             lock.unlock();
             throw e;
         }
         Database.useScratch(true);
+        PREVIEWING.set(asof == null);
         Audit.mute(true);
     }
 
     /** After every request: back to the store itself. */
     static void leave(Context ctx) {
         Database.useScratch(false);
+        PREVIEWING.set(false);
         Audit.mute(false);
         for (ReentrantLock lock : LOCKS.values()) {
             while (lock.isHeldByCurrentThread()) {
@@ -160,6 +195,29 @@ final class AsOfView {
     }
 
     /**
+     * Reads {@code sheet}'s current rows with {@code preview} as its today: the sheet is put into the scratch database
+     * and {@code read} runs on it, with this thread's reads sent there (as for a preview request).
+     */
+    static <T> T readPreview(String sheet, LocalDate preview, Read<T> read) throws SQLException {
+        ReentrantLock lock = LOCKS.computeIfAbsent(sheet, k -> new ReentrantLock());
+        boolean scratch = Database.usingScratch();
+        boolean previewing = PREVIEWING.get();
+        lock.lock();
+        try {
+            loadPreview(sheet, preview);
+            Database.useScratch(true);
+            PREVIEWING.set(true);
+            try (Connection c = Database.scratch().getConnection()) {
+                return read.on(c);
+            }
+        } finally {
+            Database.useScratch(scratch);
+            PREVIEWING.set(previewing);
+            lock.unlock();
+        }
+    }
+
+    /**
      * After every request: a change that went through on a sheet is kept as a snapshot of the sheet, made
      * on its today now.
      */
@@ -201,7 +259,22 @@ final class AsOfView {
                     today = rs.getDate(1).toLocalDate();
                 }
             }
-            Map<String, List<Object[]>> rows = new LinkedHashMap<>();
+            Map<String, List<Object[]>> rows = rows(c, sheet);
+            synchronized (AsOfView.class) {
+                List<Snapshot> list = SNAPSHOTS.computeIfAbsent(sheet, k -> new ArrayList<>());
+                // Only the last change made on a day counts for that day.
+                if (!list.isEmpty() && list.get(list.size() - 1).madeOn().equals(today)) {
+                    list.remove(list.size() - 1);
+                }
+                list.add(new Snapshot(nextId++, today, rows));
+            }
+        }
+    }
+
+    /** Every row the store holds for the sheet now, table by table. */
+    private static Map<String, List<Object[]>> rows(Connection c, String sheet) throws SQLException {
+        Map<String, List<Object[]>> rows = new LinkedHashMap<>();
+        {
             for (Table t : tables(c)) {
                 List<Object[]> list = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
@@ -219,15 +292,21 @@ final class AsOfView {
                 }
                 rows.put(t.name(), list);
             }
-            synchronized (AsOfView.class) {
-                List<Snapshot> list = SNAPSHOTS.computeIfAbsent(sheet, k -> new ArrayList<>());
-                // Only the last change made on a day counts for that day.
-                if (!list.isEmpty() && list.get(list.size() - 1).madeOn().equals(today)) {
-                    list.remove(list.size() - 1);
-                }
-                list.add(new Snapshot(nextId++, today, rows));
-            }
         }
+        return rows;
+    }
+
+    /**
+     * Puts the sheet's current rows into the scratch database, with {@code preview} as its today. The store moves
+     * with every change, so they are copied afresh for every read.
+     */
+    private static void loadPreview(String sheet, LocalDate preview) throws SQLException {
+        Map<String, List<Object[]>> rows;
+        try (Connection c = Database.store().getConnection()) {
+            rows = rows(c, sheet);
+        }
+        LOADED.remove(sheet);
+        fill(sheet, rows.getOrDefault("\"SHEET\"", List.of()).isEmpty() ? null : rows, preview);
     }
 
     /** Puts the sheet as of {@code asof} into the scratch database, unless it holds it already. */
@@ -245,8 +324,14 @@ final class AsOfView {
             return;
         }
         LOADED.remove(sheet);
+        fill(sheet, snap == null ? null : snap.rows(), asof);
+        LOADED.put(sheet, key);
+    }
+
+    /** Puts {@code rows} (null: the sheet as first loaded) into the scratch database as the sheet, with {@code today}. */
+    private static void fill(String sheet, Map<String, List<Object[]>> snapRows, LocalDate asof) throws SQLException {
         String createdBy = "";
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.store().getConnection();
                 PreparedStatement ps = c.prepareStatement("SELECT created_by FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -271,7 +356,7 @@ final class AsOfView {
                         }
                     }
                 }
-                if (snap == null) {
+                if (snapRows == null) {
                     try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet (id, created_by) VALUES (?, ?)")) {
                         ps.setString(1, sheet);
                         ps.setString(2, createdBy);
@@ -279,7 +364,7 @@ final class AsOfView {
                     }
                 } else {
                     for (Table t : all) {
-                        List<Object[]> rows = snap.rows().getOrDefault(t.name(), List.of());
+                        List<Object[]> rows = snapRows.getOrDefault(t.name(), List.of());
                         if (rows.isEmpty()) {
                             continue;
                         }
@@ -307,7 +392,6 @@ final class AsOfView {
                 throw e;
             }
         }
-        LOADED.put(sheet, key);
     }
 
     /** The store's tables, with their stored (not generated) columns and how a sheet's rows are found. */

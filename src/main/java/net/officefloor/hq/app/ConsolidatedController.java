@@ -66,6 +66,7 @@ public final class ConsolidatedController {
     public static void descendants(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         LocalDate asof = AsOfView.of(ctx);
+        LocalDate preview = AsOfView.previewOf(ctx);
         boolean scratch = Database.usingScratch();
         Database.useScratch(false);
         try {
@@ -87,15 +88,15 @@ public final class ConsolidatedController {
                 Rollup.SheetTotals t;
                 Rollup.Breakdown b;
                 java.util.List<PersonFigures> ps;
-                if (asof == null) {
+                if (asof == null && preview == null) {
                     try (Connection c = Database.store().getConnection()) {
                         t = Rollup.totals(c, child);
                         b = Rollup.breakdown(c, child);
                         ps = persons(c, child, overdueCount);
                     }
                 } else {
-                    Object[] all = AsOfView.read(child, asof,
-                            c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child), persons(c, child, overdueCount)});
+                    AsOfView.Read<Object[]> figures = c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child), persons(c, child, overdueCount)};
+                    Object[] all = asof != null ? AsOfView.read(child, asof, figures) : AsOfView.readPreview(child, preview, figures);
                     t = (Rollup.SheetTotals) all[0];
                     b = (Rollup.Breakdown) all[1];
                     @SuppressWarnings("unchecked")

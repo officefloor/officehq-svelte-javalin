@@ -2,6 +2,8 @@
 import { postJson } from './api/http';
 import { locale, type Locale } from './locale.svelte';
 import { columns, type Column } from './columns.svelte';
+import { asOf } from './asof.svelte';
+import { preview } from './preview.svelte';
 
 // `today` is the active sheet's own date (YYYY-MM-DD): every date default and date-dependent
 // decision on the screen uses it, never the real clock.
@@ -12,6 +14,12 @@ export const session = $state<{ user: string | null; sheet: string | null; today
   today: null,
   archived: false,
 });
+
+/** The date every figure on the screen is worked out on: the screen's preview date while one is set (and the
+ *  sheet is not shown as of a date), else the sheet's today. Changes and their checks use `session.today`. */
+export function shownToday(): string | null {
+  return asOf.date === null && preview.date !== null ? preview.date : session.today;
+}
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ name: string; locale: Locale; hiddenColumns: Column[] }>('/api/signin', { name });

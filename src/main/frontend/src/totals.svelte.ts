@@ -2,7 +2,7 @@
 import { people, personTagsOf, type Person } from './people.svelte';
 import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, isOpen, partCents, sharesOf, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
-import { session } from './session.svelte';
+import { session, shownToday } from './session.svelte';
 import { descendants } from './consolidated.svelte';
 import { settings, type Role } from './settings.svelte';
 import { personCutCents } from './cuts.svelte';
@@ -24,7 +24,7 @@ function capFor(p: Person): number | null {
 /** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
  *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
 function figuresOf(p: Person): number | null {
-  const sum = dueTotalCents(claimsOf(p.id), p.grades, session.today, liveHolds(p));
+  const sum = dueTotalCents(claimsOf(p.id), p.grades, shownToday(), liveHolds(p));
   const parts = sharedPartsOf(p);
   if (sum === null && !parts.holds) return null;
   return (sum ?? 0) + parts.settled + parts.open;
@@ -82,14 +82,14 @@ export function excessOf(p: Person): number {
 
 /** A person's overdue claims that count: how many, and their due in cents. */
 export function overdueFor(p: Person): { count: number; cents: number } {
-  return overdueOf(claimsOf(p.id), p.grades, session.today, liveHolds(p));
+  return overdueOf(claimsOf(p.id), p.grades, shownToday(), liveHolds(p));
 }
 
 /** A person's due on their open (OPEN, PENDING) claims that count, split by the claim's age on the sheet's
  *  today (days from its date): 0 to 30, 31 to 60, and 61 or more, in cents. A claim dated after today is 0 to 30. */
 export function agedFor(p: Person): { d0to30: number; d31to60: number; d61: number } {
   const aged = { d0to30: 0, d31to60: 0, d61: 0 };
-  const today = session.today;
+  const today = shownToday();
   const holds = liveHolds(p);
   for (const c of claimsOf(p.id)) {
     if (!isOpen(c) || !counts(c, holds)) continue;
@@ -117,7 +117,7 @@ function activeFrom(today: string): string {
 /** A person's settled figure in cents: the dues frozen on their SETTLED claims dated within the 90 days
  *  up to and including the sheet's today. */
 export function recentSettledCents(p: Person): number {
-  const today = session.today;
+  const today = shownToday();
   if (today === null) return 0;
   const from = windowFrom(today, 90);
   return claimsOf(p.id).reduce((sum, c) =>
@@ -127,7 +127,7 @@ export function recentSettledCents(p: Person): number {
 /** Whether a person is active: they have an open (OPEN, PENDING) claim that counts, dated within the
  *  30 days up to and including the sheet's today. */
 export function isActive(p: Person): boolean {
-  const today = session.today;
+  const today = shownToday();
   if (today === null) return false;
   const from = activeFrom(today);
   return claimsOf(p.id).some((c) => isOpen(c) && counts(c, liveHolds(p)) && from <= c.date && c.date <= today);
@@ -188,7 +188,7 @@ export function reviewDayOf(c: Claim): string | null {
 
 /** Whether a claim is late for review: REVIEW, and its review day plus the sheet's review SLA days is before
  *  the sheet's today. With no SLA set, no claim is late. */
-export function isReviewLate(c: Claim, today: string | null = session.today): boolean {
+export function isReviewLate(c: Claim, today: string | null = shownToday()): boolean {
   const day = reviewDayOf(c);
   if (day === null || today === null || settings.reviewSla === '') return false;
   const d = new Date(day + 'T00:00:00Z');

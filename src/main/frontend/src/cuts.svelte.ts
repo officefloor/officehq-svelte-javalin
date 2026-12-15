@@ -3,7 +3,7 @@
 import { pools, type Pool, type PoolMember } from './pools.svelte';
 import { people } from './people.svelte';
 import { settings } from './settings.svelte';
-import { session } from './session.svelte';
+import { session, shownToday } from './session.svelte';
 import { inHold, type Hold } from './claims.svelte';
 
 /** What a pool member's cut is worked out from: the people (as read), and the date standing in for the sheet's today. */
@@ -11,7 +11,7 @@ export type CutContext = { people: { id: number; retiredFrom: string | null; hol
 
 /** The live context: the people list as it is now, and the sheet's today. */
 function live(): CutContext {
-  return { people: people.list, today: session.today };
+  return { people: people.list, today: shownToday() };
 }
 
 /** Whether a member is retired: as the people list holds them, else as the pool was read. A pool never is. */

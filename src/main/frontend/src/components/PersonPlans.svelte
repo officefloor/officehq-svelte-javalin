@@ -1,7 +1,7 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
   import { plansOf, addPlan, nextDates, pausePlan, changePlanAmount } from '../plans.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { AMOUNT } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
 
@@ -121,7 +121,7 @@
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>;
         made <span data-testid="plan-generated">{pl.generated}</span>;
-        next <span data-testid="plan-next-dates">{nextDates(pl, session.today).join(', ')}</span>;
+        next <span data-testid="plan-next-dates">{nextDates(pl, shownToday()).join(', ')}</span>;
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" onclick={() => togglePause(pl.id, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" onclick={() => togglePause(pl.id, false)}>Resume</button>

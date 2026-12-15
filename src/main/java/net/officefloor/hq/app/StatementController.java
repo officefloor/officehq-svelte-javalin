@@ -148,6 +148,12 @@ public final class StatementController {
                 ps.executeBatch();
             }
             ClaimLog.versionPerson(c, sheet, personId);
+            // the parts of shared claims move between their holders' due-totals, as the screen shows them
+            BigDecimal moved = Rollup.shareMoves(c, sheet).get(personId);
+            if (moved != null) {
+                total = total.add(moved);
+                kept = true;
+            }
             BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.capFor(c, sheet, personId)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {

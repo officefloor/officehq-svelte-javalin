@@ -3,7 +3,7 @@
   // The consolidated figures: the sheet's own (as its header shows them) plus those of all its descendants.
   import { people, GRADES } from '../people.svelte';
   import { gradeOn } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { cents, money } from '../claims.svelte';
   import { dueTotalOf, nameKey, overdueFor, statusCounts, trimmedSum } from '../totals.svelte';
   import { descendants } from '../consolidated.svelte';
@@ -45,7 +45,7 @@
   // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
   const byGrade = $derived(GRADES.map((g) => {
     const own = people.list
-      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g)
+      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, shownToday()) === g)
       .reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
     return { grade: g, due: own + cents(below.gradeDueTotals[g] ?? '0.00') };
   }));

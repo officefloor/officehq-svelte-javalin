@@ -8,6 +8,7 @@ export class HttpError extends Error {
 }
 
 import { asOf } from '../asof.svelte';
+import { preview } from '../preview.svelte';
 
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   // A screen viewing an as-of date reads the sheet as of that date, and says so with every change
@@ -16,6 +17,10 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (date !== null) {
     if ((init?.method ?? 'GET') === 'GET') path += (path.includes('?') ? '&' : '?') + 'asof=' + encodeURIComponent(date);
     init = { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'X-As-Of': date } };
+  } else if (preview.date !== null && (init?.method ?? 'GET') === 'GET') {
+    // A screen previewing a date reads the sheet's current records as if that date were its today; its
+    // changes are made as usual, at the sheet's real today.
+    path += (path.includes('?') ? '&' : '?') + 'preview=' + encodeURIComponent(preview.date);
   }
   const res = await fetch(path, init);
   if (!res.ok) {

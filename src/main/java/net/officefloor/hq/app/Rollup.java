@@ -84,8 +84,9 @@ public final class Rollup {
         List<Rate> rates = new ArrayList<>();
         // While an as-of view is answered, the scratch database holds only this sheet (its today the as-of date):
         // the ancestors are read from the store, each with its rates as they stood at the end of that date.
-        LocalDate asof = Database.usingScratch() ? DatedSettings.of(c, sheet).today() : null;
-        try (Connection store = asof != null ? Database.store().getConnection() : null) {
+        // A preview holds the sheet's current rows, so its ancestors' current rates are read.
+        LocalDate asof = Database.usingScratch() && !AsOfView.previewing() ? DatedSettings.of(c, sheet).today() : null;
+        try (Connection store = Database.usingScratch() ? Database.store().getConnection() : null) {
             Connection src = store != null ? store : c;
             List<String> chain = lineage(src, sheet);
             for (int i = 0; i < chain.size(); i++) {
@@ -434,6 +435,20 @@ public final class Rollup {
 
     /** Every person's figures on the sheet, in the order they were added. */
     static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
+        return figures(c, sheet, new HashMap<>());
+    }
+
+    /**
+     * What shared claims move into (positive) or out of (negative) each person's due-total, by person id: the parts
+     * they hold of others' claims, less the parts others hold of theirs; a person with no share is absent.
+     */
+    static Map<Long, BigDecimal> shareMoves(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> moves = new HashMap<>();
+        figures(c, sheet, moves);
+        return moves;
+    }
+
+    private static Map<Long, Figures> figures(Connection c, String sheet, Map<Long, BigDecimal> moves) throws SQLException {
         DatedSettings dated = DatedSettings.of(c, sheet);
         LocalDate today = dated.today();
         Late late = Late.of(c, sheet, today, dated);
@@ -503,6 +518,8 @@ public final class Rollup {
                                 BigDecimal part = ClaimShareController.part(shownDue, sh.getValue());
                                 due = due.subtract(part);
                                 heldParts.merge(sh.getKey(), part, BigDecimal::add);
+                                moves.merge(id, part.negate(), BigDecimal::add);
+                                moves.merge(sh.getKey(), part, BigDecimal::add);
                             }
                             // the score's settled figure leaves out corrections
                             if (r.status().equals("SETTLED") && !r.correction()) {

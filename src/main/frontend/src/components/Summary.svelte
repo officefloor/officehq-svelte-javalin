@@ -5,14 +5,14 @@
   import { money } from '../claims.svelte';
   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
   import { gradeOn } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { classicSheetDueCents, dueTotalOf, isActive, reviewLateCount, statusCounts } from '../totals.svelte';
 
   // Per grade: the people (retired excluded) on it on the sheet's today, their due-totals added
   // up, skipping those that are n/a, and how many of them are active.
   const byGrade = $derived(GRADES.map((g) => {
-    const on = people.list.filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g);
+    const on = people.list.filter((p) => p.retiredFrom === null && gradeOn(p.grades, shownToday()) === g);
     const due = on.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
     return { grade: g, count: on.length, due, active: on.filter(isActive).length };
   }));

@@ -41,7 +41,7 @@
     type ClaimAction,
   } from '../claims.svelte';
   import { people, type GradeFrom } from '../people.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, gradeOn, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
@@ -826,8 +826,8 @@
       <span data-testid="claim-due">{figure(dueOf(c))}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-due-by">{dueBy(c)}</span>
-      <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>
-      <span data-testid="claim-review-late">{isReviewLate(c, session.today) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-overdue">{isOverdue(c, shownToday()) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-review-late">{isReviewLate(c, shownToday()) ? 'yes' : 'no'}</span>
       <span data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
@@ -839,7 +839,7 @@
       <span data-testid="claim-batch" title="Settle batch">{c.batch ?? ''}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
-      <span data-testid="claim-deferred">{c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil ? 'yes' : 'no'}</span>
+      <span data-testid="claim-deferred">{c.deferredUntil !== null && shownToday() !== null && shownToday()! < c.deferredUntil ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
       <span title="Receipts">receipts <span data-testid="claim-proofs-receipt">{proofsOfKind(c, 'receipt')}</span></span>

@@ -5,7 +5,7 @@
   import { people, GRADES } from '../people.svelte';
   import { money, cents } from '../claims.svelte';
   import { gradeOn } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { dueTotalOf } from '../totals.svelte';
 
   type Other = { exists: boolean; gradeDueTotals: Record<string, string> };
@@ -16,7 +16,7 @@
   // This sheet's figures as its summary shows them: the people (retired left out) on each grade on its today.
   function ownDue(g: string): number {
     return people.list
-      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g)
+      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, shownToday()) === g)
       .reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
   }
 

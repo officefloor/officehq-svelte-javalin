@@ -6,7 +6,7 @@
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { crews } from '../crews.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
   import { DAYS } from '../settings.svelte';
@@ -404,7 +404,7 @@
   function exportPeople(): void {
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of people.list) {
-      lines.push([p.name, gradeOn(p.grades, session.today), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
+      lines.push([p.name, gradeOn(p.grades, shownToday()), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
     }
     downloadCsv(`people-${session.sheet ?? 'sheet'}.csv`, lines);
   }
@@ -705,7 +705,7 @@
         return [...list].sort((a, b) => compareKeys(key(a), key(b)));
       }
       case 'grade': {
-        const key = (p: Person) => gradeOn(p.grades, session.today);
+        const key = (p: Person) => gradeOn(p.grades, shownToday());
         return [...list].sort((a, b) => compareKeys(key(a), key(b)));
       }
       case 'due-total': {
@@ -1041,7 +1041,7 @@
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
             onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{shownName(p)}</td>
-          <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
+          <td data-testid="person-grade">{gradeOn(p.grades, shownToday())}</td>
           {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}
           {#if shows('contact')}<td data-testid="person-contact">{p.contact ?? ''}</td>{/if}
           <td data-testid="person-tags">{personTagsOf(p).join(', ')}</td>
