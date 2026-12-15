@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5d4fedc434bed9426e430528c39aae3506a7dae5",
+  "reset_sha": "",
+  "preagent_sha": "5b0e6fdcee373a142aca6262f5d4912273c9ad64",
+  "prev_sha": "5b0e6fdcee373a142aca6262f5d4912273c9ad64",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6655304,
+    "input_tokens": 26,
+    "output_tokens": 7325,
+    "cache_read_tokens": 516672,
+    "cache_creation_tokens": 51949,
+    "num_turns": 14,
+    "duration_ms": 186103,
+    "duration_api_ms": 89738,
+    "model": "claude-opus-5-5",
+    "session_id": "d4b46001-d209-47a9-8f05-0c0428662904",
+    "stop_reason": "success",
+    "result_text": "I made the change, and `bin/e2e` passes all 4 tests.\n\n**What changed** (server only, no front-end changes were needed):\n- **Bound figures are kept.** Merging and transferring no longer clear a claim's statement binding, so a moved claim keeps the figure its statement bound it to (`PersonController.java`).\n- **Statements move instead of being deleted.** A new helper, `StatementController.carry`, hands the other person's statements to the receiving person, so the receiver's count becomes their own plus the other's.\n- **The receiver's last statement stays theirs.** A new migration, `V76__statement_carried.sql`, adds a `carried_rank` column to `statement`. Statements a person takes themselves rank first, and carried ones rank behind any the receiver already has. The \"last statement\" shown on screen and the one a steward's cancel removes both follow that order. If the receiver had no statements, the other's last one becomes theirs. A new statement the receiver takes later becomes their last, as before.\n\n**One decision to check:** a person transferred to another sheet who doesn't merge with anyone there now also brings their statements and bound claims along. The request didn't spell this case out and the test doesn't cover it. Before, their count went back to 0, but keeping the bound figures while dropping the statements that bound them would have been inconsistent. If you'd rather such a person start at 0, that's a one-line change in `transfer`.\n\nI also updated the doc comments on `merge` and `transfer` to describe the new behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6655304,
+        "num_turns": 14,
+        "duration_ms": 186103,
+        "duration_api_ms": 89738,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
