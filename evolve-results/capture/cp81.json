@@ -1,0 +1,64 @@
+{
+  "checkpoint": 81,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp81_remind",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "52d4b3a4950f4eb2781862cd441965f977901206",
+  "reset_sha": "",
+  "preagent_sha": "14f2072d4139e1bf20c21f6d09e72435b219bd80",
+  "prev_sha": "14f2072d4139e1bf20c21f6d09e72435b219bd80",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6971979999999999,
+    "input_tokens": 30,
+    "output_tokens": 8734,
+    "cache_read_tokens": 549630,
+    "cache_creation_tokens": 51559,
+    "num_turns": 16,
+    "duration_ms": 177742,
+    "duration_api_ms": 93123,
+    "model": "claude-opus-5-5",
+    "session_id": "31bbedfd-a063-4794-9368-9a610a533837",
+    "stop_reason": "success",
+    "result_text": "Each OPEN or PENDING claim now has a Remind button and shows its reminded date. All 4 tests in `bin/e2e` pass.\n\n**What a press does:**\n- It writes `REMIND sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026`, with `number=\u2026` at the end when the claim has a number, like the other claim lines.\n- It records the sheet's today as the claim's reminded date, which shows in `claim-reminded`. That date only moves forward on the next successful reminder and is never cleared.\n- It is refused, with `claim-error` on the claim and nothing written, if the claim is in any other status or was already reminded on the current sheet-today. Viewers, archived sheets and as-of views are refused by the checks the app already runs on every change.\n\n**Changes:**\n- **Stored data:** a new migration, `V50__claim_reminded.sql`, adds a `reminded_on` column to the claim table.\n- **Server:** a new endpoint, `POST /api/claims/{id}/remind`, in `ClaimController.remind`, registered in `Application`. The claim list now includes `remindedOn` for each claim.\n- **Front end:** `remindClaim` in `claims.svelte.ts`, and the button, date and error handling in `PersonClaims.svelte`. Replies from other claim actions don't include the reminded date, so the screen keeps the one it already has.\n\nTwo choices the request didn't settle:\n- **No closed-period check.** Reminding doesn't check closed periods the way defer and proof do. The request didn't ask for it, but it's easy to add if reminders on claims in closed periods should be refused.\n- **No ROLLUP or TOTALS line.** A reminder changes no figures, so it writes only the REMIND line, which matches what the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6971979999999999,
+        "num_turns": 16,
+        "duration_ms": 177742,
+        "duration_api_ms": 93123,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp81.agent.jsonl",
+  "agent_diff_file": "cp81.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
