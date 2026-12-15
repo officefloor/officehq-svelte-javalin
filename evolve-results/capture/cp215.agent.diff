@@ -1,0 +1,142 @@
+diff --git a/src/main/frontend/src/components/SheetCompare.svelte b/src/main/frontend/src/components/SheetCompare.svelte
+new file mode 100644
+index 00000000..8d4dabf5
+--- /dev/null
++++ b/src/main/frontend/src/components/SheetCompare.svelte
+@@ -0,0 +1,55 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { cents, money } from '../claims.svelte';
++  import { gradeFigures } from '../figures.svelte';
++
++  type GradeDueTotals = { exists: boolean; gradeDueTotals: Record<string, string> };
++
++  let otherInput = $state('');
++  /** The other sheet's per-grade due-totals in cents, once read (null: none read, or it does not exist). */
++  let other = $state<Record<string, number> | null>(null);
++  let error = $state('');
++  let loading = $state(false);
++
++  /** Per grade of this sheet: `<grade> <this sheet's summary due-total> <the other sheet's>`. */
++  const lines = $derived(
++    other === null
++      ? []
++      : gradeFigures().map(({ grade, due }) => `${grade} ${money(due)} ${money(other?.[grade] ?? 0)}`),
++  );
++
++  async function compare(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (loading) return;
++    error = '';
++    other = null;
++    const id = otherInput.trim();
++    if (id === '') {
++      error = 'Type the id of the sheet to compare with.';
++      return;
++    }
++    loading = true;
++    try {
++      const r = await getJson<GradeDueTotals>(`/api/sheets/${encodeURIComponent(id)}/grade-due-totals`);
++      other = r.exists ? Object.fromEntries(Object.entries(r.gradeDueTotals).map(([g, d]) => [g, cents(d)])) : null;
++    } catch {
++      error = 'Could not compare with that sheet.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<section data-testid="compare-section">
++  <h3>Compare with another sheet</h3>
++  <form onsubmit={compare}>
++    <label>Sheet id <input data-testid="compare-sheet" bind:value={otherInput} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="compare" disabled={loading}>Compare</button>
++  </form>
++  {#if error}<p data-testid="compare-error" role="alert">{error}</p>{/if}
++  <ol data-testid="compare-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="compare-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 370889bd..39395d37 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -22,6 +22,7 @@
+   import Activity from '../components/Activity.svelte';
+   import Duplicates from '../components/Duplicates.svelte';
+   import SnapshotCompare from '../components/SnapshotCompare.svelte';
++  import SheetCompare from '../components/SheetCompare.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import UserLocale from '../components/UserLocale.svelte';
+ 
+@@ -244,6 +245,7 @@
+         <Activity sheet={session.sheet} />
+         <Duplicates sheet={session.sheet} />
+         <SnapshotCompare sheet={session.sheet} />
++        <SheetCompare />
+       {/key}
+     </section>
+   {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b872c231..eb0e425f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -120,6 +120,7 @@ public class Application {
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+             config.routes.get("/api/sheets/{id}/descendants/figures", ConsolidatedController::figures);
++            config.routes.get("/api/sheets/{id}/grade-due-totals", ConsolidatedController::gradeDueTotals);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/rates/inherited", AsOfView.wrap(RateController::inherited));
+             config.routes.get("/api/sheets/{id}/roles", AsOfView.wrap(RoleController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 1ccfa22f..4a37e9e3 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -115,6 +115,44 @@ public final class ConsolidatedController {
+                 gradeDueTotals, statuses, personDues, personOverdues, personNames));
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/grade-due-totals -> {exists, gradeDueTotals}: per grade, the due-totals of
++     * the sheet's people not retired on it added up (n/a skipped), as its summary shows them; while the
++     * screen is shown as of a date, as it stood at the end of that date. A sheet that does not exist
++     * gives exists=false and no grades.
++     */
++    record GradeDueTotals(boolean exists, Map<String, String> gradeDueTotals) {
++    }
++
++    public static void gradeDueTotals(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        LocalDate asOf = AsOfView.date(ctx);
++        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++        try (Connection c = Database.live().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        ctx.json(new GradeDueTotals(false, Map.of()));
++                        return;
++                    }
++                }
++            }
++            for (Rollup.Figures p : snapshot(c, sheet, asOf).snapshot().people().values()) {
++                if (!p.retired() && p.grade() != null && !"n/a".equals(p.dueTotal())) {
++                    gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
++                }
++            }
++        }
++        Map<String, String> out = new LinkedHashMap<>();
++        gradeDue.forEach((g, v) -> out.put(g, v.setScale(2).toPlainString()));
++        ctx.json(new GradeDueTotals(true, out));
++    }
++
+     /**
+      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
+      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
