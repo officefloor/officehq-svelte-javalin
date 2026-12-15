@@ -12,7 +12,7 @@
   import PersonPlans from './PersonPlans.svelte';
   import { generatePlans } from '../plans.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
-  import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+  import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
@@ -922,7 +922,8 @@
           <td data-testid="person-aged-61">{figure(money(aged.d61))}</td>
           <td>
             {#each periods.list as pd (pd.id)}
-              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span></div>
+              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span>
+                carried <span data-testid="person-period-{pd.name}-carried">{figure(money(personPeriodCarriedCents(p, pd)))}</span></div>
             {/each}
           </td>
           {#if shows('statement-count')}<td data-testid="person-statement-count">{p.statements.count}</td>{/if}
