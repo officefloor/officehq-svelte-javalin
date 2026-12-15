@@ -32,9 +32,9 @@ function noCut(m: PoolMember): boolean {
   return retired(m) || held(m);
 }
 
-/** The pool's total share in cents, a retired member's share counting as 0.00; a member not in force today is left out. */
+/** The pool's total share in cents, a retired member's share counting as given; a member not in force today is left out. */
 export function totalCents(pool: Pool): number {
-  return pool.members.reduce((t, m) => t + (retired(m) || !inForce(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+  return pool.members.reduce((t, m) => t + (!inForce(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
 }
 
 /** An amount of two decimals as text in cents. */
@@ -58,9 +58,11 @@ export function key(m: PoolMember): string {
 /**
  * Each member's cut of `potText` in cents (by member key), when the pool is balanced and has a pot: the pot
  * times their share divided by the shares of the members with a cut added up, rounded half to even to the
- * cent; a retired member, or one with a hold in force on the sheet's today, cuts 0.00. What the cuts leave of
- * the pot goes to the member with a cut with the largest share (the earliest added on a tie), so the cuts add
- * up to exactly the pot. When no member is left with a cut, each cuts 0.00. Otherwise no member has a cut.
+ * cent; a retired member, or one with a hold in force on the sheet's today, is left out (cuts 0.00) and their
+ * share spread over the others in proportion to theirs. What the cuts leave of the pot goes to the member with a
+ * cut with the largest share (the earliest added on a tie), so the cuts add up to exactly the pot. When every
+ * member is retired there are no cuts; when no member is left with a cut otherwise, each cuts 0.00. Otherwise no
+ * member has a cut.
  */
 function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
   const each = new Map<string, bigint>();
@@ -68,6 +70,7 @@ function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
   const pot = cents(potText);
   let total = 0n;
   const members = pool.members.filter(inForce); // a member whose dates do not include today has no cut at all
+  if (members.every(retired)) return each; // a pool whose every member is retired shows no cuts
   for (const m of members) if (!noCut(m)) total += cents(m.share);
   let sum = 0n;
   let largest: PoolMember | null = null;

@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 /**
  * The sheet's pools. A pool has a unique name and members: people of the sheet, each with a share
  * percent. A pool's total share leaves out a member whose dates do not include the sheet's today, and counts a retired member's share (one with a retirement date set,
- * whatever the date) as 0.00; the pool is balanced when the total is exactly 100.00.
+ * whatever the date) as given; the pool is balanced when the total is exactly 100.00.
  * <p>
  * A member may instead be another pool of the sheet, with a share like a person's. A pool is a member of at
  * most one pool, never contains itself through any chain, and a chain of pools is at most three deep.
@@ -294,7 +294,7 @@ public final class PoolController {
         for (Map.Entry<String, List<Member>> e : members.entrySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (Member m : e.getValue()) {
-                if (!m.retired() && inForce(m, today)) {
+                if (inForce(m, today)) {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }
