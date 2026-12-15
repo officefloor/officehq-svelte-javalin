@@ -44,15 +44,23 @@ public final class SheetController {
     /** POST /api/sheets/{id}/today with body {"today": "yyyy-MM-dd"}: changes the sheet's today. */
     public static void setToday(Context ctx) throws SQLException {
         String id = sheetId(ctx);
-        Session.user(ctx);
+        String user = Session.user(ctx);
         LocalDate today = parseDate(ctx.bodyAsClass(TodayRequest.class).today());
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(today));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("no such sheet");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            // Lock the sheet's row so the figures before and after are this change's own.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, id);
+                ps.executeQuery().close();
             }
+            Rollup.Snapshot before = Rollup.take(c, id); // 404 when the sheet was never loaded
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setString(2, id);
+                ps.executeUpdate();
+            }
+            // A today change has no line of its own, only the figures it moved.
+            Audit.commit(c, id, user, before, null);
         }
         ctx.json(view(id));
     }

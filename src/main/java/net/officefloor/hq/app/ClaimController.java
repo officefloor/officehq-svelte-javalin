@@ -39,6 +39,7 @@ public final class ClaimController {
             LocalDate date = date(c, sheet, req);
             String person = personName(c, sheet, personId);
             String note = note(req);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -51,7 +52,7 @@ public final class ClaimController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     long id = keys.getLong(1);
-                    Audit.commit(c, Audit.line("CLAIM_ADDED", sheet, user,
+                    Audit.commit(c, sheet, user, before, Audit.line("CLAIM_ADDED", sheet, user,
                             "person", person, "amount", amount.toPlainString(), "date", date.toString()));
                     ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null));
                 }
@@ -94,6 +95,7 @@ public final class ClaimController {
                     statedDue = money(rs.getBigDecimal(7));
                 }
             }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, amount);
@@ -103,7 +105,7 @@ public final class ClaimController {
                 ps.setString(5, sheet);
                 ps.executeUpdate();
             }
-            Audit.commit(c, Audit.line("CLAIM_EDITED", sheet, user, withNumber(number,
+            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_EDITED", sheet, user, withNumber(number,
                     "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
                     "date", date.toString())));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
@@ -146,6 +148,7 @@ public final class ClaimController {
                 c.rollback();
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
             }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             String openedBy = to.equals("OPEN") ? user : claim.openedBy();
             // Opening takes the sheet's next number; voiding clears it; settling keeps it.
             Long number = switch (to) {
@@ -192,7 +195,7 @@ public final class ClaimController {
                 fields[fields.length - 2] = "due";
                 fields[fields.length - 1] = settledDue == null ? "n/a" : settledDue.toPlainString();
             }
-            Audit.commit(c, Audit.line(event, sheet, user, fields));
+            Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue()));
         }

@@ -53,6 +53,7 @@ public final class RateController {
                 ps.setString(1, sheet);
                 ps.executeQuery().close();
             }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                 ps.setString(1, sheet);
@@ -73,7 +74,7 @@ public final class RateController {
                 fields.add("from");
                 fields.add(from.toString());
             }
-            Audit.commit(c, Audit.line("RATE_SET", sheet, user, fields.toArray(String[]::new)));
+            Audit.commit(c, sheet, user, before, Audit.line("RATE_SET", sheet, user, fields.toArray(String[]::new)));
             ctx.json(bySheet(c, sheet));
         }
     }

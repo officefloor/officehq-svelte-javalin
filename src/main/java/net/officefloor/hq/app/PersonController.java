@@ -33,7 +33,7 @@ public final class PersonController {
         PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
             requireNameFree(c, sheet, req.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -45,7 +45,7 @@ public final class PersonController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     long id = keys.getLong(1);
-                    Audit.commit(c, Audit.line("PERSON_ADDED", sheet, user,
+                    Audit.commit(c, sheet, user, before, Audit.line("PERSON_ADDED", sheet, user,
                             "name", req.name(), "grade", req.grade()));
                     ctx.json(new Person(id, req.name(), req.grade(), 1, 0, null, null, List.of()));
                 }
@@ -74,6 +74,7 @@ public final class PersonController {
                 return;
             }
             requireNameFree(c, sheet, req.name(), personId);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             long version = current.version() + 1;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, grade = ?, version = ? "
@@ -90,7 +91,7 @@ public final class PersonController {
                     return;
                 }
             }
-            Audit.commit(c, Audit.line("PERSON_EDITED", sheet, user,
+            Audit.commit(c, sheet, user, before, Audit.line("PERSON_EDITED", sheet, user,
                     "name", req.name(), "grade", req.grade()));
             ctx.json(find(c, sheet, personId));
         }
@@ -157,6 +158,7 @@ public final class PersonController {
                     name = rs.getString(1);
                 }
             }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
                     .getOrDefault(personId, List.of()).stream()
                     .filter(x -> x.status().equals("OPEN") || x.status().equals("SETTLED")).toList();
@@ -196,7 +198,7 @@ public final class PersonController {
                 ps.executeUpdate();
             }
             Person person = find(c, sheet, personId);
-            Audit.commit(c, Audit.line("STATEMENT", sheet, user,
+            Audit.commit(c, sheet, user, before, Audit.line("STATEMENT", sheet, user,
                     "name", name, "due-total", dueTotal, "claims", Integer.toString(counted.size())));
             ctx.json(person);
         }

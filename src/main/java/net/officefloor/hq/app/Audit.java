@@ -50,6 +50,23 @@ public final class Audit {
     }
 
     /**
+     * Commits a change and appends its record (none when {@code entry} is null), followed by the
+     * ROLLUP and TOTALS lines for the figures it moved from {@code before}, the snapshot taken
+     * before the change wrote anything.
+     */
+    public static synchronized void commit(java.sql.Connection c, String sheet, String user,
+            Rollup.Snapshot before, String entry) throws java.sql.SQLException {
+        Rollup.Snapshot after = Rollup.take(c, sheet);
+        c.commit();
+        if (entry != null) {
+            record(entry);
+        }
+        for (String line : Rollup.lines(sheet, user, before, after)) {
+            record(line);
+        }
+    }
+
+    /**
      * One record: the event, then sheet=&lt;id&gt; and by=&lt;user&gt;, then each field as
      * key=value, separated by single spaces. Fields come as alternating key, value pairs.
      */

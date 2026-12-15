@@ -1,0 +1,98 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the
+ * sheet's claimed-total and due-total. A change takes a snapshot before it writes and hands it to
+ * {@link #lines}, which compares it with the figures after the change and gives the ROLLUP lines
+ * (one per person whose figures moved, in the order they were added) and a TOTALS line (when a
+ * total moved) that follow the change's own audit line.
+ */
+public final class Rollup {
+
+    private Rollup() {
+    }
+
+    /** One person's figures: claimed with two decimals, due-total with two decimals or n/a. */
+    public record Figures(String name, String claimed, String dueTotal) {
+    }
+
+    /** Everyone's figures by person id, in the order they were added, and the sheet's totals. */
+    public record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+    }
+
+    /** The sheet's figures as the store (in this transaction) holds them now. */
+    public static Snapshot take(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, Figures> people = new LinkedHashMap<>();
+        BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                    BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    boolean fixed = false;
+                    for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
+                            continue;
+                        }
+                        claimed = claimed.add(new BigDecimal(claim.amount()));
+                        BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                        if (d != null) {
+                            due = due.add(d);
+                        }
+                        fixed = fixed || (claim.status().equals("SETTLED") && claim.settledDue() != null)
+                                || (claim.stated() && claim.statedDue() != null);
+                    }
+                    // n/a when the grade has no rate today, unless a counted claim keeps a fixed figure.
+                    boolean na = RateController.inForce(c, sheet, id, today) == null && !fixed;
+                    claimedTotal = claimedTotal.add(claimed);
+                    if (!na) {
+                        dueTotal = dueTotal.add(due);
+                    }
+                    people.put(id, new Figures(rs.getString(2), claimed.toPlainString(),
+                            na ? "n/a" : due.setScale(2).toPlainString()));
+                }
+            }
+        }
+        return new Snapshot(people, claimedTotal.toPlainString(), dueTotal.setScale(2).toPlainString());
+    }
+
+    /**
+     * The audit lines a change from {@code before} to {@code after} adds after its own: ROLLUP per
+     * person whose figures moved (a new person counts as moved), then TOTALS when a total moved.
+     */
+    public static List<String> lines(String sheet, String user, Snapshot before, Snapshot after) {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures was = before.people().get(e.getKey());
+            Figures now = e.getValue();
+            if (was == null || !was.claimed().equals(now.claimed()) || !was.dueTotal().equals(now.dueTotal())) {
+                out.add(Audit.line("ROLLUP", sheet, user,
+                        "person", now.name(), "claimed", now.claimed(), "due-total", now.dueTotal()));
+            }
+        }
+        if (!Objects.equals(before.claimedTotal(), after.claimedTotal())
+                || !Objects.equals(before.dueTotal(), after.dueTotal())) {
+            out.add(Audit.line("TOTALS", sheet, user,
+                    "claimed-total", after.claimedTotal(), "due-total", after.dueTotal()));
+        }
+        return out;
+    }
+}
