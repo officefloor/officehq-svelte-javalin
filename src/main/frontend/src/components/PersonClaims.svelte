@@ -12,6 +12,7 @@
   import type { Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { claimDueCents, NA } from '../rates.svelte';
+  import { periodOf } from '../periods.svelte';
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
 
@@ -110,6 +111,7 @@
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-due">{dueOf(c)}</span>
       <span data-testid="claim-date">{c.date}</span>
+      <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-status">{c.status}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
