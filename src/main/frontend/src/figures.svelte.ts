@@ -1,6 +1,6 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, type Claim, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
+import { claims, claimsOf, cents, counts, type Claim, type ClaimStatus, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
 import { gradeOn, isRetired, people, type Grade, type Person } from './people.svelte';
 import { periodOf, type Period } from './periods.svelte';
 import { openingOf } from './openings.svelte';
@@ -233,6 +233,11 @@ export function personSplit(p: Person): { settled: number; open: number } {
     else if (h.claim.status === 'OPEN' || h.claim.status === 'PENDING') split.open += h.cents;
   }
   return split;
+}
+
+/** How many of a person's own claims have a status: OPEN or SETTLED, say. */
+export function personStatusCount(p: Person, status: ClaimStatus): number {
+  return claimsOf(p.id).filter((c) => c.status === status).length;
 }
 
 /** A person's score: the figures (cents / 100) of their SETTLED claims that count and correct nothing
