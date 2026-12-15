@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 00000000..7a82c0ff
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,13 @@
++<script lang="ts">
++  // The steward's dashboard: counts over the sheet, shown only to a user acting as a steward.
++  import { stewardDashboard } from '../totals.svelte';
++
++  const dash = $derived(stewardDashboard());
++</script>
++
++<section data-testid="steward-dashboard">
++  <h2>Steward dashboard</h2>
++  <span>Pending <strong data-testid="dash-pending-count">{dash?.pending ?? ''}</strong></span>
++  <span>Review <strong data-testid="dash-review-count">{dash?.review ?? ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{dash?.overdue ?? ''}</strong></span>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 44808823..b00c3b19 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -24,6 +24,7 @@
+   import Periods from '../components/Periods.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Dashboard from '../components/Dashboard.svelte';
+   import Header from '../components/Header.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import { asOf } from '../asof.svelte';
+@@ -258,6 +259,6 @@
+       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+     </form>
+-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><AuditViewer />{/key}
++    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 44eef526..08cf7018 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -3,7 +3,7 @@ import { people, personTagsOf, type Person } from './people.svelte';
+ import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
+ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
+ import { session } from './session.svelte';
+-import { settings } from './settings.svelte';
++import { settings, type Role } from './settings.svelte';
+ 
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+ 
+@@ -208,3 +208,24 @@ export function myPerson(): Person | null {
+   const key = nameKey(user);
+   return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+ }
++
++/** The role the signed-in user acts in on the sheet's today (the as-of date while one is shown): a steward while
++ *  a delegation of the steward role to them holds that day, else the role set for them (clerk unless set). */
++export function myRole(): Role {
++  const user = session.user;
++  const today = session.today;
++  if (user === null) return 'clerk';
++  if (today !== null && settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return 'steward';
++  return settings.roles.find((r) => r.user === user)?.role ?? 'clerk';
++}
++
++/** The steward's dashboard: how many claims on the sheet are PENDING, how many REVIEW, and how many are overdue
++ *  claims that count; null when the signed-in user is not a steward. */
++export function stewardDashboard(): { pending: number; review: number; overdue: number } | null {
++  if (myRole() !== 'steward') return null;
++  return {
++    pending: claims.list.filter((c) => c.status === 'PENDING').length,
++    review: claims.list.filter((c) => c.status === 'REVIEW').length,
++    overdue: sheetOverdue().count,
++  };
++}
