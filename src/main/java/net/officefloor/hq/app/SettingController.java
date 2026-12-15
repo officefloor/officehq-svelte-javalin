@@ -66,6 +66,9 @@ import java.util.regex.Pattern;
  * after the REMIND line, once per claim ever (see ClaimController.remind).
  * review-sla (not dated): a whole number of days 0 or more; blank means none. A REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is review-late.
+ * score-mid, score-high (not dated): a whole number (it may be negative); blank means none. While both are
+ * set, each person is shown a band: HIGH when their score is at or above score-high, MID when at or above
+ * score-mid, else LOW (the front end works it out).
  * grace-A, grace-B, grace-C (dated): a grade's grace days, a whole number 0 or more; blank means none.
  * A claim whose person's grade in force on the claim's date has a grace in force on that date is
  * overdue only when its due-by plus the grace days is before the sheet's today, and its late charge's
@@ -136,6 +139,9 @@ public final class SettingController {
     static final String ESCALATE_AFTER = "escalate-after";
     /** The review SLA, in days, after a claim's review day (not dated); blank means none. */
     static final String REVIEW_SLA = "review-sla";
+    /** The score thresholds (not dated): whole numbers, blank means none; both set shows each person's band. */
+    static final String SCORE_MID = "score-mid";
+    static final String SCORE_HIGH = "score-high";
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     static final int DEFAULT_FISCAL_START_MONTH = 1;
     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
@@ -175,6 +181,7 @@ public final class SettingController {
             PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING,
             CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingController() {
@@ -209,6 +216,8 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
             values.put(REVIEW_SLA, value(c, sheet, REVIEW_SLA));
+            values.put(SCORE_MID, value(c, sheet, SCORE_MID));
+            values.put(SCORE_HIGH, value(c, sheet, SCORE_HIGH));
             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
             values.put(POT, value(c, sheet, POT));
             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
@@ -265,6 +274,14 @@ public final class SettingController {
                 value = String.valueOf(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse(key + " must be a whole number of days, 0 or more, or blank");
+            }
+        } else if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
+            if (text.isEmpty()) {
+                value = null;
+            } else if (WHOLE.matcher(text).matches()) {
+                value = String.valueOf(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse(key + " must be a whole number, or blank");
             }
         } else if (FISCAL_START_MONTH.equals(key)) {
             int month = DAYS.matcher(text).matches() && text.length() <= 2 ? Integer.parseInt(text) : 0;
