@@ -641,7 +641,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -654,6 +654,7 @@
           <td data-testid="person-terms">{p.terms ?? ''}</td>
           <td data-testid="person-contact">{p.contact ?? ''}</td>
           <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
+          <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-settled-total">{money(own.settled)}</td>

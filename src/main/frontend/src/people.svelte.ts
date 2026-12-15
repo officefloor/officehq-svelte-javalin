@@ -37,7 +37,10 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact: string | null;
   /** The person's aliases, sorted as names are compared: other names they are found by. */
-  aliases: string[] };
+  aliases: string[];
+  /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
+   *  descendants): every edit through the person form is refused until they are renamed clear of it. */
+  clashing: boolean };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -187,7 +190,7 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
 /** Transfer the person to sheet `toSheet` (a steward only): they arrive there with their grades, terms,
  *  contact, aliases and claims, and leave this sheet, so the sheet's people, claims, pools and periods are
  *  re-read. Refused (rejects) for a retired person, this sheet's own id, a name, alias or contact already
- *  on the other sheet, or anyone but a steward. */
+ *  on the other sheet or another sheet of its tree, or anyone but a steward. A sheet id never used starts empty. */
 export async function transferPerson(id: number, toSheet: string): Promise<void> {
   const sheet = session.sheet;
   await postJson<unknown>(`/api/people/${id}/transfer`, { sheet, user: session.user, to: toSheet });

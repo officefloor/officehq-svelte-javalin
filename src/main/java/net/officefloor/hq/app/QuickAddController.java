@@ -69,6 +69,9 @@ public final class QuickAddController {
                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
                 }
                 boolean personAdded = person == null;
+                if (personAdded && PersonController.usedInTree(c, sheet, name, null)) {
+                    throw new ConflictResponse("That name is already in use on a sheet of this sheet's tree");
+                }
                 if (personAdded) {
                     long id;
                     try (PreparedStatement ps = c.prepareStatement(
