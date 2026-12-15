@@ -1,0 +1,45 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index f6f9eb9a..04f00e55 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+-  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, rolloverYear, undoRollover, periodDueCents, type Period } from '../periods.svelte';
++  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, rolloverYear, undoRollover, periodDueCents, periodClaimCount, type Period } from '../periods.svelte';
+   import { money } from '../claims.svelte';
+   import { DATE } from '../rates.svelte';
+   import { settings, fiscalYearOf } from '../settings.svelte';
+@@ -314,7 +314,7 @@
+   </form>
+ 
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due-total</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due-total</th><th>Claims</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
+     <tbody>
+       {#each periods.list as p (p.id)}
+         <tr data-testid="period-row-{p.name}">
+@@ -323,6 +323,7 @@
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStart)}</td>
+           <td data-testid="period-due-total">{figure(money(periodDueCents(p)))}</td>
++          <td data-testid="period-claims-count">{periodClaimCount(p)}</td>
+           <td data-testid="period-cap">{figure(p.cap ?? '')}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
+           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 2a796d6b..cb16cd89 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -120,6 +120,11 @@ export function classicPeriodDueCents(p: Period): number {
+   return sum;
+ }
+ 
++/** How many claims belong to the period (their due-by falls in it), VOID and DELETED claims left out. */
++export function periodClaimCount(p: Period): number {
++  return claims.list.filter((c) => c.dueBy >= p.from && c.dueBy <= p.to && c.status !== 'VOID' && c.status !== 'DELETED').length;
++}
++
+ /** The closed period whose dates contain `date`; undefined when none does. */
+ export function closedPeriodOf(date: string): Period | undefined {
+   const p = periodOf(date);

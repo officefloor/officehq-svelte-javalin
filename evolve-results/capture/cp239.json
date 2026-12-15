@@ -1,0 +1,64 @@
+{
+  "checkpoint": 239,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp239_period-claim-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each period the count of claims belonging to it (VOID and DELETED claims left out).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each period the count of claims belonging to it (VOID and DELETED claims left out).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0c393454b7741799ff51686613b52dd00c2954d3",
+  "reset_sha": "",
+  "preagent_sha": "5d4c5b7d5e881018f2792951964022ce13e7f8dc",
+  "prev_sha": "5d4c5b7d5e881018f2792951964022ce13e7f8dc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.36944060000000006,
+    "input_tokens": 20,
+    "output_tokens": 3146,
+    "cache_read_tokens": 293763,
+    "cache_creation_tokens": 30961,
+    "num_turns": 11,
+    "duration_ms": 153168,
+    "duration_api_ms": 38193,
+    "model": "claude-opus-5-5",
+    "session_id": "f7db6cb7-8df7-42cd-9058-a1196437de7e",
+    "stop_reason": "success",
+    "result_text": "Each period row now shows how many claims belong to it, leaving out VOID and DELETED claims. `bin/e2e` passes all 4 tests in the spec.\n\n- **Which claims count:** the app files a claim under the period that contains its due-by date (claim date plus payment terms), not its own date. I counted the same way, so it matches the period due-total. A claim dated 2026-03-05 with 10-day terms counts toward a period covering 2026-03-15, and the test expects exactly that.\n- **Where:** `periodClaimCount(p)` in `src/main/frontend/src/periods.svelte.ts` does the count from the claims the screen already holds. A new \"Claims\" column in `src/main/frontend/src/components/Periods.svelte` shows it as `period-claims-count`. Because it reads the claims list on screen, the count updates as soon as a claim is added or its status changes, with no reload.\n- **What didn't change:** the server, database and audit file. The count is worked out live each time and isn't stored, so a closed period doesn't freeze its count the way it freezes its due-total.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.36944060000000006,
+        "num_turns": 11,
+        "duration_ms": 153168,
+        "duration_api_ms": 38193,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp239.agent.jsonl",
+  "agent_diff_file": "cp239.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
