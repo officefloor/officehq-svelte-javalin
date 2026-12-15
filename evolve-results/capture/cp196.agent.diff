@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 5f15d60d..b5d7602f 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -111,7 +111,7 @@ export function roundingOf(c: Claim): Rounding {
+ 
+ /**
+  * The rate figure on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
+- * rounded to two decimals by `rounding` — before the late charge and the floor (see {@link claimDueCents});
++ * rounded to two decimals by `rounding` — before the floor and the late charge (see {@link claimDueCents});
+  * null when no rate applies.
+  */
+ export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even',
+@@ -167,15 +167,17 @@ export function lateCents(c: Claim, figure: number): number {
+ 
+ /**
+  * A claim's due in cents: the one fixed when it was settled, else the one its person's last statement bound
+- * it to (its due as shown then, late charge included), else live: the greater of the floor in force on its date
+- * and the rate figure at the grade in force on the claim's date (of `grades`) plus its late charge (a
+- * correction: no floor, no charge); null when it has no figure.
++ * it to (its due as shown then: its floored figure plus the late charge on it), else live: the rate figure at the
++ * grade in force on the claim's date (of `grades`) raised to the floor in force on its date, plus the late charge
++ * worked out on that floored figure (a correction: no floor, no charge); null when it has no figure.
+  */
+ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
+   if (c.due !== null) return cents(c.due);
+   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+   const figure = dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
+-  return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
++  if (figure === null) return null;
++  const base = floored(cents(c.amount), figure, c.date);
++  return base + lateCents(c, base);
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 301994bd..4c8b0d7a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2249,7 +2249,7 @@ public final class ClaimController {
+         }
+     }
+ 
+-    /** A claim's live due as it would be opened: its bound figure, else its rate figure, plus its late charge and the floor; null for none. */
++    /** A claim's live due as it would be opened: its bound figure, else its rate figure, raised to the floor, plus its late charge; null for none. */
+     private static BigDecimal liveDueOf(Connection c, String sheet, Claim claim, String grade, LocalDate roundDate) throws SQLException {
+         LocalDate claimDate = LocalDate.parse(claim.date());
+         RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
+@@ -2276,7 +2276,7 @@ public final class ClaimController {
+      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
+      * whose from-date is the latest on or before it, unless its to-date is before it; one with no from-date
+      * applies from the beginning of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding) — the rate
+-     * figure, before any late charge and the floor (see {@link Rollup.Late#liveDue}); null when no rate applies. The
++     * figure, before the floor and any late charge (see {@link Rollup.Late#liveDue}); null when no rate applies. The
+      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
+      */
+     static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount,
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index fdc4b497..8112e9e2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -778,13 +778,13 @@ public final class Rollup {
+         }
+ 
+         /**
+-         * A claim's live due: the greater of the floor in force on its date and its figure (the rate figure, or
+-         * the one a statement bound) plus its late charge; a correction (a negative amount) has no floor and
++         * A claim's live due: its figure (the rate figure) raised to the floor in force on its date, plus the
++         * late charge worked out on that floored figure; a correction (a negative amount) has no floor and
+          * no charge. Null when there is no figure.
+          */
+         BigDecimal liveDue(BigDecimal figure, BigDecimal amount, BigDecimal floor, String status, LocalDate dueBy, LocalDate date,
+                 String grade, RoundingMode mode) {
+-            return figure == null ? null : floored(amount, withCharge(figure, status, dueBy, date, grade, mode), floor);
++            return figure == null ? null : withCharge(floored(amount, figure, floor), status, dueBy, date, grade, mode);
+         }
+ 
+         /** The figure with its late charge on top; null when there is no figure. */
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 0adc53ca..279d5f44 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -18,7 +18,7 @@ import java.util.List;
+ /**
+  * A person's statements. Taking one records the person's due-total at that moment and binds each of
+  * their counting claims (OPEN or SETTLED) to the figure it has then; their other claims are left
+- * unbound (live). The figure bound is the claim's due as shown then, late charge included; a bound claim shows
++ * unbound (live). The figure bound is the claim's due as shown then: its floored rate figure plus the late charge on it; a bound claim shows
+  * and totals it as it is (its late charge no longer follows the sheet's today) until the statement is cancelled.
+  */
+ public final class StatementController {
