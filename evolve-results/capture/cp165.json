@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "df6d0f0aa327a7097326dce8507a3ea5f02ddf97",
+  "reset_sha": "",
+  "preagent_sha": "868d8c3921142945cc32e911b2d78e4e0f49470b",
+  "prev_sha": "868d8c3921142945cc32e911b2d78e4e0f49470b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5511931999999999,
+    "input_tokens": 22,
+    "output_tokens": 7060,
+    "cache_read_tokens": 365326,
+    "cache_creation_tokens": 42105,
+    "num_turns": 11,
+    "duration_ms": 195577,
+    "duration_api_ms": 69504,
+    "model": "claude-opus-5-5",
+    "session_id": "951e9166-6e57-461e-b709-42c328be2493",
+    "stop_reason": "success",
+    "result_text": "The escalation gap is in, and all 4 acceptance tests pass under `bin/e2e`.\n\n**How it behaves**\n- **The setting:** \"Escalate after (days)\" is on the settings screen (`setting-escalate-after`, with the value in force shown in `setting-escalate-after-current`). It takes a whole number of days, 0 or more, or blank for off, and it isn't dated. Saving it writes `SETTING_CHANGED \u2026 key=escalate-after value=<days>`. Anything else shows the settings error and saves nothing.\n- **Escalating:** when you remind a claim, it escalates if escalation is on, the claim has been reminded before, that reminder was at least the gap's number of days before the sheet's today, and the claim hasn't escalated before. `ESCALATE` is then written right after the `REMIND` line, naming the claim the same way. A claim that has escalated never escalates again.\n\n**What changed**\n- **Stored data:** a new migration, `V90__escalate_after.sql`, adds `sheet.escalate_after` (empty means off) and `claim.escalated` (defaults to false).\n- **Server:** `SettingsController` stores and returns the new setting the same way it handles grace days. `ClaimController.remind` decides whether to escalate and writes the audit line.\n- **Front end:** `settings.svelte.ts` and `components/Settings.svelte` gain the new field, its check and its current-value display.\n\nTwo edge cases: a claim's very first reminder never escalates, because there's no earlier reminder to measure from. If the sheet's today is moved earlier than the last reminder, the gap comes out negative and the claim doesn't escalate.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5511931999999999,
+        "num_turns": 11,
+        "duration_ms": 195577,
+        "duration_api_ms": 69504,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
