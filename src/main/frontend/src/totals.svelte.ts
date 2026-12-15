@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, type Person } from './people.svelte';
-import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -131,4 +131,19 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
 /** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
 export function sheetSplitTotals(): { settled: number; open: number } {
   return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
+}
+
+/** The due-total of every tag ever used on the sheet, sorted by tag: the due of the claims that count which carry
+ *  it, in cents (a claim with two tags counts in both; a claim with no figure adds 0). */
+export function tagDueTotals(): { tag: string; cents: number }[] {
+  const totals = new Map(sheetTags().map((t) => [t, 0]));
+  for (const p of people.list) {
+    const holds = liveHolds(p);
+    for (const c of claimsOf(p.id)) {
+      if (!counts(c, holds)) continue;
+      const due = claimDueCents(c, p.grades) ?? 0;
+      for (const t of tagsOf(c)) totals.set(t, (totals.get(t) ?? 0) + due);
+    }
+  }
+  return [...totals].map(([tag, cents]) => ({ tag, cents }));
 }

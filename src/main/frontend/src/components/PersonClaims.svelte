@@ -22,6 +22,7 @@
     cents,
     SIGNED_AMOUNT,
     NUMBER,
+    shownTags,
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
@@ -62,6 +63,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
@@ -100,6 +102,7 @@
     note = c.note;
     corrects = c.corrects === null ? '' : String(c.corrects);
     ref = c.ref ?? '';
+    tags = shownTags(c);
     error = '';
   }
 
@@ -135,6 +138,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     error = '';
   }
 
@@ -427,7 +431,7 @@
     if (inlineSaving) return;
     inlineSaving = true;
     try {
-      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects === null ? '' : String(c.corrects), ref: c.ref ?? '' });
+      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects === null ? '' : String(c.corrects), ref: c.ref ?? '', tags: c.tags ?? '' });
       inlineAmounts[c.id] = '';
       // The store released the claim's lock on save: an editor this user had open on it is closed.
       if (editingId === c.id) reset();
@@ -450,7 +454,7 @@
       return;
     }
     const negative = amount.trim().startsWith('-');
-    const f = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
+    const f = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim(), tags };
     if (f.corrects !== '' && !NUMBER.test(f.corrects)) {
       error = 'Name the claim corrected by its number.';
       return;
@@ -495,6 +499,7 @@
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
   <label>Corrects <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} /></label>
   <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} /></label>
+  <label>Tags <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
@@ -514,6 +519,7 @@
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
       <span data-testid="claim-ref">{c.ref ?? ''}</span>
+      <span data-testid="claim-tags">{shownTags(c)}</span>
       <span data-testid="claim-split-from">{c.splitFrom ?? ''}</span>
       <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{c.status}</span>

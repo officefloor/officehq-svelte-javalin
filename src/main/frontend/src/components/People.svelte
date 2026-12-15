@@ -7,10 +7,11 @@
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
-  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf } from '../totals.svelte';
+  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
+  const tagTotals = $derived(tagDueTotals());
   const overdue = $derived(sheetOverdue());
   const split = $derived(sheetSplitTotals());
 
@@ -568,4 +569,11 @@
   <p>Open total <strong data-testid="rollup-open-total">{money(split.open)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
     overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
+  {#if tagTotals.length > 0}
+    <ul data-testid="tag-totals">
+      {#each tagTotals as t (t.tag)}
+        <li>Tag {t.tag}: due <strong data-testid="tag-{t.tag}-due-total">{money(t.cents)}</strong></li>
+      {/each}
+    </ul>
+  {/if}
 </section>

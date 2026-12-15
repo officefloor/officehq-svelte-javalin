@@ -37,9 +37,11 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  reminded, or in a reply that does not report it. */
   remindedOn?: string | null;
   /** The claim's external reference ('' for none); null (or absent) in a reply that does not report it. */
-  ref?: string | null };
+  ref?: string | null;
+  /** The claim's tags, sorted and comma separated ('' for none); null (or absent) in a reply that does not report them. */
+  tags?: string | null };
 
-/** A claim from a reply, keeping the late entry, reminded date and reference `old` had when the reply does not report them
+/** A claim from a reply, keeping the late entry, reminded date, reference and tags `old` had when the reply does not report them
  *  (a reminded date is never cleared). */
 function kept(old: Claim, c: Claim): Claim {
   return {
@@ -47,6 +49,7 @@ function kept(old: Claim, c: Claim): Claim {
     lateEntry: c.lateEntry ?? old.lateEntry ?? false,
     remindedOn: c.remindedOn ?? old.remindedOn ?? null,
     ref: c.ref ?? old.ref ?? '',
+    tags: c.tags ?? old.tags ?? '',
   };
 }
 
@@ -93,7 +96,23 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
   return bound || !inHold(holds, c.date);
 }
 
-export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+/** `used` is every tag the store says was ever used on the sheet, as last read. */
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[] }>({ sheet: null, list: [], used: [] });
+
+/** A claim's tags as a list ([] for none). */
+export function tagsOf(c: Claim): string[] {
+  return c.tags ? c.tags.split(',') : [];
+}
+
+/** A claim's tags as the claim shows them: sorted, comma and space separated. */
+export function shownTags(c: Claim): string {
+  return tagsOf(c).join(', ');
+}
+
+/** Every tag ever used on the sheet, sorted: those the store has kept and those the claims carry now. */
+export function sheetTags(): string[] {
+  return [...new Set([...claims.used, ...claims.list.flatMap(tagsOf)])].sort();
+}
 
 /** An amount the form accepts: 0.00 or more, up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -134,17 +153,23 @@ export async function loadClaims(sheet: string): Promise<void> {
   if (claims.sheet !== sheet) {
     claims.sheet = sheet;
     claims.list = [];
+    claims.used = [];
     selection.ids = [];
   }
-  const list = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
+  const [list, used] = await Promise.all([
+    getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
+    getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
+  ]);
   if (session.sheet === sheet) {
     claims.sheet = sheet;
     claims.list = list;
+    claims.used = used;
   }
 }
 
-/** `ref` is the external reference (blank for none; the store trims it and refuses one already used on the sheet). */
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
+/** `ref` is the external reference (blank for none; the store trims it and refuses one already used on the sheet).
+ *  `tags` is comma separated (blank for none; the store trims and lower-cases each, drops repeats and sorts them). */
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
 export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
   const sheet = session.sheet;
