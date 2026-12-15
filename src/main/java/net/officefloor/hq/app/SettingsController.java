@@ -59,6 +59,7 @@ public final class SettingsController {
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The entry date: while set, the default date of a new claim instead of the sheet's today (blank: off; undated). */
     static final String ENTRY_DATE = "entry-date";
+    static final String POT = "pot";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
     static final String GRACE_DAYS = "grace-days";
     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
@@ -102,7 +103,8 @@ public final class SettingsController {
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
-            Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated) {
+            Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
+            String pot) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -143,7 +145,7 @@ public final class SettingsController {
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
-                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX)));
+                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet)));
         }
     }
 
@@ -205,6 +207,10 @@ public final class SettingsController {
         }
         if (ENTRY_DATE.equals(key)) {
             setEntryDate(ctx, sheet, user, text);
+            return;
+        }
+        if (POT.equals(key)) {
+            setPot(ctx, sheet, user, text);
             return;
         }
         if (GRACE_DAYS.equals(key)) {
@@ -444,6 +450,45 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, ENTRY_DATE, shown, null));
+    }
+
+    /**
+     * Sets the pot: an amount of at most two decimals, or blank for none. It is not dated; it only moves the
+     * cuts a balanced pool's members show, so it moves no figure the rollup audits.
+     */
+    private static void setPot(Context ctx, String sheet, String user, String text) throws SQLException {
+        BigDecimal pot = null;
+        if (!text.isEmpty()) {
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new BadRequestResponse("The pot must be an amount of at most two decimals, or blank");
+            }
+            pot = new BigDecimal(text).setScale(2);
+        }
+        String shown = pot == null ? "" : ClaimController.money(pot);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, pot);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + POT + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, POT, shown, null));
+    }
+
+    /** The sheet's pot (two decimals); null when there is none. */
+    static String pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal d = rs.next() ? rs.getBigDecimal(1) : null;
+                return d == null ? null : ClaimController.money(d);
+            }
+        }
     }
 
     /** The sheet's entry date as set (YYYY-MM-DD); blank when it is off. */
