@@ -224,11 +224,14 @@ public final class Rollup {
 
     private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor) {
         BigDecimal pct = rateOn(rates, grade, date);
-        return pct == null ? null : floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
+        return pct == null ? null : floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
     }
 
-    /** A live due raised to the sheet's floor when below it. */
-    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+    /** A live due raised to the sheet's floor when below it; a correction's (a negative amount's) due has no floor. */
+    static BigDecimal floored(BigDecimal amount, BigDecimal due, BigDecimal floor) {
+        if (amount.signum() < 0) {
+            return due;
+        }
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
@@ -260,9 +263,12 @@ public final class Rollup {
             }
         }
 
-        /** The charge on {@code figure} for a claim of {@code status} dated {@code date}; zero when not overdue. */
+        /**
+         * The charge on {@code figure} for a claim of {@code status} dated {@code date}; zero when not overdue,
+         * and zero for a correction (a negative figure), which takes no late charge.
+         */
         BigDecimal charge(BigDecimal figure, String status, LocalDate date) {
-            if (figure == null || today == null || !status.equals("OPEN") || pct.signum() == 0) {
+            if (figure == null || figure.signum() < 0 || today == null || !status.equals("OPEN") || pct.signum() == 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(date.plusDays(terms), today);

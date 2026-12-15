@@ -56,7 +56,8 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
 
 /**
  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded half to even to two decimals, raised to the sheet's floor when below it; null when no rate applies.
+ * rounded half to even to two decimals, raised to the sheet's floor when below it (a correction has no
+ * floor); null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
   const pct = rateOn(grade, date);
@@ -65,8 +66,9 @@ export function dueCents(amountCents: number, grade: Grade, date: string | null)
   const n = amountCents * hundredths(pct);
   const q = Math.floor(n / 10000);
   const r = n - q * 10000;
-  const due = r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
-  return Math.max(due, hundredths(settings.floor));
+  const due = r > 5000 || (r === 5000 && Math.abs(q % 2) === 1) ? q + 1 : q;
+  // A correction (a negative amount) has no floor.
+  return amountCents < 0 ? due : Math.max(due, hundredths(settings.floor));
 }
 
 /** `num / den` rounded half to even (non-negative integers). */
@@ -89,7 +91,7 @@ function overduePeriods(c: Claim, today: string | null): number {
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
-  if (c.status !== 'OPEN') return 0;
+  if (c.status !== 'OPEN' || figure < 0) return 0; // a correction takes no late charge
   const periods = overduePeriods(c, session.today);
   if (periods === 0) return 0;
   return roundHalfEven(figure * hundredths(settings.latePct) * periods, 10000);

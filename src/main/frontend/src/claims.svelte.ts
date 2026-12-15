@@ -14,7 +14,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether the person's last statement bound the claim to a figure. */
   stated: boolean;
   /** The figure the claim was bound to (two decimals); null when it had none. */
-  statedDue: string | null };
+  statedDue: string | null;
+  /** The number of the SETTLED claim a correction (a negative amount) corrects; null for an ordinary claim. */
+  corrects: number | null };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'void';
@@ -30,15 +32,24 @@ export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: n
 /** An amount the form accepts: 0.00 or more, up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
+/** An amount the claim form accepts: AMOUNT, or a negative one for a correction. */
+export const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** A claim number, as a correction names the claim it corrects. */
+export const NUMBER = /^\d+$/;
+
 /** An amount (two decimals) in whole cents, so sums are exact. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const c = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  return negative ? -c : c;
 }
 
 /** Whole cents shown with two decimals. */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
 /** The claims of one person, newest first. */
@@ -64,7 +75,7 @@ export async function loadClaims(sheet: string): Promise<void> {
   }
 }
 
-export type ClaimInput = { amount: string; date: string; note: string };
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
   const sheet = session.sheet;

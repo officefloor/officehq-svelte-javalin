@@ -5,7 +5,8 @@
     updateClaim,
     changeStatus,
     money,
-    AMOUNT,
+    SIGNED_AMOUNT,
+    NUMBER,
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
@@ -29,6 +30,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
@@ -47,6 +49,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
 
@@ -55,6 +58,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     error = '';
   }
 
@@ -99,11 +103,24 @@
     event.preventDefault();
     if (submitting) return;
     error = '';
-    if (!AMOUNT.test(amount.trim())) {
-      error = 'Type an amount of 0.00 or more, with up to two decimals.';
+    if (!SIGNED_AMOUNT.test(amount.trim())) {
+      error = 'Type an amount with up to two decimals.';
       return;
     }
-    const f = { amount: amount.trim(), date: date.trim(), note };
+    const negative = amount.trim().startsWith('-');
+    const f = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
+    if (f.corrects !== '' && !NUMBER.test(f.corrects)) {
+      error = 'Name the claim corrected by its number.';
+      return;
+    }
+    if (negative && f.corrects === '') {
+      error = 'A negative amount is a correction: name the settled claim it corrects.';
+      return;
+    }
+    if (!negative && f.corrects !== '') {
+      error = 'Only a correction (a negative amount) names a claim it corrects.';
+      return;
+    }
     const closed = closedPeriodOf(f.date === '' ? (session.today ?? '') : f.date);
     if (closed) {
       error = `The date is in the closed period ${closed.name}.`;
@@ -114,8 +131,10 @@
       if (editingId === null) await addClaim(personId, f);
       else await updateClaim(editingId, f);
       reset();
-    } catch {
-      error = editingId === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      error = refused && negative ? 'The correction must name a settled claim of this person.'
+        : editingId === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       submitting = false;
     }
@@ -126,6 +145,7 @@
   <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} /></label>
   <label>Date <input type="date" data-testid="claim-form-date" bind:value={date} oninput={() => (error = '')} /></label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
+  <label>Corrects <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
@@ -141,6 +161,7 @@
       <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>
       <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
+      <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
       <span data-testid="claim-status">{c.status}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
