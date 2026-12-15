@@ -1,0 +1,72 @@
+{
+  "checkpoint": 116,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp116_import-upserts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    113,
+    115
+  ],
+  "replaced_tests": [
+    "cp113_import-people.spec.ts::import people",
+    "cp113_import-people.spec.ts::import people scenario 1",
+    "cp113_import-people.spec.ts::import people scenario 3",
+    "cp115_nested-pools.spec.ts::nested pools scenario 1"
+  ],
+  "request": {
+    "spec": "An import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aa2e7912d6f3c21b965a762cc460a788478ddde2",
+  "reset_sha": "",
+  "preagent_sha": "9cb91e0a52f80f104de4153d801c069897537702",
+  "prev_sha": "9cb91e0a52f80f104de4153d801c069897537702",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5503492,
+    "input_tokens": 22,
+    "output_tokens": 7612,
+    "cache_read_tokens": 359146,
+    "cache_creation_tokens": 40774,
+    "num_turns": 12,
+    "duration_ms": 195496,
+    "duration_api_ms": 82244,
+    "model": "claude-opus-5-5",
+    "session_id": "b1633bd3-4e6d-44ad-b71e-2741f91aaa62",
+    "stop_reason": "success",
+    "result_text": "Importing people now updates anyone already on the sheet instead of refusing the line, and `bin/e2e` passes all 4 acceptance tests.\n\n**Server** (`PersonController.importPeople`):\n- **Matching:** each line is checked, as names are compared, against the people on the sheet and their aliases. So `ada` and `benny` update Ada and Ben, and the person keeps their stored name.\n- **Updating:** a matched person is updated the way the person form saves them. Their grade is recorded from the sheet's today, or nothing is recorded if it's already their grade today. Their terms and contact change only when the line gives them, so `Ada,C,,` leaves both alone.\n- **Audit:** each update writes `PERSON_EDITED` the way the form does, with `terms=` and `contact=` only when they actually changed, then the usual rollup records.\n- **Adding and refusals:** other lines are added as before. Every line is still checked before anything is written, so one bad line means nothing is imported and nothing goes to the audit file.\n- **Response:** the endpoint now returns `{added, updated}`.\n\n**Front end:** the import box shows \"Added N, updated M\", with the new count in `import-updated` next to the existing `import-added`.\n\nTwo behaviours you might not expect:\n- **Same person twice:** a paste with two lines that point to the same person (say one by name and one by alias) is refused. Otherwise the second line would silently overwrite the first.\n- **Contact checks:** a line's contact is checked against what's stored before the import runs. So a single paste that has two people swap contacts is refused, the same way two separate form saves would be.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5503492,
+        "num_turns": 12,
+        "duration_ms": 195496,
+        "duration_api_ms": 82244,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp116.agent.jsonl",
+  "agent_diff_file": "cp116.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
