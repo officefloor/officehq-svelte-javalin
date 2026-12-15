@@ -5,13 +5,19 @@
   import { session } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
-  import { periods } from '../periods.svelte';
+  import { periods, type Period } from '../periods.svelte';
   import { settings } from '../settings.svelte';
   import { asOf } from '../asof.svelte';
   import { cutHistory, loadCutHistory } from '../cutHistory.svelte';
 
-  /** The periods whose to-date is on or before the sheet's today: each member's line shows their cut at its end. */
-  const pastPeriods = $derived(session.today === null ? [] : periods.list.filter((p) => p.to <= session.today!));
+  /** Whether a period's cuts are fixed: it is closed or soft-closed, so it shows the cuts as they stood then. */
+  function fixed(p: Period): boolean {
+    return p.closed || p.soft;
+  }
+
+  /** The periods whose to-date is on or before the sheet's today, and every closed or soft-closed one: each
+   *  member's line shows their cut at its end, or as fixed when it was closed. */
+  const pastPeriods = $derived(periods.list.filter((p) => fixed(p) || (session.today !== null && p.to <= session.today)));
 
   // The cuts at the end of the past periods are re-read whenever the sheet, its today, its periods or its pools change.
   $effect(() => {
@@ -24,10 +30,12 @@
     if (sheet !== null && periods.sheet === sheet) void loadCutHistory(sheet, today, list).catch(() => {});
   });
 
-  /** A member's cut at the end of the period named `period`: empty when there was none. */
-  function pastCut(period: string, pool: string, m: PoolMember): string {
+  /** A member's cut for `period`: as fixed when it was closed or soft-closed, else at the end of the period;
+   *  empty when there was none. */
+  function pastCut(period: Period, pool: string, m: PoolMember): string {
+    if (fixed(period)) return period.cuts?.[pool]?.[key(m)] ?? '';
     if (cutHistory.sheet !== session.sheet) return '';
-    return cutHistory.byPeriod[period]?.[pool]?.[key(m)] ?? '';
+    return cutHistory.byPeriod[period.name]?.[pool]?.[key(m)] ?? '';
   }
 
   let name = $state('');
@@ -161,7 +169,7 @@
               <span data-testid="pool-share">{figure(m.share)}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
               Cut <span data-testid="pool-cut">{figure(poolCuts.get(key(m)) ?? '')}</span>
               {#each pastPeriods as period (period.id)}
-                {period.name} <span data-testid="pool-cut-{period.name}">{figure(pastCut(period.name, pool.name, m))}</span>
+                {period.name} <span data-testid="pool-cut-{period.name}">{figure(pastCut(period, pool.name, m))}</span>
               {/each}
             </li>
           {/each}

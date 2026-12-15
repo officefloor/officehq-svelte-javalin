@@ -26,7 +26,10 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** The most OPEN or PENDING claims a person may have due in the period; null for no cap. */
   cap: number | null;
   /** Whether a steward has locked the period: a locked period cannot be reopened. */
-  locked?: boolean };
+  locked?: boolean;
+  /** Each pool member's cut fixed when the period was closed or soft-closed (by pool name, then member key,
+   * two decimals); a member not in it had no cut then. Empty while the period is open. */
+  cuts?: Record<string, Record<string, string>> };
 
 /** `list` is ordered by from-date. */
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });

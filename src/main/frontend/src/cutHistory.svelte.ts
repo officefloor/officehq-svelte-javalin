@@ -35,7 +35,7 @@ async function cutsAt(sheet: string, day: string): Promise<Record<string, Record
 }
 
 /**
- * Re-read the cuts at the end of each of `periods` whose to-date is on or before `today`, one period after
+ * Re-read the cuts at the end of each of `periods` whose to-date is on or before `today` and that is open, one period after
  * another (each is a read of the sheet as of a day); a reply overtaken by a later reload is dropped.
  */
 export async function loadCutHistory(sheet: string, today: string | null, periods: Period[]): Promise<void> {
@@ -44,7 +44,8 @@ export async function loadCutHistory(sheet: string, today: string | null, period
     cutHistory.sheet = sheet;
     cutHistory.byPeriod = {};
   }
-  const past = today === null ? [] : periods.filter((p) => p.to <= today);
+  // A closed or soft-closed period shows the cuts fixed when it was closed (`Period.cuts`): none is read for it.
+  const past = today === null ? [] : periods.filter((p) => p.to <= today && !p.closed && !p.soft);
   const byPeriod: Record<string, Record<string, Record<string, string>>> = {};
   for (const p of past) {
     byPeriod[p.name] = await cutsAt(sheet, p.to);

@@ -36,11 +36,17 @@ public final class PeriodController {
      * soft-closed: its figures are fixed as for a close, but claims dated in it can still be changed
      * ({@code closed} is then false). {@code carried} is each person's carried figure fixed with their
      * due-total (by person id; a person not in it has 0.00), empty while it is open. {@code locked} is
-     * whether a steward has locked it: a locked period cannot be reopened.
+     * whether a steward has locked it: a locked period cannot be reopened. {@code cuts} is each pool member's
+     * cut fixed when it was closed or soft-closed (by pool name, then member key), empty while it is open.
      */
     record Period(long id, String name, String from, String to, boolean closed, String total,
             Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings,
-            boolean locked) {
+            boolean locked, Map<String, Map<String, String>> cuts) {
+
+        Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
+                boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings, boolean locked) {
+            this(id, name, from, to, closed, total, people, soft, cap, carried, openings, locked, Map.of());
+        }
 
         Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
                 boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings) {
@@ -82,12 +88,13 @@ public final class PeriodController {
                 PreparedStatement ps = c.prepareStatement(
                         "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
+            Map<Long, Map<String, Map<String, String>>> cuts = PoolCuts.fixed(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6)),
                             new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>(), new LinkedHashMap<>(),
-                            rs.getBoolean(9)));
+                            rs.getBoolean(9), cuts.getOrDefault(rs.getLong(1), Map.of())));
                 }
             }
             try (PreparedStatement ps2 = c.prepareStatement(
@@ -596,9 +603,10 @@ public final class PeriodController {
                 Map<Long, String> people = new LinkedHashMap<>();
                 Map<Long, String> carried = new LinkedHashMap<>();
                 BigDecimal total = closeWithin(c, sheet, user, id, name, from, to, false, soft, people, carried);
+                Map<String, Map<String, String>> cuts = PoolCuts.fixed(c, sheet).getOrDefault(id, Map.of());
                 c.commit();
                 ctx.json(new Period(id, name, from.toString(), to.toString(), !soft, ClaimController.money(total), people,
-                        soft, null, carried));
+                        soft, null, carried, Map.of(), false, cuts));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -654,6 +662,8 @@ public final class PeriodController {
             ps.setString(5, sheet);
             ps.executeUpdate();
         }
+        // Every pool member's cut as it stands at this moment is fixed for the period.
+        PoolCuts.fix(c, sheet, id);
         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name + " total="
                 + ClaimController.money(total) + (auto ? " auto=yes" : ""));
         return total;
@@ -818,6 +828,7 @@ public final class PeriodController {
                     ps.setLong(1, id);
                     ps.executeUpdate();
                 }
+                PoolCuts.clear(c, id);
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
                 c.commit();
                 ctx.json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
