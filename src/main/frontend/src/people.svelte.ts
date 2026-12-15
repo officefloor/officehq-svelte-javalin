@@ -85,8 +85,8 @@ export type Hold = { from: string; to: string | null };
 
 /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
 export type DatedGrade = { grade: Grade; from: string | null };
-/** A grade's rate from a from-date (null: from the beginning of time). */
-export type Rate = { grade: Grade; from: string | null; pct: string };
+/** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
+export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null };
 
 /**
  * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
@@ -170,7 +170,7 @@ export function gradeOn(p: Person, date: string): Grade | undefined {
 /**
  * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one
  * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
- * applies.
+ * applies, or when that rate's to-date is before `date`.
  */
 export function rateOn(grade: Grade | undefined, date: string): string | undefined {
   if (grade === undefined) return undefined;
@@ -179,6 +179,7 @@ export function rateOn(grade: Grade | undefined, date: string): string | undefin
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
+  if (best?.to != null && best.to < date) return undefined;
   return best?.pct;
 }
 
