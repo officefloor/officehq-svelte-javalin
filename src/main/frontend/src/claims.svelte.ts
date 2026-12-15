@@ -181,9 +181,10 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The sum of a person's counted claims, in cents, given the person's `holds`. */
+/** The sum of a person's counted claims, in cents, given the person's `holds`; a correction (a claim that
+ *  corrects another) is left out of claimed. */
 export function claimedOf(personId: number, holds: Hold[] = []): number {
-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, holds) ? cents(c.amount) : 0), 0);
+  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, holds) && !c.corrects ? cents(c.amount) : 0), 0);
 }
 
 /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */

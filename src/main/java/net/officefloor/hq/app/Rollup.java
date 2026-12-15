@@ -109,7 +109,13 @@ public final class Rollup {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, boolean correction) {
+        /** {@code correction}: the claim corrects another, so it counts in no one's claimed (its due still counts). */
+        ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
+                boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred) {
+            this(personId, amount, date, status, settledDue, stated, statedDue, roundDate, dueBy, deferred, false);
+        }
+
         /** Whether the claim counts in a live total: a deferred claim does not, nor does an OPEN claim dated
          *  within one of its person's holds, unless a statement binds it. */
         boolean countsLive(Holds holds) {
@@ -320,12 +326,12 @@ public final class Rollup {
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by, " + DEFERRED + " FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
+                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11));
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
                 }
             }
@@ -349,7 +355,9 @@ public final class Rollup {
                         if (!r.countsLive(held)) {
                             continue;
                         }
-                        claimed = claimed.add(r.amount());
+                        if (!r.correction()) {
+                            claimed = claimed.add(r.amount());
+                        }
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : boundBy(r.status(), r.stated()) ? r.statedDue()
