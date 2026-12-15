@@ -639,6 +639,22 @@
     downloadCsv(lines, `statement-${sheet}-${p.id}.csv`);
   }
 
+  /** Download the person's row: one line per cell, with the value as the row shows it. */
+  function exportPerson(p: Person): void {
+    delete personErrors[p.id];
+    downloadCsv([['cell', 'value'],
+      ['person-name', shownName(p)],
+      ['person-grade', gradeNow(p)],
+      ['person-claimed', fig(money(claimedCents(p.id)))],
+      ['person-due-total', fig(dueText(personDue(p)))],
+      ['person-statement-count', String(p.statementCount)],
+      ['person-overdue-total', fig(money(personOverdue(p).total))],
+      ['person-hold', p.held ? 'yes' : 'no'],
+      ['person-retired', isRetired(p) ? 'yes' : 'no'],
+      ['person-aliases', p.aliases.join(', ')],
+      ['person-score', String(personScore(p))]], `person-${sheet}-${p.id}.csv`);
+  }
+
   function openEditor(p: Person): void {
     editingId = p.id;
     editingVersion = p.version;
@@ -861,6 +877,7 @@
               <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
               <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
               <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement</button>
+              <button type="button" data-testid="person-export" onclick={() => exportPerson(p)}>Export row</button>
               <input
                 data-testid="person-retire-date"
                 placeholder="yyyy-mm-dd"
