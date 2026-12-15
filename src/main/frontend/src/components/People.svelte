@@ -2,12 +2,12 @@
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
-  import { gradeOn, NA, rounded } from '../rates.svelte';
+  import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
-  import { periods, personPeriodDueCents } from '../periods.svelte';
+  import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
@@ -321,6 +321,19 @@
     return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
   }
 
+  /** Save `lines` as a CSV file named `name`, each line ended by a line feed. */
+  function downloadCsv(name: string, lines: string[]): void {
+    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   /** Download the people as CSV: everyone in list order, retired people included, with the grade
    *  in force today, the retired-from date or nothing, and the due-total as shown. */
   function exportPeople(): void {
@@ -328,15 +341,24 @@
     for (const p of people.list) {
       lines.push([p.name, gradeOn(p.grades, session.today), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
     }
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `people-${session.sheet ?? 'sheet'}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    downloadCsv(`people-${session.sheet ?? 'sheet'}.csv`, lines);
+  }
+
+  /** Download the claims as CSV: people in list order, retired people included, each person's
+   *  claims oldest first, with the number, due and period as the claim's row shows them. */
+  function exportClaims(): void {
+    const lines = ['person,number,date,amount,due,status,period'];
+    for (const p of people.list) {
+      for (const c of claimsOf(p.id).slice().reverse()) {
+        const d = claimDueCents(c, p.grades);
+        lines.push(
+          [p.name, c.number ?? '', c.date, c.amount, d === null ? NA : money(d), c.status, periodOf(c.dueBy)?.name ?? '']
+            .map(csvValue)
+            .join(','),
+        );
+      }
+    }
+    downloadCsv(`claims-${session.sheet ?? 'sheet'}.csv`, lines);
   }
 
   // What the last bulk open did; cleared while one runs, so two presses with the same result are told apart.
@@ -684,6 +706,7 @@
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
 
   <div data-testid="bulk-open-bar">
     <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected claims</button>
