@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { plansOf, addPlan } from '../plans.svelte';
+  import { plansOf, addPlan, nextDates } from '../plans.svelte';
+  import { session } from '../session.svelte';
   import { AMOUNT } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
 
@@ -75,7 +76,8 @@
           every <span data-testid="plan-every">{pl.every}</span> days
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>;
-        made <span data-testid="plan-generated">{pl.generated}</span>
+        made <span data-testid="plan-generated">{pl.generated}</span>;
+        next <span data-testid="plan-next-dates">{nextDates(pl, session.today).join(', ')}</span>
       </li>
     {/each}
   </ul>
