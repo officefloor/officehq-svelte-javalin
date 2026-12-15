@@ -1,0 +1,433 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index c8f09b8d..a1b05df5 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -11,6 +11,7 @@
+   } from '../claims.svelte';
+   import type { Grade } from '../people.svelte';
+   import { session } from '../session.svelte';
++  import { HttpError } from '../api/http';
+   import { claimDueCents, NA } from '../rates.svelte';
+   import { periodOf, closedPeriodOf } from '../periods.svelte';
+ 
+@@ -83,8 +84,14 @@
+     }
+     try {
+       await changeStatus(c.id, action);
+-    } catch {
+-      actionError = { id: c.id, message: 'The claim\'s status could not be changed.' };
++    } catch (e) {
++      const refused = e instanceof HttpError && e.status === 409;
++      actionError = {
++        id: c.id,
++        message: refused && action === 'settle'
++          ? 'The claim cannot be settled: its due is above the clerk limit, or it is not yours to settle.'
++          : 'The claim\'s status could not be changed.',
++      };
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+new file mode 100644
+index 00000000..84d401d4
+--- /dev/null
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -0,0 +1,93 @@
++<script lang="ts">
++  import { settings, setRole, setClerkLimit, ROLES, LIMIT, type Role } from '../settings.svelte';
++
++  let limit = $state('');
++  let settingsError = $state('');
++  let roleUser = $state('');
++  let roleName = $state('');
++  let roleError = $state('');
++  // A form whose submit is waiting for its answer drops a second submit.
++  const busy = { settings: false, role: false };
++
++  async function saveSettings(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy.settings) return;
++    settingsError = '';
++    const value = limit.trim();
++    if (value !== '' && !LIMIT.test(value)) {
++      settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.';
++      return;
++    }
++    busy.settings = true;
++    try {
++      await setClerkLimit(value);
++    } catch {
++      settingsError = 'The settings could not be saved.';
++    } finally {
++      busy.settings = false;
++    }
++  }
++
++  async function saveRole(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy.role) return;
++    roleError = '';
++    const user = roleUser.trim();
++    const role = roleName.trim();
++    if (user === '') {
++      roleError = 'Type a user name.';
++      return;
++    }
++    if (!ROLES.includes(role as Role)) {
++      roleError = `The role must be ${ROLES.join(' or ')}.`;
++      return;
++    }
++    busy.role = true;
++    try {
++      await setRole(user, role as Role);
++      roleUser = '';
++      roleName = '';
++    } catch {
++      roleError = 'The role could not be set.';
++    } finally {
++      busy.role = false;
++    }
++  }
++</script>
++
++<section data-testid="settings">
++  <h2>Settings</h2>
++  <form data-testid="settings-form" onsubmit={saveSettings}>
++    <label>
++      Clerk limit
++      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => (settingsError = '')} />
++    </label>
++    <button type="submit" data-testid="settings-save">Save settings</button>
++    {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
++  </form>
++  <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
++
++  <h3>Roles</h3>
++  <form data-testid="role-form" onsubmit={saveRole}>
++    <label>User <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} /></label>
++    <label>
++      Role
++      <input data-testid="role-form-role" list="role-options" bind:value={roleName} oninput={() => (roleError = '')} />
++      <datalist id="role-options">{#each ROLES as r (r)}<option value={r}></option>{/each}</datalist>
++    </label>
++    <button type="submit" data-testid="role-form-submit">Set role</button>
++    {#if roleError}<p data-testid="role-form-error" role="alert">{roleError}</p>{/if}
++  </form>
++  <table data-testid="roles-list">
++    <thead><tr><th>User</th><th>Role</th></tr></thead>
++    <tbody>
++      {#each settings.roles as r (r.user)}
++        <tr data-testid="role-row-{r.user}">
++          <td data-testid="role-user">{r.user}</td>
++          <td data-testid="role-value">{r.role}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Any other name is a clerk.</p>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 1b3c491c..05283a35 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -4,9 +4,11 @@
+   import { loadClaims } from '../claims.svelte';
+   import { loadRates } from '../rates.svelte';
+   import { loadPeriods } from '../periods.svelte';
++  import { loadSettings } from '../settings.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
++  import Settings from '../components/Settings.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -71,7 +73,7 @@
+       // does not, so the next load can follow as soon as this one has answered.
+       await once('sheet', () => loadSheet(sheetInput.trim()));
+       const sheet = session.sheet!;
+-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet)]);
++      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)]);
+     } catch {
+       sheetError = 'The sheet could not be loaded.';
+     }
+@@ -103,6 +105,6 @@
+       </label>
+       <button type="submit" data-testid="sheet-today-save">Set today</button>
+     </form>
+-    {#key session.sheet}<Rates /><Periods /><People />{/key}
++    {#key session.sheet}<Settings /><Rates /><Periods /><People />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+new file mode 100644
+index 00000000..61eb5a13
+--- /dev/null
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -0,0 +1,55 @@
++// The active sheet's settings: the role each user name holds (a name with none is a clerk) and the
++// clerk limit, the largest due a clerk may settle (two decimals as text; null means no limit).
++import { getJson, postJson } from './api/http';
++import { session } from './session.svelte';
++
++export type Role = 'clerk' | 'steward';
++export const ROLES: Role[] = ['clerk', 'steward'];
++
++export type RoleRow = { user: string; role: Role };
++
++export const settings = $state<{ sheet: string | null; clerkLimit: string | null; roles: RoleRow[] }>({
++  sheet: null,
++  clerkLimit: null,
++  roles: [],
++});
++
++/** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
++export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
++
++/** Re-read the settings of `sheet` from the store; a reply for a sheet no longer active is dropped. */
++export async function loadSettings(sheet: string): Promise<void> {
++  if (settings.sheet !== sheet) {
++    settings.sheet = sheet;
++    settings.clerkLimit = null;
++    settings.roles = [];
++  }
++  const s = await getJson<{ clerkLimit: string | null; roles: RoleRow[] }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/settings`,
++  );
++  if (session.sheet === sheet) {
++    settings.sheet = sheet;
++    settings.clerkLimit = s.clerkLimit;
++    settings.roles = s.roles;
++  }
++}
++
++/** Assign `role` to the user `name` on the active sheet. */
++export async function setRole(name: string, role: Role): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<RoleRow>('/api/roles', { sheet, user: session.user, name, role });
++  if (settings.sheet !== sheet) return;
++  settings.roles = [...settings.roles.filter((x) => x.user !== r.user), r].sort((a, b) => a.user.localeCompare(b.user));
++}
++
++/** Set the clerk limit (blank: no limit). */
++export async function setClerkLimit(value: string): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ value: string | null }>('/api/settings', {
++    sheet,
++    user: session.user,
++    key: 'clerk-limit',
++    value,
++  });
++  if (settings.sheet === sheet) settings.clerkLimit = r.value;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aa2f4f99..1fbf002c 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,9 @@ public class Application {
+             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
+             config.routes.post("/api/periods", PeriodController::add);
+             config.routes.post("/api/periods/{id}/close", PeriodController::close);
++            config.routes.get("/api/sheets/{sheet}/settings", SettingsController::get);
++            config.routes.post("/api/roles", SettingsController::setRole);
++            config.routes.post("/api/settings", SettingsController::setSetting);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 280882cf..91c3c6fc 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -242,6 +242,16 @@ public final class ClaimController {
+             BigDecimal due = !settling ? null
+                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()));
++            // A clerk settles only a claim whose due is at or below the sheet's clerk limit; a due of n/a is
++            // within any limit. A steward settles anything.
++            if (settling && due != null) {
++                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
++                if (limit != null && due.compareTo(limit) > 0
++                        && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                    c.rollback();
++                    throw new ConflictResponse("A clerk cannot settle a claim whose due is above the clerk limit");
++                }
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, t.to());
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+new file mode 100644
+index 00000000..e325a0a6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -0,0 +1,154 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import java.util.regex.Pattern;
++
++/**
++ * The sheet's settings: the role each user name holds (clerk, the default for any name, or steward)
++ * and the clerk limit, the largest due a clerk may settle (blank: no limit).
++ */
++public final class SettingsController {
++
++    public static final String CLERK = "clerk";
++    public static final String STEWARD = "steward";
++    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
++
++    private SettingsController() {
++    }
++
++    record Role(String user, String role) {
++    }
++
++    /** The settings as the screen shows them: the clerk limit (two decimals, or null) and the roles set. */
++    record Settings(String clerkLimit, List<Role> roles) {
++    }
++
++    record SetRole(String sheet, String user, String name, String role) {
++    }
++
++    record SetSetting(String sheet, String user, String key, String value) {
++    }
++
++    /** GET /api/sheets/{sheet}/settings -> {clerkLimit, roles: [{user, role}] by user}. */
++    public static void get(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("sheet");
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<Role> roles = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        roles.add(new Role(rs.getString(1), rs.getString(2)));
++                    }
++                }
++            }
++            BigDecimal limit = clerkLimit(c, sheet);
++            ctx.json(new Settings(limit == null ? null : ClaimController.money(limit), roles));
++        }
++    }
++
++    /** POST /api/roles {sheet, user, name, role} -> {user, role}; assigns the role to the user name. */
++    public static void setRole(Context ctx) throws SQLException {
++        SetRole body = ctx.bodyAsClass(SetRole.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String name = trimmed(body.name());
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("A user name is required");
++        }
++        String role = trimmed(body.role());
++        if (!ROLES.contains(role)) {
++            throw new BadRequestResponse("The role must be clerk or steward");
++        }
++        SheetController.today(sheet); // the sheet must exist
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, name);
++                ps.setString(3, role);
++                ps.executeUpdate();
++            }
++            Audit.record("ROLE_SET sheet=" + sheet + " by=" + user + " user=" + name + " role=" + role);
++            c.commit();
++        }
++        ctx.json(new Role(name, role));
++    }
++
++    /** POST /api/settings {sheet, user, key, value} -> {key, value}; key is clerk-limit, value blank for no limit. */
++    public static void setSetting(Context ctx) throws SQLException {
++        SetSetting body = ctx.bodyAsClass(SetSetting.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (!"clerk-limit".equals(trimmed(body.key()))) {
++            throw new NotFoundResponse("No such setting");
++        }
++        String text = trimmed(body.value());
++        BigDecimal limit = null;
++        if (!text.isEmpty()) {
++            if (!LIMIT.matcher(text).matches()) {
++                throw new BadRequestResponse("The clerk limit must be 0.00 or more with up to two decimals, or blank");
++            }
++            limit = new BigDecimal(text).setScale(2);
++        }
++        String shown = limit == null ? "" : ClaimController.money(limit);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
++                ps.setBigDecimal(1, limit);
++                ps.setString(2, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++            }
++            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=clerk-limit value=" + shown);
++            c.commit();
++        }
++        ctx.json(new SetSetting(sheet, user, "clerk-limit", limit == null ? null : shown));
++    }
++
++    /** The role {@code name} holds on the sheet: clerk unless set otherwise. */
++    static String roleOf(Connection c, String sheet, String name) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : CLERK;
++            }
++        }
++    }
++
++    /** The sheet's clerk limit; null when there is none. */
++    static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getBigDecimal(1) : null;
++            }
++        }
++    }
++
++    private static String trimmed(String s) {
++        return s == null ? "" : s.trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V18__roles_clerk_limit.sql b/src/main/resources/db/migration/V18__roles_clerk_limit.sql
+new file mode 100644
+index 00000000..4c75f53c
+--- /dev/null
++++ b/src/main/resources/db/migration/V18__roles_clerk_limit.sql
+@@ -0,0 +1,10 @@
++-- A sheet's clerk limit: the largest due a clerk may settle (two decimals); null means no limit.
++ALTER TABLE sheet ADD COLUMN clerk_limit DECIMAL(12, 2);
++
++-- The role a user name holds on a sheet. A name with no row is a clerk.
++CREATE TABLE sheet_role (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward')),
++    PRIMARY KEY (sheet_id, user_name)
++);
