@@ -317,3 +317,10 @@ export function stewardDashboard(): { pending: number; review: number; overdue: 
     overdue: sheetOverdue().count + descendants.overdueCount,
   };
 }
+
+/** How many claims belong to a period (by due-by), VOID and DELETED claims left out. */
+export function periodClaimsCount(p: Period): number {
+  return claims.list.filter(
+    (c) => p.from <= c.dueBy && c.dueBy <= p.to && c.status !== 'VOID' && c.status !== 'DELETED',
+  ).length;
+}

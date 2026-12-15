@@ -4,7 +4,7 @@
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
   import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
-  import { periodDueCents } from '../figures.svelte';
+  import { periodClaimsCount, periodDueCents } from '../figures.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -255,7 +255,7 @@
   <h3>Periods</h3>
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Cap</th><th>Locked</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Cap</th><th>Locked</th><th>Claims</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods.list as p (p.id)}
@@ -268,6 +268,7 @@
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+          <td data-testid="period-claims-count">{periodClaimsCount(p)}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>
