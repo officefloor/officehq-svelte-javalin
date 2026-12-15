@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { people, type Settings } from '../people.svelte';
+  import { people, type Grade, type Settings } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -13,6 +13,10 @@
   let floorTouched = $state(false);
   let terms = $state('');
   let termsTouched = $state(false);
+  // Each grade's own terms as typed; blank clears them (the grade then uses the sheet's terms).
+  const GRADES: Grade[] = ['A', 'B', 'C'];
+  let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let lateTouched = $state(false);
   let policyDate = $state('');
@@ -53,7 +57,8 @@
     // typed into, even with no keystroke (blanking an already blank field changes it back to the
     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
     const numbering = numberingFrom.trim();
-    const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched;
+    const anyGradeTouched = GRADES.some((g) => gradeTouched[g]);
+    const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
@@ -63,7 +68,7 @@
       || (!othersTouched && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
     const both = !othersTouched && !policyChanged && !numberingChanged;
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -84,6 +89,15 @@
         return;
       }
       body.terms = days;
+    }
+    for (const g of GRADES) {
+      if (!gradeTouched[g]) continue;
+      const own = gradeTerms[g].trim();
+      if (own !== '' && !/^\d{1,4}$/.test(own)) {
+        settingsError = `Type the terms of grade ${g} as a whole number of days, 0 or more, or leave it blank for the sheet's terms.`;
+        return;
+      }
+      body.gradeTerms = { ...body.gradeTerms, [g]: own };
     }
     if (lateTouched || (both && late !== '')) {
       if (!LIMIT.test(late)) {
@@ -112,6 +126,7 @@
       limitTouched = false;
       floorTouched = false;
       termsTouched = false;
+      gradeTouched = { A: false, B: false, C: false };
       lateTouched = false;
       policyTouched = false;
       numberingTouched = false;
@@ -169,6 +184,15 @@
       <input data-testid="setting-terms" bind:value={terms}
         oninput={() => { settingsError = ''; termsTouched = true; }} />
     </label>
+    {#each GRADES as g (g)}
+      <p>Terms of grade {g} (days) <strong data-testid="setting-terms-{g}-current">{people.settings.gradeTerms[g] ?? ''}</strong>
+        {#if people.settings.gradeTerms[g] === undefined}(uses the sheet's terms){/if}</p>
+      <label>
+        Terms of grade {g} (blank for the sheet's terms)
+        <input data-testid="setting-terms-{g}" bind:value={gradeTerms[g]}
+          oninput={() => { settingsError = ''; gradeTouched[g] = true; }} />
+      </label>
+    {/each}
     <p>Late percent <strong data-testid="setting-late-pct-current">{people.settings.latePct}</strong></p>
     <label>
       Late percent (of an overdue claim's figure, for every full 30 days overdue)

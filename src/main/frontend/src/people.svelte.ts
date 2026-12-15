@@ -42,6 +42,9 @@ export type Claim = {
   stated: boolean;
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
+  /** Its due-by (yyyy-MM-dd), fixed when it was created: its date plus the terms of its person's
+   *  grade in force on that date. */
+  dueBy: string;
   corrects: string | null;
 };
 /**
@@ -88,20 +91,21 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
 /**
  * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
- * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
- * date plus the terms), `latePct` (two decimals) the percent of its figure an overdue claim's due
+ * the least a claim's live due can be, `terms` the days a claim is due within, `gradeTerms` each
+ * grade's own terms (a grade left out uses `terms`; a claim's due-by is fixed when it is created,
+ * from the terms of its person's grade on its date), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
  * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
  * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, and `roles` the
  * names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
 });
 
 /**
@@ -309,11 +313,9 @@ export function moneyOrNa(c: number | null): string {
   return c === null ? 'n/a' : money(c);
 }
 
-/** A claim's due-by (yyyy-MM-dd): its date plus the sheet's terms in days. */
+/** A claim's due-by (yyyy-MM-dd), fixed by the server when the claim was created. */
 export function dueBy(c: Claim): string {
-  const d = new Date(`${c.date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + people.settings.terms);
-  return d.toISOString().slice(0, 10);
+  return c.dueBy;
 }
 
 /** Whether a claim is overdue: open (OPEN or PENDING), with its due-by before the sheet's today. */

@@ -63,11 +63,12 @@ public final class QuickAddController {
             PersonController.refuseIfRetired(c, sheet, personId, today);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, '')")) {
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 ps.setBigDecimal(3, amount);
                 ps.setDate(4, Date.valueOf(today));
+                ps.setDate(5, Date.valueOf(SettingsController.dueBy(c, sheet, personId, today)));
                 ps.executeUpdate();
             }
             entries.add(Audit.line("CLAIM_ADDED", sheet, user,

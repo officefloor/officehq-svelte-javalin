@@ -16,24 +16,26 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: its clerk limit (two decimals, or none), its floor (two decimals, the least
  * a claim's live due can be; 1.00 to start) and the role of each user name
- * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start: a claim's
- * due-by is its date plus the terms), and its late percent (two decimals, 0.00 to start: an overdue
+ * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start), and its late percent (two decimals, 0.00 to start: an overdue
  * claim's due gains it of its figure for every full 30 days overdue), and its policy date (blank to
  * start, then the sheet's today: a claim dated before it rounds half up, on or after it half to even),
  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
- * today, a claim opened is numbered within its period).
+ * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
+ * terms uses the sheet's). A claim's due-by is fixed when it is created: its date plus the terms of
+ * its person's grade in force on that date.
  */
 public final class SettingsController {
 
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Set<String> ROLES = Set.of("clerk", "steward");
+    private static final List<String> GRADES = List.of("A", "B", "C");
 
     private SettingsController() {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom"}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom", "gradeTerms": {grade: days or blank}}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. Returns the settings.
@@ -48,7 +50,8 @@ public final class SettingsController {
         boolean setLate = req != null && req.latePct() != null;
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
-        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering) {
+        boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
+        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -76,6 +79,28 @@ public final class SettingsController {
                 throw new BadRequestResponse("the terms must be a whole number of days, 0 or more");
             }
             terms = Integer.parseInt(text);
+        }
+        // Each grade's own terms given, in grade order; null clears them (the grade uses the sheet's).
+        Map<String, Integer> gradeTerms = new java.util.LinkedHashMap<>();
+        if (setGradeTerms) {
+            for (String grade : req.gradeTerms().keySet()) {
+                if (!GRADES.contains(grade)) {
+                    throw new BadRequestResponse("grade must be A, B or C");
+                }
+            }
+            for (String grade : GRADES) {
+                if (!req.gradeTerms().containsKey(grade) || req.gradeTerms().get(grade) == null) {
+                    continue;
+                }
+                String text = req.gradeTerms().get(grade).trim();
+                if (text.isEmpty()) {
+                    gradeTerms.put(grade, null);
+                } else if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("the terms of grade " + grade + " must be a whole number of days, 0 or more, or blank");
+                } else {
+                    gradeTerms.put(grade, Integer.parseInt(text));
+                }
+            }
         }
         BigDecimal latePct = null;
         if (setLate) {
@@ -142,6 +167,26 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "terms", "value", Integer.toString(terms)));
             }
+            for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+                before.add(Rollup.take(c, sheet));
+                if (e.getValue() == null) {
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO grade_terms (sheet_id, grade, terms) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.setInt(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "terms-" + e.getKey(), "value", e.getValue() == null ? "" : Integer.toString(e.getValue())));
+            }
             if (setLate) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET late_pct = ? WHERE id = ?")) {
@@ -205,7 +250,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "roles": [{user, role}] by name}. */
+    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "gradeTerms": {grade: days}, "roles": [{user, role}] by name}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -222,6 +267,7 @@ public final class SettingsController {
         out.put("clerkLimit", limit == null ? null : limit.toPlainString());
         out.put("floor", floor(c, sheet).toPlainString());
         out.put("terms", terms(c, sheet));
+        out.put("gradeTerms", gradeTerms(c, sheet));
         out.put("latePct", latePct(c, sheet).toPlainString());
         java.time.LocalDate policy = storedPolicyDate(c, sheet);
         out.put("policyDate", policy == null ? "" : policy.toString());
@@ -261,6 +307,33 @@ public final class SettingsController {
                 return rs.next() ? rs.getInt(1) : 14;
             }
         }
+    }
+
+    /** Each grade's own terms in days, by grade; a grade without its own terms is left out. */
+    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
+        Map<String, Integer> out = new java.util.TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, terms FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getInt(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The due-by of a claim of a person dated {@code date}: the date plus the terms of the person's
+     * grade in force on that date, or the sheet's terms when that grade has none of its own (or the
+     * person has no grade then).
+     */
+    static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
+            throws SQLException {
+        List<PersonController.DatedGrade> grades = PersonController.gradesBySheet(c, sheet).get(personId);
+        String grade = grades == null ? null : PersonController.gradeOn(grades, date);
+        Integer own = grade == null ? null : gradeTerms(c, sheet).get(grade);
+        return date.plusDays(own != null ? own : terms(c, sheet));
     }
 
     /** The sheet's late percent (0.00 until it is changed). */
@@ -319,7 +392,8 @@ public final class SettingsController {
     }
 
     /** Body of a settings change. */
-    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom) {
+    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+            Map<String, String> gradeTerms) {
     }
 
     /** Body of a role assignment. */
