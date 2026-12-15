@@ -6,6 +6,7 @@
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
   import SheetSettings from '../components/SheetSettings.svelte';
+  import Summary from '../components/Summary.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -116,7 +117,7 @@
       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Rates /><SheetSettings /><Periods /><People />{/key}
+    {#key session.sheet}<Rates /><SheetSettings /><Periods /><People /><Summary />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
