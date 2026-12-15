@@ -55,9 +55,38 @@ public final class Audit {
         MUTED.set(on);
     }
 
+    /** The lines this thread's change holds back until it is kept; null when lines are written as they come. */
+    private static final ThreadLocal<java.util.List<String>> HELD = new ThreadLocal<>();
+
+    /** Holds back the lines this thread's change writes from now on, until {@link #release()} or {@link #discard()}. */
+    static void hold() {
+        HELD.set(new java.util.ArrayList<>());
+    }
+
+    /** Writes the lines held back, in order, and writes lines as they come again. */
+    static void release() {
+        java.util.List<String> held = HELD.get();
+        HELD.remove();
+        if (held != null) {
+            for (String line : held) {
+                write(line);
+            }
+        }
+    }
+
+    /** Drops the lines held back (the change was refused), and writes lines as they come again. */
+    static void discard() {
+        HELD.remove();
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static void record(String entry) {
         if (MUTED.get()) {
+            return;
+        }
+        java.util.List<String> held = HELD.get();
+        if (held != null) {
+            held.add(withFor(entry));
             return;
         }
         write(withFor(entry));

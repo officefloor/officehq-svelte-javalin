@@ -697,7 +697,7 @@
     }
   }
 
-  // The paste box: lines of name,amount,date,note make DRAFT claims, all or none.
+  // The paste box: lines of name,amount,date,note make (or update a matching DRAFT into) OPEN claims, all or none.
   let pasteText = $state('');
   let pasteAdded = $state<number | null>(null);
   let pasteError = $state('');
@@ -717,7 +717,7 @@
       pasteAdded = await pasteClaims(pasteText);
       pasteText = '';
     } catch {
-      pasteError = 'Nothing was added: every line must name a person on the sheet and pass the claim form\'s rules.';
+      pasteError = 'Nothing was added: every line must name a person on the sheet and pass the claim form\'s and the open\'s rules.';
     } finally {
       pasting = false;
     }
@@ -787,7 +787,7 @@
       <textarea data-testid="paste-claims" bind:value={pasteText} rows="4" oninput={() => (pasteError = '')}></textarea>
     </label>
     <button type="submit" data-testid="paste-submit">Add claims</button>
-    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
+    {#if pasteAdded !== null}Went through <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 

@@ -225,12 +225,13 @@ export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
   if (claims.sheet === sheet) claims.list.unshift(c);
 }
 
-/** Paste lines of name,amount,date,note (a note ending in ` #<reference>` gives the claim that reference): the store adds a DRAFT claim per line, in order, or refuses
- *  (rejects) the whole paste when any line fails the claim form's rules. Returns how many were added. */
+/** Paste lines of name,amount,date,note (a note ending in ` #<reference>` gives the claim that reference): the store adds a claim
+ *  per line (or updates the DRAFT the line matches) and opens it, in order, or refuses (rejects) the whole paste when any line
+ *  fails the claim form's or the open's rules. The sheet's claims are re-read. Returns how many lines went through. */
 export async function pasteClaims(text: string): Promise<number> {
   const sheet = session.sheet;
   const r = await postJson<{ added: number; claims: Claim[] }>('/api/claims/paste', { sheet, user: session.user, text });
-  if (claims.sheet === sheet) claims.list.unshift(...[...r.claims].reverse());
+  if (claims.sheet === sheet) await loadClaims(sheet);
   return r.added;
 }
 
