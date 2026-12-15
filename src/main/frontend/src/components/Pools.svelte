@@ -41,13 +41,15 @@
     event.preventDefault();
     if (adding) return;
     rowError = null;
-    const personId = Number(chosen[pool.name] ?? '');
+    const choice = chosen[pool.name] ?? '';
+    const memberPool = choice.startsWith('pool:') ? choice.slice('pool:'.length) : null;
+    const personId = memberPool === null ? Number(choice) : 0;
     const share = (shares[pool.name] ?? '').trim();
-    if (!personId) {
-      rowError = { pool: pool.name, message: 'Choose a person.' };
+    if (memberPool === null && !personId) {
+      rowError = { pool: pool.name, message: 'Choose a person or a pool.' };
       return;
     }
-    if (pool.members.some((m) => m.personId === personId)) {
+    if (memberPool === null && pool.members.some((m) => m.personId === personId)) {
       rowError = { pool: pool.name, message: 'That person is already in the pool.' };
       return;
     }
@@ -57,7 +59,7 @@
     }
     adding = true;
     try {
-      await addPoolMember(pool.name, personId, share);
+      await addPoolMember(pool.name, memberPool !== null ? { pool: memberPool } : { personId }, share);
       shares[pool.name] = '';
     } catch {
       rowError = { pool: pool.name, message: 'The member could not be added.' };
@@ -66,8 +68,9 @@
     }
   }
 
-  /** Whether a member is retired: as the people list holds them now, else as the pool was read. */
+  /** Whether a member is retired: as the people list holds them now, else as the pool was read. A pool never is. */
   function retired(m: PoolMember): boolean {
+    if (m.personId === null) return false;
     const p = people.list.find((x) => x.id === m.personId);
     return p ? p.retiredFrom !== null : m.retired;
   }
@@ -90,22 +93,57 @@
     return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
   }
 
+  /** A member's key among its pool's members: the person's id, or pool:<name> for a member pool. */
+  function key(m: PoolMember): string {
+    return m.personId !== null ? String(m.personId) : `pool:${m.pool}`;
+  }
+
+  /** The data-testid suffix of a member: the person's id, or pool-<name> for a member pool. */
+  function testKey(m: PoolMember): string {
+    return m.personId !== null ? String(m.personId) : `pool-${m.pool}`;
+  }
+
   /**
-   * Each member's cut of the pot (by person id), when the pool is balanced and the sheet has a pot: the pot
+   * Each pool's member cuts (by member key). A pool in no pool takes the sheet's pot; a pool that is a member
+   * of another takes its cut there as its pot, so it has none when the pool above has no cuts.
+   */
+  const allCuts = $derived.by(() => {
+    const byName = new Map(pools.list.map((p) => [p.name, p]));
+    const parent = new Map<string, string>();
+    for (const p of pools.list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p.name);
+    const out = new Map<string, Map<string, string>>();
+    const resolve = (name: string, seen: Set<string>): Map<string, string> => {
+      const done = out.get(name);
+      if (done) return done;
+      const pool = byName.get(name)!;
+      let pot: string | null = null;
+      const above = parent.get(name);
+      if (above === undefined || !byName.has(above)) pot = settings.pot;
+      else if (!seen.has(above)) pot = resolve(above, new Set([...seen, name])).get(`pool:${name}`) ?? null;
+      const c = cuts(pool, pot);
+      out.set(name, c);
+      return c;
+    };
+    for (const p of pools.list) resolve(p.name, new Set([p.name]));
+    return out;
+  });
+
+  /**
+   * Each member's cut of `potText` (by member key), when the pool is balanced and has a pot: the pot
    * times their share divided by 100, rounded half to even to the cent; a retired member cuts 0.00. What the
    * cuts leave of the pot goes to the member with the largest share (the earliest added on a tie), so the cuts
    * add up to exactly the pot. Otherwise no member has a cut.
    */
-  function cuts(pool: Pool): Map<number, string> {
-    const out = new Map<number, string>();
-    if (settings.pot === null || totalCents(pool) !== 10000) return out;
-    const pot = cents(settings.pot);
-    const each = new Map<number, bigint>();
+  function cuts(pool: Pool, potText: string | null): Map<string, string> {
+    const out = new Map<string, string>();
+    if (potText === null || totalCents(pool) !== 10000) return out;
+    const pot = cents(potText);
+    const each = new Map<string, bigint>();
     let sum = 0n;
     let largest: PoolMember | null = null;
     for (const m of pool.members) {
       if (retired(m)) {
-        each.set(m.personId, 0n);
+        each.set(key(m), 0n);
         continue;
       }
       const share = cents(m.share);
@@ -113,11 +151,11 @@
       let q = n / 10000n;
       const twice = (n % 10000n) * 2n;
       if (twice > 10000n || (twice === 10000n && q % 2n === 1n)) q += 1n;
-      each.set(m.personId, q);
+      each.set(key(m), q);
       sum += q;
       if (largest === null || share > cents(largest.share)) largest = m;
     }
-    if (largest !== null) each.set(largest.personId, each.get(largest.personId)! + pot - sum);
+    if (largest !== null) each.set(key(largest), each.get(key(largest))! + pot - sum);
     for (const [id, c] of each) out.set(id, money(c));
     return out;
   }
@@ -136,26 +174,27 @@
   </form>
   <ul data-testid="pools-list">
     {#each pools.list as pool (pool.name)}
-      {@const poolCuts = cuts(pool)}
+      {@const poolCuts = allCuts.get(pool.name) ?? new Map<string, string>()}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
         Total share <span data-testid="pool-total-share">{(totalCents(pool) / 100).toFixed(2)}</span>
         Balanced <span data-testid="pool-balanced">{totalCents(pool) === 10000 ? 'yes' : 'no'}</span>
         <ul>
-          {#each pool.members as m (m.personId)}
-            <li data-testid="pool-member-{pool.name}-{m.personId}">
+          {#each pool.members as m (key(m))}
+            <li data-testid="pool-member-{pool.name}-{testKey(m)}">
               <span data-testid="pool-member-name">{m.name}</span>
               <span data-testid="pool-share">{m.share}</span>{#if retired(m)} (retired){/if}
-              Cut <span data-testid="pool-cut">{poolCuts.get(m.personId) ?? ''}</span>
+              Cut <span data-testid="pool-cut">{poolCuts.get(key(m)) ?? ''}</span>
             </li>
           {/each}
         </ul>
         <form onsubmit={(e) => addMember(e, pool)}>
           <label>
-            Person
+            Member
             <select data-testid="pool-member-select" bind:value={chosen[pool.name]} onchange={() => clearRow(pool.name)}>
               <option value="">—</option>
               {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+              {#each pools.list as other (other.name)}<option value="pool:{other.name}">pool:{other.name}</option>{/each}
             </select>
           </label>
           <label>Share <input data-testid="pool-member-share" bind:value={shares[pool.name]} oninput={() => clearRow(pool.name)} /></label>
