@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError, getJson } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, bulkHoldPeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, bulkHoldPeople, gradePerson, setWatched, StaleEdit, timeline as timelineOf, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { sheetGrades } from '../grades.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
@@ -750,7 +750,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Score</th><th>Band</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Score</th><th>Band</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Timeline</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each shownPeople as p (p.id)}
@@ -802,6 +802,11 @@
             <td>
               {#each p.retirements as r, i (i)}
                 <div data-testid="person-retirement-line">{r.from} to {r.to}</div>
+              {/each}
+            </td>
+            <td>
+              {#each timelineOf(p) as line, i (i)}
+                <div data-testid="person-timeline-line">{line}</div>
               {/each}
             </td>
             <td>

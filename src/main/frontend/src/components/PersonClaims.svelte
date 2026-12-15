@@ -675,7 +675,16 @@
       else await updateClaim(sheet, editingId, input);
       reset();
     } catch {
-      error = editingId === null ? 'Could not add that claim.' : 'Could not save that claim.';
+      const editing = editingId;
+      if (editing === null) {
+        error = 'Could not add that claim.';
+      } else {
+        // a refused save changes nothing; the editor closes (releasing its lock) so the form is
+        // back to adding, and the refusal stays shown until the form is next changed
+        reset();
+        error = 'Could not save that claim.';
+        unlockClaim(sheet, editing).catch(() => { claimErrors[editing] = 'Could not release the claim.'; });
+      }
     } finally {
       saving = false;
     }

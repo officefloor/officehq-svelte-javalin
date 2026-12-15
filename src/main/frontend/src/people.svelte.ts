@@ -1,7 +1,7 @@
 // The people on the active sheet, in their list positions (a new person goes to the end). Re-read from the store whenever
 // a sheet is loaded.
 import { HttpError, getJson, postJson, putJson } from './api/http';
-import { addLoadedClaim, keepSheetTags, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
+import { addLoadedClaim, claimsOf, keepSheetTags, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
 
 /** A grade's code: A, B, C, or one of one to three capital letters added to the sheet (see grades.svelte.ts). */
 export type Grade = string;
@@ -338,4 +338,22 @@ export async function importPeople(sheet: string, text: string): Promise<{ added
     }
   }
   return { added: r.added, updated: r.updated };
+}
+
+/** A person's timeline: one line per dated thing about them, in date order; on one date their grade
+ *  changes, then claims, then holds, then retirements, then unretirements (lines of one kind on a
+ *  date in text order). Their first, undated grade is not on it. */
+export function timeline(p: Person): string[] {
+  const entries: [string, number, string][] = [];
+  for (const g of p.grades) if (g.from !== null) entries.push([g.from, 0, `${g.from} grade ${g.grade}`]);
+  for (const c of claimsOf(p.id)) entries.push([c.date, 1, `${c.date} claim ${c.amount} ${c.status}`]);
+  for (const h of p.holds) entries.push([h.from, 2, h.to === null ? `${h.from} hold` : `${h.from} hold to ${h.to}`]);
+  for (const r of p.retirements) {
+    entries.push([r.from, 3, `${r.from} retired`]);
+    entries.push([r.to, 4, `${r.to} unretired`]);
+  }
+  if (p.retiredFrom !== null) entries.push([p.retiredFrom, 3, `${p.retiredFrom} retired`]);
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  entries.sort((a, b) => order(a[0], b[0]) || a[1] - b[1] || order(a[2], b[2]));
+  return entries.map((e) => e[2]);
 }
