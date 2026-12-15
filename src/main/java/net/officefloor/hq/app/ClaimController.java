@@ -1876,6 +1876,12 @@ public final class ClaimController {
             }
             boolean firstOpen = t.event().equals("CLAIM_OPENED");
             boolean opening = firstOpen || reviewing;
+            // While a person's flag is in force, only a steward opens a claim of theirs.
+            if (firstOpen && PersonController.flagged(c, claim.personId(), sheet)
+                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("The person is flagged: only a steward can open their claims");
+            }
             // A claim whose live due is above the note threshold in force on its date is not opened with an empty note.
             if (firstOpen && (claim.note() == null || claim.note().isBlank())) {
                 LocalDate claimDate = LocalDate.parse(claim.date());

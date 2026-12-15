@@ -51,7 +51,10 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   retirements: Retirement[];
   /** The person's snapshot lines, oldest first: one per SNAPSHOT written for them when the sheet's
    *  today changed, as "<the day being left> <due-total>"; absent in a reply that does not report them. */
-  snapshots?: string[] };
+  snapshots?: string[];
+  /** The reason of the person's flag while the sheet's today (when the person was read) is on or before
+   *  its until date; '' (or absent) when no flag is in force. While one is, only a steward opens their claims. */
+  flag?: string };
 
 /** A past retirement: retired from `from`, unretired on `to`. */
 export type Retirement = { from: string; to: string };
@@ -133,6 +136,16 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
     { sheet, user: session.user, name, amount });
   if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
   if (claims.sheet === sheet) claims.list.unshift(r.claim);
+}
+
+/** Flag the person with `reason` until `until` (blank: the sheet's today); refused (rejects) for anyone
+ *  but a steward, a blank reason or a malformed date. */
+export async function flagPerson(id: number, reason: string, until: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ flag: string }>(`/api/people/${id}/flag`, { sheet, user: session.user, reason, until });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.flag = r.flag;
 }
 
 /** Add a hold on the person from `from` (blank: the sheet's today) to `to` (blank: open-ended);

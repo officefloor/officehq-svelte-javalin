@@ -37,55 +37,60 @@ public final class PersonController {
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
             boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, String tags, List<String> snapshots) {
+            List<Retirement> retirements, String tags, List<String> snapshots, String flag) {
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of());
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of(), "");
         }
 
         /** The person with the sheet they were transferred from ({@code null}: none). */
         Person withOrigin(String o) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots, flag);
         }
 
         /** The person with their aliases, sorted as names are compared. */
         Person withAliases(List<String> a) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots, flag);
         }
 
         /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
         Person withClashing(boolean x) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots, flag);
         }
 
         Person withWatched(boolean w) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag);
         }
 
         /** The person with their contact ({@code null}: none). */
         Person withContact(String k) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots, flag);
         }
 
         /** The person with their own terms in days ({@code null}: none). */
         Person withTerms(Integer t) {
             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
-                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots);
+                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots, flag);
         }
 
         /** The person with their tags, sorted and comma separated ("" for none). */
         Person withTags(String t) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots, flag);
         }
 
         /** The person with their past retirements, oldest first. */
         Person withRetirements(List<Retirement> r) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots, flag);
         }
 
         /** The person with their snapshot lines, oldest first: the day being left and their due-total then. */
         Person withSnapshots(List<String> l) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l, flag);
+        }
+
+        /** The person with the reason of their flag in force by the sheet's today ("" for none). */
+        Person withFlag(String f) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, f == null ? "" : f);
         }
 
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
@@ -143,14 +148,15 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
+                        "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.sql.Date retired = rs.getDate(5);
                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
                             retired == null ? null : retired.toLocalDate().toString(), Holds.NONE, null, null)
-                            .withTerms(rs.getObject(6, Integer.class)).withContact(rs.getString(7)).withOrigin(rs.getString(8)).withTags(rs.getString(9)));
+                            .withTerms(rs.getObject(6, Integer.class)).withContact(rs.getString(7)).withOrigin(rs.getString(8)).withTags(rs.getString(9))
+                            .withFlag(flagShown(rs.getString(10), rs.getDate(11), today)));
                 }
             }
         }
@@ -173,7 +179,7 @@ public final class PersonController {
                                 datedTerms.get(p.id()), today))
                         .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
                         .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags())
-                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())));
+                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())).withFlag(p.flag()));
             }
         }
         ctx.json(shown);
@@ -481,17 +487,19 @@ public final class PersonController {
         String origin;
         List<Retirement> retirements;
         List<String> snapshots;
+        String flag;
         try (Connection c = Database.dataSource().getConnection()) {
             watched = Watches.watches(c, id, body.user());
             aliases = aliasesOf(c, id);
             origin = originOf(c, id);
             retirements = retirementsOf(c, id);
             snapshots = snapshotsOf(c, id);
+            flag = flagOf(c, id, today);
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
                 after.shown()).withWatched(watched).withTerms(shownTerms).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
-                .withRetirements(retirements).withTags(tags).withSnapshots(snapshots));
+                .withRetirements(retirements).withTags(tags).withSnapshots(snapshots).withFlag(flag));
     }
 
     /** The sheet the person was transferred from; null when they were never transferred. */
@@ -892,6 +900,96 @@ public final class PersonController {
             c.commit();
         }
         ctx.json(Map.of("held", holds.any(), "holds", holds.shown()));
+    }
+
+    record Flag(String sheet, String user, String reason, String until) {
+    }
+
+    /** The reason a flag shows by the sheet's {@code today}: its reason while today is on or before its until date, else "". */
+    static String flagShown(String reason, java.sql.Date until, LocalDate today) {
+        if (reason == null || until == null || today == null || today.isAfter(until.toLocalDate())) {
+            return "";
+        }
+        return reason;
+    }
+
+    /** The reason of the person's flag in force by the sheet's {@code today} ("" for none). */
+    static String flagOf(Connection c, long id, LocalDate today) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT flag_reason, flag_until FROM person WHERE id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? flagShown(rs.getString(1), rs.getDate(2), today) : "";
+            }
+        }
+    }
+
+    /** Whether the person has a flag in force by the sheet's today. */
+    static boolean flagged(Connection c, long id, String sheet) throws SQLException {
+        return !flagOf(c, id, Rollup.Late.of(c, sheet).today()).isEmpty();
+    }
+
+    /**
+     * POST /api/people/{id}/flag {sheet, user, reason, until} -> {flag}. Only a steward flags a person with a
+     * reason and an until date (blank: the sheet's today); a new flag replaces the old. While the sheet's today
+     * is on or before the until date only a steward may open a claim of the person. Audited as PERSON_FLAGGED.
+     * Refused (409, nothing written) for anyone but a steward; a blank reason or a malformed date with 400.
+     */
+    public static void flag(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Flag body = ctx.bodyAsClass(Flag.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        String reason = trimmed(body.reason());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        LocalDate until = date(body.until(), "until date");
+        String shown;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("Only a steward can flag a person");
+                }
+                if (reason.isEmpty()) {
+                    throw new BadRequestResponse("A flag needs a reason");
+                }
+                LocalDate today = Rollup.Late.of(c, sheet).today();
+                if (until == null) {
+                    until = today;
+                    if (until == null) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person on this sheet");
+                        }
+                        name = rs.getString(1);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ?")) {
+                    ps.setString(1, reason);
+                    ps.setDate(2, java.sql.Date.valueOf(until));
+                    ps.setLong(3, id);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERSON_FLAGGED sheet=" + sheet + " by=" + user + " name=" + name
+                        + " reason=" + reason + " until=" + until);
+                shown = flagOf(c, id, today);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("flag", shown));
     }
 
     /** A date field: null when blank; refused (400) when not YYYY-MM-DD. */
