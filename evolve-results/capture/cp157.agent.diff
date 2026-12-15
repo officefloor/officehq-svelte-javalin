@@ -1,0 +1,634 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index b3483b48..58fbc714 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   // The consolidated figures: the sheet's own (as its header shows them) plus those of all its descendants.
+   import { people } from '../people.svelte';
+   import { cents, money } from '../claims.svelte';
+@@ -18,7 +19,7 @@
+   <h2>Consolidated (this sheet and its descendants)</h2>
+   <p>
+     People <strong data-testid="consolidated-people-count">{peopleCount}</strong>
+-    Due total <strong data-testid="consolidated-due-total">{money(dueTotal)}</strong>
+-    Overdue total <strong data-testid="consolidated-overdue-total">{money(overdueTotal)}</strong>
++    Due total <strong data-testid="consolidated-due-total">{figure(money(dueTotal))}</strong>
++    Overdue total <strong data-testid="consolidated-overdue-total">{figure(money(overdueTotal))}</strong>
+   </p>
+ </section>
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 26fcfe7b..13ce87d1 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
+   import { people } from '../people.svelte';
+   import { money } from '../claims.svelte';
+@@ -23,10 +24,10 @@
+   {#each byStatus as s (s.status)}
+     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
+   {/each}
+-  <span>Due total <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
+-  <span>Overdue total <strong data-testid="header-overdue-total">{money(overdue.cents)}</strong></span>
+-  <span>My due total <strong data-testid="my-due-total">{myDue}</strong></span>
+-  <span>My overdue total <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
++  <span>Due total <strong data-testid="header-due-total">{figure(money(dueTotal))}</strong></span>
++  <span>Overdue total <strong data-testid="header-overdue-total">{figure(money(overdue.cents))}</strong></span>
++  <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
++  <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f2c8d577..0d831d60 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+@@ -899,24 +900,24 @@
+           <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
+           <td data-testid="person-origin">{p.origin ?? ''}</td>
+           <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
+-          <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
+-          <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
+-          <td data-testid="person-settled-total">{money(own.settled)}</td>
+-          <td data-testid="person-open-total">{money(own.open)}</td>
+-          <td data-testid="person-excess">{money(excessOf(p))}</td>
+-          <td data-testid="person-cut-total">{cutMoney(personCutCents(p.id))}</td>
++          <td data-testid="person-claimed">{figure(money(claimedOf(p.id, liveHolds(p))))}</td>
++          <td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>
++          <td data-testid="person-settled-total">{figure(money(own.settled))}</td>
++          <td data-testid="person-open-total">{figure(money(own.open))}</td>
++          <td data-testid="person-excess">{figure(money(excessOf(p)))}</td>
++          <td data-testid="person-cut-total">{figure(cutMoney(personCutCents(p.id)))}</td>
+           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
+-          <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
+-          <td data-testid="person-aged-0-30">{money(aged.d0to30)}</td>
+-          <td data-testid="person-aged-31-60">{money(aged.d31to60)}</td>
+-          <td data-testid="person-aged-61">{money(aged.d61)}</td>
++          <td data-testid="person-overdue-total">{figure(money(overdueFor(p).cents))}</td>
++          <td data-testid="person-aged-0-30">{figure(money(aged.d0to30))}</td>
++          <td data-testid="person-aged-31-60">{figure(money(aged.d31to60))}</td>
++          <td data-testid="person-aged-61">{figure(money(aged.d61))}</td>
+           <td>
+             {#each periods.list as pd (pd.id)}
+-              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(p, pd))}</span></div>
++              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span></div>
+             {/each}
+           </td>
+           <td data-testid="person-statement-count">{p.statements.count}</td>
+-          <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
++          <td data-testid="person-stated-total">{figure(p.statements.dueTotal ?? '')}</td>
+           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
+           <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
+           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+@@ -930,7 +931,7 @@
+           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
+           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
+           <td data-testid="person-patrons">{patronsText(p)}</td>
+-          <td data-testid="person-backing">{money(backingOf(p))}</td>
++          <td data-testid="person-backing">{figure(money(backingOf(p)))}</td>
+           <td>
+             <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
+             <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
+@@ -986,24 +987,24 @@
+       {/each}
+     </tbody>
+   </table>
+-  <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
+-  <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
+-  <p>Settled total <strong data-testid="rollup-settled-total">{money(split.settled)}</strong></p>
+-  <p>Open total <strong data-testid="rollup-open-total">{money(split.open)}</strong></p>
+-  <p>Cut total <strong data-testid="rollup-cut-total">{cutMoney(sheetCutCents())}</strong></p>
++  <p>Claimed total <strong data-testid="rollup-claimed-total">{figure(money(claimedTotal))}</strong></p>
++  <p>Due total <strong data-testid="rollup-due-total">{figure(money(dueTotal))}</strong></p>
++  <p>Settled total <strong data-testid="rollup-settled-total">{figure(money(split.settled))}</strong></p>
++  <p>Open total <strong data-testid="rollup-open-total">{figure(money(split.open))}</strong></p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{figure(cutMoney(sheetCutCents()))}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
+-    overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
++    overdue total <strong data-testid="rollup-overdue-total">{figure(money(overdue.cents))}</strong></p>
+   {#if tagTotals.length > 0}
+     <ul data-testid="tag-totals">
+       {#each tagTotals as t (t.tag)}
+-        <li>Tag {t.tag}: due <strong data-testid="tag-{t.tag}-due-total">{money(t.cents)}</strong></li>
++        <li>Tag {t.tag}: due <strong data-testid="tag-{t.tag}-due-total">{figure(money(t.cents))}</strong></li>
+       {/each}
+     </ul>
+   {/if}
+   {#if monthTotals.length > 0}
+     <ul data-testid="month-totals">
+       {#each monthTotals as m (m.month)}
+-        <li>Month {m.month}: due <strong data-testid="month-{m.month}-due-total">{money(m.cents)}</strong></li>
++        <li>Month {m.month}: due <strong data-testid="month-{m.month}-due-total">{figure(money(m.cents))}</strong></li>
+       {/each}
+     </ul>
+   {/if}
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 358d8878..74e347fe 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+   import { money } from '../claims.svelte';
+   import { DATE } from '../rates.svelte';
+@@ -191,8 +192,8 @@
+           <td data-testid="period-from">{p.from}</td>
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStart)}</td>
+-          <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
+-          <td data-testid="period-cap">{p.cap ?? ''}</td>
++          <td data-testid="period-due-total">{figure(money(periodDueCents(p)))}</td>
++          <td data-testid="period-cap">{figure(p.cap ?? '')}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
+           <td>
+             <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 3b373e27..78a898c1 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { voidReasons, countVoided } from '../voidReasons.svelte';
+   import {
+     claims,
+@@ -651,8 +652,8 @@
+       <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(c.id)}
+         onchange={(e) => setSelected(c.id, e.currentTarget.checked)} />
+       <span data-testid="claim-number">{c.number ?? ''}</span>
+-      <span data-testid="claim-amount">{c.amount}</span>
+-      <span data-testid="claim-due">{dueOf(c)}</span>
++      <span data-testid="claim-amount">{figure(c.amount)}</span>
++      <span data-testid="claim-due">{figure(dueOf(c))}</span>
+       <span data-testid="claim-date">{c.date}</span>
+       <span data-testid="claim-due-by">{dueBy(c)}</span>
+       <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index a56a8cad..29cfa845 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { plansOf, addPlan, nextDates } from '../plans.svelte';
+   import { session } from '../session.svelte';
+   import { AMOUNT } from '../claims.svelte';
+@@ -69,7 +70,7 @@
+   <ul>
+     {#each shown as pl (pl.id)}
+       <li data-testid="plan-row-{pl.id}">
+-        <span data-testid="plan-amount-shown">{pl.amount}</span> from <span data-testid="plan-start">{pl.start}</span>
++        <span data-testid="plan-amount-shown">{figure(pl.amount)}</span> from <span data-testid="plan-start">{pl.start}</span>
+         {#if pl.day !== null}
+           monthly on day <span data-testid="plan-day">{pl.day}</span>
+         {:else}
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index f41bfbb9..92ceb900 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { pools, addPool, addPoolMember, type Pool, type PoolMember } from '../pools.svelte';
+   import { people } from '../people.svelte';
+   import { session } from '../session.svelte';
+@@ -125,14 +126,14 @@
+       {@const poolCuts = poolCutsOf(pool.name)}
+       <li data-testid="pool-row-{pool.name}">
+         <strong data-testid="pool-name">{pool.name}</strong>
+-        Total share <span data-testid="pool-total-share">{(totalCents(pool) / 100).toFixed(2)}</span>
++        Total share <span data-testid="pool-total-share">{figure((totalCents(pool) / 100).toFixed(2))}</span>
+         Balanced <span data-testid="pool-balanced">{totalCents(pool) === 10000 ? 'yes' : 'no'}</span>
+         <ul>
+           {#each pool.members as m (key(m))}
+             <li data-testid="pool-member-{pool.name}-{testKey(m)}">
+               <span data-testid="pool-member-name">{m.name}</span>
+-              <span data-testid="pool-share">{m.share}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
+-              Cut <span data-testid="pool-cut">{poolCuts.get(key(m)) ?? ''}</span>
++              <span data-testid="pool-share">{figure(m.share)}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
++              Cut <span data-testid="pool-cut">{figure(poolCuts.get(key(m)) ?? '')}</span>
+             </li>
+           {/each}
+         </ul>
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index d5ce2489..2671571c 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { GRADES, type Grade } from '../people.svelte';
+   import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -124,7 +125,7 @@
+     {#if preview}
+       <p>
+         Claims whose due would change: <strong data-testid="rate-preview-count">{preview.count}</strong>;
+-        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong>
++        difference: <strong data-testid="rate-preview-diff">{figure(preview.diff)}</strong>
+       </p>
+     {/if}
+     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
+@@ -148,7 +149,7 @@
+           <td>{r.grade}</td>
+           <td data-testid="rate-from">{r.from ?? ''}</td>
+           <td data-testid="rate-to">{r.to ?? ''}</td>
+-          <td data-testid="rate-pct">{r.pct}</td>
++          <td data-testid="rate-pct">{figure(r.pct)}</td>
+           <td data-testid="rate-version">{r.version ?? ''}</td>
+         </tr>
+       {/each}
+@@ -157,7 +158,7 @@
+   <p>
+     Rates in force today:
+     {#each GRADES as g (g)}
+-      {g} <strong data-testid="rate-current-{g}">{rateOn(g, session.today) ?? NA}</strong>{' '}
++      {g} <strong data-testid="rate-current-{g}">{figure(rateOn(g, session.today) ?? NA)}</strong>{' '}
+     {/each}
+   </p>
+ </section>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 308e72b4..ec9f0bf0 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+   import { loadRates } from '../rates.svelte';
+@@ -669,9 +670,9 @@
+     <button type="submit" data-testid="settings-save">Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+-  <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
+-  <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
+-  <p>Cap in force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong>{#if settings.cap === null} (none){/if}</p>
++  <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{figure(settings.clerkLimit ?? '')}</strong></p>
++  <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
++  <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
+   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
+   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+   {#each GRADES as g (g)}
+@@ -683,24 +684,24 @@
+   <p>A claim whose person's grade on its date has grace days in force on that date is overdue, and gathers its late charge, only from its due-by plus them; its due-by is unchanged.</p>
+   <p>A claim's due-by is fixed when it is created: its date plus the first of its person's own terms, the terms of their grade and the sheet's terms, each as in force on that date.</p>
+   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
+-  <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+-  <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
++  <p>Late percent in force: <strong data-testid="setting-late-pct-current">{figure(settings.latePct)}</strong></p>
++  <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{figure(settings.proofThreshold ?? '')}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
+   {#each GRADES as g (g)}
+-    <p>Grade {g} proof threshold: <strong data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</strong>{#if settings.gradeProofThreshold[g] === undefined} (the sheet's){/if}</p>
++    <p>Grade {g} proof threshold: <strong data-testid="setting-proof-threshold-{g}-current">{figure(settings.gradeProofThreshold[g] ?? '')}</strong>{#if settings.gradeProofThreshold[g] === undefined} (the sheet's){/if}</p>
+   {/each}
+   <p>A claim whose due is above the proof threshold in force on its date — its person's grade's own on that date when one is set, else the sheet's — cannot be settled or approved until it has a proof.</p>
+   <p>Rounding in force: <strong data-testid="setting-rounding-current">{settings.rounding ?? ''}</strong>{#if settings.rounding === null} (none: by the policy date){/if}</p>
+-  <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
++  <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{figure(settings.noteThreshold ?? '')}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
+   <p>A claim whose due is above the note threshold in force on its date cannot be opened while its note is empty.</p>
+-  <p>Review threshold in force: <strong data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</strong>{#if settings.reviewThreshold === null} (none){/if}</p>
++  <p>Review threshold in force: <strong data-testid="setting-review-threshold-current">{figure(settings.reviewThreshold ?? '')}</strong>{#if settings.reviewThreshold === null} (none){/if}</p>
+   <p>A claim whose due is above the review threshold in force on its date goes to REVIEW when opened, until a steward reviews it.</p>
+   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
+   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
+   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
+   <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
+   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
+-  <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
+-  <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold ?? ''}</strong>{#if settings.alertThreshold === null} (off){/if}</p>
++  <p>Pot: <strong data-testid="setting-pot-current">{figure(settings.pot ?? '')}</strong>{#if settings.pot === null} (none){/if}</p>
++  <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold ?? '')}</strong>{#if settings.alertThreshold === null} (off){/if}</p>
+   <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the smallest non-zero cut (the latest added on a tie) takes what rounding leaves over.</p>
+   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
+   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index e0a99c18..c7625c84 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   // The summary panel: figures drawn from the same lists and helpers the screen shows, so they agree.
+   import { people, GRADES } from '../people.svelte';
+   import { money } from '../claims.svelte';
+@@ -44,7 +45,7 @@
+         <tr>
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+-          <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
++          <td data-testid="summary-grade-{g.grade}-due-total">{figure(money(g.due))}</td>
+           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+         </tr>
+       {/each}
+@@ -56,8 +57,8 @@
+       {#each byPeriod as { period: p, due, change } (p.id)}
+         <tr>
+           <td>{p.name}</td>
+-          <td data-testid="summary-period-{p.name}-due-total">{money(due)}</td>
+-          <td data-testid="summary-period-{p.name}-change">{change === null ? '' : money(change)}</td>
++          <td data-testid="summary-period-{p.name}-due-total">{figure(money(due))}</td>
++          <td data-testid="summary-period-{p.name}-change">{figure(change === null ? '' : money(change))}</td>
+         </tr>
+       {/each}
+     </tbody>
+@@ -94,10 +95,10 @@
+       {#each classicByPeriod as { period: p, due } (p.id)}
+         <tr>
+           <td>{p.name}</td>
+-          <td data-testid="classic-period-{p.name}-due-total">{money(due)}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{figure(money(due))}</td>
+         </tr>
+       {/each}
+     </tbody>
+   </table>
+-  <p>Sheet due total: <span data-testid="classic-due-total">{money(classicDue)}</span></p>
++  <p>Sheet due total: <span data-testid="classic-due-total">{figure(money(classicDue))}</span></p>
+ </section>
+diff --git a/src/main/frontend/src/components/Templates.svelte b/src/main/frontend/src/components/Templates.svelte
+index 801f25f3..ace2da73 100644
+--- a/src/main/frontend/src/components/Templates.svelte
++++ b/src/main/frontend/src/components/Templates.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { figure } from '../locale.svelte';
+   import { templates, saveTemplate } from '../templates.svelte';
+   import { AMOUNT } from '../claims.svelte';
+ 
+@@ -49,7 +50,7 @@
+       {#each templates.list as t (t.name)}
+         <tr data-testid="template-row-{t.name}">
+           <td data-testid="template-name">{t.name}</td>
+-          <td data-testid="template-amount">{t.amount}</td>
++          <td data-testid="template-amount">{figure(t.amount)}</td>
+           <td data-testid="template-note">{t.note}</td>
+         </tr>
+       {/each}
+diff --git a/src/main/frontend/src/locale.svelte.ts b/src/main/frontend/src/locale.svelte.ts
+new file mode 100644
+index 00000000..bec22626
+--- /dev/null
++++ b/src/main/frontend/src/locale.svelte.ts
+@@ -0,0 +1,28 @@
++// The signed-in user's locale: how the screen shows them figures. Kept per user by the store.
++// Only what is shown changes: entries are still typed with a dot, and exports and audit lines keep it.
++import { postJson } from './api/http';
++
++export const LOCALES = ['en', 'de'] as const;
++export type Locale = (typeof LOCALES)[number];
++
++export const locale = $state<{ current: Locale }>({ current: 'en' });
++
++/** Save `next` as `user`'s locale. */
++export async function saveLocale(user: string, next: Locale): Promise<void> {
++  const res = await postJson<{ user: string; locale: Locale }>('/api/users/locale', { user, locale: next });
++  locale.current = res.locale;
++}
++
++const FIGURE = /^(-?)(\d+)\.(\d{2})$/;
++
++/**
++ * A figure as the user's locale shows it: under de, a text that is wholly a number with two decimals is
++ * shown as 1.234,56; any other text, and every text under en, is shown as it is.
++ */
++export function figure(text: string | number | null | undefined): string {
++  const t = text === null || text === undefined ? '' : String(text);
++  if (locale.current !== 'de') return t;
++  const m = FIGURE.exec(t);
++  if (m === null) return t;
++  return `${m[1]}${m[2].replace(/\B(?=(\d{3})+$)/g, '.')},${m[3]}`;
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index d976f929..9b25a373 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -25,6 +25,7 @@
+   import Header from '../components/Header.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import { asOf } from '../asof.svelte';
++  import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -37,7 +38,7 @@
+   let asofInput = $state('');
+   let asofError = $state('');
+   // A form whose submit is waiting for its answer drops a second submit.
+-  const busy = { today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
++  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
+   let cloneTo = $state('');
+   // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
+   let clonedTo = $state('');
+@@ -100,6 +101,21 @@
+     });
+   }
+ 
++  let localeInput = $state<Locale>(locale.current);
++  let localeError = $state('');
++
++  async function submitLocale(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    return once('locale', async () => {
++      localeError = '';
++      try {
++        await saveLocale(session.user ?? '', localeInput);
++      } catch {
++        localeError = 'The locale could not be saved.';
++      }
++    });
++  }
++
+   async function submitSignIn(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     return once('signin', async () => {
+@@ -110,6 +126,7 @@
+       }
+       try {
+         await signIn(name.trim());
++        localeInput = locale.current;
+       } catch {
+         signinError = 'Sign-in failed.';
+       }
+@@ -189,6 +206,17 @@
+   </form>
+ {:else}
+   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
++  <form data-testid="user-locale-form" onsubmit={submitLocale}>
++    <label>
++      Locale
++      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
++        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="user-locale-save">Save locale</button>
++    <span>In use <strong data-testid="user-locale-current">{locale.current}</strong></span>
++    {#if localeError}<p data-testid="user-locale-error" role="alert">{localeError}</p>{/if}
++  </form>
+   <form data-testid="sheet-form" onsubmit={submitSheet}>
+     <label>Sheet id <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
+     <button type="submit" data-testid="sheet-load">Load</button>
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index ac97bf08..d4578d23 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,5 +1,6 @@
+ // The signed-in user and the active sheet, shared by every part of the screen.
+ import { postJson } from './api/http';
++import { locale, type Locale } from './locale.svelte';
+ 
+ // `today` is the active sheet's own date (YYYY-MM-DD): every date default and date-dependent
+ // decision on the screen uses it, never the real clock.
+@@ -12,7 +13,8 @@ export const session = $state<{ user: string | null; sheet: string | null; today
+ });
+ 
+ export async function signIn(name: string): Promise<void> {
+-  const res = await postJson<{ name: string }>('/api/signin', { name });
++  const res = await postJson<{ name: string; locale: Locale }>('/api/signin', { name });
++  locale.current = res.locale;
+   session.user = res.name;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c17b7417..3e9ce571 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -62,6 +62,7 @@ public class Application {
+             // REST endpoints.
+             config.routes.post("/api/signin", SessionController::signIn);
+             config.routes.post("/api/sheets/load", SessionController::loadSheet);
++            config.routes.post("/api/users/locale", SessionController::setLocale);
+             config.routes.post("/api/sheets/today", SheetController::setToday);
+             config.routes.post("/api/sheets/archive", SheetController::archive);
+             config.routes.post("/api/sheets/clone", SheetCloneController::cloneSheet);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfView.java b/src/main/java/net/officefloor/hq/app/AsOfView.java
+index cac9ee78..09ef9cee 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfView.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfView.java
+@@ -73,7 +73,7 @@ final class AsOfView {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.equals("/api/signin") || path.equals("/api/sheets/load")) {
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.equals("/api/users/locale")) {
+             return;
+         }
+         throw new ConflictResponse("Nothing can be changed while the sheet is shown as of a date");
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 0ae482d7..202ea4ac 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -159,6 +159,11 @@ public final class PlanController {
+         if (sheet.isEmpty() || user.isEmpty()) {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
++        if (SettingsController.isViewer(sheet, user)) {
++            // a viewer makes nothing: every plan date is refused, and nothing is written
++            ctx.json(Map.of("made", 0));
++            return;
++        }
+         int made = 0;
+         synchronized (GENERATING) {
+             LocalDate today = SheetController.today(sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SessionController.java b/src/main/java/net/officefloor/hq/app/SessionController.java
+index cb33c36f..61a4ac78 100644
+--- a/src/main/java/net/officefloor/hq/app/SessionController.java
++++ b/src/main/java/net/officefloor/hq/app/SessionController.java
+@@ -19,13 +19,49 @@ public final class SessionController {
+     record LoadSheet(String id, String user) {
+     }
+ 
+-    /** POST /api/signin {name} -> {name}. */
+-    public static void signIn(Context ctx) {
++    record SetLocale(String user, String locale) {
++    }
++
++    /** The locales a user may choose; the first is the default. */
++    static final java.util.List<String> LOCALES = java.util.List.of("en", "de");
++
++    /** POST /api/signin {name} -> {name, locale}. */
++    public static void signIn(Context ctx) throws SQLException {
+         String name = trimmed(ctx.bodyAsClass(SignIn.class).name());
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("A name is required");
+         }
+-        ctx.json(Map.of("name", name));
++        ctx.json(Map.of("name", name, "locale", localeOf(name)));
++    }
++
++    /** POST /api/users/locale {user, locale} -> {user, locale}; kept per user, no audit line. */
++    public static void setLocale(Context ctx) throws SQLException {
++        SetLocale body = ctx.bodyAsClass(SetLocale.class);
++        String user = trimmed(body.user());
++        String locale = trimmed(body.locale());
++        if (user.isEmpty()) {
++            throw new BadRequestResponse("A signed-in user is required");
++        }
++        if (!LOCALES.contains(locale)) {
++            throw new BadRequestResponse("The locale must be one of " + String.join(", ", LOCALES));
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement("MERGE INTO user_locale (name, locale) KEY (name) VALUES (?, ?)")) {
++            ps.setString(1, user);
++            ps.setString(2, locale);
++            ps.executeUpdate();
++        }
++        ctx.json(Map.of("user", user, "locale", locale));
++    }
++
++    static String localeOf(String user) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement("SELECT locale FROM user_locale WHERE name = ?")) {
++            ps.setString(1, user);
++            try (java.sql.ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : LOCALES.get(0);
++            }
++        }
+     }
+ 
+     /** POST /api/sheets/load {id, user} -> {id, today, archived}; a sheet never loaded before starts empty. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 7c50e731..f59674f7 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -843,15 +843,15 @@ public final class SettingsController {
+ 
+     /**
+      * Before every change: a viewer may change nothing, so a POST by a viewer is refused (409) before it
+-     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action goes through
+-     * and refuses each selected item itself.
++     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action, and generating
++     * plans, go through and refuse each item themselves.
+      */
+     public static void refuseViewer(io.javalin.http.Context ctx) throws SQLException {
+         if (!"POST".equals(ctx.method().name())) {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire")) {
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/plans/generate")) {
+             return;
+         }
+         Map<?, ?> body;
+diff --git a/src/main/resources/db/migration/V87__user_locale.sql b/src/main/resources/db/migration/V87__user_locale.sql
+new file mode 100644
+index 00000000..b79121e9
+--- /dev/null
++++ b/src/main/resources/db/migration/V87__user_locale.sql
+@@ -0,0 +1,6 @@
++-- Each signed-in user's locale, kept per user (not per sheet): how the screen shows them figures.
++-- A user with no row here has the default locale, en.
++CREATE TABLE user_locale (
++    name VARCHAR(200) PRIMARY KEY,
++    locale VARCHAR(10) NOT NULL
++);
