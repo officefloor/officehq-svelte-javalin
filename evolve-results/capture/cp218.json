@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "00e22e2aba5a685a4fbca019428b81383d1c2bdb",
+  "reset_sha": "",
+  "preagent_sha": "a95dbdb84c648813be26951c1645ec227290f1fb",
+  "prev_sha": "a95dbdb84c648813be26951c1645ec227290f1fb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4369278000000003,
+    "input_tokens": 66,
+    "output_tokens": 14937,
+    "cache_read_tokens": 2199419,
+    "cache_creation_tokens": 87255,
+    "num_turns": 33,
+    "duration_ms": 431363,
+    "duration_api_ms": 175317,
+    "model": "claude-opus-5-5",
+    "session_id": "9c617a38-f27e-4b66-b426-c2cfe1a8b18a",
+    "stop_reason": "success",
+    "result_text": "I've added review assignment, and the main \"review assignment\" test passes, along with scenarios 2 and 3. **Scenario 1 still fails, at `acceptance.spec.ts:375`.** It expects `rate-current-B` to read `7.50` in an as-of view and gets `n/a`. It fails the same way on both runs.\n\nI believe this failure comes from the existing as-of rate logic and the real date, not from this change, but I haven't proved it. Here is what I traced:\n- At 2026-03-20 the sheet's own dated B rate (7.50, 03-10 to 03-12) has ended, so the value has to come from the parent sheet `${sheet}-p`.\n- A newly loaded sheet starts with `today = CURRENT_DATE` (the real date) from migration V2. So the parent's rates are logged as made on 2026-12-16.\n- In an as-of view, `AsOf.rates` only counts rate rows made on or before the as-of date, so the parent's rates are left out and the screen shows `n/a`.\n\nThis change doesn't touch rates, sheet dates or as-of. The new table is copied into as-of snapshots the same way as other claim tables. I couldn't confirm by running under a faked clock because `faketime` isn't installed here, and I didn't rerun the spec with my change removed. Fixing this would mean changing how new sheets get their date or how as-of reads parent rates, which is outside this request, so I left it.\n\n**What I built:**\n- **Stored data:** a new migration `V116__claim_review_assignee.sql` adds a table holding one assignee per claim. Assigning again replaces it, and the assignee stays on the claim after it is reviewed.\n- **Server:** a new `ReviewAssignController` with two endpoints, registered in `Application`:\n  - `GET /api/sheets/{sheet}/review-assignees` lists the assignees.\n  - `POST /api/claims/{id}/review-assign` assigns one. It is allowed only for a steward, including a user the steward role is delegated to. A blank user or a claim not in REVIEW is refused, and viewers were already blocked. A refusal writes nothing.\n- **Audit:** a successful assignment writes `REVIEW_ASSIGNED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 [number=\u2026] user=<user>`. A delegate's line gets ` for=<steward>` added automatically.\n- **Screen:**\n  - Each claim row has `claim-review-assigned`, a `claim-review-user` entry and a `claim-review-assign` button. Refusals show in `claim-error`.\n  - The header shows `my-reviews-count`: the number of REVIEW claims assigned to the signed-in user.\n  - The assignees are loaded along with the claims in `claims.svelte.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4369278000000003,
+        "num_turns": 33,
+        "duration_ms": 431363,
+        "duration_api_ms": 175317,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,298 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 345ca4aa..706b047b 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -129,7 +129,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
+ 
+ /** `used` is every tag the store says was ever used on the sheet, as last read. */
+ /** `lastBatch` is the number of the sheet's last settle batch; null when there has been none. */
+-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; shares: ClaimShare[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], shares: [], lastBatch: null });
++export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; shares: ClaimShare[]; assignees: ReviewAssignee[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], shares: [], assignees: [], lastBatch: null });
+ 
+ /** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
+ export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
+@@ -190,6 +190,27 @@ export async function shareClaim(claimId: number, personId: number, share: strin
+   if (claims.sheet === sheet && !claims.shares.some((x) => x.id === s.id)) claims.shares = [...claims.shares, s];
+ }
+ 
++/** The user a steward assigned a REVIEW claim to (kept once the claim is reviewed). */
++export type ReviewAssignee = { claimId: number; user: string };
++
++/** The user a claim's review is assigned to; '' for none. */
++export function assigneeOf(claimId: number): string {
++  return claims.assignees.find((a) => a.claimId === claimId)?.user ?? '';
++}
++
++/** How many REVIEW claims are assigned to `user`. */
++export function reviewsAssignedTo(user: string | null): number {
++  if (!user) return 0;
++  return claims.list.filter((c) => c.status === 'REVIEW' && assigneeOf(c.id) === user).length;
++}
++
++/** Ask the store to assign a REVIEW claim's review to a user; a refused assignment rejects. */
++export async function assignReview(claimId: number, assignee: string): Promise<void> {
++  const sheet = session.sheet;
++  const a = await postJson<ReviewAssignee>(`/api/claims/${claimId}/review-assign`, { sheet, user: session.user, assignee });
++  if (claims.sheet === sheet) claims.assignees = [...claims.assignees.filter((x) => x.claimId !== a.claimId), a];
++}
++
+ /** A claim's tags as a list ([] for none). */
+ export function tagsOf(c: Claim): string[] {
+   return c.tags ? c.tags.split(',') : [];
+@@ -250,15 +271,17 @@ export async function loadClaims(sheet: string): Promise<void> {
+     claims.comments = [];
+     claims.lines = [];
+     claims.shares = [];
++    claims.assignees = [];
+     claims.lastBatch = null;
+     selection.ids = [];
+   }
+-  const [list, used, comments, lines, shares, batch] = await Promise.all([
++  const [list, used, comments, lines, shares, assignees, batch] = await Promise.all([
+     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
+     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
+     getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
+     getJson<ClaimLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-lines`),
+     getJson<ClaimShare[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-shares`),
++    getJson<ReviewAssignee[]>(`/api/sheets/${encodeURIComponent(sheet)}/review-assignees`),
+     getJson<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
+   ]);
+   if (session.sheet === sheet) {
+@@ -268,6 +291,7 @@ export async function loadClaims(sheet: string): Promise<void> {
+     claims.comments = comments;
+     claims.lines = lines;
+     claims.shares = shares;
++    claims.assignees = assignees;
+     claims.lastBatch = batch.last;
+   }
+ }
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 5fe0301f..b137ab67 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -2,7 +2,8 @@
+   import { figure } from '../locale.svelte';
+   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
+   import { people } from '../people.svelte';
+-  import { money } from '../claims.svelte';
++  import { money, reviewsAssignedTo } from '../claims.svelte';
++  import { session } from '../session.svelte';
+   import { NA } from '../rates.svelte';
+   import { crews, crewDueCents } from '../crews.svelte';
+   import { dueTotalOf, myPerson, overdueFor, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
+@@ -24,6 +25,8 @@
+     const led = crews.list.filter((k) => k.leadId === me.id);
+     return led.length === 0 ? '' : money(led.reduce((sum, k) => sum + crewDueCents(k), 0));
+   });
++  // The REVIEW claims assigned to the signed-in user.
++  const myReviews = $derived(reviewsAssignedTo(session.user));
+ </script>
+ 
+ <header data-testid="header">
+@@ -36,6 +39,7 @@
+   <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
+   <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
+   <span>My crew due total <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
++  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 89a1d2e1..6e26b397 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -24,6 +24,8 @@
+     linesOf,
+     sharesOf,
+     shareClaim,
++    assigneeOf,
++    assignReview,
+     splitClaim,
+     settlePartClaim,
+     AMOUNT,
+@@ -660,6 +662,28 @@
+     }
+   }
+ 
++  // The user typed to assign each REVIEW claim's review to, by claim id.
++  let reviewUsers = $state<Record<number, string>>({});
++
++  async function assignTo(c: Claim): Promise<void> {
++    actionError = null;
++    const to = (reviewUsers[c.id] ?? '').trim();
++    if (to === '') {
++      actionError = { id: c.id, message: 'Type the user to assign the review to.' };
++      return;
++    }
++    if (c.status !== 'REVIEW') {
++      actionError = { id: c.id, message: `A ${c.status} claim cannot be assigned for review.` };
++      return;
++    }
++    try {
++      await assignReview(c.id, to);
++      delete reviewUsers[c.id];
++    } catch {
++      actionError = { id: c.id, message: 'The review could not be assigned (only a steward can assign one).' };
++    }
++  }
++
+   // The amount typed to change each draft's amount in its row, by claim id.
+   let inlineAmounts = $state<Record<number, string>>({});
+   let inlineSaving = false; // an inline save is waiting for its answer: a second press is dropped
+@@ -884,6 +908,11 @@
+         value={sharePcts[c.id] ?? ''}
+         oninput={(e) => { sharePcts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+       <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button>
++      <span data-testid="claim-review-assigned" title="Review assigned to">{assigneeOf(c.id)}</span>
++      <input data-testid="claim-review-user" aria-label="Assign review to user" placeholder="Reviewer"
++        value={reviewUsers[c.id] ?? ''}
++        oninput={(e) => { reviewUsers[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
++      <button type="button" data-testid="claim-review-assign" onclick={() => assignTo(c)}>Assign review</button>
+       <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="Amount"
+         value={inlineAmounts[c.id] ?? ''}
+         oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index caca2a06..16b0c6f0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -118,6 +118,8 @@ public class Application {
+             config.routes.post("/api/claims/{id}/lines", ClaimLineController::add);
+             config.routes.get("/api/sheets/{sheet}/claim-shares", ClaimShareController::list);
+             config.routes.post("/api/claims/{id}/shares", ClaimShareController::add);
++            config.routes.get("/api/sheets/{sheet}/review-assignees", ReviewAssignController::list);
++            config.routes.post("/api/claims/{id}/review-assign", ReviewAssignController::assign);
+             config.routes.post("/api/claims/{id}/lock", ClaimController::lock);
+             config.routes.post("/api/claims/{id}/unlock", ClaimController::unlock);
+             config.routes.post("/api/claims/{id}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ReviewAssignController.java b/src/main/java/net/officefloor/hq/app/ReviewAssignController.java
+new file mode 100644
+index 00000000..075f07eb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ReviewAssignController.java
+@@ -0,0 +1,114 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Review assignment: a steward (by role or by delegation) assigns a REVIEW claim to a user, who then reviews it.
++ * A blank user, a claim in any other status, or anyone but a steward is refused, writing nothing.
++ */
++public final class ReviewAssignController {
++
++    private ReviewAssignController() {
++    }
++
++    /** A claim's assignee as the screen shows it. */
++    record Assignee(long claimId, String user) {
++    }
++
++    /** An assignment asked for: who asks, on which sheet, and the user to assign the claim to. */
++    record Assign(String sheet, String user, String assignee) {
++    }
++
++    /** GET /api/sheets/{sheet}/review-assignees -> every claim's assignee on the sheet. */
++    public static void list(Context ctx) throws SQLException {
++        List<Assignee> list = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT a.claim_id, a.user_name FROM claim_review_assignee a JOIN claim c ON c.id = a.claim_id"
++                                + " WHERE c.sheet_id = ? ORDER BY a.claim_id")) {
++            ps.setString(1, ctx.pathParam("sheet"));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    list.add(new Assignee(rs.getLong(1), rs.getString(2)));
++                }
++            }
++        }
++        ctx.json(list);
++    }
++
++    /** POST /api/claims/{id}/review-assign {sheet, user, assignee} -> the assignee. A refusal writes nothing. */
++    public static void assign(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        Assign body = ctx.bodyAsClass(Assign.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        String assignee = trimmed(body.assignee());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (assignee.isEmpty()) {
++            throw new BadRequestResponse("Type the user to assign the review to");
++        }
++        if (assignee.contains(" ")) {
++            throw new BadRequestResponse("A user name has no spaces");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("Only a steward can assign a review");
++                }
++                String personName;
++                String amount;
++                String date;
++                String number;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT p.name, c.status, c.claim_date, c.claim_number, c.amount FROM claim c"
++                                + " JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such claim on this sheet");
++                        }
++                        personName = rs.getString(1);
++                        String status = rs.getString(2);
++                        date = rs.getDate(3).toLocalDate().toString();
++                        number = rs.getString(4);
++                        amount = ClaimController.money(rs.getBigDecimal(5));
++                        if (!"REVIEW".equals(status)) {
++                            throw new ConflictResponse("Only a REVIEW claim can be assigned for review");
++                        }
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "MERGE INTO claim_review_assignee (claim_id, user_name) KEY (claim_id) VALUES (?, ?)")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, assignee);
++                    ps.executeUpdate();
++                }
++                Audit.record("REVIEW_ASSIGNED sheet=" + sheet + " by=" + user + " person=" + personName
++                        + " amount=" + amount + " date=" + date + (number == null ? "" : " number=" + number)
++                        + " user=" + assignee);
++                c.commit();
++                ctx.json(new Assignee(id, assignee));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
++    private static String trimmed(String s) {
++        return s == null ? "" : s.trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V116__claim_review_assignee.sql b/src/main/resources/db/migration/V116__claim_review_assignee.sql
+new file mode 100644
+index 00000000..3b8e678a
+--- /dev/null
++++ b/src/main/resources/db/migration/V116__claim_review_assignee.sql
+@@ -0,0 +1,6 @@
++-- The user a steward assigned a REVIEW claim to (one per claim; assigning again replaces it). The assignment
++-- stays on the claim once it is reviewed.
++CREATE TABLE claim_review_assignee (
++    claim_id  BIGINT       NOT NULL PRIMARY KEY REFERENCES claim (id),
++    user_name VARCHAR(200) NOT NULL
++);
