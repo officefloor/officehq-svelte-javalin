@@ -1,0 +1,105 @@
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 00000000..5b525ff3
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,34 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { session } from '../session.svelte';
++
++  // The sheet's activity: per user and event, how many lines the audit file holds; it records nothing.
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let run = 0; // only the answer to the latest press is shown
++
++  async function show(): Promise<void> {
++    const sheet = session.sheet;
++    if (!sheet) return;
++    const mine = ++run;
++    error = '';
++    lines = [];
++    try {
++      const list = await getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
++      if (mine === run && session.sheet === sheet) lines = list;
++    } catch {
++      if (mine === run) error = 'The activity could not be read.';
++    }
++  }
++</script>
++
++<section data-testid="activity">
++  <h2>Activity</h2>
++  <button type="button" data-testid="activity-show" onclick={show}>Show</button>
++  {#if error}<p data-testid="activity-error" role="alert">{error}</p>{/if}
++  <ul data-testid="activity-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 23ff38d0..8c0d66cf 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -29,6 +29,7 @@
+   import Dashboard from '../components/Dashboard.svelte';
+   import Header from '../components/Header.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+   import { asOf } from '../asof.svelte';
+   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
+ 
+@@ -261,6 +262,6 @@
+       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+     </form>
+-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer />{/key}
++    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 58a476ae..58ba2edc 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -158,6 +158,7 @@ public class Application {
+             config.routes.post("/api/settings", SettingsController::setSetting);
+             config.routes.post("/api/delegations", DelegationController::delegate);
+             config.routes.get("/api/sheets/{sheet}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{sheet}/activity", AuditController::activity);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 949cfb41..b3595f24 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -211,4 +211,28 @@ public final class AuditController {
+         }
+         return null;
+     }
++
++    /**
++     * GET /api/sheets/{sheet}/activity -> ["&lt;user&gt; &lt;EVENT&gt; &lt;count&gt;", ...]: for every user
++     * and every event in the sheet's lines of the audit file, how many lines that user wrote of that event,
++     * sorted by user then event. It records nothing.
++     */
++    public static void activity(Context ctx) {
++        String sheet = ctx.pathParam("sheet").trim();
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : Audit.lines()) {
++            String[] parts = line.split(" ");
++            if (parts.length < 2 || !carries(parts, "sheet", sheet)) {
++                continue;
++            }
++            String by = valueOf(parts, "by");
++            if (by == null || by.isEmpty()) {
++                continue;
++            }
++            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        List<String> out = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        ctx.json(out);
++    }
+ }
