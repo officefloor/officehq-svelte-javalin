@@ -492,3 +492,20 @@ export async function bulkRedate(date: string): Promise<{ redated: number; refus
   selection.ids = selection.ids.filter((x) => !ids.includes(x));
   return { redated: r.redated, refused: r.refused };
 }
+
+/** Void the selected claims together, each exactly as the row's void does (with `reason`, blank for none), in
+ *  list order; each that cannot be voided is left as it is. The selection is cleared. */
+export async function bulkVoid(reason: string): Promise<{ voided: number; refused: number }> {
+  const sheet = session.sheet;
+  const ids = [...selection.ids];
+  const r = await postJson<{ voided: number; refused: number; claims: Claim[] }>('/api/claims/bulk-void',
+    { sheet, user: session.user, ids, reason });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+    }
+  }
+  selection.ids = selection.ids.filter((x) => !ids.includes(x));
+  return { voided: r.voided, refused: r.refused };
+}

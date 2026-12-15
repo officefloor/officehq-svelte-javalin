@@ -1697,6 +1697,32 @@ public final class ClaimController {
         ctx.json(new BulkOpened(done.claims().size(), done.refused(), done.claims()));
     }
 
+    /** A bulk void asked for: who asks, on which sheet, the claims selected and the void reason chosen (blank for none). */
+    record BulkVoid(String sheet, String user, List<Long> ids, String reason) {
+    }
+
+    /** What a bulk void did: how many it voided and refused, and the claims it voided. */
+    record BulkVoided(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/claims/bulk-void {sheet, user, ids, reason} -> {voided, refused, claims}. Each selected claim is
+     * voided on its own exactly as the row's void does (with the reason given), in list order (people in list order,
+     * a person's newest claim first); one the void is refused for is left as it is and counted as refused.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        BulkVoid body = ctx.bodyAsClass(BulkVoid.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String reason = trimmed(body.reason());
+        Transition t = TRANSITIONS.get("void");
+        Bulk done = bulkEach(sheet, user, body.ids(), id -> transition(sheet, user, id, t, reason));
+        ctx.json(new BulkVoided(done.claims().size(), done.refused(), done.claims()));
+    }
+
     /** A bulk settle asked for: who asks, on which sheet, and the claims selected. */
     record BulkSettle(String sheet, String user, List<Long> ids) {
     }

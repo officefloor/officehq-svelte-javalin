@@ -3,7 +3,8 @@
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
-  import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
+  import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
+  import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
@@ -488,6 +489,31 @@
     }
   }
 
+  // The bulk void: the void reason chosen (while the sheet has void reasons), and what the last one did; the
+  // result is cleared while one runs, so two presses with the same result are told apart.
+  let bulkVoidReason = $state('');
+  let bulkVoidResult = $state<{ voided: number; refused: number } | null>(null);
+  let bulkVoidError = $state('');
+  let bulkVoiding = false; // a bulk void is waiting for its answer: a second press is dropped
+
+  async function voidSelected(): Promise<void> {
+    if (bulkVoiding) return;
+    bulkVoidResult = null;
+    bulkVoidError = '';
+    const reason = voidReasons.list.some((v) => v.reason === bulkVoidReason) ? bulkVoidReason : '';
+    bulkVoiding = true;
+    try {
+      const r = await bulkVoid(reason);
+      if (reason !== '') for (let i = 0; i < r.voided; i++) countVoided(reason);
+      if (r.voided > 0) bulkVoidReason = ''; // as the row's void, a reason used is not kept for the next
+      bulkVoidResult = r;
+    } catch {
+      bulkVoidError = 'The selected claims could not be voided.';
+    } finally {
+      bulkVoiding = false;
+    }
+  }
+
   // The bulk re-date: the new date for the selected claims, and what the last one did; the result is
   // cleared while one runs, so two presses with the same result are told apart.
   let bulkRedateDate = $state('');
@@ -866,6 +892,22 @@
       refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong>
     {/if}
     {#if bulkSettleError}<p data-testid="bulk-settle-error" role="alert">{bulkSettleError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-void-bar">
+    {#if voidReasons.list.length > 0}
+      <select data-testid="bulk-void-reason" aria-label="Reason to void the selected claims" bind:value={bulkVoidReason}
+        onchange={() => (bulkVoidError = '')}>
+        <option value="">Choose a reason</option>
+        {#each voidReasons.list as v (v.reason)}<option value={v.reason}>{v.reason}</option>{/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" onclick={voidSelected}>Void selected claims</button>
+    {#if bulkVoidResult}
+      Voided <strong data-testid="bulk-voided">{bulkVoidResult.voided}</strong>,
+      refused <strong data-testid="bulk-void-refused">{bulkVoidResult.refused}</strong>
+    {/if}
+    {#if bulkVoidError}<p data-testid="bulk-void-error" role="alert">{bulkVoidError}</p>{/if}
   </div>
 
   <div data-testid="bulk-reassign-bar">
