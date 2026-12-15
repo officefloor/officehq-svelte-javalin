@@ -1,0 +1,44 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4b4e69b1..b4dcc275 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -145,6 +145,30 @@
+     }
+   }
+ 
++  /** One CSV value: wrapped in double quotes, with inner quotes doubled, when it holds a comma, a
++   *  quote or a line break. */
++  function csvValue(v: string): string {
++    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++  }
++
++  /** Download the people as CSV: everyone in list order, retired people included, with the grade
++   *  in force today, the retired-from date or nothing, and the due-total as shown. */
++  function exportPeople(): void {
++    const lines = ['name,grade,retired-from,due-total'];
++    for (const p of people.list) {
++      lines.push([p.name, gradeOn(p.grades, session.today), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
++    }
++    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${session.sheet ?? 'sheet'}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
++
+   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+ 
+@@ -271,6 +295,8 @@
+     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+   </form>
+ 
++  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
