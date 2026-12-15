@@ -43,17 +43,21 @@ export function sheetClaimedCents(): number {
   return people.list.reduce((sum, p) => sum + claimedOf(p.id, p.holds), 0);
 }
 
-/** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
-export function sheetDueCents(): number {
-  return people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
+/** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+function trimmedSum(values: number[]): number {
+  const sum = values.reduce((a, b) => a + b, 0);
+  return values.length < 3 ? sum : sum - Math.max(...values) - Math.min(...values);
 }
 
-/** The sheet's overdue count and overdue-total: everyone's added up. */
+/** The sheet's due-total: everyone's due-total added up, skipping those that are n/a, trimmed as for {@link trimmedSum}. */
+export function sheetDueCents(): number {
+  return trimmedSum(people.list.map(dueTotalOf).filter((d): d is number => d !== null));
+}
+
+/** The sheet's overdue count (everyone's added up) and overdue-total (trimmed as for {@link trimmedSum}). */
 export function sheetOverdue(): { count: number; cents: number } {
-  return people.list.reduce(
-    (sum, p) => { const o = overdueFor(p); return { count: sum.count + o.count, cents: sum.cents + o.cents }; },
-    { count: 0, cents: 0 },
-  );
+  const each = people.list.map(overdueFor);
+  return { count: each.reduce((n, o) => n + o.count, 0), cents: trimmedSum(each.map((o) => o.cents)) };
 }
 
 /** The number of the sheet's claims in each status. */

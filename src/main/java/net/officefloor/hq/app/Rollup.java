@@ -113,15 +113,23 @@ public final class Rollup {
         return figures.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
     }
 
-    /** The sheet's overdue-total: everyone's overdue-total added up. */
+    /** The sheet's overdue-total: everyone's overdue-total added up, trimmed as for {@link #trimmedSum}. */
     private static BigDecimal overdueTotal(Map<Long, Figures> figures) {
-        return figures.values().stream().map(Figures::overdueTotal).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        return trimmedSum(figures.values().stream().map(Figures::overdueTotal).toList());
     }
 
-    /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
+    /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a, trimmed as for {@link #trimmedSum}. */
     private static BigDecimal dueTotal(Map<Long, Figures> figures) {
-        return figures.values().stream().map(Figures::dueTotal).filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        return trimmedSum(figures.values().stream().map(Figures::dueTotal).filter(Objects::nonNull).toList());
+    }
+
+    /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+    static BigDecimal trimmedSum(java.util.List<BigDecimal> values) {
+        BigDecimal sum = values.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (values.size() < 3) return sum;
+        BigDecimal max = values.stream().max(BigDecimal::compareTo).orElseThrow();
+        BigDecimal min = values.stream().min(BigDecimal::compareTo).orElseThrow();
+        return sum.subtract(max).subtract(min);
     }
 
     private static String shown(BigDecimal d) {
