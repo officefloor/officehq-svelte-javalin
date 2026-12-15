@@ -112,3 +112,23 @@ export function sheetOverdue(): { count: number; cents: number } {
 export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
 }
+
+/** A person's settled-total and open-total in cents: the due of their SETTLED claims that count (at their
+ *  frozen figures, corrections included) and of their open (OPEN, PENDING) claims that count. Together they
+ *  make the sum of their figures before the cap ({@link figuresOf}); a claim with no figure adds 0. */
+export function splitTotalsOf(p: Person): { settled: number; open: number } {
+  const holds = liveHolds(p);
+  const split = { settled: 0, open: 0 };
+  for (const c of claimsOf(p.id)) {
+    if (!counts(c, holds)) continue;
+    const due = claimDueCents(c, p.grades) ?? 0;
+    if (c.status === 'SETTLED') split.settled += due;
+    else if (isOpen(c)) split.open += due;
+  }
+  return split;
+}
+
+/** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
+export function sheetSplitTotals(): { settled: number; open: number } {
+  return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
+}
