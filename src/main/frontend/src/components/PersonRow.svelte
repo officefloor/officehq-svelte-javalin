@@ -381,6 +381,11 @@
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td>
+        <ol class="claim-log">
+          {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+        </ol>
+      </td>
+      <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
         <button type="button" data-testid="claim-approve" disabled={changing === c.id} onclick={() => changeStatus(c, 'approve')}>Approve</button>

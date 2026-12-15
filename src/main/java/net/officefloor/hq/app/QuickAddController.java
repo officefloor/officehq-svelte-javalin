@@ -63,13 +63,18 @@ public final class QuickAddController {
             PersonController.refuseIfRetired(c, sheet, personId, today);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)")) {
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)",
+                    java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 ps.setBigDecimal(3, amount);
                 ps.setDate(4, Date.valueOf(today));
                 ps.setDate(5, Date.valueOf(SettingsController.dueBy(c, sheet, personId, today)));
                 ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ClaimController.writeLog(c, sheet, user, keys.getLong(1));
+                }
             }
             entries.add(Audit.line("CLAIM_ADDED", sheet, user,
                     "person", name, "amount", amount.toPlainString(), "date", today.toString()));

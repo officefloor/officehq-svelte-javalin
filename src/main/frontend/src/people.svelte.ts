@@ -46,6 +46,9 @@ export type Claim = {
    *  grade in force on that date. */
   dueBy: string;
   corrects: string | null;
+  /** Its status log, oldest first: one line per status it has had,
+   *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
+  log: string[];
 };
 /**
  * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).

@@ -61,9 +61,10 @@ public final class ClaimController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     long id = keys.getLong(1);
+                    writeLog(c, sheet, user, id);
                     Audit.commit(c, sheet, user, before, Audit.line("CLAIM_ADDED", sheet, user,
                             "person", person, "amount", amount.toPlainString(), "date", date.toString()));
-                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString()));
+                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id)));
                 }
             }
         }
@@ -131,7 +132,7 @@ public final class ClaimController {
                     "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
                     "date", date.toString())));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
-                    settledDue, openedBy, stated, statedDue, corrects, dueBy));
+                    settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId)));
         }
     }
 
@@ -305,6 +306,8 @@ public final class ClaimController {
                     ps.executeUpdate();
                 }
             }
+            writeLog(c, sheet, user, claimId);
+            List<String> log = log(c, sheet, claimId);
             String[] fields = withNumber(number,
                     "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
                     "date", claim.date());
@@ -321,7 +324,7 @@ public final class ClaimController {
             }
             Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
-                    money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy());
+                    money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log);
         }
     }
 
@@ -386,7 +389,8 @@ public final class ClaimController {
             fields[fields.length - 1] = to;
             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
             ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
-                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy()));
+                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                    claim.log()));
         }
     }
 
@@ -605,7 +609,7 @@ public final class ClaimController {
                         rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
-                        rs.getDate(13).toLocalDate().toString());
+                        rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId));
             }
         }
     }
@@ -613,6 +617,7 @@ public final class ClaimController {
     /** Every claim on a sheet by person id, each person's newest first. */
     public static Map<Long, List<Claim>> bySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
+        Map<Long, List<String>> logs = logsBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
@@ -623,9 +628,59 @@ public final class ClaimController {
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
-                        rs.getDate(13).toLocalDate().toString());
+                        rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Writes a claim's status log line for the status it has now: the user, the sheet's today and
+     * its due as computed now (null for n/a). Part of the change's own transaction.
+     */
+    static void writeLog(Connection c, String sheet, String user, long claimId) throws SQLException {
+        Claim claim = find(c, sheet, claimId);
+        BigDecimal due = dueNow(c, sheet, claim);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, claim.status());
+            ps.setString(4, user);
+            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
+            ps.setBigDecimal(6, due);
+            ps.executeUpdate();
+        }
+    }
+
+    /** A claim's status log, oldest first: {@code <STATUS> by <user> on <date> due=<due>}. */
+    private static List<String> log(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            return logs(ps).getOrDefault(claimId, List.of());
+        }
+    }
+
+    /** Every claim's status log on a sheet, by claim id, each oldest first. */
+    private static Map<Long, List<String>> logsBySheet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            return logs(ps);
+        }
+    }
+
+    private static Map<Long, List<String>> logs(PreparedStatement ps) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String due = money(rs.getBigDecimal(5));
+                out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
+                        + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + (due == null ? "n/a" : due));
             }
         }
         return out;
@@ -732,11 +787,12 @@ public final class ClaimController {
      * when never opened), and whether its person's last statement bound it (stated) with the due
      * it was bound to (null when it had none), and for a correction (a negative amount) the
      * number of the settled claim it corrects (null otherwise), and its due-by (yyyy-MM-dd), fixed
-     * when it was created from the terms of its person's grade in force on its date.
+     * when it was created from the terms of its person's grade in force on its date, and its
+     * status log, oldest first (see {@link #log}).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy) {
+            String dueBy, List<String> log) {
 
         /** Whether this is a correction: a negative amount, due with no floor and no late charge. */
         public boolean isCorrection() {
