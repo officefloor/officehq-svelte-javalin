@@ -14,7 +14,9 @@ export type Statements = { count: number; dueTotal: string | null; date: string 
 export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements;
   retiredFrom: string | null;
   /** Whether the person is on hold: their OPEN claims then count in no live total. */
-  held: boolean };
+  held: boolean;
+  /** The ids of the people on the sheet the person has named as their patrons. */
+  patrons: number[] };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -90,4 +92,14 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
   if (p) p.retiredFrom = r.retiredFrom;
+}
+
+/** Name `patronId` as a patron of the person; refused (rejects) when it is the person themselves or
+ *  already one of their patrons. */
+export async function addPatron(id: number, patronId: number): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ patrons: number[] }>(`/api/people/${id}/patrons`, { sheet, user: session.user, patron: patronId });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.patrons = r.patrons;
 }

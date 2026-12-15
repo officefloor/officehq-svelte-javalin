@@ -30,7 +30,10 @@ public final class PersonController {
      *  the date they are retired from, null when they are not retired; {@code held} whether they are on
      *  hold (their OPEN claims then count in no live total). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
-            String retiredFrom, boolean held) {
+            String retiredFrom, boolean held, List<Long> patrons) {
+    }
+
+    record AddPatron(String sheet, String user, Long patron) {
     }
 
     record Hold(String sheet, String user) {
@@ -54,13 +57,16 @@ public final class PersonController {
                 while (rs.next()) {
                     java.sql.Date retired = rs.getDate(5);
                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
-                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6)));
+                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6), null));
                 }
             }
         }
         List<Person> shown = new ArrayList<>();
-        for (Person p : people) {
-            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()), p.retiredFrom(), p.held()));
+        try (Connection c = Database.dataSource().getConnection()) {
+            for (Person p : people) {
+                shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()),
+                        p.retiredFrom(), p.held(), patrons(c, p.id())));
+            }
         }
         ctx.json(shown);
     }
@@ -88,7 +94,7 @@ public final class PersonController {
                 audit("PERSON_ADDED", body);
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false));
+                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false, List.of()));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -131,12 +137,14 @@ public final class PersonController {
         }
         LocalDate retired;
         boolean held;
+        List<Long> patrons;
         try (Connection c = Database.dataSource().getConnection()) {
             retired = retiredFrom(c, id, body.sheet());
             held = held(c, id, body.sheet());
+            patrons = patrons(c, id);
         }
         ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1,
-                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held));
+                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons));
     }
 
     /**
@@ -235,6 +243,83 @@ public final class PersonController {
             c.commit();
         }
         ctx.json(Map.of("held", held));
+    }
+
+    /**
+     * POST /api/people/{id}/patrons {sheet, user, patron} -> {patrons}. Names another person on the
+     * sheet as the person's patron. Refused (409, nothing stored) when the patron is the person
+     * themselves or is already one of their patrons.
+     */
+    public static void addPatron(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        AddPatron body = ctx.bodyAsClass(AddPatron.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        if (body.patron() == null) {
+            throw new BadRequestResponse("A patron is required");
+        }
+        long patron = body.patron();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            String name = nameOf(c, id, sheet);
+            String patronName = nameOf(c, patron, sheet);
+            if (name == null || patronName == null) {
+                c.rollback();
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            if (patron == id) {
+                c.rollback();
+                throw new ConflictResponse("A person cannot be their own patron");
+            }
+            if (patrons(c, id).contains(patron)) {
+                c.rollback();
+                throw new ConflictResponse("That person is already a patron");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)")) {
+                ps.setLong(1, id);
+                ps.setLong(2, patron);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                c.rollback();
+                if ("23505".equals(e.getSQLState())) {
+                    throw new ConflictResponse("That person is already a patron");
+                }
+                throw e;
+            }
+            Audit.record("PATRON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " patron=" + patronName);
+            c.commit();
+            ctx.json(Map.of("patrons", patrons(c, id)));
+        }
+    }
+
+    /** The ids of the person's patrons, in the order they were named. */
+    static List<Long> patrons(Connection c, long id) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pp.patron_id FROM person_patron pp WHERE pp.person_id = ? ORDER BY pp.patron_id")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** The person's name; null when there is no such person on the sheet. */
+    private static String nameOf(Connection c, long id, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 
     /** Whether the person is on hold. */

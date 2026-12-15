@@ -79,7 +79,7 @@ public final class QuickAddController {
                         }
                     }
                     person = new PersonController.Person(id, name, NEW_GRADE, 0,
-                            new StatementController.Summary(0, null, null), null, false);
+                            new StatementController.Summary(0, null, null), null, false, java.util.List.of());
                     Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
                     rollup.audit(c, sheet, user);
                     rollup = Rollup.of(c, sheet);
@@ -125,7 +125,8 @@ public final class QuickAddController {
                     return null;
                 }
                 return new PersonController.Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
-                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), rs.getBoolean(6));
+                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), rs.getBoolean(6),
+                        PersonController.patrons(c, rs.getLong(1)));
             }
         }
     }
