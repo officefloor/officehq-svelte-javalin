@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, policyVersion, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -893,6 +893,7 @@
   {/each}
   <p>A clerk settles a claim whose due is above the clerk limit in force — its person's grade's own on the sheet's today when one is set, else the sheet's — only as far as PENDING.</p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
+  <p>Policy version: <strong data-testid="policy-version">{policyVersion()}</strong></p>
   <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>

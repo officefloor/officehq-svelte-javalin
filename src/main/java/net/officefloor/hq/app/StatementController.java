@@ -122,12 +122,16 @@ public final class StatementController {
             // longer follows the sheet's today.
             Rollup.Late late = Rollup.Late.of(c, sheet);
             Rollup.Policy policy = Rollup.Policy.of(c, sheet);
+            LocalDate latest = null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                 for (Row r : rows) {
                     BigDecimal figure = null;
                     if (r.counts(held)) {
                         count++;
+                        if (latest == null || r.date().isAfter(latest)) {
+                            latest = r.date();
+                        }
                         RoundingMode mode = policy.mode(r.roundDate());
                         figure = figureOf(c, sheet, grades.on(r.date()), r, mode);
                         if (figure != null) {
@@ -154,7 +158,7 @@ public final class StatementController {
                 total = total.add(moved);
                 kept = true;
             }
-            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.capFor(c, sheet, personId)) : null;
+            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.capFor(c, sheet, personId, latest)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -296,6 +300,7 @@ public final class StatementController {
                     }
                 }
             }
+            LocalDate latest = null;
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                 for (long id : ids) {
                     AsOf.Claim r = then.get(id);
@@ -304,6 +309,9 @@ public final class StatementController {
                     BigDecimal figure = null;
                     if (counts) {
                         count++;
+                        if (latest == null || r.date().isAfter(latest)) {
+                            latest = r.date();
+                        }
                         RoundingMode mode = policy.mode(roundDates.getOrDefault(id, r.date()));
                         figure = r.settledDue() != null ? r.settledDue()
                                 : Rollup.boundBy(r.status(), r.stated()) ? r.statedDue()
@@ -324,7 +332,7 @@ public final class StatementController {
                 ps.executeBatch();
             }
             ClaimLog.versionPerson(c, sheet, personId);
-            BigDecimal dueTotal = rateThen || kept ? Rollup.capped(total, dated.capToday()) : null;
+            BigDecimal dueTotal = rateThen || kept ? Rollup.capped(total, Rollup.capOn(dated, latest)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims, asof) VALUES (?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);

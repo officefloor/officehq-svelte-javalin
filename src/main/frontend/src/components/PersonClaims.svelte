@@ -46,7 +46,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, gradeOn, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
-  import { proofThresholdOn, noteThresholdOn, proofKindList, PROOF_KINDS } from '../settings.svelte';
+  import { policyVersionOn, proofThresholdOn, noteThresholdOn, proofKindList, PROOF_KINDS } from '../settings.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
   import { isReviewLate, isPendingLate } from '../totals.svelte';
   import ClaimTimeline from './ClaimTimeline.svelte';
@@ -862,6 +862,7 @@
       <span data-testid="claim-amount">{figure(c.amount)}</span>
       <span data-testid="claim-due">{figure(dueOf(c))}</span>
       <span data-testid="claim-date">{c.date}</span>
+      <span data-testid="claim-policy" title="Policy version in force on the claim's date">{policyVersionOn(c.date)}</span>
       <span data-testid="claim-due-by">{dueBy(c)}</span>
       <span data-testid="claim-overdue">{isOverdue(c, shownToday()) ? 'yes' : 'no'}</span>
       <span data-testid="claim-review-late">{isReviewLate(c, shownToday()) ? 'yes' : 'no'}</span>

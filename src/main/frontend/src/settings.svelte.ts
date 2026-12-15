@@ -108,6 +108,11 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The rounding mode in force on the sheet's today (null means none), and its values by from-date (a blank value: none):
    *  a claim whose rounding date has one in force rounds by it, otherwise by the policy date. */
   rounding: string | null; roundingDated: DatedValue[];
+  /** The cap's values by from-date (a blank value: none): a person's cap is the one in force on the date of their latest claim that counts. */
+  capDated: DatedValue[];
+  /** The policy versions (the rounding, the floor, the cap, the terms, the late percent and the clerk limit are
+   *  versioned together), in the order made: each one's from-date (null: none, it counts always). */
+  policyVersions: (string | null)[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
   permissions: Partial<Record<PermAction, string>>;
   /** The delegations of the steward role, in the order they were made. */
@@ -152,6 +157,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   reviewThresholdDated: [],
   rounding: null,
   roundingDated: [],
+  capDated: [],
+  policyVersions: [],
   permissions: {},
   delegations: [],
 });
@@ -193,6 +200,26 @@ export function proofThresholdOn(date: string | null, grade?: Grade): string | n
   const v = inForce(settings.proofThresholdDated, date, '');
   return v === '' ? null : v;
 }
+
+/** The cap in force on `date` (two decimals as text); null for none. */
+export function capOn(date: string | null): string | null {
+  const v = inForce(settings.capDated, date, '');
+  return v === '' ? null : v;
+}
+
+/** The current policy version: how many versions have been made. */
+export function policyVersion(): number {
+  return settings.policyVersions.length;
+}
+
+/** The policy version in force on `date` (a claim's date): the number of versions whose from-date is on or before
+ *  it; a version with no from-date counts always. */
+export function policyVersionOn(date: string | null): number {
+  return settings.policyVersions.filter((from) => from === null || (date !== null && from <= date)).length;
+}
+
+/** The policy settings: every change to one of them is a new policy version. */
+const POLICY_KEYS: string[] = ['rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit'];
 
 /** The note threshold in force on `date` (a claim's date); null for none. */
 export function noteThresholdOn(date: string | null): string | null {
@@ -252,13 +279,15 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.reviewThresholdDated = [];
     settings.rounding = null;
     settings.roundingDated = [];
+    settings.capDated = [];
+    settings.policyVersions = [];
     settings.permissions = {};
     settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; alertThreshold?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    rounding?: string | null; roundingDated?: DatedValue[];
+    rounding?: string | null; roundingDated?: DatedValue[]; capDated?: DatedValue[]; policyVersions?: (string | null)[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; pendingSla?: string | null; maxOpen?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
@@ -310,6 +339,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.reviewThresholdDated = sortedByFrom(s.reviewThresholdDated ?? [], '');
     settings.rounding = s.rounding ?? null;
     settings.roundingDated = sortedByFrom(s.roundingDated, '');
+    settings.capDated = sortedByFrom(s.capDated, '');
+    settings.policyVersions = s.policyVersions ?? [];
     settings.permissions = s.permissions ?? {};
     settings.delegations = s.delegations ?? [];
   }
@@ -347,6 +378,8 @@ async function saveDated(key: DatedKey, value: string, from: string, saved?: (r:
     from,
   });
   saved?.(r);
+  // a policy setting makes a new policy version: re-read the versions and the dated values
+  if (POLICY_KEYS.includes(key) && session.sheet) await loadSettings(session.sheet);
   return r.current ?? null;
 }
 

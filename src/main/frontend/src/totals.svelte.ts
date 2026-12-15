@@ -4,20 +4,27 @@ import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, is
 import { claimDueCents, dueTotalCents, holderPartCents, overdueOf } from './rates.svelte';
 import { session, shownToday } from './session.svelte';
 import { descendants } from './consolidated.svelte';
-import { settings, type Role } from './settings.svelte';
+import { capOn, settings, type Role } from './settings.svelte';
 import { personCutCents } from './cuts.svelte';
 
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
-/** The sheet's cap in cents; null when there is none. */
-function capCents(): number | null {
-  return settings.cap === null || settings.cap === '' ? null : Math.round(Number(settings.cap) * 100);
+/** A person's cap in cents: the one in force on the date of their latest claim that counts (with none counting,
+ *  on the sheet's today); null when there is none. */
+function capCents(p: Person): number | null {
+  const holds = liveHolds(p);
+  let latest: string | null = null;
+  for (const c of claimsOf(p.id)) {
+    if (counts(c, holds) && (latest === null || c.date > latest)) latest = c.date;
+  }
+  const cap = capOn(latest ?? shownToday());
+  return cap === null ? null : Math.round(Number(cap) * 100);
 }
 
-/** The cap a person's due-total is held to, in cents: the sheet's cap less their cut total, not below 0;
+/** The cap a person's due-total is held to, in cents: their cap ({@link capCents}) less their cut total, not below 0;
  *  null when there is no cap. */
 function capFor(p: Person): number | null {
-  const cap = capCents();
+  const cap = capCents(p);
   return cap === null ? null : Math.max(0, cap - Number(personCutCents(p.id)));
 }
 

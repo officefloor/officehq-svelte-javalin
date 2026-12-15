@@ -24,11 +24,63 @@ final class DatedSettings {
     private final LocalDate today;
     private final Map<String, String> start;
     private final Map<String, TreeMap<LocalDate, String>> recorded;
+    /** The policy versions, in the order made: each one's from-date (null: none, it counts always). */
+    private final List<LocalDate> versions;
 
-    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded) {
+    /** The policy settings: every change to one of them is a new policy version. */
+    static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(SettingsController.ROUNDING, SettingsController.FLOOR,
+            SettingsController.CAP, SettingsController.TERMS, SettingsController.LATE_PCT, SettingsController.CLERK_LIMIT);
+
+    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded, List<LocalDate> versions) {
         this.today = today;
         this.start = start;
         this.recorded = recorded;
+        this.versions = versions;
+    }
+
+    /** The from-dates of the policy versions (from the setting log) made while the sheet's today was on or before {@code day} (null: every one), in the order made. */
+    private static List<LocalDate> versions(Connection c, String sheet, LocalDate day) throws SQLException {
+        List<LocalDate> list = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT setting_key, from_date FROM setting_log WHERE sheet_id = ?" + (day == null ? "" : " AND made_on <= ?") + " ORDER BY id")) {
+            ps.setString(1, sheet);
+            if (day != null) {
+                ps.setDate(2, Date.valueOf(day));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (POLICY_KEYS.contains(rs.getString(1))) {
+                        list.add(rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate());
+                    }
+                }
+            }
+        }
+        return list;
+    }
+
+    /** The current policy version: how many versions have been made. */
+    int policyVersion() {
+        return versions.size();
+    }
+
+    /** The policy version in force on {@code date}: the number of versions whose from-date is on or before it (one with none counts always). */
+    int policyVersionOn(LocalDate date) {
+        int n = 0;
+        for (LocalDate from : versions) {
+            if (from == null || (date != null && !from.isAfter(date))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** The policy versions' from-dates (null: none), in the order made, as text for the screen. */
+    List<String> policyVersions() {
+        List<String> list = new ArrayList<>();
+        for (LocalDate d : versions) {
+            list.add(d == null ? null : d.toString());
+        }
+        return list;
     }
 
     /** The sheet's dated settings as stored now. */
@@ -71,7 +123,7 @@ final class DatedSettings {
                 }
             }
         }
-        return new DatedSettings(today, start, recorded);
+        return new DatedSettings(today, start, recorded, versions(c, sheet, null));
     }
 
     /**
@@ -93,7 +145,7 @@ final class DatedSettings {
                 }
             }
         }
-        return new DatedSettings(day, now.start, recorded);
+        return new DatedSettings(day, now.start, recorded, versions(c, sheet, day));
     }
 
     /** Record {@code value} (blank for none) for {@code key} from {@code from}, replacing a value already recorded from that date. */
@@ -194,23 +246,33 @@ final class DatedSettings {
 
     /** The cap in force on the sheet's today; null for none. */
     BigDecimal capToday() {
-        String v = on(SettingsController.CAP, today);
+        return capOn(today);
+    }
+
+    /** The cap in force on {@code date}; null for none. */
+    BigDecimal capOn(LocalDate date) {
+        String v = on(SettingsController.CAP, date);
         return v == null ? null : new BigDecimal(v);
     }
 
     /** The clerk limit in force on the sheet's today; null for none. */
     BigDecimal clerkLimitToday() {
-        String v = on(SettingsController.CLERK_LIMIT, today);
+        return clerkLimitOn(today);
+    }
+
+    /** The clerk limit in force on {@code date}; null for none. */
+    BigDecimal clerkLimitOn(LocalDate date) {
+        String v = on(SettingsController.CLERK_LIMIT, date);
         return v == null ? null : new BigDecimal(v);
     }
 
     /**
-     * The clerk limit in force on the sheet's today for a claim whose person's grade is {@code grade}: the grade's own
-     * limit when one is set, else the sheet's; null for none.
+     * The clerk limit in force on {@code date} (a claim's date) for a claim whose person's grade is {@code grade}: the
+     * grade's own limit in force then when one is set, else the sheet's; null for none.
      */
-    BigDecimal clerkLimitOf(String grade) {
-        String v = grade == null ? null : on(SettingsController.CLERK_LIMIT_PREFIX + grade, today);
-        return v == null || v.isEmpty() ? clerkLimitToday() : new BigDecimal(v);
+    BigDecimal clerkLimitOf(String grade, LocalDate date) {
+        String v = grade == null ? null : on(SettingsController.CLERK_LIMIT_PREFIX + grade, date);
+        return v == null || v.isEmpty() ? clerkLimitOn(date) : new BigDecimal(v);
     }
 
     /** The proof threshold in force on {@code date} (a claim's date); null for none. */

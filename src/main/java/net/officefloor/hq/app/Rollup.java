@@ -457,7 +457,6 @@ public final class Rollup {
         LocalDate today = dated.today();
         Late late = Late.of(c, sheet, today, dated);
         Policy policy = Policy.of(c, sheet);
-        BigDecimal cap = dated.capToday();
         List<Rate> rates = rates(c, sheet);
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -477,7 +476,7 @@ public final class Rollup {
         Map<Long, Map<Long, BigDecimal>> shares = ClaimShareController.ofSheet(c, sheet);
         // each person's figures before the cap, then the parts of shared claims they hold
         record Raw(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled, int overdueCount,
-                boolean shown, String grade, BigDecimal settledTotal, BigDecimal openTotal) {
+                boolean shown, String grade, BigDecimal settledTotal, BigDecimal openTotal, BigDecimal cap) {
         }
         Map<Long, Raw> raw = new LinkedHashMap<>();
         Map<Long, BigDecimal> heldParts = new HashMap<>();
@@ -502,12 +501,16 @@ public final class Rollup {
                     BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
                     int overdueCount = 0;
                     boolean kept = false;
+                    LocalDate latest = null;
                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
                         if (!r.correction() && r.countsLive(retired)) {
                             claimed = claimed.add(r.amount());
                         }
                         if (!r.countsLive(held)) {
                             continue;
+                        }
+                        if (latest == null || r.date().isAfter(latest)) {
+                            latest = r.date();
                         }
                         if (late.overdue(r.status(), r.dueBy(), r.date(), grade.on(r.date()))) {
                             overdueCount++;
@@ -561,17 +564,18 @@ public final class Rollup {
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
-                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today), settledTotal, openTotal));
+                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today), settledTotal, openTotal,
+                            capOn(dated, latest)));
                 }
             }
         }
-        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolCuts.personTotals(c, sheet);
+        Map<Long, BigDecimal> cutTotals = PoolCuts.personTotals(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (Map.Entry<Long, Raw> e : raw.entrySet()) {
             Raw f = e.getValue();
             BigDecimal part = heldParts.get(e.getKey());
             BigDecimal due = part == null ? f.due() : f.due().add(part);
-            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
+            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(f.cap(), cutTotals.get(e.getKey()))) : null,
                     f.overdue(), f.settled(), f.overdueCount(), f.grade(),
                     f.settledTotal().add(heldSettled.getOrDefault(e.getKey(), BigDecimal.ZERO)),
                     f.openTotal().add(heldOpen.getOrDefault(e.getKey(), BigDecimal.ZERO))));
@@ -876,9 +880,17 @@ public final class Rollup {
         return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left;
     }
 
-    /** The sheet's cap in force on its today held for one person: less their cut total now; null when there is none. */
-    static BigDecimal capFor(Connection c, String sheet, long personId) throws SQLException {
-        BigDecimal cap = cap(c, sheet);
+    /**
+     * A person's cap: the one in force on the date of their latest claim that counts ({@code latest}); with none
+     * counting, the one in force on the sheet's today. Null for none.
+     */
+    static BigDecimal capOn(DatedSettings dated, LocalDate latest) {
+        return dated.capOn(latest != null ? latest : dated.today());
+    }
+
+    /** A person's cap ({@link #capOn}, {@code latest} the date of their latest claim that counts) held for them: less their cut total now; null when there is none. */
+    static BigDecimal capFor(Connection c, String sheet, long personId, LocalDate latest) throws SQLException {
+        BigDecimal cap = capOn(DatedSettings.of(c, sheet), latest);
         return cap == null ? null : lessCut(cap, PoolCuts.personTotals(c, sheet).get(personId));
     }
 

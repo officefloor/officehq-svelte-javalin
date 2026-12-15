@@ -143,7 +143,8 @@ public final class SettingsController {
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
+            List<DatedSettings.Entry> capDated, int policyVersion, List<String> policyVersions) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -192,7 +193,8 @@ public final class SettingsController {
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
-                    scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet), slaText(c, sheet, "pending_sla")));
+                    scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet), slaText(c, sheet, "pending_sla"),
+                    dated.series(CAP, ""), dated.policyVersion(), dated.policyVersions()));
         }
     }
 
@@ -1274,12 +1276,13 @@ public final class SettingsController {
     }
 
     /**
-     * The clerk limit in force for a claim of the person {@code personId}: their grade's own limit in force on the
-     * sheet's today when one is set, else the sheet's; null when there is none.
+     * The clerk limit in force for a claim of the person {@code personId} dated {@code date}: the own limit of their
+     * grade on that date in force on it when one is set, else the sheet's in force on it; null when there is none.
      */
-    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
+    static BigDecimal clerkLimit(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         DatedSettings dated = DatedSettings.of(c, sheet);
-        return dated.clerkLimitOf(Grades.of(c, personId, sheet).on(dated.today()));
+        Grades grades = Grades.of(c, personId, sheet);
+        return dated.clerkLimitOf(grades == null ? null : grades.on(date), date);
     }
 
     private static String trimmed(String s) {

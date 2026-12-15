@@ -2375,7 +2375,7 @@ public final class ClaimController {
             String to = toReview ? "REVIEW" : t.to();
             String event = toReview ? "CLAIM_REVIEW" : t.event();
             if (settling && !approving && due != null) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet, claim.personId());
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
                 if (limit != null && due.compareTo(limit) > 0
                         && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                     to = "PENDING";
