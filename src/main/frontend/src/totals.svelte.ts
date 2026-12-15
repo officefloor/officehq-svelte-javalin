@@ -92,7 +92,7 @@ export function sheetClaimedCents(): number {
 }
 
 /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
-function trimmedSum(values: number[]): number {
+export function trimmedSum(values: number[]): number {
   const sum = values.reduce((a, b) => a + b, 0);
   return values.length < 3 ? sum : sum - Math.max(...values) - Math.min(...values);
 }
@@ -208,7 +208,7 @@ export function monthDueTotals(): { month: string; cents: number }[] {
 }
 
 /** The comparison form of a name or alias, as the store compares names (trimmed, lower-cased). */
-function nameKey(text: string): string {
+export function nameKey(text: string): string {
   return text.trim().toLowerCase();
 }
 

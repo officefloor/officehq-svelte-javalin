@@ -5,14 +5,41 @@
   import { gradeOn } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { cents, money } from '../claims.svelte';
-  import { dueTotalOf, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
+  import { dueTotalOf, nameKey, overdueFor, statusCounts, trimmedSum } from '../totals.svelte';
   import { descendants } from '../consolidated.svelte';
 
   // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
   const below = $derived(descendants.figures);
-  const peopleCount = $derived(people.list.length + below.people);
-  const dueTotal = $derived(sheetDueCents() + cents(below.dueTotal));
-  const overdueTotal = $derived(sheetOverdue().cents + cents(below.overdueTotal));
+  // Every person of the tree, the sheet's own and its descendants': their name/alias keys and figures in cents.
+  const tree = $derived([
+    ...people.list.map((p) => ({
+      keys: [p.name, ...p.aliases].map(nameKey),
+      due: dueTotalOf(p),
+      overdue: overdueFor(p).cents
+    })),
+    ...(below.persons ?? []).map((p) => ({
+      keys: p.keys,
+      due: p.dueTotal === null ? null : cents(p.dueTotal),
+      overdue: cents(p.overdueTotal)
+    }))
+  ]);
+  // Each person once across the tree: people whose names or aliases match, as names are compared, are one.
+  const peopleCount = $derived.by(() => {
+    const parent = tree.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    const byKey = new Map<string, number>();
+    tree.forEach((p, i) => {
+      for (const k of p.keys) {
+        const j = byKey.get(k);
+        if (j === undefined) byKey.set(k, i);
+        else parent[find(i)] = find(j);
+      }
+    });
+    return new Set(tree.map((_, i) => find(i))).size;
+  });
+  // The trim rule once over the whole tree: every person's figure, leaving out the single highest and lowest.
+  const dueTotal = $derived(trimmedSum(tree.map((p) => p.due).filter((d): d is number => d !== null)));
+  const overdueTotal = $derived(trimmedSum(tree.map((p) => p.overdue)));
 
   // Per grade: the sheet's own due-totals of the people on it (retired left out, as its summary shows them)
   // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
