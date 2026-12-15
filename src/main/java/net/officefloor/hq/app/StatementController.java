@@ -33,9 +33,10 @@ public final class StatementController {
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
             boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
-        /** Whether the claim counts in the statement: a held person's OPEN claims do not, as in every live total. */
-        boolean counts(boolean held) {
-            return status.equals("SETTLED") || (Rollup.isOpen(status) && !held);
+        /** Whether the claim counts in the statement: as in every live total, an OPEN claim dated within
+         *  one of the person's holds does not, unless an earlier statement binds it. */
+        boolean counts(Holds held) {
+            return Rollup.countsLive(status, stated, date, held);
         }
     }
 
@@ -52,9 +53,8 @@ public final class StatementController {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
             String name;
-            boolean held;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -62,8 +62,6 @@ public final class StatementController {
                         throw new NotFoundResponse("No such person on this sheet");
                     }
                     name = rs.getString(1);
-
-                    held = rs.getBoolean(3);
                 }
             }
             LocalDate today;
@@ -77,6 +75,7 @@ public final class StatementController {
                 }
             }
             Grades grades = Grades.of(c, personId, sheet);
+            Holds held = Holds.of(c, personId);
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + Rollup.ROUND_DATE

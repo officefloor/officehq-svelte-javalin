@@ -39,15 +39,22 @@ public final class Rollup {
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
             boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
-        /** Whether the claim counts in a live total: a held person's OPEN claims do not. */
-        boolean countsLive(boolean held) {
-            return status.equals("SETTLED") || (isOpen(status) && !held);
+        /** Whether the claim counts in a live total: an OPEN claim dated within one of its person's holds
+         *  does not, unless a statement binds it. */
+        boolean countsLive(Holds holds) {
+            return Rollup.countsLive(status, stated, date, holds);
         }
     }
 
     /** Whether a status counts as open: OPEN, or PENDING (settled by a clerk above the limit, awaiting a steward). */
     static boolean isOpen(String status) {
         return status.equals("OPEN") || status.equals("PENDING");
+    }
+
+    /** Whether a claim counts in a live total: SETTLED, or open and either bound by a statement or dated
+     *  outside every one of its person's holds. */
+    static boolean countsLive(String status, boolean stated, LocalDate date, Holds holds) {
+        return status.equals("SETTLED") || (isOpen(status) && (boundBy(status, stated) || !holds.covers(date)));
     }
 
     /** Whether a claim of {@code status} is bound by a statement that included it: a PENDING claim is not, it stays live. */
@@ -145,15 +152,16 @@ public final class Rollup {
             }
         }
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+        Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
-                    boolean held = rs.getBoolean(4);
+                    Holds held = holds.getOrDefault(id, Holds.NONE);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     boolean kept = false;
@@ -181,8 +189,8 @@ public final class Rollup {
     }
 
     /**
-     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count (a held
-     * person's OPEN claims do not): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
+     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count (an OPEN claim within
+     * its person's hold does not, unless bound): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
      */
     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = new ArrayList<>();
@@ -200,9 +208,10 @@ public final class Rollup {
         Late late = Late.of(c, sheet);
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+        Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held, " + ROUND_DATE + ", c.due_by FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -210,8 +219,8 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(9).toLocalDate(), rs.getDate(10).toLocalDate());
-                    if (!r.countsLive(rs.getBoolean(8))) {
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
+                    if (!r.countsLive(holds.getOrDefault(rs.getLong(7), Holds.NONE))) {
                         continue;
                     }
                     RoundingMode mode = policy.mode(r.roundDate());

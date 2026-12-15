@@ -34,10 +34,21 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and a
- *  `held` person's open claims count in no live total. */
-export function counts(c: Claim, held = false): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && !held);
+/** A hold on a person, from a date to a date (both YYYY-MM-DD and inclusive); `to` null is open-ended. */
+export type Hold = { from: string; to: string | null };
+
+/** Whether `date` falls within one of `holds`. */
+export function inHold(holds: Hold[], date: string): boolean {
+  return holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+}
+
+/** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and
+ *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
+export function counts(c: Claim, holds: Hold[] = []): boolean {
+  if (c.status === 'SETTLED') return true;
+  if (!isOpen(c)) return false;
+  const bound = c.stated && c.status !== 'PENDING';
+  return bound || !inHold(holds, c.date);
 }
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
@@ -71,9 +82,9 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The sum of a person's counted claims, in cents; `held` when the person is on hold. */
-export function claimedOf(personId: number, held = false): number {
-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, held) ? cents(c.amount) : 0), 0);
+/** The sum of a person's counted claims, in cents, given the person's `holds`. */
+export function claimedOf(personId: number, holds: Hold[] = []): number {
+  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, holds) ? cents(c.amount) : 0), 0);
 }
 
 /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */

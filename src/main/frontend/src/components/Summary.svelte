@@ -12,7 +12,7 @@
   // up, skipping those that are n/a.
   const byGrade = $derived(GRADES.map((g) => {
     const on = people.list.filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g);
-    const due = on.reduce((sum, p) => sum + (dueTotalCents(claimsOf(p.id), p.grades, session.today, p.held) ?? 0), 0);
+    const due = on.reduce((sum, p) => sum + (dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds) ?? 0), 0);
     return { grade: g, count: on.length, due };
   }));
 

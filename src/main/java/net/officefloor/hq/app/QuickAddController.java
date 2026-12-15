@@ -79,7 +79,7 @@ public final class QuickAddController {
                         }
                     }
                     person = new PersonController.Person(id, name, NEW_GRADE, 0,
-                            new StatementController.Summary(0, null, null), null, false, java.util.List.of(),
+                            new StatementController.Summary(0, null, null), null, Holds.NONE, java.util.List.of(),
                             java.util.List.of(new Grades.Shown(NEW_GRADE, null)));
                     Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
                     rollup.audit(c, sheet, user);
@@ -121,7 +121,7 @@ public final class QuickAddController {
     /** The person on the sheet with this name, compared without regard to case; null when there is none. */
     private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             try (ResultSet rs = ps.executeQuery()) {
@@ -130,7 +130,7 @@ public final class QuickAddController {
                 }
                 Grades grades = Grades.of(c, rs.getLong(1), sheet);
                 return new PersonController.Person(rs.getLong(1), rs.getString(2), grades.on(today(c, sheet)), rs.getInt(4), null,
-                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), rs.getBoolean(6),
+                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), Holds.of(c, rs.getLong(1)),
                         PersonController.patrons(c, rs.getLong(1)), grades.shown());
             }
         }

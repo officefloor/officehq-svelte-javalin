@@ -132,8 +132,8 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
  * n/a (null) when the grade in force on `today` has no rate on it, unless a counted claim has a figure
  * (settled, stated, or live at the grade in force on its own date) — then it is the sum of the figures there are.
  */
-export function dueTotalCents(list: Claim[], grades: GradeFrom[], today: string | null, held = false): number | null {
-  const counted = list.filter((c) => counts(c, held));
+export function dueTotalCents(list: Claim[], grades: GradeFrom[], today: string | null, holds: Hold[] = []): number | null {
+  const counted = list.filter((c) => counts(c, holds));
   const figures = counted.map((c) => claimDueCents(c, grades));
   if (rateOn(gradeOn(grades, today), today) === undefined && figures.every((f) => f === null)) return null;
   return figures.reduce<number>((sum, f) => sum + (f ?? 0), 0);
@@ -149,9 +149,9 @@ export function isOverdue(c: Claim, today: string | null): boolean {
   return isOpen(c) && today !== null && dueBy(c) < today;
 }
 
-/** A person's overdue claims that count (a `held` person's OPEN claims do not): how many, and their due in cents. */
-export function overdueOf(list: Claim[], grades: GradeFrom[], today: string | null, held = false): { count: number; cents: number } {
-  const overdue = list.filter((c) => counts(c, held) && isOverdue(c, today));
+/** A person's overdue claims that count (not an OPEN claim within one of their `holds`, unless bound): how many, and their due in cents. */
+export function overdueOf(list: Claim[], grades: GradeFrom[], today: string | null, holds: Hold[] = []): { count: number; cents: number } {
+  const overdue = list.filter((c) => counts(c, holds) && isOverdue(c, today));
   return { count: overdue.length, cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, grades) ?? 0), 0) };
 }
 

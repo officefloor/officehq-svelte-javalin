@@ -1,7 +1,9 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { loadClaims, claims, type Claim } from './claims.svelte';
+import { loadClaims, claims, type Claim, type Hold } from './claims.svelte';
+
+export type { Hold };
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -19,8 +21,11 @@ export type Statements = { count: number; dueTotal: string | null; date: string 
  *  grades, oldest from-date first (the first one with none). */
 export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom[]; version: number; statements: Statements;
   retiredFrom: string | null;
-  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, in the order they were added: their OPEN claims dated within one count in no
+   *  live total, unless a statement binds them. */
+  holds: Hold[];
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: number[] };
 
@@ -83,13 +88,17 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
   if (claims.sheet === sheet) claims.list.unshift(r.claim);
 }
 
-/** Put the person on hold, or take them off hold when they are held. */
-export async function toggleHold(id: number): Promise<void> {
+/** Add a hold on the person from `from` (blank: the sheet's today) to `to` (blank: open-ended);
+ *  refused (rejects) for a malformed date or a to-date before the from-date. */
+export async function addHold(id: number, from: string, to: string): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ held: boolean }>(`/api/people/${id}/hold`, { sheet, user: session.user });
+  const r = await postJson<{ held: boolean; holds: Hold[] }>(`/api/people/${id}/hold`, { sheet, user: session.user, from, to });
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
-  if (p) p.held = r.held;
+  if (p) {
+    p.held = r.held;
+    p.holds = r.holds;
+  }
 }
 
 /** Retire the person from `date` (blank: the sheet's today); refused (rejects) when already retired. */

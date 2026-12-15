@@ -1,18 +1,18 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, money, AMOUNT, bulkOpen } from '../claims.svelte';
   import { dueTotalCents, overdueOf, gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
-  // The sheet's claimed-total: everyone's claimed added up (a held person's OPEN claims count in neither).
-  const claimedTotal = $derived(people.list.reduce((sum, p) => sum + claimedOf(p.id, p.held), 0));
+  // The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound).
+  const claimedTotal = $derived(people.list.reduce((sum, p) => sum + claimedOf(p.id, p.holds), 0));
 
   /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
    *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function dueTotalOf(p: Person): number | null {
-    return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.held);
+    return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds);
   }
 
   function shownDue(d: number | null): string {
@@ -24,7 +24,7 @@
 
   /** A person's overdue claims that count: how many, and their due in cents. */
   function overdueFor(p: Person): { count: number; cents: number } {
-    return overdueOf(claimsOf(p.id), p.grades, session.today, p.held);
+    return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
   }
 
   // The sheet's overdue count and overdue-total: everyone's added up.
@@ -59,6 +59,10 @@
     }
   }
 
+  // The hold dates typed on each person's row: a blank from-date is the sheet's today, a blank
+  // to-date leaves the hold open-ended.
+  let holdFrom = $state<Record<number, string>>({});
+  let holdTo = $state<Record<number, string>>({});
   let holding = false; // a hold is waiting for its answer: a second press is dropped
 
   async function hold(p: Person): Promise<void> {
@@ -67,12 +71,18 @@
     patronError = null;
     holding = true;
     try {
-      await toggleHold(p.id);
+      await addHold(p.id, (holdFrom[p.id] ?? '').trim(), (holdTo[p.id] ?? '').trim());
+      holdFrom[p.id] = '';
+      holdTo[p.id] = '';
     } catch {
-      rowError = { id: p.id, message: p.held ? 'The person could not be released.' : 'The person could not be put on hold.' };
+      rowError = { id: p.id, message: 'The person could not be put on hold (check its dates).' };
     } finally {
       holding = false;
     }
+  }
+
+  function clearRowError(p: Person): void {
+    if (rowError?.id === p.id) rowError = null;
   }
 
   /** The person's patrons, by name, sorted. */
@@ -334,7 +344,7 @@
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
-          <td data-testid="person-claimed">{money(claimedOf(p.id, p.held))}</td>
+          <td data-testid="person-claimed">{money(claimedOf(p.id, p.holds))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
@@ -349,7 +359,14 @@
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
-            <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
+            <ul data-testid="person-holds">
+              {#each p.holds as h, i (i)}<li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>{/each}
+            </ul>
+            <label>Hold from <input data-testid="person-hold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={holdFrom[p.id]}
+              oninput={() => clearRowError(p)} /></label>
+            <label>to <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTo[p.id]}
+              oninput={() => clearRowError(p)} /></label>
+            <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>

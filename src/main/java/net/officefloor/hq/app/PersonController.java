@@ -27,16 +27,22 @@ public final class PersonController {
     }
 
     /** A person as the screen shows them, with a summary of their statements; {@code retiredFrom} is
-     *  the date they are retired from, null when they are not retired; {@code held} whether they are on
-     *  hold (their OPEN claims then count in no live total). */
+     *  the date they are retired from, null when they are not retired; {@code held} whether they have
+     *  any hold; {@code holds} their holds, in the order they were added (their OPEN claims dated within one
+     *  count in no live total, unless a statement binds them). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
-            String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades) {
+            String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
+        Person(long id, String name, String grade, int version, StatementController.Summary statements,
+                String retiredFrom, Holds holds, List<Long> patrons, List<Grades.Shown> grades) {
+            this(id, name, grade, version, statements, retiredFrom, holds.any(), patrons, grades, holds.shown());
+        }
     }
 
     record AddPatron(String sheet, String user, Long patron) {
     }
 
-    record Hold(String sheet, String user) {
+    /** {@code from} blank is the sheet's today; {@code to} blank is open-ended. */
+    record Hold(String sheet, String user, String from, String to) {
     }
 
     record Retire(String sheet, String user, String date) {
@@ -57,23 +63,24 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.sql.Date retired = rs.getDate(5);
                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
-                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6), null, null));
+                            retired == null ? null : retired.toLocalDate().toString(), Holds.NONE, null, null));
                 }
             }
         }
         List<Person> shown = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+            Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
             for (Person p : people) {
                 Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
-                        p.retiredFrom(), p.held(), patrons(c, p.id()), g.shown()));
+                        p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown()));
             }
         }
         ctx.json(shown);
@@ -102,7 +109,7 @@ public final class PersonController {
                 audit("PERSON_ADDED", body, body.grade());
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false, List.of(),
+                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, Holds.NONE, List.of(),
                         List.of(new Grades.Shown(body.grade(), null))));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
@@ -166,11 +173,11 @@ public final class PersonController {
             }
         }
         LocalDate retired;
-        boolean held;
+        Holds held;
         List<Long> patrons;
         try (Connection c = Database.dataSource().getConnection()) {
             retired = retiredFrom(c, id, body.sheet());
-            held = held(c, id, body.sheet());
+            held = Holds.of(c, id);
             patrons = patrons(c, id);
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
@@ -233,8 +240,10 @@ public final class PersonController {
     }
 
     /**
-     * POST /api/people/{id}/hold {sheet, user} -> {held}. Puts the person on hold, or takes them off
-     * hold when they are held: audited as PERSON_HELD or PERSON_RELEASED, then the figures it moved.
+     * POST /api/people/{id}/hold {sheet, user, from, to} -> {held, holds}. Adds a hold from {@code from}
+     * (blank: the sheet's today) to {@code to} (blank: open-ended); a hold ends on its to-date, there is
+     * no release. Audited as PERSON_HELD, then the figures it moved. A malformed date, or a to-date
+     * before the from-date, is refused with 400 and nothing is stored.
      */
     public static void hold(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
@@ -244,13 +253,26 @@ public final class PersonController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        boolean held;
+        LocalDate from = date(body.from(), "from-date");
+        LocalDate to = date(body.to(), "to-date");
+        Holds holds;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
+            if (from == null) {
+                from = Rollup.Late.of(c, sheet).today();
+                if (from == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            if (to != null && to.isBefore(from)) {
+                c.rollback();
+                throw new BadRequestResponse("The to-date cannot be before the from-date");
+            }
             String name;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -259,21 +281,28 @@ public final class PersonController {
                         throw new NotFoundResponse("No such person on this sheet");
                     }
                     name = rs.getString(1);
-                    held = !rs.getBoolean(2);
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
-                ps.setBoolean(1, held);
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
-                ps.executeUpdate();
-            }
-            Audit.record((held ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user + " name=" + name);
+            Holds.add(c, id, from, to);
+            Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user + " name=" + name + " from=" + from);
             rollup.audit(c, sheet, user);
+            holds = Holds.of(c, id);
             c.commit();
         }
-        ctx.json(Map.of("held", held));
+        ctx.json(Map.of("held", holds.any(), "holds", holds.shown()));
+    }
+
+    /** A date field: null when blank; refused (400) when not YYYY-MM-DD. */
+    private static LocalDate date(String text, String what) {
+        String t = trimmed(text);
+        if (t.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(t);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The " + what + " must be YYYY-MM-DD");
+        }
     }
 
     /**
@@ -349,17 +378,6 @@ public final class PersonController {
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getString(1) : null;
-            }
-        }
-    }
-
-    /** Whether the person is on hold. */
-    static boolean held(Connection c, long id, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT held FROM person WHERE id = ? AND sheet_id = ?")) {
-            ps.setLong(1, id);
-            ps.setString(2, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getBoolean(1);
             }
         }
     }
