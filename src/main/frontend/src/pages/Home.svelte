@@ -21,6 +21,9 @@
   let signinError = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
+  // The sheet whose contents the screen has read since it was loaded: its id shows only then, so the
+  // id on screen never runs ahead of the rows (and their comments) it holds.
+  let loadedSheet = $state<string | null>(null);
   let todayInput = $state('');
   let asofInput = $state('');
   let asofError = $state('');
@@ -137,10 +140,12 @@
       // does not, so the next load can follow as soon as this one has answered.
       await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
+      loadedSheet = null;
       await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
+    loadedSheet = session.sheet;
   }
 </script>
 
@@ -161,7 +166,7 @@
   {#if session.sheet === null}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {:else}
-    <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <p>Sheet <strong data-testid="sheet-current-id">{loadedSheet === session.sheet ? loadedSheet : ''}</strong></p>
     <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <label>

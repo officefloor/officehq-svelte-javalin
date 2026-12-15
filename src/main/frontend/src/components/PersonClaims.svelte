@@ -14,6 +14,8 @@
     remindClaim,
     redateClaim,
     addProof,
+    addComment,
+    commentsOf,
     splitClaim,
     AMOUNT,
     isDeferred,
@@ -265,6 +267,24 @@
       await addProof(c.id);
     } catch {
       actionError = { id: c.id, message: 'The proof could not be added.' };
+    }
+  }
+
+  // The comment typed on each claim, by claim id.
+  let commentTexts = $state<Record<number, string>>({});
+
+  async function comment(c: Claim): Promise<void> {
+    actionError = null;
+    const text = (commentTexts[c.id] ?? '').trim();
+    if (text === '') {
+      actionError = { id: c.id, message: 'A comment needs some text.' };
+      return;
+    }
+    try {
+      await addComment(c.id, text);
+      commentTexts[c.id] = '';
+    } catch {
+      actionError = { id: c.id, message: 'The comment could not be added.' };
     }
   }
 
@@ -585,6 +605,15 @@
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {/if}
       {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
+      <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
+        value={commentTexts[c.id] ?? ''}
+        oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-comment-add" onclick={() => comment(c)}>Comment</button>
+      <ol data-testid="claim-comments">
+        {#each commentsOf(c.id) as m (m.id)}
+          <li data-testid="claim-comments-line">{m.by} on {m.date}: {m.text}</li>
+        {/each}
+      </ol>
       <ol data-testid="claim-log">
         {#each c.log as l, i (i)}
           <li data-testid="claim-log-line">{l.status} by {l.by} on {l.date} due={l.due}</li>

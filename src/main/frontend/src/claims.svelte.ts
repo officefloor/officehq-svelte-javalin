@@ -97,7 +97,22 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
 }
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[] }>({ sheet: null, list: [], used: [] });
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[] }>({ sheet: null, list: [], used: [], comments: [] });
+
+/** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
+export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
+
+/** A claim's comments, in the order they were written. */
+export function commentsOf(claimId: number): ClaimComment[] {
+  return claims.comments.filter((m) => m.claimId === claimId);
+}
+
+/** Ask the store to add a comment to a claim; an empty one (or any refused change) rejects. */
+export async function addComment(claimId: number, text: string): Promise<void> {
+  const sheet = session.sheet;
+  const m = await postJson<ClaimComment>(`/api/claims/${claimId}/comments`, { sheet, user: session.user, text });
+  if (claims.sheet === sheet && !claims.comments.some((x) => x.id === m.id)) claims.comments = [...claims.comments, m];
+}
 
 /** A claim's tags as a list ([] for none). */
 export function tagsOf(c: Claim): string[] {
@@ -154,16 +169,19 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.sheet = sheet;
     claims.list = [];
     claims.used = [];
+    claims.comments = [];
     selection.ids = [];
   }
-  const [list, used] = await Promise.all([
+  const [list, used, comments] = await Promise.all([
     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
+    getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
   ]);
   if (session.sheet === sheet) {
     claims.sheet = sheet;
     claims.list = list;
     claims.used = used;
+    claims.comments = comments;
   }
 }
 
