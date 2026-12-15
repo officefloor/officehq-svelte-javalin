@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8e8a7076..b1329b14 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -7,11 +7,12 @@
+   import { DAYS } from '../settings.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import { periods, personPeriodDueCents } from '../periods.svelte';
+-  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
++  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf } from '../totals.svelte';
+ 
+   const claimedTotal = $derived(sheetClaimedCents());
+   const dueTotal = $derived(sheetDueCents());
+   const overdue = $derived(sheetOverdue());
++  const split = $derived(sheetSplitTotals());
+ 
+   function shownDue(d: number | null): string {
+     return d === null ? NA : money(d);
+@@ -492,10 +493,11 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
++        {@const own = splitTotalsOf(p)}
+         <tr data-testid="person-row-{p.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
+             onchange={() => (bulkGradeError = '')} /></td>
+@@ -504,6 +506,8 @@
+           <td data-testid="person-terms">{p.terms ?? ''}</td>
+           <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
+           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
++          <td data-testid="person-settled-total">{money(own.settled)}</td>
++          <td data-testid="person-open-total">{money(own.open)}</td>
+           <td data-testid="person-excess">{money(excessOf(p))}</td>
+           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
+           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
+@@ -560,6 +564,8 @@
+   </table>
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
++  <p>Settled total <strong data-testid="rollup-settled-total">{money(split.settled)}</strong></p>
++  <p>Open total <strong data-testid="rollup-open-total">{money(split.open)}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
+     overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
+ </section>
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 17032182..7a4350dc 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -112,3 +112,23 @@ export function sheetOverdue(): { count: number; cents: number } {
+ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
+ }
++
++/** A person's settled-total and open-total in cents: the due of their SETTLED claims that count (at their
++ *  frozen figures, corrections included) and of their open (OPEN, PENDING) claims that count. Together they
++ *  make the sum of their figures before the cap ({@link figuresOf}); a claim with no figure adds 0. */
++export function splitTotalsOf(p: Person): { settled: number; open: number } {
++  const holds = liveHolds(p);
++  const split = { settled: 0, open: 0 };
++  for (const c of claimsOf(p.id)) {
++    if (!counts(c, holds)) continue;
++    const due = claimDueCents(c, p.grades) ?? 0;
++    if (c.status === 'SETTLED') split.settled += due;
++    else if (isOpen(c)) split.open += due;
++  }
++  return split;
++}
++
++/** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
++export function sheetSplitTotals(): { settled: number; open: number } {
++  return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
++}

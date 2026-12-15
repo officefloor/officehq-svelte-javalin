@@ -1,0 +1,64 @@
+{
+  "checkpoint": 82,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp82_settled-and-open-totals",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "159a185df26be2fda70362b42b9bdb230285e86b",
+  "reset_sha": "",
+  "preagent_sha": "9cb3aa71f4bd51f29db3303a932cdaaa1e63fdba",
+  "prev_sha": "9cb3aa71f4bd51f29db3303a932cdaaa1e63fdba",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3458428,
+    "input_tokens": 16,
+    "output_tokens": 3205,
+    "cache_read_tokens": 207194,
+    "cache_creation_tokens": 30030,
+    "num_turns": 10,
+    "duration_ms": 149888,
+    "duration_api_ms": 38365,
+    "model": "claude-opus-5-5",
+    "session_id": "0f4e0b09-d701-447c-ad9f-978aa44b206f",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a settled-total and an open-total, and the sheet shows both totals under the existing rollup figures. All 4 tests in the acceptance spec pass with `bin/e2e`.\n\nThis only needed front-end changes. The sheet already sends everything the figures need, so I left the stored data and the server as they were.\n\n- **Settled-total:** a person's settled claims that count, at their frozen figures, corrections included.\n- **Open-total:** a person's open and pending claims that count. Held, deferred and retired-and-excluded claims are left out by the same rule the due-total already uses.\n- **Adding up:** for each person, the two equal their due-total before the cap. A claim with no rate to work from adds 0.\n- **Sheet totals:** each is everyone's figure added up, not trimmed. Like the sheet's due-total, they cover every person, including retired people hidden from the list.\n\nThe calculations are new functions in `src/main/frontend/src/totals.svelte.ts`. The new columns and the two sheet totals are in `src/main/frontend/src/components/People.svelte`, with the test ids the spec expects (`person-settled-total`, `person-open-total`, `rollup-settled-total`, `rollup-open-total`).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3458428,
+        "num_turns": 10,
+        "duration_ms": 149888,
+        "duration_api_ms": 38365,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp82.agent.jsonl",
+  "agent_diff_file": "cp82.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
