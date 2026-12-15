@@ -6,6 +6,7 @@
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
+  import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
@@ -690,7 +691,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -709,6 +710,7 @@
           <td data-testid="person-settled-total">{money(own.settled)}</td>
           <td data-testid="person-open-total">{money(own.open)}</td>
           <td data-testid="person-excess">{money(excessOf(p))}</td>
+          <td data-testid="person-cut-total">{cutMoney(personCutCents(p.id))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
           <td data-testid="person-aged-0-30">{money(aged.d0to30)}</td>
@@ -780,6 +782,7 @@
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
   <p>Settled total <strong data-testid="rollup-settled-total">{money(split.settled)}</strong></p>
   <p>Open total <strong data-testid="rollup-open-total">{money(split.open)}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{cutMoney(sheetCutCents())}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
     overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
   {#if tagTotals.length > 0}
