@@ -1,0 +1,6 @@
+-- A sheet is created the first time its id is loaded; everything else is kept per sheet.
+CREATE TABLE sheet (
+    id         VARCHAR(200) PRIMARY KEY,
+    created_by VARCHAR(200) NOT NULL,
+    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
