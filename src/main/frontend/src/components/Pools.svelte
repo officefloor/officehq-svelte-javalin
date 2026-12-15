@@ -4,6 +4,7 @@
   import { people } from '../people.svelte';
   import { session, shownToday } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
+  import { previewSettled } from '../preview.svelte';
   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
   import { periods, type Period } from '../periods.svelte';
   import { settings } from '../settings.svelte';
@@ -130,7 +131,8 @@
 
   /** Download the pools as CSV: pools in the order added, each pool's members in the order added,
    *  a member pool as pool:<name>, and the cut as shown (empty when none). */
-  function exportPools(): void {
+  async function exportPools(): Promise<void> {
+    await previewSettled();
     const lines = ['pool,member,share,cut'];
     for (const pool of pools.list) {
       const poolCuts = poolCutsOf(pool.name);

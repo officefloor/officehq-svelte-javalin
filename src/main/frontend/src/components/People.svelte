@@ -1,6 +1,7 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
   import { csvValue, downloadCsv } from '../csv';
+  import { previewSettled } from '../preview.svelte';
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
@@ -401,7 +402,8 @@
 
   /** Download the people as CSV: everyone in list order, retired people included, with the grade
    *  in force today, the retired-from date or nothing, and the due-total as shown. */
-  function exportPeople(): void {
+  async function exportPeople(): Promise<void> {
+    await previewSettled();
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of people.list) {
       lines.push([p.name, gradeOn(p.grades, shownToday()), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
@@ -411,7 +413,8 @@
 
   /** Download the claims as CSV: people in list order, retired people included, each person's
    *  claims oldest first, with the number, due and period as the claim's row shows them. */
-  function exportClaims(): void {
+  async function exportClaims(): Promise<void> {
+    await previewSettled();
     const lines = ['person,number,date,amount,due,status,period'];
     for (const p of people.list) {
       for (const c of claimsOf(p.id).slice().reverse()) {
@@ -428,7 +431,8 @@
 
   /** Download a person's statement as CSV: their claims bound by their last statement, oldest first,
    *  with the number, date, amount, the bound figure as the claim shows it, and the status. */
-  function exportStatement(p: Person): void {
+  async function exportStatement(p: Person): Promise<void> {
+    await previewSettled();
     const lines = ['number,date,amount,figure,status'];
     for (const c of claimsOf(p.id).slice().reverse()) {
       if (!c.stated) continue;

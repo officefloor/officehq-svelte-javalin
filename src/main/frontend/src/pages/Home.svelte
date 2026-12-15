@@ -36,7 +36,7 @@
   import Duplicates from '../components/Duplicates.svelte';
   import SnapshotCompare from '../components/SnapshotCompare.svelte';
   import { asOf } from '../asof.svelte';
-  import { preview } from '../preview.svelte';
+  import { preview, changePreview } from '../preview.svelte';
   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
 
   let name = $state('');
@@ -52,7 +52,7 @@
   let previewInput = $state('');
   let previewError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, preview: false, clone: false };
+  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
   let cloneTo = $state('');
   // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
   let clonedTo = $state('');
@@ -190,7 +190,7 @@
 
   async function submitPreview(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    return once('preview', async () => {
+    return changePreview(async () => {
       previewError = '';
       const date = previewInput.trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -209,7 +209,7 @@
   }
 
   async function clearPreview(): Promise<void> {
-    return once('preview', async () => {
+    return changePreview(async () => {
       previewError = '';
       const was = preview.date;
       preview.date = null;
