@@ -1,0 +1,166 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 3c0281fb..360279db 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
++  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+ 
+   let limit = $state('');
+@@ -160,7 +160,7 @@
+     for (const a of PERM_ACTIONS) {
+       const v = (perms[a] ?? '').trim();
+       if (permEdited[a] && v !== '' && !PERM_ROLES.test(v)) {
+-        settingsError = `Type who may ${a} as a comma separated list of ${ROLES.join(' and ')}, or leave it blank for the standing rule.`;
++        settingsError = `Type who may ${a} as a comma separated list of ${PERM_ROLE_NAMES.join(' and ')}, or leave it blank for the standing rule.`;
+         return;
+       }
+     }
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 93dbfff5..bc9c3d78 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -12,8 +12,11 @@ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ import type { Grade } from './people.svelte';
+ 
+-export type Role = 'clerk' | 'steward';
+-export const ROLES: Role[] = ['clerk', 'steward'];
++// A viewer sees every screen and figure and can change nothing: the server refuses each change by one.
++export type Role = 'clerk' | 'steward' | 'viewer';
++export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
++/** The roles the permission matrix may name (a viewer may take no action). */
++export const PERM_ROLE_NAMES: Role[] = ['clerk', 'steward'];
+ 
+ export type RoleRow = { user: string; role: Role };
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 07ebc6a3..117c6f83 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,6 +33,9 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A viewer may change nothing: every change by one is refused before its handler runs.
++            config.routes.before("/api/*", SettingsController::refuseViewer);
++
+             // REST endpoints.
+             config.routes.post("/api/signin", SessionController::signIn);
+             config.routes.post("/api/sheets/load", SessionController::loadSheet);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e1aab686..a7463c49 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -689,6 +689,9 @@ public final class ClaimController {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
+         List<Long> selected = ids == null ? List.of() : ids.stream().distinct().toList();
++        if (SettingsController.isViewer(sheet, user)) {
++            return new Bulk(List.of(), selected.size()); // a viewer changes nothing: every item is refused
++        }
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 2b04d430..111216ea 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -31,7 +31,11 @@ public final class SettingsController {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
+-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    /** A viewer sees every screen and figure and can change nothing. */
++    public static final String VIEWER = "viewer";
++    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
++    /** The roles the permission matrix may name: a viewer may take no action. */
++    private static final Set<String> PERM_ROLE_NAMES = Set.of(CLERK, STEWARD);
+     static final String CLERK_LIMIT = "clerk-limit";
+     static final String FLOOR = "floor";
+     /** The cap: the most a person's due-total can be (blank: none). */
+@@ -138,7 +142,7 @@ public final class SettingsController {
+         }
+         String role = trimmed(body.role());
+         if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("The role must be clerk or steward");
++            throw new BadRequestResponse("The role must be clerk, steward or viewer");
+         }
+         SheetController.today(sheet); // the sheet must exist
+         try (Connection c = Database.dataSource().getConnection()) {
+@@ -333,7 +337,7 @@ public final class SettingsController {
+         if (!text.isEmpty()) {
+             for (String part : text.split(",", -1)) {
+                 String role = part.trim();
+-                if (!ROLES.contains(role)) {
++                if (!PERM_ROLE_NAMES.contains(role)) {
+                     throw new BadRequestResponse("The roles must be a comma separated list of clerk and steward, or blank");
+                 }
+                 if (!roles.contains(role)) {
+@@ -435,6 +439,48 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** Whether {@code name} is a viewer on the sheet: one who may change nothing. */
++    static boolean isViewer(String sheet, String name) throws SQLException {
++        if (sheet == null || name == null || sheet.isBlank() || name.isBlank()) {
++            return false;
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            return VIEWER.equals(roleOf(c, sheet.trim(), name.trim()));
++        }
++    }
++
++    /**
++     * Before every change: a viewer may change nothing, so a POST by a viewer is refused (409) before it
++     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action goes through
++     * and refuses each selected item itself.
++     */
++    public static void refuseViewer(io.javalin.http.Context ctx) throws SQLException {
++        if (!"POST".equals(ctx.method().name())) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-")) {
++            return;
++        }
++        Map<?, ?> body;
++        try {
++            body = ctx.bodyAsClass(Map.class);
++        } catch (RuntimeException e) {
++            return; // the handler refuses a malformed body itself
++        }
++        if (body == null) {
++            return;
++        }
++        Object sheet = body.get("sheet");
++        if (sheet == null) {
++            sheet = body.get("id");
++        }
++        Object user = body.get("user");
++        if (sheet instanceof String s && user instanceof String u && isViewer(s, u)) {
++            throw new io.javalin.http.ConflictResponse("A viewer may change nothing");
++        }
++    }
++
+     /** The sheet's clerk limit in force on its today; null when there is none. */
+     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+         return DatedSettings.of(c, sheet).clerkLimitToday();
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 00000000..b44ca3f8
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,10 @@
++-- A third role, viewer: sees every screen and figure and can change nothing.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
