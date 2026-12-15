@@ -283,7 +283,7 @@ public final class ClaimController {
         int terms = SettingsController.terms(c, body.sheet(), personId, body.date());
         LocalDate dueBy = HolidayController.dueBy(c, body.sheet(), body.date(), terms);
         PeriodController.refuseIfClosed(c, body.sheet(), dueBy);
-        refuseIfNotCorrecting(c, personId, body);
+        refuseIfNotCorrecting(c, personId, body, null);
         refuseIfRefUsed(c, body.sheet(), body.ref(), null);
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -432,7 +432,7 @@ public final class ClaimController {
                         PeriodController.refuseIfClosed(c, sheet, SettingsController.dueBy(c, sheet, personId, claim.date()));
                     }
                     PersonController.refuseIfRetired(c, personId, sheet, claim.date());
-                    refuseIfNotCorrecting(c, personId, claim);
+                    refuseIfNotCorrecting(c, personId, claim, null);
                     checked.add(new PastedClaim(claim, personId, personName, draftId));
                 }
                 for (PastedClaim p : checked) {
@@ -592,7 +592,7 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + status + " claim cannot be edited");
             }
             PersonController.refuseIfRetired(c, personId, body.sheet(), body.date());
-            refuseIfNotCorrecting(c, personId, body);
+            refuseIfNotCorrecting(c, personId, body, id);
             refuseIfRefUsed(c, body.sheet(), ref, id);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
@@ -1646,6 +1646,29 @@ public final class ClaimController {
                     c.rollback();
                     throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
                 }
+                // A restored correction may not exceed what remains of the claim it corrects.
+                if (claim.corrects() != null) {
+                    BigDecimal target = null;
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, claim.personId());
+                        ps.setString(3, claim.corrects());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                target = rs.getBigDecimal(1);
+                            }
+                        }
+                    }
+                    if (target != null) {
+                        try {
+                            refuseIfOverCorrecting(c, sheet, claim.personId(), claim.corrects(), target, new BigDecimal(claim.amount()), id);
+                        } catch (ConflictResponse e) {
+                            c.rollback();
+                            throw e;
+                        }
+                    }
+                }
             }
             // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of the sheet's today it was last
             // settled on (its status log's SETTLED date); it keeps its number and its frozen figure, which leaves every total.
@@ -1978,7 +2001,7 @@ public final class ClaimController {
      * A correction (a negative amount) must name, by number, a SETTLED claim of the same person; an
      * ordinary claim names none. Refused (409) otherwise.
      */
-    private static void refuseIfNotCorrecting(Connection c, long personId, Valid body) throws SQLException {
+    private static void refuseIfNotCorrecting(Connection c, long personId, Valid body, Long excludeId) throws SQLException {
         boolean correction = body.amount().signum() < 0;
         if (!correction) {
             if (body.corrects() != null) {
@@ -1989,8 +2012,9 @@ public final class ClaimController {
         if (body.corrects() == null) {
             throw new BadRequestResponse("A negative amount must name the settled claim it corrects");
         }
+        BigDecimal target;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
+                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
             ps.setString(1, body.sheet());
             ps.setLong(2, personId);
             ps.setString(3, body.corrects());
@@ -1998,7 +2022,36 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new ConflictResponse("A correction must name a settled claim of the same person");
                 }
+                target = rs.getBigDecimal(1);
             }
+        }
+        refuseIfOverCorrecting(c, body.sheet(), personId, body.corrects(), target, body.amount(), excludeId);
+    }
+
+    /**
+     * A correction may not exceed what remains of the claim it corrects: the target's amount less the
+     * amounts of the corrections already made against it (VOID or DELETED ones, and {@code excludeId}, left out).
+     * Refused (409) otherwise.
+     */
+    private static void refuseIfOverCorrecting(Connection c, String sheet, long personId, String corrects,
+            BigDecimal target, BigDecimal amount, Long excludeId) throws SQLException {
+        BigDecimal corrected = BigDecimal.ZERO;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ? AND corrects = ?"
+                        + " AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, corrects);
+            ps.setLong(4, excludeId == null ? -1 : excludeId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    corrected = rs.getBigDecimal(1);
+                }
+            }
+        }
+        BigDecimal remaining = target.add(corrected); // corrections are negative
+        if (amount.negate().compareTo(remaining) > 0) {
+            throw new ConflictResponse("A correction may not exceed what remains of " + corrects + " (" + money(remaining.max(BigDecimal.ZERO)) + ")");
         }
     }
 
