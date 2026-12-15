@@ -63,6 +63,7 @@ public class Application {
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.post("/api/sheets/load", SessionController::loadSheet);
             config.routes.post("/api/users/locale", SessionController::setLocale);
+            config.routes.post("/api/users/columns", SessionController::setColumns);
             config.routes.post("/api/sheets/today", SheetController::setToday);
             config.routes.post("/api/sheets/archive", SheetController::archive);
             config.routes.post("/api/sheets/clone", SheetCloneController::cloneSheet);

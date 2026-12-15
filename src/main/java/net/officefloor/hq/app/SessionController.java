@@ -22,6 +22,14 @@ public final class SessionController {
     record SetLocale(String user, String locale) {
     }
 
+    record SetColumns(String user, java.util.List<String> hidden) {
+    }
+
+    /** The people-list columns a user may switch off. */
+    static final java.util.List<String> COLUMNS = java.util.List.of("claimed", "due-total", "statement-count",
+            "stated-total", "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "excess", "hold",
+            "retired", "terms", "contact", "aliases");
+
     /** The locales a user may choose; the first is the default. */
     static final java.util.List<String> LOCALES = java.util.List.of("en", "de");
 
@@ -31,7 +39,7 @@ public final class SessionController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        ctx.json(Map.of("name", name, "locale", localeOf(name)));
+        ctx.json(Map.of("name", name, "locale", localeOf(name), "hiddenColumns", hiddenColumnsOf(name)));
     }
 
     /** POST /api/users/locale {user, locale} -> {user, locale}; kept per user, no audit line. */
@@ -52,6 +60,58 @@ public final class SessionController {
             ps.executeUpdate();
         }
         ctx.json(Map.of("user", user, "locale", locale));
+    }
+
+    /** POST /api/users/columns {user, hidden} -> {user, hidden}; kept per user, no audit line. */
+    public static void setColumns(Context ctx) throws SQLException {
+        SetColumns body = ctx.bodyAsClass(SetColumns.class);
+        String user = trimmed(body.user());
+        if (user.isEmpty()) {
+            throw new BadRequestResponse("A signed-in user is required");
+        }
+        java.util.List<String> hidden = body.hidden() == null ? java.util.List.of() : body.hidden();
+        for (String col : hidden) {
+            if (!COLUMNS.contains(col)) {
+                throw new BadRequestResponse("Unknown column: " + col);
+            }
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM user_hidden_column WHERE name = ?")) {
+                    ps.setString(1, user);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO user_hidden_column (name, col) VALUES (?, ?)")) {
+                    for (String col : new java.util.LinkedHashSet<>(hidden)) {
+                        ps.setString(1, user);
+                        ps.setString(2, col);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("user", user, "hidden", hiddenColumnsOf(user)));
+    }
+
+    static java.util.List<String> hiddenColumnsOf(String user) throws SQLException {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT col FROM user_hidden_column WHERE name = ?")) {
+            ps.setString(1, user);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        out.sort(java.util.Comparator.comparingInt(COLUMNS::indexOf));
+        return out;
     }
 
     static String localeOf(String user) throws SQLException {

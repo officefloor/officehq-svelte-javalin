@@ -6,6 +6,7 @@
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
@@ -883,8 +884,16 @@
     </select>
   </label>
 
+  <fieldset>
+    <legend>Columns</legend>
+    {#each COLUMNS as col (col.key)}
+      <label><input type="checkbox" data-testid="column-{col.key}" checked={!columns.hidden.includes(col.key)}
+        onchange={(e) => setColumn(session.user ?? '', col.key as Column, e.currentTarget.checked).catch(() => undefined)} /> {col.label}</label>
+    {/each}
+  </fieldset>
+
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -894,20 +903,20 @@
             onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
-          <td data-testid="person-terms">{p.terms ?? ''}</td>
-          <td data-testid="person-contact">{p.contact ?? ''}</td>
+          {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}
+          {#if shows('contact')}<td data-testid="person-contact">{p.contact ?? ''}</td>{/if}
           <td data-testid="person-tags">{personTagsOf(p).join(', ')}</td>
-          <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
+          {#if shows('aliases')}<td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>{/if}
           <td data-testid="person-origin">{p.origin ?? ''}</td>
           <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
-          <td data-testid="person-claimed">{figure(money(claimedOf(p.id, liveHolds(p))))}</td>
-          <td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>
+          {#if shows('claimed')}<td data-testid="person-claimed">{figure(money(claimedOf(p.id, liveHolds(p))))}</td>{/if}
+          {#if shows('due-total')}<td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>{/if}
           <td data-testid="person-settled-total">{figure(money(own.settled))}</td>
           <td data-testid="person-open-total">{figure(money(own.open))}</td>
-          <td data-testid="person-excess">{figure(money(excessOf(p)))}</td>
+          {#if shows('excess')}<td data-testid="person-excess">{figure(money(excessOf(p)))}</td>{/if}
           <td data-testid="person-cut-total">{figure(cutMoney(personCutCents(p.id)))}</td>
-          <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
-          <td data-testid="person-overdue-total">{figure(money(overdueFor(p).cents))}</td>
+          {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueFor(p).count}</td>{/if}
+          {#if shows('overdue-total')}<td data-testid="person-overdue-total">{figure(money(overdueFor(p).cents))}</td>{/if}
           <td data-testid="person-aged-0-30">{figure(money(aged.d0to30))}</td>
           <td data-testid="person-aged-31-60">{figure(money(aged.d31to60))}</td>
           <td data-testid="person-aged-61">{figure(money(aged.d61))}</td>
@@ -916,10 +925,10 @@
               <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span></div>
             {/each}
           </td>
-          <td data-testid="person-statement-count">{p.statements.count}</td>
-          <td data-testid="person-stated-total">{figure(p.statements.dueTotal ?? '')}</td>
-          <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
-          <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
+          {#if shows('statement-count')}<td data-testid="person-statement-count">{p.statements.count}</td>{/if}
+          {#if shows('stated-total')}<td data-testid="person-stated-total">{figure(p.statements.dueTotal ?? '')}</td>{/if}
+          {#if shows('statement-date')}<td data-testid="person-statement-date">{p.statements.date ?? ''}</td>{/if}
+          {#if shows('retired')}<td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>{/if}
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
           <td><ul data-testid="person-retirements">
             {#each p.retirements ?? [] as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
@@ -927,11 +936,11 @@
           <td><ul data-testid="person-snapshots">
             {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
           </ul></td>
-          <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+          {#if shows('hold')}<td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>{/if}
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
-          <td data-testid="person-patrons">{patronsText(p)}</td>
-          <td data-testid="person-backing">{figure(money(backingOf(p)))}</td>
+          {#if shows('patrons')}<td data-testid="person-patrons">{patronsText(p)}</td>{/if}
+          {#if shows('backing')}<td data-testid="person-backing">{figure(money(backingOf(p)))}</td>{/if}
           <td>
             <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
             <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
