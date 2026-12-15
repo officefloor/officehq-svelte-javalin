@@ -450,7 +450,8 @@ public final class PeriodController {
      * the end of the old year's last period (the figures of their claims that count, due by a date in a period
      * of the old year, and OPEN or PENDING at that period's end) is added to their carried figure for the new
      * year's first period as an opening balance, audited as OPENING_SET (unless the year was rolled over before and that rollover was not undone); then ROLLOVER fy=FY{year} periods=made
-     * is written. Refused (400) for a year that is not four digits, (403) for a user who is not a steward,
+     * is written, and every period of the old year still open is soft-closed in start-date order, each as a
+     * soft close would (PERIOD_SOFT_CLOSED). Refused (400) for a year that is not four digits, (403) for a user who is not a steward,
      * and (409) for a year with no periods (or a new year left with none).
      */
     public static void rollover(Context ctx) throws SQLException {
@@ -584,6 +585,27 @@ public final class PeriodController {
                     }
                 }
                 audits.add("ROLLOVER sheet=" + sheet + " by=" + user + " fy=FY" + year + " periods=" + made);
+                // every period of the old year still open is soft-closed, in start-date order
+                record Open(long id, String name, LocalDate from, LocalDate to) {
+                }
+                List<Open> stillOpen = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?"
+                                + " AND NOT closed AND NOT soft ORDER BY from_date, id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldFrom));
+                    ps.setDate(3, Date.valueOf(oldTo));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            stillOpen.add(new Open(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
+                                    rs.getDate(4).toLocalDate()));
+                        }
+                    }
+                }
+                for (Open p : stillOpen) {
+                    closeWithin(c, sheet, user, p.id(), p.name(), p.from(), p.to(), false, true, new LinkedHashMap<>(),
+                            new LinkedHashMap<>(), audits::add);
+                }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -771,6 +793,13 @@ public final class PeriodController {
      */
     static BigDecimal closeWithin(Connection c, String sheet, String user, long id, String name, LocalDate from,
             LocalDate to, boolean auto, boolean soft, Map<Long, String> people, Map<Long, String> carried) throws SQLException {
+        return closeWithin(c, sheet, user, id, name, from, to, auto, soft, people, carried, Audit::record);
+    }
+
+    /** As {@link #closeWithin(Connection, String, String, long, String, LocalDate, LocalDate, boolean, boolean, Map, Map)}, passing its audit record to {@code audit}. */
+    private static BigDecimal closeWithin(Connection c, String sheet, String user, long id, String name, LocalDate from,
+            LocalDate to, boolean auto, boolean soft, Map<Long, String> people, Map<Long, String> carried, Recorder audit)
+            throws SQLException {
         // A soft-closed period's figures are taken afresh: its period_person_total rows go first, and the
         // live figures are computed with the period treated as open.
         try (PreparedStatement ps = c.prepareStatement(
@@ -812,7 +841,7 @@ public final class PeriodController {
         }
         // Every pool member's cut as it stands at this moment is fixed for the period.
         PoolCuts.fix(c, sheet, id);
-        Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name + " total="
+        audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name + " total="
                 + ClaimController.money(total) + (auto ? " auto=yes" : ""));
         return total;
     }
