@@ -13,8 +13,10 @@ import java.util.Map;
 
 /**
  * The shares of a sheet's claims held by other people (see {@code V99__claim_share.sql}): each holder's
- * part of a claim's due is the due times their share divided by 100, rounded half to even to two
- * decimals; the claim's own person keeps the due less the holders' parts.
+ * part of a claim is the claim's amount times their share divided by 100, times the rate of the
+ * holder's own grade in force on the claim's date divided by 100, rounded like the claim (0.00 when
+ * their grade has no rate); a SETTLED claim keeps its parts frozen: its frozen due times the share
+ * divided by 100, rounded half to even. The claim's own person keeps the due less the holders' parts.
  */
 final class ClaimShares {
 
@@ -41,7 +43,19 @@ final class ClaimShares {
         return shares;
     }
 
-    /** A holder's part of a due: the due times the share divided by 100, rounded half to even. */
+    /**
+     * A holder's part of a live claim: the amount times the share / 100 times the rate of the holder's
+     * grade in force on the claim's date (as it applies to the claim) / 100, rounded by mode; null when
+     * that grade has no rate.
+     */
+    static BigDecimal part(RateController.Chain rates, String holderGrade, BigDecimal amount, BigDecimal share,
+            java.time.LocalDate date, long added, RoundingMode mode) {
+        BigDecimal rate = holderGrade == null ? null : rates.on(holderGrade, date, added);
+        return rate == null ? null
+                : amount.multiply(share).multiply(rate).divide(BigDecimal.valueOf(10_000), 2, mode);
+    }
+
+    /** A holder's frozen part of a SETTLED claim's due: the due times the share divided by 100, rounded half to even. */
     static BigDecimal part(BigDecimal due, BigDecimal share) {
         return due.multiply(share).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
     }

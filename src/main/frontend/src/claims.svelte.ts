@@ -70,8 +70,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether the claim itself is on hold. A held claim still counts in every total. */
   held: boolean;
   /** Its shares held by other people of the sheet, in the order they were added: each holder's
-   *  due-total takes the claim's due times their share / 100 (rounded half to even), and the claim's
-   *  own person's keeps the rest (see sharePartCents). */
+   *  due-total takes their part, worked out under their own grade's rate (frozen once SETTLED), and
+   *  the claim's own person's keeps the rest (see sharedParts in rates.svelte.ts). */
   shares: ClaimShare[];
   /** The user a steward assigned its review to; null when never assigned. */
   reviewAssigned: string | null };
@@ -82,7 +82,7 @@ export function sharesText(c: Claim): string {
   return c.shares.map((s) => `${s.name} ${s.share}`).join(', ');
 }
 
-/** A holder's part of a due in cents: the due times the share (two decimals) / 100, rounded half to even. */
+/** A holder's frozen part of a SETTLED claim's due in cents: the due times the share (two decimals) / 100, rounded half to even. */
 export function sharePartCents(dueCents: number, share: string): number {
   const v = dueCents * cents(share); // in units of 1/10000 cent
   const q = Math.floor(v / 10_000);
@@ -90,15 +90,6 @@ export function sharePartCents(dueCents: number, share: string): number {
   return r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
 }
 
-/**
- * A claim's due in cents split among its own person and its holders: who takes how much of it. The
- * own person takes the due less the holders' parts.
- */
-export function sharedParts(c: Claim, dueCents: number): { personId: number; cents: number }[] {
-  const holders = c.shares.map((s) => ({ personId: s.personId, cents: sharePartCents(dueCents, s.share) }));
-  const own = dueCents - holders.reduce((a, h) => a + h.cents, 0);
-  return [{ personId: c.personId, cents: own }, ...holders];
-}
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */

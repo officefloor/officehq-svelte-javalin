@@ -15,7 +15,7 @@
 // with none, none from that from-date). The rates panel, the preview and the calendar show the rate in
 // force (`rateOn` with no claim) without regard to this.
 import { getJson, postJson, putJson } from './api/http';
-import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
+import { claims, cents, lateFrom, money, overdue, sharePartCents, type Claim } from './claims.svelte';
 import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
 import { shownToday } from './session.svelte';
@@ -108,13 +108,42 @@ export function dueCents(amountCents: number, grade: Grade, date: string, halfUp
 
 /** A product in ten-thousandths of a cent, rounded to whole cents, half up (away from zero) or half
  *  to even (symmetric about zero). */
-function round(product: bigint, halfUp: boolean): number {
+function round(product: bigint, halfUp: boolean, unit = 10000n): number {
   const negative = product < 0n;
   const p = negative ? -product : product;
-  let q = p / 10000n;
-  const r = p % 10000n;
-  if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) q += 1n;
+  let q = p / unit;
+  const r = p % unit;
+  const half = unit / 2n;
+  if (r > half || (r === half && (halfUp || q % 2n === 1n))) q += 1n;
   return Number(negative ? -q : q);
+}
+
+/**
+ * A claim's due in cents split among its own person and its holders. Each holder's part is the
+ * claim's amount times their share / 100 times the rate of the holder's own grade in force on the
+ * claim's date / 100, rounded like the claim; a holder whose grade has no rate takes no part. A
+ * SETTLED claim keeps its parts frozen: its frozen due times the share / 100, rounded half to even.
+ * The own person (first) takes the due less the holders' parts.
+ */
+export function sharedParts(c: Claim, dueCents: number): { personId: number; cents: number }[] {
+  const frozen = c.status === 'SETTLED' && c.settledDue !== null;
+  const holders: { personId: number; cents: number }[] = [];
+  for (const s of c.shares) {
+    if (frozen) {
+      holders.push({ personId: s.personId, cents: sharePartCents(dueCents, s.share) });
+      continue;
+    }
+    const holder = people.list.find((x) => x.id === s.personId);
+    const grade = holder === undefined ? null : gradeOn(holder.grades, c.date);
+    const rate = grade === null ? null : rateOn(grade, c.date, c.added);
+    if (rate === null) continue;
+    // cents x hundredths of a percent x hundredths of a percent
+    const product = BigInt(cents(c.amount)) * BigInt(cents(s.share)) * BigInt(cents(rate));
+    const halfUp = roundsHalfUp(roundDate(c));
+    holders.push({ personId: s.personId, cents: round(product, halfUp, 100_000_000n) });
+  }
+  const own = dueCents - holders.reduce((a, h) => a + h.cents, 0);
+  return [{ personId: c.personId, cents: own }, ...holders];
 }
 
 /** The date a claim rounds by: for a correction, the date of the claim it corrects; otherwise its own. */

@@ -153,9 +153,17 @@ public final class Rollup {
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
-                        // each holder of a share takes their part of the figure from the claim's own person
+                        // each holder of a share takes their part from the claim's own person: frozen
+                        // on a settled claim, otherwise worked out under the holder's own grade
                         for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(14), List.of())) {
-                            BigDecimal part = ClaimShares.part(figure, h.share());
+                            LocalDate on = rs.getDate(3).toLocalDate();
+                            BigDecimal part = frozen ? ClaimShares.part(figure, h.share())
+                                    : ClaimShares.part(rates, gradeOn(gradesOf.get(h.personId()), on), amount,
+                                            h.share(), on, rs.getLong(12),
+                                            SettingController.rounding(late.dated(), policy, rs.getDate(7).toLocalDate()));
+                            if (part == null) {
+                                continue;
+                            }
                             due.merge(h.personId(), part, BigDecimal::add);
                             due.merge(personId, part.negate(), BigDecimal::add);
                             fixed.put(h.personId(), true);

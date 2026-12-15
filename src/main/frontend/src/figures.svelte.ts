@@ -1,10 +1,10 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, sharedParts, type Claim, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
+import { claims, claimsOf, cents, counts, type Claim, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
 import { gradeOn, isRetired, people, type Grade, type Person } from './people.svelte';
 import { periodOf, type Period } from './periods.svelte';
 import { openingOf } from './openings.svelte';
-import { addDays, claimDueCents, rateOn } from './rates.svelte';
+import { addDays, claimDueCents, rateOn, sharedParts } from './rates.svelte';
 import { shownToday } from './session.svelte';
 import { capCents } from './settings.svelte';
 import { descendants } from './consolidated.svelte';

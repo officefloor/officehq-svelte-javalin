@@ -164,6 +164,20 @@ public final class StatementController {
     }
 
     /**
+     * A holder's part of the claim on the current row (see {@link ClaimShares}): frozen on a settled
+     * claim, otherwise worked out under the holder's own grade; null when that grade has no rate.
+     */
+    private static BigDecimal part(Connection c, RateController.Chain rates, SettingController.Late late, ResultSet rs,
+            BigDecimal settled, BigDecimal figure, ClaimShares.Held h) throws SQLException {
+        if (settled != null) {
+            return ClaimShares.part(figure, h.share());
+        }
+        LocalDate on = rs.getDate(3).toLocalDate();
+        return ClaimShares.part(rates, PersonController.gradeOn(c, h.personId(), on), rs.getBigDecimal(2), h.share(),
+                on, rs.getLong(14), SettingController.rounding(late.dated(), late.policy(), rs.getDate(7).toLocalDate()));
+    }
+
+    /**
      * Works out the person's statement on the sheet as the connection sees it, today being the
      * sheet's today there: each claim that counts (see {@link Rollup#COUNTS}) bound to its figure,
      * the others unbound, and the due-total.
@@ -175,10 +189,11 @@ public final class StatementController {
         boolean fixedFigure = false;
         SettingController.Late late = SettingController.late(c, sheet);
         Map<Long, List<ClaimShares.Held>> sharesOf = ClaimShares.of(c, sheet);
+        RateController.Chain rates = RateController.chain(c, sheet);
         // the person's own claims, and the claims of others they hold a share of (see Rollup)
         try (PreparedStatement read = c.prepareStatement(
                 "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
-                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived, person_id FROM claim "
+                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived, person_id, added_seq FROM claim "
                         + "WHERE sheet_id = ? AND (person_id = ? OR id IN "
                         + "(SELECT claim_id FROM claim_share WHERE sheet_id = ? AND person_id = ?))")) {
             read.setString(1, sheet);
@@ -213,8 +228,9 @@ public final class StatementController {
                             // a share of another's claim: the holder's part of its figure, no binding
                             if (figure != null) {
                                 for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
-                                    if (h.personId() == personId) {
-                                        sum = sum.add(ClaimShares.part(figure, h.share()));
+                                    BigDecimal part = h.personId() == personId ? part(c, rates, late, rs, settled, figure, h) : null;
+                                    if (part != null) {
+                                        sum = sum.add(part);
                                         fixedFigure = true;
                                     }
                                 }
@@ -230,7 +246,10 @@ public final class StatementController {
                             sum = sum.add(figure);
                             // less the parts of it others hold a share of
                             for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
-                                sum = sum.subtract(ClaimShares.part(figure, h.share()));
+                                BigDecimal part = part(c, rates, late, rs, settled, figure, h);
+                                if (part != null) {
+                                    sum = sum.subtract(part);
+                                }
                             }
                             // a figure fixed, or worked out under a grade other than
                             // the one in force today, or under a rate in force on a
