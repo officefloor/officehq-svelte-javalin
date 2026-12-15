@@ -1,0 +1,107 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c0e47316..176bcc66 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -15,7 +15,7 @@
+   import { generatePlans } from '../plans.svelte';
+   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
+   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
+-  import { myRole, agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
++  import { myRole, agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, scoreOf, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+ 
+   const claimedTotal = $derived(sheetClaimedCents());
+   const dueTotal = $derived(sheetDueCents());
+@@ -675,11 +675,12 @@
+ 
+   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+   // Sorted as the screen's sort select says; a stable sort, so equal keys keep list order.
+-  // A restricted user sees only their own person and the people of the crews that person leads or belongs to.
++  // A restricted user sees only their own person and the people of the crews that person leads or belongs to,
++  // and the people they have just quick-added until the list is next re-read.
+   const visibleIds = $derived.by((): Set<number> | null => {
+     if (myRole() !== 'restricted') return null;
+     const me = people.list.find((p) => p.name === session.user);
+-    const ids = new Set<number>();
++    const ids = new Set<number>(people.addedHere); // the people just quick-added here show until the list is re-read
+     if (!me) return ids;
+     ids.add(me.id);
+     for (const k of crews.list) {
+@@ -1031,7 +1032,7 @@
+   </fieldset>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th><th>Score</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
+@@ -1053,6 +1054,7 @@
+           <td data-testid="person-open-total">{figure(money(own.open))}</td>
+           {#if shows('excess')}<td data-testid="person-excess">{figure(money(excessOf(p)))}</td>{/if}
+           <td data-testid="person-cut-total">{figure(cutMoney(personCutCents(p.id)))}</td>
++          <td data-testid="person-score">{scoreOf(p)}</td>
+           {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueFor(p).count}</td>{/if}
+           {#if shows('overdue-total')}<td data-testid="person-overdue-total">{figure(money(overdueFor(p).cents))}</td>{/if}
+           <td data-testid="person-aged-0-30">{figure(money(aged.d0to30))}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 7c301bf8..d8da9f41 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -79,18 +79,22 @@ export const view = $state<{ showRetired: boolean; sortBy: SortKey }>({ showReti
+ export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+ export const SORT_KEYS: SortKey[] = ['added', 'name', 'grade', 'due-total'];
+ 
+-export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
++// `addedHere`: the people this screen has just added by a quick add, which a restricted user still sees on the list
++// until the people are next re-read from the store.
++export const people = $state<{ sheet: string | null; list: Person[]; addedHere: number[] }>({ sheet: null, list: [], addedHere: [] });
+ 
+ /** Re-read the people of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+ export async function loadPeople(sheet: string): Promise<void> {
+   if (people.sheet !== sheet) {
+     people.sheet = sheet;
+     people.list = [];
++    people.addedHere = [];
+   }
+   const list = await getJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/people?user=${encodeURIComponent(session.user ?? '')}`);
+   if (session.sheet === sheet) {
+     people.sheet = sheet;
+     people.list = list;
++    people.addedHere = [];
+   }
+ }
+ 
+@@ -145,7 +149,10 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
+   const sheet = session.sheet;
+   const r = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>('/api/quick-add',
+     { sheet, user: session.user, name, amount });
+-  if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
++  if (people.sheet === sheet) {
++    if (!people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
++    if (r.personAdded) people.addedHere.push(r.person.id);
++  }
+   if (claims.sheet === sheet) claims.list.unshift(r.claim);
+ }
+ 
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 5ce6ba18..1b6a9059 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -169,6 +169,17 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
+   return split;
+ }
+ 
++/** A person's score: their settled figure (the due of their SETTLED claims that count) divided by 100, minus 5
++ *  for every overdue claim of theirs that counts, rounded half to even to a whole number. */
++export function scoreOf(p: Person): number {
++  const settled = splitTotalsOf(p).settled; // cents: the figure divided by 100 is cents / 10 000
++  let q = Math.floor(settled / 10_000);
++  const r = settled - q * 10_000;
++  if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q += 1;
++  const score = q - 5 * overdueFor(p).count;
++  return score === 0 ? 0 : score;
++}
++
+ /** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
+ export function sheetSplitTotals(): { settled: number; open: number } {
+   return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
