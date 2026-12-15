@@ -70,13 +70,22 @@
   const ALLOWED: Record<ClaimAction, Claim['status'][]> = {
     open: ['DRAFT'],
     settle: ['OPEN'],
-    void: ['DRAFT', 'OPEN'],
+    approve: ['PENDING'],
+    reject: ['PENDING'],
+    void: ['DRAFT', 'OPEN', 'PENDING'],
   };
+
+  const VERB: Record<ClaimAction, string> = {
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+  };
+
+  // The reason typed for rejecting each claim, by id.
+  let rejectReasons = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
     if (!ALLOWED[action].includes(c.status)) {
-      actionError = { id: c.id, message: `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.` };
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be ${VERB[action]}.` };
       return;
     }
     const closed = closedPeriodOf(c.date);
@@ -88,14 +97,26 @@
       actionError = { id: c.id, message: 'The user who opened a claim cannot settle it.' };
       return;
     }
+    if (action === 'approve' && c.openedBy === session.user) {
+      actionError = { id: c.id, message: 'The user who opened a claim cannot approve it.' };
+      return;
+    }
+    const reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim() : '';
+    if (action === 'reject' && reason === '') {
+      actionError = { id: c.id, message: 'Type a reason to reject the claim.' };
+      return;
+    }
     try {
-      await changeStatus(c.id, action);
+      await changeStatus(c.id, action, reason);
+      if (action === 'reject') rejectReasons[c.id] = '';
     } catch (e) {
       const refused = e instanceof HttpError && e.status === 409;
       actionError = {
         id: c.id,
         message: refused && action === 'settle'
-          ? 'The claim cannot be settled: its due is above the clerk limit, or it is not yours to settle.'
+          ? 'The claim cannot be settled: it is not yours to settle.'
+          : refused && (action === 'approve' || action === 'reject')
+          ? `The claim cannot be ${VERB[action]}: only a steward may, and not the user who opened it.`
           : 'The claim\'s status could not be changed.',
       };
     }
@@ -171,6 +192,11 @@
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
+      <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason"
+        value={rejectReasons[c.id] ?? ''}
+        oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>

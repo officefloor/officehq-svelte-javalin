@@ -2,7 +2,8 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN but stays live. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** The sheet's number for the claim, given when it is opened and kept when it is voided; none for a draft. */
@@ -19,12 +20,17 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   corrects: string | null };
 
 /** A status change a claim can be asked for. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do, and a
- *  `held` person's OPEN claims count in no live total. */
+/** Whether a claim counts as open: OPEN, or PENDING. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and a
+ *  `held` person's open claims count in no live total. */
 export function counts(c: Claim, held = false): boolean {
-  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held);
+  return c.status === 'SETTLED' || (isOpen(c) && !held);
 }
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
@@ -95,9 +101,9 @@ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
 }
 
 /** Ask the store to move a claim's status on; a change it does not allow is refused (rejects). */
-export async function changeStatus(id: number, action: ClaimAction): Promise<void> {
+export async function changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
   const sheet = session.sheet;
-  const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user });
+  const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;

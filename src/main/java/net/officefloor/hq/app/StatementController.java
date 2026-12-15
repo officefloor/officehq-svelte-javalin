@@ -35,7 +35,7 @@ public final class StatementController {
             boolean stated, BigDecimal statedDue, LocalDate roundDate) {
         /** Whether the claim counts in the statement: a held person's OPEN claims do not, as in every live total. */
         boolean counts(boolean held) {
-            return status.equals("SETTLED") || (status.equals("OPEN") && !held);
+            return status.equals("SETTLED") || (Rollup.isOpen(status) && !held);
         }
     }
 
@@ -143,7 +143,7 @@ public final class StatementController {
         if (r.settledDue() != null) {
             return r.settledDue();
         }
-        if (r.stated()) {
+        if (Rollup.boundBy(r.status(), r.stated())) {
             return r.statedDue();
         }
         return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount(), mode);

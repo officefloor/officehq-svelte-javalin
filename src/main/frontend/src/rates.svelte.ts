@@ -4,7 +4,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade, GradeFrom } from './people.svelte';
-import { cents, claims, counts, type Claim } from './claims.svelte';
+import { cents, claims, counts, isOpen, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -108,7 +108,7 @@ function overduePeriods(c: Claim, today: string | null): number {
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
-  if (c.status !== 'OPEN' || figure < 0) return 0; // a correction takes no late charge
+  if (!isOpen(c) || figure < 0) return 0; // a correction takes no late charge
   const periods = overduePeriods(c, session.today);
   if (periods === 0) return 0;
   return rounded(figure * hundredths(settings.latePct) * periods, 10000, roundingOf(c));
@@ -121,7 +121,8 @@ export function lateCents(c: Claim, figure: number): number {
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
+  // a PENDING claim is not bound by a statement: it shows its live figure
+  const figure = c.stated && c.status !== 'PENDING' ? (c.statedDue === null ? null : cents(c.statedDue))
     : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c));
   return figure === null ? null : figure + lateCents(c, figure);
 }
@@ -146,7 +147,7 @@ export function dueBy(c: Claim): string {
 
 /** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's `today`. */
 export function isOverdue(c: Claim, today: string | null): boolean {
-  return c.status === 'OPEN' && today !== null && dueBy(c) < today;
+  return isOpen(c) && today !== null && dueBy(c) < today;
 }
 
 /** A person's overdue claims that count (a `held` person's OPEN claims do not): how many, and their due in cents. */

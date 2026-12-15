@@ -41,8 +41,18 @@ public final class Rollup {
             boolean stated, BigDecimal statedDue, LocalDate roundDate) {
         /** Whether the claim counts in a live total: a held person's OPEN claims do not. */
         boolean countsLive(boolean held) {
-            return status.equals("SETTLED") || (status.equals("OPEN") && !held);
+            return status.equals("SETTLED") || (isOpen(status) && !held);
         }
+    }
+
+    /** Whether a status counts as open: OPEN, or PENDING (settled by a clerk above the limit, awaiting a steward). */
+    static boolean isOpen(String status) {
+        return status.equals("OPEN") || status.equals("PENDING");
+    }
+
+    /** Whether a claim of {@code status} is bound by a statement that included it: a PENDING claim is not, it stays live. */
+    static boolean boundBy(String status, boolean stated) {
+        return stated && !status.equals("PENDING");
     }
 
     private final Map<Long, Figures> before;
@@ -154,7 +164,7 @@ public final class Rollup {
                         claimed = claimed.add(r.amount());
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
-                                : r.stated() ? r.statedDue()
+                                : boundBy(r.status(), r.stated()) ? r.statedDue()
                                 : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), floor, mode);
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
@@ -206,7 +216,7 @@ public final class Rollup {
                     }
                     RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
-                            : r.stated() ? r.statedDue()
+                            : boundBy(r.status(), r.stated()) ? r.statedDue()
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor, mode);
                     if (figure != null) {
                         due = due.add(late.withCharge(figure, r.status(), r.date(), mode));
@@ -274,7 +284,7 @@ public final class Rollup {
          * and zero for a correction (a negative figure), which takes no late charge.
          */
         BigDecimal charge(BigDecimal figure, String status, LocalDate date, RoundingMode mode) {
-            if (figure == null || figure.signum() < 0 || today == null || !status.equals("OPEN") || pct.signum() == 0) {
+            if (figure == null || figure.signum() < 0 || today == null || !isOpen(status) || pct.signum() == 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(date.plusDays(terms), today);

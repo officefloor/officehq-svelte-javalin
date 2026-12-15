@@ -44,7 +44,7 @@ public final class ClaimController {
     }
 
     /** A status change asked for: who asks, on which sheet. */
-    record ChangeStatus(String sheet, String user) {
+    record ChangeStatus(String sheet, String user, String reason) {
     }
 
     /** A status change: the statuses it may start from, the status it moves to and its audit event. */
@@ -54,7 +54,9 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
+            "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
+            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"));
 
     record SaveClaim(String sheet, String user, String amount, String date, String note, String corrects) {
     }
@@ -203,7 +205,11 @@ public final class ClaimController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        ctx.json(transition(sheet, user, id, t));
+        String reason = trimmed(body.reason());
+        if (t.event().equals("CLAIM_REJECTED") && reason.isEmpty()) {
+            throw new BadRequestResponse("A reason is required to reject a claim");
+        }
+        ctx.json(transition(sheet, user, id, t, reason));
     }
 
     /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
@@ -245,7 +251,7 @@ public final class ClaimController {
         int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be opened
         for (long id : ordered) {
             try {
-                opened.add(transition(sheet, user, id, open));
+                opened.add(transition(sheet, user, id, open, ""));
             } catch (HttpResponseException e) {
                 refused++;
             }
@@ -257,7 +263,7 @@ public final class ClaimController {
      * Move claim {@code id} on by {@code t} in its own transaction and return it; a change the claim does
      * not allow is refused (an HTTP error response) and writes nothing.
      */
-    private static Claim transition(String sheet, String user, long id, Transition t) throws SQLException {
+    private static Claim transition(String sheet, String user, long id, Transition t, String reason) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
@@ -295,11 +301,24 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("The user who opened a claim cannot settle it");
             }
-            String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
+            boolean approving = t.event().equals("CLAIM_APPROVED");
+            boolean rejecting = t.event().equals("CLAIM_REJECTED");
+            // Only a steward approves or rejects a PENDING claim, and the user who opened it may not approve it.
+            if ((approving || rejecting)
+                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("Only a steward can approve or reject a pending claim");
+            }
+            if (approving && user.equals(claim.openedBy())) {
+                c.rollback();
+                throw new ConflictResponse("The user who opened a claim cannot approve it");
+            }
+            boolean opening = t.event().equals("CLAIM_OPENED");
+            String openedBy = opening ? user : claim.openedBy();
             // Opening takes the sheet's next number; the sheet row is locked so two claims opened
             // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
             String number = claim.number();
-            if (t.to().equals("OPEN")) {
+            if (opening) {
                 number = nextNumber(c, sheet, LocalDate.parse(claim.date()));
             }
             String stored = number;
@@ -308,26 +327,31 @@ public final class ClaimController {
             boolean settling = t.to().equals("SETTLED");
             // The claim rounds by the sheet's policy date, against its own date (a correction: the date of the claim it corrects).
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
+            // A PENDING claim is not bound by a statement: it is approved at its live figure.
             BigDecimal due = !settling ? null
-                    : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                    : claim.stated() && !approving ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {
                 due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.date()), mode);
             }
-            // A clerk settles only a claim whose due is at or below the sheet's clerk limit; a due of n/a is
-            // within any limit. A steward settles anything.
-            if (settling && due != null) {
+            // A clerk settles a claim whose due is above the sheet's clerk limit only as far as PENDING: it
+            // waits, live, for a steward to approve or reject it. A due of n/a is within any limit; a steward settles anything.
+            String to = t.to();
+            String event = t.event();
+            if (settling && !approving && due != null) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
                 if (limit != null && due.compareTo(limit) > 0
                         && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
-                    c.rollback();
-                    throw new ConflictResponse("A clerk cannot settle a claim whose due is above the clerk limit");
+                    to = "PENDING";
+                    event = "CLAIM_PENDING";
+                    settling = false;
+                    due = null;
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ?")) {
-                ps.setString(1, t.to());
+                ps.setString(1, to);
                 ps.setObject(2, stored);
                 ps.setBigDecimal(3, due);
                 ps.setString(4, openedBy);
@@ -335,12 +359,13 @@ public final class ClaimController {
                 ps.setString(6, sheet);
                 ps.executeUpdate();
             }
-            Audit.record(t.event() + " sheet=" + sheet + " by=" + user + " person=" + personName
+            Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
-                    + (settling ? " due=" + (due == null ? "n/a" : money(due)) : ""));
+                    + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
+                    + (rejecting ? " reason=" + reason : ""));
             rollup.audit(c, sheet, user);
             c.commit();
-            return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
+            return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         }
     }
