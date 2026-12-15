@@ -563,6 +563,16 @@
     downloadCsv(lines, `claims-${sheet}.csv`);
   }
 
+  /** Download each person's figure and carried figure for each period: people in list order,
+   *  periods in the order they were added, with the figures as each person's row shows them. */
+  function exportPeriods(): void {
+    const added = periods.list.slice().sort((a, b) => a.id - b.id);
+    const lines = [['person', 'period', 'figure', 'carried'],
+      ...people.list.flatMap((p) => added.map((per) => [
+        p.name, per.name, money(personPeriodDueCents(p, per)), money(personPeriodCarriedCents(p, per))]))];
+    downloadCsv(lines, `periods-${sheet}.csv`);
+  }
+
   /** Download the person's statement: each claim their last statement bound, oldest first, with
    *  the bound figure as the claim's row shows it. */
   function exportStatement(p: Person): void {
@@ -677,6 +687,7 @@
   </fieldset>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
   {#if people.list.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}

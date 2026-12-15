@@ -1321,6 +1321,14 @@ public final class PersonController {
                 }
             }
         }
+        // a claim a statement bound with no figure (n/a) keeps n/a: it is not worked out afresh
+        // under the other's grades
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET stated_na = TRUE WHERE sheet_id = ?"
+                + " AND person_id = ? AND stated AND stated_due IS NULL AND settled_due IS NULL")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            ps.executeUpdate();
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET person_id = ?, "
                         + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
