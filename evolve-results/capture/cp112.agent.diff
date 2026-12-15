@@ -1,0 +1,277 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fcc9f756..63007faf 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -641,7 +641,7 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
+@@ -654,6 +654,7 @@
+           <td data-testid="person-terms">{p.terms ?? ''}</td>
+           <td data-testid="person-contact">{p.contact ?? ''}</td>
+           <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
++          <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
+           <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
+           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
+           <td data-testid="person-settled-total">{money(own.settled)}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 9125598e..5c5ed034 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -37,7 +37,10 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
+   /** The person's contact, trimmed and lower-cased; null when they have none. */
+   contact: string | null;
+   /** The person's aliases, sorted as names are compared: other names they are found by. */
+-  aliases: string[] };
++  aliases: string[];
++  /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
++   *  descendants): every edit through the person form is refused until they are renamed clear of it. */
++  clashing: boolean };
+ 
+ /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
+  *  kept when a sheet is loaded. */
+@@ -187,7 +190,7 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
+ /** Transfer the person to sheet `toSheet` (a steward only): they arrive there with their grades, terms,
+  *  contact, aliases and claims, and leave this sheet, so the sheet's people, claims, pools and periods are
+  *  re-read. Refused (rejects) for a retired person, this sheet's own id, a name, alias or contact already
+- *  on the other sheet, or anyone but a steward. */
++ *  on the other sheet or another sheet of its tree, or anyone but a steward. A sheet id never used starts empty. */
+ export async function transferPerson(id: number, toSheet: string): Promise<void> {
+   const sheet = session.sheet;
+   await postJson<unknown>(`/api/people/${id}/transfer`, { sheet, user: session.user, to: toSheet });
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 4af66796..c98e238f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -32,30 +32,35 @@ public final class PersonController {
+      *  count in no live total, unless a statement binds them). */
+     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
+             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
+-            boolean watched, String terms, String contact, List<String> aliases) {
++            boolean watched, String terms, String contact, List<String> aliases, boolean clashing) {
+         Person(long id, String name, String grade, int version, StatementController.Summary statements,
+                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
+-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of());
++            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false);
+         }
+ 
+         /** The person with their aliases, sorted as names are compared. */
+         Person withAliases(List<String> a) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing);
++        }
++
++        /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
++        Person withClashing(boolean x) {
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x);
+         }
+ 
+         Person withWatched(boolean w) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing);
+         }
+ 
+         /** The person with their contact ({@code null}: none). */
+         Person withContact(String k) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing);
+         }
+ 
+         /** The person with their own terms in days ({@code null}: none). */
+         Person withTerms(Integer t) {
+             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
+-                    t == null ? null : String.valueOf(t), contact, aliases);
++                    t == null ? null : String.valueOf(t), contact, aliases, clashing);
+         }
+ 
+         Person(long id, String name, String grade, int version, StatementController.Summary statements,
+@@ -121,12 +126,14 @@ public final class PersonController {
+             Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
+             Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
+             Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
++            Set<String> inTree = keysInTree(c, sheet, null);
+             for (Person p : people) {
++                List<String> own = aliases.getOrDefault(p.id(), List.of());
+                 Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
+                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
+                         p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
+                         .withWatched(watched.contains(p.id())).withTerms(p.terms() == null ? null : Integer.valueOf(p.terms()))
+-                        .withContact(p.contact()).withAliases(aliases.getOrDefault(p.id(), List.of())));
++                        .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)));
+             }
+         }
+         ctx.json(shown);
+@@ -140,6 +147,9 @@ public final class PersonController {
+             c.setAutoCommit(false);
+             Rollup rollup = Rollup.of(c, body.sheet());
+             refuseNameInUse(c, body, null);
++            if (usedInTree(c, body.sheet(), body.name(), null)) {
++                throw new ConflictResponse(NAME_IN_TREE);
++            }
+             refuseContactInUse(c, body, null);
+             try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO person (sheet_id, name, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?), ?)",
+@@ -198,6 +208,11 @@ public final class PersonController {
+             }
+             // a stale editor is refused as stale (so it re-reads the person) before its contact is judged
+             refuseIfStale(c, id, body);
++            // a person whose name or an alias is used elsewhere in the sheet's tree may only be saved
++            // renamed to a name that is not, and with no alias that is
++            if (clashes(keysInTree(c, body.sheet(), null), body.name(), aliasesOf(c, id))) {
++                throw new ConflictResponse(NAME_IN_TREE);
++            }
+             refuseContactInUse(c, body, id);
+             Integer termsBefore = termsOf(c, id, body.sheet());
+             String contactBefore = contactOf(c, id, body.sheet());
+@@ -706,6 +721,71 @@ public final class PersonController {
+         }
+     }
+ 
++    private static final String NAME_IN_TREE = "That name is already in use on a sheet of this sheet's tree";
++
++    /**
++     * The sheet's tree: its ancestors (its parent, the parent's parent and so on) and its descendants (at
++     * any depth), among the sheets that exist, each once; never the sheet itself.
++     */
++    static List<String> treeOf(Connection c, String sheet) throws SQLException {
++        java.util.LinkedHashSet<String> tree = new java.util.LinkedHashSet<>();
++        String at = Rollup.parentOf(c, sheet);
++        while (at != null && !at.equals(sheet) && tree.add(at)) {
++            at = Rollup.parentOf(c, at);
++        }
++        tree.addAll(Rollup.descendants(c, sheet));
++        tree.remove(sheet);
++        return new ArrayList<>(tree);
++    }
++
++    /**
++     * Every name and alias, in its comparison form, used on a sheet of the sheet's tree (not the sheet itself);
++     * those of the person {@code except} (null: none) left out.
++     */
++    static Set<String> keysInTree(Connection c, String sheet, Long except) throws SQLException {
++        Set<String> keys = new java.util.HashSet<>();
++        long skip = except == null ? -1 : except;
++        for (String other : treeOf(c, sheet)) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT name_key FROM person WHERE sheet_id = ? AND id <> ?"
++                            + " UNION SELECT alias_key FROM person_alias WHERE sheet_id = ? AND person_id <> ?")) {
++                ps.setString(1, other);
++                ps.setLong(2, skip);
++                ps.setString(3, other);
++                ps.setLong(4, skip);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        keys.add(rs.getString(1));
++                    }
++                }
++            }
++        }
++        return keys;
++    }
++
++    /** Whether {@code text} is, as names are compared, a name or alias on another sheet of the sheet's tree. */
++    static boolean usedInTree(Connection c, String sheet, String text, Long except) throws SQLException {
++        return keysInTree(c, sheet, except).contains(key(text));
++    }
++
++    /** Whether the name, or any of the aliases, is among {@code keys} (comparison forms). */
++    private static boolean clashes(Set<String> keys, String name, List<String> aliases) {
++        if (keys.contains(key(name))) {
++            return true;
++        }
++        for (String a : aliases) {
++            if (keys.contains(key(a))) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** The comparison form of a name or alias, as the store's {@code LOWER} makes it. */
++    private static String key(String text) {
++        return text.trim().toLowerCase(java.util.Locale.ROOT);
++    }
++
+     /** Whether {@code text} equals, as names are compared, an alias of anyone on the sheet. */
+     private static boolean aliasInUse(Connection c, String sheet, String text) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -796,6 +876,10 @@ public final class PersonController {
+                     c.rollback();
+                     throw new ConflictResponse(NAME_IN_USE);
+                 }
++                if (usedInTree(c, sheet, alias, null)) {
++                    c.rollback();
++                    throw new ConflictResponse(NAME_IN_TREE);
++                }
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                     ps.setString(1, sheet);
+@@ -954,8 +1038,9 @@ public final class PersonController {
+      * this sheet entirely: their patron links (both ways), pool memberships, holds, watches and closed
+      * periods' figures are dropped. Audited PERSON_TRANSFERRED on each sheet, each followed by the figures
+      * it moved there. Refused (409, nothing written) for anyone but a steward, a retired person, this
+-     * sheet's own id, a sheet that does not exist or is archived, or when the person's name, an alias or
+-     * their contact is already on the other sheet.
++     * sheet's own id, an archived sheet, or when the person's name, an alias or their contact is already on the
++     * other sheet or (as names are compared) on another sheet of its tree. A sheet id never used starts an empty
++     * sheet, as loading it would.
+      */
+     public static void transfer(Context ctx) throws SQLException {
+         long id = ctx.pathParamAsClass("id", Long.class).get();
+@@ -972,6 +1057,16 @@ public final class PersonController {
+                 if (to.equals(sheet)) {
+                     throw new ConflictResponse("A person cannot be transferred to their own sheet");
+                 }
++                // a sheet id never used starts an empty sheet, as loading it would
++                if (!sheetExists(c, to)) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO sheet (id, created_by) SELECT ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++                        ps.setString(1, to);
++                        ps.setString(2, user);
++                        ps.setString(3, to);
++                        ps.executeUpdate();
++                    }
++                }
+                 // both sheets are locked, always in the same order, before their figures are taken
+                 Rollup fromRollup;
+                 Rollup toRollup;
+@@ -992,9 +1087,6 @@ public final class PersonController {
+                 if (retiredFrom(c, id, sheet) != null) {
+                     throw new ConflictResponse("A retired person cannot be transferred");
+                 }
+-                if (!sheetExists(c, to)) {
+-                    throw new ConflictResponse("No such sheet to transfer to");
+-                }
+                 if (SheetController.archived(c, to)) {
+                     throw new ConflictResponse("The other sheet is archived");
+                 }
+@@ -1006,6 +1098,10 @@ public final class PersonController {
+                     if (findByNameOrAlias(c, to, n) != null) {
+                         throw new ConflictResponse("The name " + n + " is already in use on the other sheet");
+                     }
++                    // nor used on another sheet of the other sheet's tree (the person themselves, leaving, aside)
++                    if (usedInTree(c, to, n, id)) {
++                        throw new ConflictResponse("The name " + n + " is already in use in the other sheet's tree");
++                    }
+                 }
+                 String contact = contactOf(c, id, sheet);
+                 if (contact != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 088357f2..f193bdb5 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -69,6 +69,9 @@ public final class QuickAddController {
+                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
+                 }
+                 boolean personAdded = person == null;
++                if (personAdded && PersonController.usedInTree(c, sheet, name, null)) {
++                    throw new ConflictResponse("That name is already in use on a sheet of this sheet's tree");
++                }
+                 if (personAdded) {
+                     long id;
+                     try (PreparedStatement ps = c.prepareStatement(
