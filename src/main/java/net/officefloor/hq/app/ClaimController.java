@@ -56,6 +56,11 @@ public final class ClaimController {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, null);
         }
 
+        /** The claim with number {@code number} (null for none). */
+        Claim withNumber(String number) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
+        }
+
         /** The claim with the number of the bulk settle that settled it (null for none). */
         Claim withBatch(Integer batch) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch);
@@ -613,7 +618,8 @@ public final class ClaimController {
 
     /**
      * POST /api/claims/{id}/reassign {sheet, user, personId} -> the claim. A user whose role may reassign (by default a steward) moves a DRAFT, OPEN or
-     * PENDING claim to another person on the sheet; it keeps its number and date, loses any figure a statement
+     * PENDING claim to another person on the sheet; it keeps its date, takes the next number in the sequence it
+     * would be numbered in (a draft has none), loses any figure a statement
      * bound it to, and is listed as its new person's newest claim. A move not allowed is refused (409) and writes nothing.
      */
     public static void reassign(Context ctx) throws SQLException {
@@ -683,12 +689,17 @@ public final class ClaimController {
             LocalDate date = LocalDate.parse(claim.date());
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             PersonController.refuseIfRetired(c, toId, sheet, date);
+            // A numbered claim takes the next number in the sequence it would be numbered in now; its old one is not given out again.
+            if (claim.number() != null) {
+                claim = claim.withNumber(nextNumber(c, sheet, LocalDate.parse(claim.dueBy())));
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq, claim_number = ? "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, toId);
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setString(2, claim.number());
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 ps.executeUpdate();
             }
             ClaimLog.version(c, sheet, id);
