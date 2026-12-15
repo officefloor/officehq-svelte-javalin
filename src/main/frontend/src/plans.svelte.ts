@@ -1,12 +1,13 @@
 // The active sheet's plans, in the order they were added. A plan belongs to a person: an amount, a start
-// date, every N days (a whole number, at least 1) and an end date (never before the start). Generating
+// date, either every N days (a whole number, at least 1) or monthly on a day of the month (1 to 31, a day
+// beyond a month's length falling on its last day) and an end date (never before the start). Generating
 // makes the DRAFT claims of every plan date due by the sheet's today that has none yet; `generated` is how
 // many claims a plan has made so far.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { loadClaims } from './claims.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 
 export const plans = $state<{ sheet: string | null; list: Plan[] }>({ sheet: null, list: [] });
 
@@ -29,7 +30,7 @@ export async function loadPlans(sheet: string): Promise<void> {
 }
 
 /** Add a plan for a person; a bad amount or interval, or an end before the start, is refused (rejects). */
-export async function addPlan(personId: number, f: { amount: string; start: string; every: string; end: string }): Promise<void> {
+export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`/api/people/${personId}/plans`, { sheet, user: session.user, ...f });
   if (plans.sheet !== sheet || plans.list.some((x) => x.id === p.id)) return;
