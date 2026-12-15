@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError, getJson } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, bulkHoldPeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { sheetGrades } from '../grades.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
@@ -450,6 +450,7 @@
     bulkGraded = null;
     bulkGradeError = '';
     bulkRetireError = '';
+    bulkHoldError = '';
     const from = bulkGradeFrom.trim();
     const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
     if (ids.length === 0) {
@@ -481,6 +482,7 @@
     bulkRetired = null;
     bulkRetireError = '';
     bulkGradeError = '';
+    bulkHoldError = '';
     const date = bulkRetireDate.trim();
     const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
     if (ids.length === 0) {
@@ -497,6 +499,40 @@
       personSelection.ids = [];
     } catch {
       bulkRetireError = 'Could not retire those people.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
+  /** The bulk hold form, and its last result (how many were held); gone while it runs. */
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+
+  async function applyBulkHold(): Promise<void> {
+    if (bulkGrading) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    bulkGradeError = '';
+    bulkRetireError = '';
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    const ids = personSelection.ids.filter((id) => people.list.some((p) => p.id === id));
+    if (ids.length === 0) {
+      bulkHoldError = 'Select the people to hold.';
+      return;
+    }
+    if ((from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      bulkHoldError = 'A hold\'s dates are yyyy-mm-dd: a blank from-date is the sheet\'s today, a blank to-date no end.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      bulkHeld = await bulkHoldPeople(sheet, ids, from, to);
+      personSelection.ids = [];
+    } catch {
+      bulkHoldError = 'Could not hold those people.';
     } finally {
       bulkGrading = false;
     }
@@ -940,7 +976,11 @@
     <input data-testid="bulk-retire-date" placeholder="retire from yyyy-mm-dd" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} />
     <button type="button" data-testid="bulk-retire" disabled={bulkGrading} onclick={applyBulkRetire}>Retire selected people</button>
     {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
-    {#if bulkGradeError || bulkRetireError}<p data-testid="person-error" role="alert">{bulkGradeError || bulkRetireError}</p>{/if}
+    <input data-testid="bulk-hold-from" placeholder="hold from yyyy-mm-dd" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
+    <input data-testid="bulk-hold-to" placeholder="hold to yyyy-mm-dd" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
+    <button type="button" data-testid="bulk-hold" disabled={bulkGrading} onclick={applyBulkHold}>Hold selected people</button>
+    {#if bulkHeld !== null}<span>Held <strong data-testid="bulk-held">{bulkHeld}</strong></span>{/if}
+    {#if bulkGradeError || bulkRetireError || bulkHoldError}<p data-testid="person-error" role="alert">{bulkGradeError || bulkRetireError || bulkHoldError}</p>{/if}
   </div>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{fig(money(claimedTotal))}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{fig(money(dueTotal))}</strong></p>

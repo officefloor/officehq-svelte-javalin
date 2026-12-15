@@ -54,6 +54,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/people/retire", PersonController::bulkRetire);
+            config.routes.post("/api/sheets/{id}/people/hold", PersonController::bulkHold);
             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);

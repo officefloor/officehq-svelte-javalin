@@ -299,6 +299,14 @@ export async function bulkGradePeople(sheet: string, ids: number[], grade: Grade
   return r.graded;
 }
 
+/** Hold each selected person, in list order, from a date (blank: the sheet's today) to an optional
+ *  to-date (blank: no end) exactly as the row's hold does. Resolves to how many were held. */
+export async function bulkHoldPeople(sheet: string, ids: number[], from: string, to: string): Promise<number> {
+  const r = await postJson<{ held: number; people: Person[] }>(`${base(sheet)}/hold`, { ids, from, to });
+  for (const p of r.people) replace(sheet, p);
+  return r.held;
+}
+
 /** Retire each selected person, in list order, from a date (blank: the sheet's today) exactly as
  *  the row's retire does. Resolves to how many were retired. */
 export async function bulkRetirePeople(sheet: string, ids: number[], date: string): Promise<number> {

@@ -32,7 +32,7 @@ public final class RoleController {
     static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
     /** The bulk endpoints: a viewer's request goes through with nothing done (ClaimController.bulk,
      *  PersonController.bulkGrade, PeriodController.generate). */
-    private static final Set<String> BULK = Set.of("claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire",
+    private static final Set<String> BULK = Set.of("claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "people/hold",
             "plans/generate", "periods/generate");
 
     private RoleController() {

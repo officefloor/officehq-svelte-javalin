@@ -1011,45 +1011,119 @@ public final class PersonController {
         HoldInput in = ctx.bodyAsClass(HoldInput.class);
         String fromText = in == null || in.from() == null ? "" : in.from().trim();
         String toText = in == null || in.to() == null ? "" : in.to().trim();
-        LocalDate from = fromText.isEmpty() ? SheetController.today(sheet) : SheetController.parseDate(fromText);
-        if (from == null) {
-            throw new BadRequestResponse("from must be yyyy-mm-dd");
-        }
-        LocalDate to = null;
-        if (!toText.isEmpty()) {
-            to = SheetController.parseDate(toText);
-            if (to == null) {
-                throw new BadRequestResponse("to must be yyyy-mm-dd");
-            }
-            if (to.isBefore(from)) {
-                throw new BadRequestResponse("to must not be before from");
-            }
-        }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+        LocalDate from = holdFrom(sheet, fromText);
+        LocalDate to = holdTo(toText, from);
+        try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
                 Person p = find(c, sheet, personId);
                 if (p == null) {
                     throw new NotFoundResponse("no such person");
                 }
-                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                ps.setLong(1, personId);
-                ps.setDate(2, java.sql.Date.valueOf(from));
-                ps.setDate(3, to == null ? null : java.sql.Date.valueOf(to));
-                ps.executeUpdate();
-                try (PreparedStatement v = c.prepareStatement(
-                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
-                    v.setLong(1, personId);
-                    v.setString(2, sheet);
-                    v.executeUpdate();
-                }
-                Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user
-                        + " name=" + p.name() + " from=" + from);
-                Rollup.record(c, sheet, user, before);
+                addHold(c, sheet, user, p, from, to);
             }
             ctx.json(find(c, sheet, personId));
         }
+    }
+
+    /** Parses a hold's from-date (blank: the sheet's today); refused (400) for a bad date. */
+    private static LocalDate holdFrom(String sheet, String fromText) throws SQLException {
+        LocalDate from = fromText.isEmpty() ? SheetController.today(sheet) : SheetController.parseDate(fromText);
+        if (from == null) {
+            throw new BadRequestResponse("from must be yyyy-mm-dd");
+        }
+        return from;
+    }
+
+    /** Parses a hold's to-date (blank: no end); refused (400) for a bad date or one before from. */
+    private static LocalDate holdTo(String toText, LocalDate from) {
+        if (toText.isEmpty()) {
+            return null;
+        }
+        LocalDate to = SheetController.parseDate(toText);
+        if (to == null) {
+            throw new BadRequestResponse("to must be yyyy-mm-dd");
+        }
+        if (to.isBefore(from)) {
+            throw new BadRequestResponse("to must not be before from");
+        }
+        return to;
+    }
+
+    /**
+     * Adds a hold to the person, as the row's hold does: the hold, a PERSON_HELD line and the
+     * rollup. Called holding the Audit lock.
+     */
+    private static void addHold(Connection c, String sheet, String user, Person p, LocalDate from, LocalDate to)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+            ps.setLong(1, p.id());
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setDate(3, to == null ? null : java.sql.Date.valueOf(to));
+            ps.executeUpdate();
+        }
+        try (PreparedStatement v = c.prepareStatement(
+                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            v.setLong(1, p.id());
+            v.setString(2, sheet);
+            v.executeUpdate();
+        }
+        Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user
+                + " name=" + p.name() + " from=" + from);
+        Rollup.record(c, sheet, user, before);
+    }
+
+    record BulkHoldInput(List<Long> ids, String from, String to) {
+    }
+
+    record BulkHoldResult(int held, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/hold {ids, from, to} -> {held, people}. Holds each listed person,
+     * in list order, from a date (blank: the sheet's today) to an optional to-date exactly as the
+     * row's hold does: a PERSON_HELD line and the rollup per person. A viewer's request, or one on an
+     * archived sheet, goes through with no one held (0). Refused (400/404), changing nothing, for no
+     * one selected, a bad date, a to-date before the from-date, or a person not on the sheet.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkHoldInput in = ctx.bodyAsClass(BulkHoldInput.class);
+        if (in == null || in.ids() == null || in.ids().isEmpty()) {
+            throw new BadRequestResponse("select the people to hold");
+        }
+        LocalDate from = holdFrom(sheet, in.from() == null ? "" : in.from().trim());
+        LocalDate to = holdTo(in.to() == null ? "" : in.to().trim(), from);
+        if (RoleController.isViewer(sheet, user) || SheetController.isArchived(sheet)) {
+            ctx.json(new BulkHoldResult(0, List.of())); // a viewer, or an archived sheet, changes nothing
+            return;
+        }
+        Set<Long> selected = new java.util.HashSet<>(in.ids());
+        selected.remove(null);
+        List<Person> changed = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                List<Long> ids = inListOrder(c, sheet, selected);
+                if (ids.size() < selected.size()) {
+                    throw new NotFoundResponse("no such person");
+                }
+                List<Person> was = new ArrayList<>();
+                for (long id : ids) {
+                    Person p = find(c, sheet, id);
+                    if (p == null) {
+                        throw new NotFoundResponse("no such person");
+                    }
+                    was.add(p);
+                }
+                for (Person p : was) {
+                    addHold(c, sheet, user, p, from, to);
+                    changed.add(find(c, sheet, p.id()));
+                }
+            }
+        }
+        ctx.json(new BulkHoldResult(changed.size(), changed));
     }
 
     record FlagInput(String reason, String until) {
