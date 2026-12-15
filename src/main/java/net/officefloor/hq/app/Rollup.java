@@ -39,13 +39,20 @@ public final class Rollup {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
-        /** Whether the claim counts in a live total: an OPEN claim dated within one of its person's holds
-         *  does not, unless a statement binds it. */
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred) {
+        /** Whether the claim counts in a live total: a deferred claim does not, nor does an OPEN claim dated
+         *  within one of its person's holds, unless a statement binds it. */
         boolean countsLive(Holds holds) {
-            return Rollup.countsLive(status, stated, date, holds);
+            return !deferred && Rollup.countsLive(status, stated, date, holds);
         }
     }
+
+    /**
+     * The SQL column (over claim {@code c}) of whether a claim is deferred now: OPEN, with a deferred-until date
+     * the sheet's today has not reached. A deferred claim counts in no total, is not overdue and cannot be settled.
+     */
+    static final String DEFERRED = "(c.status = 'OPEN' AND c.deferred_until IS NOT NULL"
+            + " AND c.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = c.sheet_id))";
 
     /** Whether a status counts as open: OPEN, or PENDING (settled by a clerk above the limit, awaiting a steward). */
     static boolean isOpen(String status) {
@@ -143,12 +150,12 @@ public final class Rollup {
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + " FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
+                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
                 }
             }
@@ -237,7 +244,7 @@ public final class Rollup {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + " FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -245,7 +252,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
                     if (!r.countsLive(holds.getOrDefault(rs.getLong(7), Holds.NONE))) {
                         continue;
                     }
@@ -271,7 +278,7 @@ public final class Rollup {
         ClaimRow r;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -279,7 +286,7 @@ public final class Rollup {
                     return null;
                 }
                 r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
-                        rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
+                        rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
             }
         }
         RoundingMode mode = Policy.of(c, sheet).mode(r.roundDate());
@@ -304,7 +311,8 @@ public final class Rollup {
             String grade = Grades.of(c, r.personId(), sheet).on(r.date());
             figure = dueOn(rates, grade, r.date(), r.amount(), floor(c, sheet, r.date()), mode);
         }
-        return r.settledDue() != null ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
+        // a deferred claim is not overdue: it gathers no late charge while deferred
+        return r.settledDue() != null || r.deferred() ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
     }
 
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {

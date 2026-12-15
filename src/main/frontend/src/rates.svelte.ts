@@ -5,7 +5,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade, GradeFrom } from './people.svelte';
-import { cents, claims, counts, isOpen, type Claim } from './claims.svelte';
+import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
@@ -110,7 +110,7 @@ function overduePeriods(c: Claim, today: string | null): number {
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
-  if (!isOpen(c) || figure < 0) return 0; // a correction takes no late charge
+  if (!isOpen(c) || isDeferred(c) || figure < 0) return 0; // a correction, or a deferred claim, takes no late charge
   const periods = overduePeriods(c, session.today);
   if (periods === 0) return 0;
   return rounded(figure * hundredths(latePctOn(c.date)) * periods, 10000, roundingOf(c));
@@ -146,9 +146,9 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's `today`. */
+/** Whether a claim is overdue: it is OPEN, not deferred, and its due-by is before the sheet's `today`. */
 export function isOverdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && today !== null && dueBy(c) < today;
+  return isOpen(c) && !isDeferred(c, today) && today !== null && dueBy(c) < today;
 }
 
 /** A person's overdue claims that count (not an OPEN claim within one of their `holds`, unless bound): how many, and their due in cents. */

@@ -32,11 +32,12 @@ public final class StatementController {
     }
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred) {
         /** Whether the claim counts in the statement: as in every live total, an OPEN claim dated within
-         *  one of the person's holds does not, unless an earlier statement binds it. */
+         *  one of the person's holds does not, unless an earlier statement binds it; a deferred claim does not
+         *  and is left unbound. */
         boolean counts(Holds held) {
-            return Rollup.countsLive(status, stated, date, held);
+            return !deferred && Rollup.countsLive(status, stated, date, held);
         }
     }
 
@@ -79,13 +80,13 @@ public final class StatementController {
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + Rollup.ROUND_DATE
-                            + ", c.due_by FROM claim c WHERE c.person_id = ? AND c.sheet_id = ? ORDER BY c.id FOR UPDATE")) {
+                            + ", c.due_by, " + Rollup.DEFERRED + " FROM claim c WHERE c.person_id = ? AND c.sheet_id = ? ORDER BY c.id FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         rows.add(new Row(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate()));
+                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10)));
                     }
                 }
             }

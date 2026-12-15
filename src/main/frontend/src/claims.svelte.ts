@@ -21,7 +21,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The day the claim is due by (YYYY-MM-DD), fixed when it was created. */
   dueBy: string;
   /** Every status the claim has had, oldest first. */
-  log: ClaimLogEntry[] };
+  log: ClaimLogEntry[];
+  /** The date (YYYY-MM-DD) an OPEN claim was deferred until; null when never deferred. */
+  deferredUntil: string | null };
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
@@ -32,6 +34,12 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 /** Whether a claim counts as open: OPEN, or PENDING. */
 export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether a claim is deferred on `today`: OPEN, deferred until a date `today` has not reached. A deferred
+ *  claim counts in no total, is not overdue and cannot be settled; from that date on it is OPEN like any other. */
+export function isDeferred(c: Claim, today: string | null = session.today): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
 }
 
 /** A hold on a person, from a date to a date (both YYYY-MM-DD and inclusive); `to` null is open-ended. */
@@ -46,7 +54,7 @@ export function inHold(holds: Hold[], date: string): boolean {
  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
 export function counts(c: Claim, holds: Hold[] = []): boolean {
   if (c.status === 'SETTLED') return true;
-  if (!isOpen(c)) return false;
+  if (!isOpen(c) || isDeferred(c)) return false;
   const bound = c.stated && c.status !== 'PENDING';
   return bound || !inHold(holds, c.date);
 }
@@ -131,6 +139,16 @@ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
 export async function changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = c;
+  }
+}
+
+/** Ask the store to defer an OPEN claim until a date after the sheet's today; a refused deferral rejects. */
+export async function deferClaim(id: number, until: string): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/defer`, { sheet, user: session.user, until });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;

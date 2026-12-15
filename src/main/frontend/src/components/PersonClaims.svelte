@@ -6,6 +6,8 @@
     changeStatus,
     reassignClaim,
     resettleClaim,
+    deferClaim,
+    isDeferred,
     isSelected,
     setSelected,
     money,
@@ -95,6 +97,10 @@
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
     }
+    if (action === 'settle' && isDeferred(c)) {
+      actionError = { id: c.id, message: `The claim is deferred until ${c.deferredUntil}.` };
+      return;
+    }
     if (action === 'settle' && c.openedBy === session.user) {
       actionError = { id: c.id, message: 'The user who opened a claim cannot settle it.' };
       return;
@@ -144,6 +150,37 @@
         message: refused ? 'The claim cannot be re-settled: only a steward may re-settle a settled claim.'
           : 'The claim could not be re-settled.',
       };
+    }
+  }
+
+  // The date typed to defer each claim until, by claim id.
+  let deferDates = $state<Record<number, string>>({});
+
+  async function defer(c: Claim): Promise<void> {
+    actionError = null;
+    const until = (deferDates[c.id] ?? '').trim();
+    if (c.status !== 'OPEN') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be deferred.` };
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      actionError = { id: c.id, message: 'Pick the date to defer the claim until.' };
+      return;
+    }
+    if (session.today !== null && until <= session.today) {
+      actionError = { id: c.id, message: 'A claim can only be deferred to a date after the sheet\'s today.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    try {
+      await deferClaim(c.id, until);
+      delete deferDates[c.id];
+    } catch {
+      actionError = { id: c.id, message: 'The claim could not be deferred.' };
     }
   }
 
@@ -250,6 +287,8 @@
       <span data-testid="claim-status">{c.status}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
+      <span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
@@ -258,6 +297,9 @@
         value={rejectReasons[c.id] ?? ''}
         oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
+      <input type="date" data-testid="claim-defer-date" aria-label="Defer until" value={deferDates[c.id] ?? ''}
+        oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
       <select data-testid="claim-reassign-to" aria-label="Move to person" value={reassignTo[c.id] ?? ''}
         onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
