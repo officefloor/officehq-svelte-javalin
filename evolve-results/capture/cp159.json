@@ -1,0 +1,64 @@
+{
+  "checkpoint": 159,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp159_carried-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8ee9faab423c46269eeca2824b881f976ba78769",
+  "reset_sha": "",
+  "preagent_sha": "b26d00834846ae83b4d0c099bc23a1d3aec940f7",
+  "prev_sha": "b26d00834846ae83b4d0c099bc23a1d3aec940f7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.36488440000000005,
+    "input_tokens": 20,
+    "output_tokens": 2988,
+    "cache_read_tokens": 290582,
+    "cache_creation_tokens": 30866,
+    "num_turns": 10,
+    "duration_ms": 162697,
+    "duration_api_ms": 41412,
+    "model": "claude-opus-5-5",
+    "session_id": "e98ca988-8e76-4890-95df-2615eb0255c6",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a carried figure next to every period's due-total, and `bin/e2e` passes all 4 tests in the spec.\n\n**How the figure is worked out:** for a given period, it adds up a person's claims that:\n- belong to an earlier period, meaning their due-by falls in a period that ends before this one starts;\n- were still OPEN or PENDING at the end of this period's last day, according to the status log;\n- would count at that date under the same rule the period due-totals use, so holds, deferrals and statements are handled the same way.\n\nEach claim adds its due as currently shown. A period with nothing carried shows 0.00.\n\n**Changes** (front end only \u2014 no server or database changes were needed):\n- `src/main/frontend/src/periods.svelte.ts`: a new `personPeriodCarriedCents` function that calculates the figure.\n- `src/main/frontend/src/components/People.svelte`: shows it as `person-period-<name>-carried` beside the existing `person-period-<name>-due-total`.\n\n**Two behaviours to be aware of:**\n- A claim whose due-by doesn't fall in any period is never carried, because it doesn't \"belong to a period\".\n- The carried figure is always calculated live. Unlike the due-totals, it isn't frozen when a period is closed or soft-closed. The test doesn't cover closed periods, so this is my choice rather than something the spec requires.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.36488440000000005,
+        "num_turns": 10,
+        "duration_ms": 162697,
+        "duration_api_ms": 41412,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp159.agent.jsonl",
+  "agent_diff_file": "cp159.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

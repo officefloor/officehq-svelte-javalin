@@ -1,0 +1,51 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f485ba0c..f7e197eb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,7 +12,7 @@
+   import PersonPlans from './PersonPlans.svelte';
+   import { generatePlans } from '../plans.svelte';
+   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
+-  import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
++  import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
+   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+ 
+   const claimedTotal = $derived(sheetClaimedCents());
+@@ -922,7 +922,8 @@
+           <td data-testid="person-aged-61">{figure(money(aged.d61))}</td>
+           <td>
+             {#each periods.list as pd (pd.id)}
+-              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span></div>
++              <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{figure(money(personPeriodDueCents(p, pd)))}</span>
++                carried <span data-testid="person-period-{pd.name}-carried">{figure(money(personPeriodCarriedCents(p, pd)))}</span></div>
+             {/each}
+           </td>
+           {#if shows('statement-count')}<td data-testid="person-statement-count">{p.statements.count}</td>{/if}
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index d8e69cbb..97bad141 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -64,6 +64,23 @@ export function personPeriodDueCents(person: Person, p: Period): number {
+   return sum;
+ }
+ 
++/** A person's carried figure for a period in cents: the figures (as shown now) of their claims that
++ * belong to a period ending before `p` starts, that counted at the end of `p`'s last day and were then
++ * still OPEN or PENDING (by the status log). */
++export function personPeriodCarriedCents(person: Person, p: Period): number {
++  const holds = liveHolds(person);
++  let sum = 0;
++  for (const c of claims.list) {
++    if (c.personId !== person.id) continue;
++    const own = periodOf(c.dueBy);
++    if (!own || own.to >= p.from) continue;
++    const status = statusAt(c, p.to);
++    if (status !== 'OPEN' && status !== 'PENDING') continue;
++    if (countsAt(c, p.to, holds)) sum += claimDueCents(c, person.grades) ?? 0;
++  }
++  return sum;
++}
++
+ /** A period's due-total in cents: the sum of every person's due-total for it. */
+ export function periodDueCents(p: Period): number {
+   return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
