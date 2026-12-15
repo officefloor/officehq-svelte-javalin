@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e3a6e52c7fd5e80f591f951469b11f39ccb2765b",
+  "reset_sha": "",
+  "preagent_sha": "ce77e4c27da87295a9f10212f514063a41c675e9",
+  "prev_sha": "ce77e4c27da87295a9f10212f514063a41c675e9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6487776000000001,
+    "input_tokens": 30,
+    "output_tokens": 8986,
+    "cache_read_tokens": 525008,
+    "cache_creation_tokens": 45492,
+    "num_turns": 16,
+    "duration_ms": 182656,
+    "duration_api_ms": 91837,
+    "model": "claude-opus-5-5",
+    "session_id": "989df840-1bbc-48a4-b5be-580234dac491",
+    "stop_reason": "success",
+    "result_text": "Patrons and backing are in, and all 4 acceptance tests pass under `bin/e2e`.\n\n**What it does now**\n- **Adding a patron:** each person's row has a patron picker listing everyone on the sheet, plus an \"Add patron\" button. A good add writes `PATRON_ADDED sheet=<id> by=<user> name=<name> patron=<patron name>` to the audit file.\n- **Refusals:** picking the person themselves, or someone who is already their patron, shows an error on the row and changes nothing. The screen catches both before sending anything, and the server refuses them again. The error goes away when you change the picker or take any other action on that row.\n- **Display:** two new columns. `person-patrons` lists the patrons' names, sorted, separated by \", \". `person-backing` adds up the patrons' due-totals, skipping any that are n/a, and shows 0.00 when there are no patrons.\n\n**How it's built**\n- **Stored data:** a new migration, `V22__person_patron.sql`, adds a `person_patron` table. The database itself blocks the same patron twice and a person naming themselves.\n- **Server:** a new endpoint, `POST /api/people/{id}/patrons`, in `PersonController`. The person data the server sends to the screen now includes their patrons' ids. I also updated `QuickAddController` to fill that field when it returns a person.\n- **Front end:** an `addPatron` function in `people.svelte.ts`, and the new columns and controls in `People.svelte`. Backing is worked out in the browser from the due-totals already on screen, so it updates when a patron's due-total changes (for example when they are put on hold).\n\nThe patron picker still lists the person themselves, so choosing that shows the error rather than the option being hidden. There is no way to remove a patron, since the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6487776000000001,
+        "num_turns": 16,
+        "duration_ms": 182656,
+        "duration_api_ms": 91837,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
