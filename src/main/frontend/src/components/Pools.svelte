@@ -28,7 +28,9 @@
       return;
     }
     if (pools.list.some((p) => p.name === n)) {
-      formError = 'A pool of that name is already on the sheet.';
+      formError = pools.list.some((p) => p.name === n && p.crew)
+        ? 'A crew of that name is already on the sheet.'
+        : 'A pool of that name is already on the sheet.';
       return;
     }
     submitting = true;
@@ -137,6 +139,9 @@
             </li>
           {/each}
         </ul>
+        {#if pool.crew}
+          <p>The crew's pool: its lead and members at equal shares.</p>
+        {:else}
         <form onsubmit={(e) => addMember(e, pool)}>
           <label>
             Member
@@ -152,6 +157,7 @@
           <button type="submit" data-testid="pool-member-add">Add member</button>
           {#if rowError?.pool === pool.name}<p data-testid="pool-error" role="alert">{rowError.message}</p>{/if}
         </form>
+        {/if}
       </li>
     {/each}
   </ul>

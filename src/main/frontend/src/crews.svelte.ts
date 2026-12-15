@@ -1,9 +1,11 @@
 // The active sheet's crews, in the order they were added. A crew has a unique name, a lead (a person of the
 // sheet) and members: other people of the sheet, each in the crew at most once; the lead is never a member.
+// A crew is also a pool of the same name (no pool and crew share a name), so the pools are re-read when a crew changes.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { people } from './people.svelte';
 import { dueTotalOf } from './totals.svelte';
+import { loadPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
 export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
@@ -29,6 +31,7 @@ export async function addCrew(name: string, leadId: number): Promise<void> {
   const k = await postJson<Crew>('/api/crews', { sheet, user: session.user, name, leadId });
   if (crews.sheet !== sheet || crews.list.some((x) => x.name === k.name)) return;
   crews.list.push(k);
+  if (sheet) await loadPools(sheet);
 }
 
 /** Add a person to a crew; the crew's lead or a person already in it is refused (rejects). */
@@ -38,6 +41,7 @@ export async function addCrewMember(crew: string, personId: number): Promise<voi
   if (crews.sheet !== sheet) return;
   const i = crews.list.findIndex((x) => x.name === k.name);
   if (i >= 0) crews.list[i] = k;
+  if (sheet) await loadPools(sheet);
 }
 
 /** A crew's due-total in cents: its lead's and members' due-totals added up, an n/a one skipped. */

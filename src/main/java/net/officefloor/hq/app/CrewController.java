@@ -72,6 +72,9 @@ public final class CrewController {
                 if (exists(c, sheet, name)) {
                     throw new ConflictResponse("A crew of that name is already on the sheet");
                 }
+                if (PoolController.exists(c, sheet, name)) {
+                    throw new ConflictResponse("A pool of that name is already on the sheet");
+                }
                 String lead = personName(c, sheet, body.leadId());
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
@@ -213,7 +216,7 @@ public final class CrewController {
         }
     }
 
-    private static boolean exists(Connection c, String sheet, String name) throws SQLException {
+    static boolean exists(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM crew WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

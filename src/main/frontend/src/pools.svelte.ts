@@ -3,12 +3,14 @@
 // balanced when the total is exactly 100.00. A member may instead be another pool (personId null, pool its
 // name): a pool is in at most one pool, never contains itself, and a chain of pools is at most three deep.
 // A membership may carry a from-date and a to-date (optional; to never before from).
+// Each crew is also a pool (crew true), listed after the pools: its lead and members at equal shares of 100.00,
+// the remainder on the lead. Its members follow the crew's; none is added to it as a pool.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
 export type PoolMember = { personId: number | null; pool: string | null; name: string; share: string; retired: boolean;
   from: string | null; to: string | null };
-export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean };
+export type Pool = { name: string; members: PoolMember[]; totalShare: string; balanced: boolean; crew: boolean };
 
 export const pools = $state<{ sheet: string | null; list: Pool[] }>({ sheet: null, list: [] });
 
@@ -30,7 +32,9 @@ export async function addPool(name: string): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Pool>('/api/pools', { sheet, user: session.user, name });
   if (pools.sheet !== sheet || pools.list.some((x) => x.name === p.name)) return;
-  pools.list.push(p);
+  const firstCrew = pools.list.findIndex((x) => x.crew); // a pool goes after the pools, before the crews' pools
+  if (firstCrew < 0) pools.list.push(p);
+  else pools.list.splice(firstCrew, 0, p);
 }
 
 /**

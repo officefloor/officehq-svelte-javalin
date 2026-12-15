@@ -53,8 +53,11 @@ public final class PoolController {
     record Member(Long personId, String pool, String name, String share, boolean retired, String from, String to) {
     }
 
-    /** A pool with its members (in the order they were added), its total share and whether it is balanced. */
-    record Pool(String name, List<Member> members, String totalShare, boolean balanced) {
+    /**
+     * A pool with its members (in the order they were added), its total share, whether it is balanced and
+     * whether it is a crew's pool (its members are the crew's lead and members, not added to it as a pool).
+     */
+    record Pool(String name, List<Member> members, String totalShare, boolean balanced, boolean crew) {
     }
 
     /** GET /api/sheets/{sheet}/pools -> [Pool], in the order they were added. */
@@ -85,6 +88,9 @@ public final class PoolController {
                 if (exists(c, sheet, name)) {
                     throw new ConflictResponse("A pool of that name is already on the sheet");
                 }
+                if (CrewController.exists(c, sheet, name)) {
+                    throw new ConflictResponse("A crew of that name is already on the sheet");
+                }
                 try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, name);
@@ -97,7 +103,7 @@ public final class PoolController {
                 throw e;
             }
         }
-        ctx.json(new Pool(name, List.of(), "0.00", false));
+        ctx.json(new Pool(name, List.of(), "0.00", false, false));
     }
 
     /**
@@ -137,7 +143,8 @@ public final class PoolController {
             try {
                 Rollup.of(c, sheet); // locks the sheet's row
                 if (!exists(c, sheet, pool)) {
-                    throw new NotFoundResponse("No such pool");
+                    throw new NotFoundResponse(CrewController.exists(c, sheet, pool)
+                            ? "A crew's members are its lead and members" : "No such pool");
                 }
                 String member = body.personId() != null ? addPerson(c, sheet, pool, body.personId(), share, from, to)
                         : addPool(c, sheet, pool, memberPool, share, from, to);
@@ -197,7 +204,7 @@ public final class PoolController {
     private static String addPool(Connection c, String sheet, String pool, String member, BigDecimal share,
             LocalDate from, LocalDate to)
             throws SQLException {
-        if (!exists(c, sheet, member)) {
+        if (!exists(c, sheet, member) && !CrewController.exists(c, sheet, member)) {
             throw new NotFoundResponse("No such pool");
         }
         if (member.equals(pool)) {
@@ -298,12 +305,50 @@ public final class PoolController {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }
-            pools.add(new Pool(e.getKey(), e.getValue(), total.toPlainString(), total.compareTo(HUNDRED) == 0));
+            pools.add(new Pool(e.getKey(), e.getValue(), total.toPlainString(), total.compareTo(HUNDRED) == 0, false));
         }
+        pools.addAll(crewPools(c, sheet));
         return pools;
     }
 
-    private static boolean exists(Connection c, String sheet, String name) throws SQLException {
+    /**
+     * Each crew of the sheet as a pool, after the pools, in the order the crews were added: its lead and then its
+     * members (in the order added) at equal shares of 100.00, each rounded half to even to two decimals, the
+     * remainder going to the lead. A crew's pool is always balanced; a retired member counts as given.
+     */
+    private static List<Pool> crewPools(Connection c, String sheet) throws SQLException {
+        Map<Long, Boolean> retired = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, retired_from FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.put(rs.getLong(1), rs.getDate(2) != null);
+                }
+            }
+        }
+        List<Pool> out = new ArrayList<>();
+        for (CrewController.Crew k : CrewController.of(c, sheet)) {
+            List<Member> people = new ArrayList<>();
+            people.add(new Member(k.leadId(), null, k.lead(), null, retired.getOrDefault(k.leadId(), false), null, null));
+            for (CrewController.Member m : k.members()) {
+                people.add(new Member(m.personId(), null, m.name(), null, retired.getOrDefault(m.personId(), false), null,
+                        null));
+            }
+            int n = people.size();
+            long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, RoundingMode.HALF_EVEN).longValue();
+            long first = 10000 - each * (n - 1);
+            List<Member> members = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                Member m = people.get(i);
+                String share = BigDecimal.valueOf(i == 0 ? first : each, 2).toPlainString();
+                members.add(new Member(m.personId(), null, m.name(), share, m.retired(), null, null));
+            }
+            out.add(new Pool(k.name(), members, HUNDRED.toPlainString(), true, true));
+        }
+        return out;
+    }
+
+    static boolean exists(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

@@ -3,6 +3,7 @@
   import { crews, addCrew, addCrewMember, crewDueCents, type Crew } from '../crews.svelte';
   import { people } from '../people.svelte';
   import { money } from '../claims.svelte';
+  import { pools } from '../pools.svelte';
 
   let name = $state('');
   let lead = $state('');
@@ -30,6 +31,10 @@
     }
     if (crews.list.some((k) => k.name === n)) {
       formError = 'A crew of that name is already on the sheet.';
+      return;
+    }
+    if (pools.list.some((p) => p.name === n)) {
+      formError = 'A pool of that name is already on the sheet.';
       return;
     }
     submitting = true;
