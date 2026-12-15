@@ -148,7 +148,7 @@ public final class StatementController {
                 ps.executeBatch();
             }
             ClaimLog.versionPerson(c, sheet, personId);
-            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.cap(c, sheet)) : null;
+            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.capFor(c, sheet, personId)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);

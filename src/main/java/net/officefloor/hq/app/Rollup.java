@@ -519,12 +519,13 @@ public final class Rollup {
                 }
             }
         }
+        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolCuts.personTotals(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (Map.Entry<Long, Raw> e : raw.entrySet()) {
             Raw f = e.getValue();
             BigDecimal part = heldParts.get(e.getKey());
             BigDecimal due = part == null ? f.due() : f.due().add(part);
-            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, cap) : null,
+            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
                     f.overdue(), f.settled(), f.overdueCount()));
         }
         return figures;
@@ -816,6 +817,21 @@ public final class Rollup {
     /** The sheet's cap in force on its today: the most a person's due-total can be; null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
         return DatedSettings.of(c, sheet).capToday();
+    }
+
+    /** The cap a person's due-total is held to: the cap less their cut total, not below 0.00; null for no cap. */
+    static BigDecimal lessCut(BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null || cutTotal == null) {
+            return cap;
+        }
+        BigDecimal left = cap.subtract(cutTotal);
+        return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left;
+    }
+
+    /** The sheet's cap in force on its today held for one person: less their cut total now; null when there is none. */
+    static BigDecimal capFor(Connection c, String sheet, long personId) throws SQLException {
+        BigDecimal cap = cap(c, sheet);
+        return cap == null ? null : lessCut(cap, PoolCuts.personTotals(c, sheet).get(personId));
     }
 
     /** A person's due-total held to the cap: the cap when above it; n/a (null) is not capped. */

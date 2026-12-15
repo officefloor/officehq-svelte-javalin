@@ -5,12 +5,20 @@ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { descendants } from './consolidated.svelte';
 import { settings, type Role } from './settings.svelte';
+import { personCutCents } from './cuts.svelte';
 
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** The sheet's cap in cents; null when there is none. */
 function capCents(): number | null {
   return settings.cap === null || settings.cap === '' ? null : Math.round(Number(settings.cap) * 100);
+}
+
+/** The cap a person's due-total is held to, in cents: the sheet's cap less their cut total, not below 0;
+ *  null when there is no cap. */
+function capFor(p: Person): number | null {
+  const cap = capCents();
+  return cap === null ? null : Math.max(0, cap - Number(personCutCents(p.id)));
 }
 
 /** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
@@ -56,18 +64,19 @@ function sharedPartsOf(p: Person): { settled: number; open: number; holds: boole
   return parts;
 }
 
-/** A person's due-total in cents: the sum of their figures, at most the sheet's cap; null (n/a),
- *  which is not capped, as for {@link figuresOf}. Everything that adds up due-totals uses this. */
+/** A person's due-total in cents: the sum of their figures, at most the sheet's cap less their cut total
+ *  ({@link capFor}); null (n/a), which is not capped, as for {@link figuresOf}. Everything that adds up
+ *  due-totals uses this. */
 export function dueTotalOf(p: Person): number | null {
   const sum = figuresOf(p);
-  const cap = capCents();
+  const cap = capFor(p);
   return sum !== null && cap !== null && sum > cap ? cap : sum;
 }
 
-/** A person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+/** A person's excess in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
 export function excessOf(p: Person): number {
   const sum = figuresOf(p);
-  const cap = capCents();
+  const cap = capFor(p);
   return sum !== null && cap !== null && sum > cap ? sum - cap : 0;
 }
 

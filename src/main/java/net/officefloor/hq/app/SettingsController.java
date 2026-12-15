@@ -560,7 +560,8 @@ public final class SettingsController {
 
     /**
      * Sets the pot: an amount of at most two decimals, or blank for none. It is not dated; it only moves the
-     * cuts a balanced pool's members show, so it moves no figure the rollup audits.
+     * cuts a balanced pool's members show, and with them the cap a person's due-total is held to (the cap less
+     * their cut total), which the rollup audits.
      */
     private static void setPot(Context ctx, String sheet, String user, String text) throws SQLException {
         BigDecimal pot = null;
@@ -573,6 +574,7 @@ public final class SettingsController {
         String shown = pot == null ? "" : ClaimController.money(pot);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                 ps.setBigDecimal(1, pot);
                 ps.setString(2, sheet);
@@ -581,6 +583,7 @@ public final class SettingsController {
                 }
             }
             Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + POT + " value=" + shown);
+            rollup.audit(c, sheet, user);
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, POT, shown, null));

@@ -101,6 +101,32 @@ final class PoolCuts {
         return each;
     }
 
+    /** Each person's cut total now (by person id, two decimals): their cuts across every pool they are a member of. */
+    static Map<Long, BigDecimal> personTotals(Connection c, String sheet) throws SQLException {
+        List<PoolController.Pool> list = PoolController.of(c, sheet);
+        if (list.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, Long>> all = of(c, sheet);
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (PoolController.Pool p : list) {
+            Map<String, Long> cuts = all.get(p.name());
+            if (cuts == null) {
+                continue;
+            }
+            for (PoolController.Member m : p.members()) {
+                if (m.personId() == null) {
+                    continue;
+                }
+                Long v = cuts.get(key(m));
+                if (v != null) {
+                    out.merge(m.personId(), BigDecimal.valueOf(v, 2), BigDecimal::add);
+                }
+            }
+        }
+        return out;
+    }
+
     /** A member's key among its pool's members: the person's id, or pool:<name> for a member pool. */
     static String key(PoolController.Member m) {
         return m.personId() != null ? String.valueOf(m.personId()) : "pool:" + m.pool();

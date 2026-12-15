@@ -141,7 +141,7 @@ public final class PoolController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                Rollup.of(c, sheet); // locks the sheet's row
+                Rollup rollup = Rollup.of(c, sheet); // locks the sheet's row
                 if (!exists(c, sheet, pool)) {
                     throw new NotFoundResponse(CrewController.exists(c, sheet, pool)
                             ? "A crew's members are its lead and members" : "No such pool");
@@ -151,6 +151,7 @@ public final class PoolController {
                 Audit.record("POOL_MEMBER_ADDED sheet=" + sheet + " by=" + user + " pool=" + pool + " name=" + member
                         + " share=" + share.toPlainString() + (from != null ? " from=" + from : "")
                         + (to != null ? " to=" + to : ""));
+                rollup.audit(c, sheet, user); // a member's cut moves the cap their due-total is held to
                 c.commit();
                 result = of(c, sheet).stream().filter(p -> p.name().equals(pool)).findFirst().orElseThrow();
             } catch (RuntimeException | SQLException e) {
