@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { claimsOf, addClaim, updateClaim, cents, money, AMOUNT, type Claim } from '../claims.svelte';
+  import {
+    claimsOf,
+    addClaim,
+    updateClaim,
+    changeStatus,
+    cents,
+    money,
+    AMOUNT,
+    type Claim,
+    type ClaimAction,
+  } from '../claims.svelte';
   import type { Grade } from '../people.svelte';
   import { dueCents, NA } from '../rates.svelte';
 
@@ -19,6 +29,7 @@
   let error = $state('');
 
   function openEditor(c: Claim): void {
+    actionError = null;
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -32,6 +43,28 @@
     date = '';
     note = '';
     error = '';
+  }
+
+  // The claim whose last status change was refused, and why.
+  let actionError = $state<{ id: number; message: string } | null>(null);
+
+  const ALLOWED: Record<ClaimAction, Claim['status'][]> = {
+    open: ['DRAFT'],
+    settle: ['OPEN'],
+    void: ['DRAFT', 'OPEN'],
+  };
+
+  async function act(c: Claim, action: ClaimAction): Promise<void> {
+    actionError = null;
+    if (!ALLOWED[action].includes(c.status)) {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.` };
+      return;
+    }
+    try {
+      await changeStatus(c.id, action);
+    } catch {
+      actionError = { id: c.id, message: 'The claim\'s status could not be changed.' };
+    }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -67,11 +100,16 @@
       <span data-testid="claim-due">{dueOf(c)}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
+      <span data-testid="claim-status">{c.status}</span>
+      <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+      <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
       {:else}
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {/if}
+      {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
     </li>
   {/each}
 </ul>

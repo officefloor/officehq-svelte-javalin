@@ -2,7 +2,17 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+
+/** A status change a claim can be asked for. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
 
@@ -25,9 +35,9 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The sum of a person's claims, in cents. */
+/** The sum of a person's counted claims, in cents. */
 export function claimedOf(personId: number): number {
-  return claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0);
+  return claimsOf(personId).reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
 
 /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */
@@ -54,6 +64,16 @@ export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
 export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}`, { sheet, user: session.user, ...f });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = c;
+  }
+}
+
+/** Ask the store to move a claim's status on; a change it does not allow is refused (rejects). */
+export async function changeStatus(id: number, action: ClaimAction): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;
