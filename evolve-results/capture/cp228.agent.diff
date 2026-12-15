@@ -1,0 +1,44 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index c9296ad0..cfeb880b 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -289,7 +289,9 @@ public final class PeriodController {
+      * their claims belonging to a period of the old year, OPEN or PENDING at that period's end and
+      * counting then, see countsAtEnd) is added to their carried figure for the new year's first period
+      * as an opening balance (OPENING_SET, for those with more than 0.00), then ROLLOVER fy=FY<year>
+-     * periods=<made> is written. Rolling over again a year already rolled over (and not undone) sets
++     * periods=<made> is written, then every period of the old year still open (neither closed nor
++     * soft-closed) is soft-closed in start-date order, each as soft-close does (PERIOD_SOFT_CLOSED).
++     * Rolling over again a year already rolled over (and not undone) sets
+      * no opening balances a second time. A period is of the fiscal year its from-date falls in. Refused (400)
+      * unless the year is four digits, (403) unless the user is a steward, (409) when the old year has
+      * no periods.
+@@ -419,6 +421,28 @@ public final class PeriodController {
+                         }
+                         Audit.record("ROLLOVER sheet=" + sheet + " by=" + user + " fy=FY" + year
+                                 + " periods=" + made.made());
++                        // soft-closes every still-open period of the old year, in start-date order
++                        List<Range> stillOpen = new ArrayList<>();
++                        List<Long> stillOpenIds = new ArrayList<>();
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ?"
++                                        + " AND from_date BETWEEN ? AND ? AND NOT closed AND NOT soft_closed"
++                                        + " ORDER BY from_date, id")) {
++                            ps.setString(1, sheet);
++                            ps.setDate(2, Date.valueOf(oldStart));
++                            ps.setDate(3, Date.valueOf(oldEnd));
++                            try (ResultSet rs = ps.executeQuery()) {
++                                while (rs.next()) {
++                                    stillOpenIds.add(rs.getLong(1));
++                                    stillOpen.add(new Range(rs.getString(2), rs.getDate(3).toLocalDate(),
++                                            rs.getDate(4).toLocalDate()));
++                                }
++                            }
++                        }
++                        for (int i = 0; i < stillOpen.size(); i++) {
++                            Range r = stillOpen.get(i);
++                            fix(c, sheet, user, stillOpenIds.get(i), r.name(), r.first(), r.last(), true, false);
++                        }
+                         c.commit();
+                         return made;
+                     } catch (RuntimeException | SQLException e) {
