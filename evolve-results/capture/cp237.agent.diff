@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index e8439cbe..667276e6 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -6,9 +6,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'pending-sla': '', 'max-open': '', 'score-mid': '', 'score-high': '', 'score-log': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'pending-sla': '', 'max-open': '', 'score-mid': '', 'score-high': '', 'score-log': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '', 'perm-today': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false, 'perm-today': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -79,7 +79,7 @@
+     'proof-kinds': '',
+     'default-grade': '',
+     parent: '',
+-    'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '',
++    'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '', 'perm-today': '',
+   };
+ 
+   /** What a field shows for a key: the value in force, or its starting text. */
+@@ -93,7 +93,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false, 'perm-today': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index b514cf3c..2f438a3a 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -70,15 +70,15 @@ import { sheetGrades } from './grades.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+   'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'pending-sla', 'max-open', 'score-mid', 'score-high', 'score-log', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+-  'perm-reopen'] as const;
++  'perm-reopen', 'perm-today'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+- *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
++ *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward; today by anyone but a viewer).
+  *  The server enforces it. Not dated. */
+ /** The kinds a proof may be; a proof added with none chosen is a receipt. */
+ export const PROOF_KINDS = ['receipt', 'photo'] as const;
+ export type ProofKind = (typeof PROOF_KINDS)[number];
+ 
+-export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen'] as const;
++export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen', 'perm-today'] as const;
+ export type PermKey = (typeof PERM_KEYS)[number];
+ function isPerm(key: SettingKey): boolean {
+   return (PERM_KEYS as readonly string[]).includes(key);
+@@ -86,7 +86,7 @@ function isPerm(key: SettingKey): boolean {
+ /** The standing rule each action keeps while its entry is blank. */
+ export const STANDING_PERMS: Record<PermKey, string> = {
+   'perm-open': 'clerk,steward', 'perm-settle': 'clerk,steward', 'perm-void': 'clerk,steward',
+-  'perm-reassign': 'steward', 'perm-close': 'clerk,steward', 'perm-reopen': 'steward',
++  'perm-reassign': 'steward', 'perm-close': 'clerk,steward', 'perm-reopen': 'steward', 'perm-today': 'clerk,steward',
+ };
+ /** The per-grade terms keys. */
+ export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 4aac5f99..defdc694 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -103,10 +103,10 @@ import java.util.regex.Pattern;
+  * alert-threshold (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank
+  * means off. After a change's rollup lines, each person whose due-total went from at or below it (or
+  * no due-total) to above it is written an ALERT line (see Rollup.alerts).
+- * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
++ * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen, perm-today (not dated): the roles that
+  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
+  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
+- * reassign and reopen by steward. The opener still cannot settle their own claim, the clerk limit and
++ * reassign and reopen by steward, today (changing the sheet's today) by anyone but a viewer. The opener still cannot settle their own claim, the clerk limit and
+  * proof threshold still apply, and approving or rejecting stays with stewards.
+  * fiscal-start-month (not dated): the month a fiscal year starts in, a whole number 1 to 12; it is 1
+  * unless set and cannot be blank. A fiscal year is named FY<yyyy> by the calendar year of its first day
+@@ -174,7 +174,7 @@ public final class SettingController {
+     /** The per-grade clerk limit keys: clerk-limit-A, -B, -C (dated). */
+     static final List<String> GRADE_CLERK_LIMIT = List.of(CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
+     /** The permission matrix's actions; each has the undated key perm-<action>. */
+-    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     /** The roles each action allows while its perm-<action> setting is blank. */
+     private static final Map<String, List<String>> STANDING_PERMS = Map.of(
+             "open", List.of(RoleController.CLERK, RoleController.STEWARD),
+@@ -182,7 +182,8 @@ public final class SettingController {
+             "void", List.of(RoleController.CLERK, RoleController.STEWARD),
+             "close", List.of(RoleController.CLERK, RoleController.STEWARD),
+             "reassign", List.of(RoleController.STEWARD),
+-            "reopen", List.of(RoleController.STEWARD));
++            "reopen", List.of(RoleController.STEWARD),
++            "today", List.of(RoleController.CLERK, RoleController.STEWARD));
+     static final String PERM_PREFIX = "perm-";
+     /** The grade a person added by the quick-add bar or an import line with a blank grade gets (not dated); blank means A. */
+     static final String DEFAULT_GRADE = "default-grade";
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 4c51f305..d8cc79d7 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -108,6 +108,9 @@ public final class SheetController {
+         LocalDate was = today(id);
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++            if (!SettingController.permitted(c, id, user, "today")) {
++                throw new ForbiddenResponse("your role cannot change the sheet's today");
++            }
+             ps.setDate(1, Date.valueOf(date));
+             ps.setString(2, id);
+             synchronized (Audit.class) {
