@@ -73,15 +73,16 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
 /**
  * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
- * the least a claim's live due can be, and `roles` the names given a role, by name.
+ * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
+ * date plus the terms), and `roles` the names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; floor: string; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; terms: number; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', terms: 14, roles: [] } as Settings,
 });
 
 /**
@@ -203,4 +204,26 @@ export function personDueCents(p: Person): number | null {
 /** Cents shown with two decimals, or n/a when there is no value. */
 export function moneyOrNa(c: number | null): string {
   return c === null ? 'n/a' : money(c);
+}
+
+/** A claim's due-by (yyyy-MM-dd): its date plus the sheet's terms in days. */
+export function dueBy(c: Claim): string {
+  const d = new Date(`${c.date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + people.settings.terms);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: OPEN, with its due-by before the sheet's today. */
+export function overdue(c: Claim): boolean {
+  return c.status === 'OPEN' && dueBy(c) < session.today;
+}
+
+/** A person's overdue claims that count live (none while they are held). */
+export function overdueClaims(p: Person): Claim[] {
+  return p.claims.filter((c) => overdue(c) && countsLive(c, p));
+}
+
+/** The sum of the dues of a person's counted overdue claims (those with a figure), in cents. */
+export function overdueCents(p: Person): number {
+  return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
 }

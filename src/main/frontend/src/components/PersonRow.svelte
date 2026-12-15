@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, dueBy, dueCents, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -111,6 +111,8 @@
 
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
+  const overdueCount = $derived(overdueClaims(person).length);
+  const overdueTotal = $derived(money(overdueCents(person)));
 
   function reset(): void {
     amount = '';
@@ -184,6 +186,8 @@
     <td data-testid="person-grade">{person.grade}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
+    <td data-testid="person-overdue-count">{overdueCount}</td>
+    <td data-testid="person-overdue-total">{overdueTotal}</td>
     <td data-testid="person-statement-count">{person.statementCount}</td>
     <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
@@ -211,7 +215,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="15">
+    <td colspan="17">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -245,6 +249,8 @@
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
+      <td data-testid="claim-due-by">{dueBy(c)}</td>
+      <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>

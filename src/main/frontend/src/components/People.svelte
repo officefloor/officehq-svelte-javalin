@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, money, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -17,6 +17,9 @@
   const claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // A person whose grade has no rate (n/a) is skipped.
   const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
+
+  const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
+  const overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p), 0)));
 
   // Retired people are left out of the list unless show retired is on; their claims still count.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
@@ -144,6 +147,8 @@
   <h2>People</h2>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>,
+    totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <label>

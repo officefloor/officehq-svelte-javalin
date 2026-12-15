@@ -16,18 +16,20 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: its clerk limit (two decimals, or none), its floor (two decimals, the least
  * a claim's live due can be; 1.00 to start) and the role of each user name
- * (clerk, the default for any name, or steward).
+ * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start: a claim's
+ * due-by is its date plus the terms).
  */
 public final class SettingsController {
 
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Set<String> ROLES = Set.of("clerk", "steward");
 
     private SettingsController() {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor"}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms"}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. Returns the settings.
@@ -38,7 +40,8 @@ public final class SettingsController {
         SettingsRequest req = ctx.bodyAsClass(SettingsRequest.class);
         boolean setLimit = req != null && req.clerkLimit() != null;
         boolean setFloor = req != null && req.floor() != null;
-        if (!setLimit && !setFloor) {
+        boolean setTerms = req != null && req.terms() != null;
+        if (!setLimit && !setFloor && !setTerms) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -58,6 +61,14 @@ public final class SettingsController {
                 throw new BadRequestResponse("the floor must be 0.00 or more with up to two decimals");
             }
             floor = new BigDecimal(text).setScale(2);
+        }
+        Integer terms = null;
+        if (setTerms) {
+            String text = req.terms().trim();
+            if (!TERMS.matcher(text).matches()) {
+                throw new BadRequestResponse("the terms must be a whole number of days, 0 or more");
+            }
+            terms = Integer.parseInt(text);
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -83,6 +94,16 @@ public final class SettingsController {
                 }
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "floor", "value", floor.toPlainString()));
+            }
+            if (setTerms) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
+                    ps.setInt(1, terms);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "terms", "value", Integer.toString(terms)));
             }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
@@ -117,7 +138,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "roles": [{user, role}] by name}. */
+    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "roles": [{user, role}] by name}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -133,6 +154,7 @@ public final class SettingsController {
         Map<String, Object> out = new java.util.HashMap<>();
         out.put("clerkLimit", limit == null ? null : limit.toPlainString());
         out.put("floor", floor(c, sheet).toPlainString());
+        out.put("terms", terms(c, sheet));
         out.put("roles", roles);
         return out;
     }
@@ -159,6 +181,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's terms in days (14 until they are changed). */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 14;
+            }
+        }
+    }
+
     /** A user name's role on the sheet: clerk unless they were made steward. */
     static String role(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -176,7 +208,7 @@ public final class SettingsController {
     }
 
     /** Body of a settings change. */
-    public record SettingsRequest(String clerkLimit, String floor) {
+    public record SettingsRequest(String clerkLimit, String floor, String terms) {
     }
 
     /** Body of a role assignment. */

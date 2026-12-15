@@ -11,6 +11,8 @@
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
+  let terms = $state('');
+  let termsTouched = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -28,8 +30,9 @@
     const limit = clerkLimit.trim();
     const least = floor.trim();
     // With nothing typed into, the save sends both settings as they are typed.
-    const both = !limitTouched && !floorTouched;
-    const body: { clerkLimit?: string; floor?: string } = {};
+    const days = terms.trim();
+    const both = !limitTouched && !floorTouched && !termsTouched;
+    const body: { clerkLimit?: string; floor?: string; terms?: string } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -44,11 +47,19 @@
       }
       body.floor = least;
     }
+    if (termsTouched || (both && days !== '')) {
+      if (!/^\d{1,4}$/.test(days)) {
+        settingsError = 'Type the terms as a whole number of days, 0 or more.';
+        return;
+      }
+      body.terms = days;
+    }
     savingSettings = true;
     try {
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
       limitTouched = false;
       floorTouched = false;
+      termsTouched = false;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -95,6 +106,12 @@
       Floor (the least a claim's live due can be)
       <input data-testid="setting-floor" bind:value={floor}
         oninput={() => { settingsError = ''; floorTouched = true; }} />
+    </label>
+    <p>Terms (days) <strong data-testid="setting-terms-current">{people.settings.terms}</strong></p>
+    <label>
+      Terms (days a claim is due within)
+      <input data-testid="setting-terms" bind:value={terms}
+        oninput={() => { settingsError = ''; termsTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
