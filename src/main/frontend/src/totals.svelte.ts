@@ -163,3 +163,17 @@ export function monthDueTotals(): { month: string; cents: number }[] {
   }
   return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([month, cents]) => ({ month, cents }));
 }
+
+/** The comparison form of a name or alias, as the store compares names (trimmed, lower-cased). */
+function nameKey(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/** The person on the sheet whose name or an alias is, as names are compared, the signed-in user's name;
+ *  null when there is no such person. */
+export function myPerson(): Person | null {
+  const user = session.user;
+  if (user === null) return null;
+  const key = nameKey(user);
+  return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+}

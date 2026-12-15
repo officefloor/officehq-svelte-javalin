@@ -2,11 +2,20 @@
   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
   import { people } from '../people.svelte';
   import { money } from '../claims.svelte';
-  import { sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
+  import { NA } from '../rates.svelte';
+  import { dueTotalOf, myPerson, overdueFor, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
 
   const byStatus = $derived(statusCounts());
   const dueTotal = $derived(sheetDueCents());
   const overdue = $derived(sheetOverdue());
+  // The signed-in user's own figures, when a person on the sheet has their name (or alias).
+  const me = $derived(myPerson());
+  const myDue = $derived.by(() => {
+    if (me === null) return '';
+    const d = dueTotalOf(me);
+    return d === null ? NA : money(d);
+  });
+  const myOverdue = $derived(me === null ? '' : money(overdueFor(me).cents));
 </script>
 
 <header data-testid="header">
@@ -16,6 +25,8 @@
   {/each}
   <span>Due total <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
   <span>Overdue total <strong data-testid="header-overdue-total">{money(overdue.cents)}</strong></span>
+  <span>My due total <strong data-testid="my-due-total">{myDue}</strong></span>
+  <span>My overdue total <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
 </header>
 
 <style>
