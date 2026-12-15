@@ -1642,6 +1642,10 @@ public final class ClaimController {
                 }
             }
         }
+        if (pct == null) {
+            // none in force on the sheet: its parent's, then the parent's parent ... (up to three levels)
+            pct = Rollup.rateOn(Rollup.ancestorRates(c, sheet), grade, date);
+        }
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 

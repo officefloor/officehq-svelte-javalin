@@ -49,6 +49,20 @@ final class AsOf {
 
     /** The sheet's rates at the end of {@code day}, by grade, then from-date (none first). */
     static List<Rollup.Rate> rates(Connection c, String sheet, LocalDate day) throws SQLException {
+        List<Rollup.Rate> rates = new ArrayList<>(rates(c, sheet, day, 0));
+        // the ancestors named now (the parent is not dated), each with its rates at the end of the day
+        try (Connection store = Database.usingScratch() ? Database.store().getConnection() : null) {
+            Connection src = store != null ? store : c;
+            List<String> chain = Rollup.ancestors(src, sheet);
+            for (int i = 0; i < chain.size(); i++) {
+                rates.addAll(rates(src, chain.get(i), day, i + 1));
+            }
+        }
+        return rates;
+    }
+
+    /** One sheet's own rates at the end of {@code day}, as kept on {@code level} (see {@link Rollup.Rate}). */
+    static List<Rollup.Rate> rates(Connection c, String sheet, LocalDate day, int level) throws SQLException {
         Map<String, Rollup.Rate> latest = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
@@ -58,7 +72,7 @@ final class AsOf {
                 while (rs.next()) {
                     LocalDate from = date(rs.getDate(3));
                     latest.put(rs.getString(1) + "|" + from, new Rollup.Rate(rs.getString(1), rs.getBigDecimal(2), from,
-                            date(rs.getDate(4))));
+                            date(rs.getDate(4)), level));
                 }
             }
         }

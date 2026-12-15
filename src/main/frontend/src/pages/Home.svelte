@@ -4,7 +4,7 @@
   import { loadClaims } from '../claims.svelte';
   import { loadRates } from '../rates.svelte';
   import { loadPeriods } from '../periods.svelte';
-  import { loadSettings } from '../settings.svelte';
+  import { loadSettings, settings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
   import { loadVoidReasons } from '../voidReasons.svelte';
   import { loadTemplates } from '../templates.svelte';
@@ -190,6 +190,7 @@
       Showing as of <strong data-testid="sheet-asof">{asOf.date ?? ''}</strong>
       {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
     </form>
+    <p>Parent sheet <strong data-testid="sheet-parent">{settings.parent ?? ''}</strong></p>
     <p>
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>

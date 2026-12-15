@@ -10,10 +10,12 @@ import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
-/** `list` is ordered by grade, then from-date (the one with none first). */
-export const rates = $state<{ sheet: string | null; list: Rate[] }>({
+/** `list` is ordered by grade, then from-date (the one with none first). `inherited` holds the rates of the
+ *  sheet's parent, its parent's parent and the one above (nearest first), each ordered as `list`. */
+export const rates = $state<{ sheet: string | null; list: Rate[]; inherited: Rate[][] }>({
   sheet: null,
   list: [],
+  inherited: [],
 });
 
 /** A rate the form accepts: 0.00 or more, up to two decimals. */
@@ -46,10 +48,20 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
   return grade;
 }
 
-/** `grade`'s rate in force on `date` (YYYY-MM-DD); undefined when none applies. */
+/** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
+ *  parent, up to three levels up; undefined when none applies. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {
+  for (const list of [rates.list, ...rates.inherited]) {
+    const pct = rateIn(list, grade, date);
+    if (pct !== undefined) return pct;
+  }
+  return undefined;
+}
+
+/** `grade`'s rate in force on `date` among the rates of one sheet; undefined when none applies. */
+function rateIn(list: Rate[], grade: Grade, date: string | null): string | undefined {
   let found: Rate | undefined;
-  for (const r of rates.list) {
+  for (const r of list) {
     if (r.grade === grade && (r.from === null || (date !== null && r.from <= date))) found = r;
   }
   if (found === undefined || (found.to !== null && date !== null && found.to < date)) return undefined;
@@ -186,11 +198,16 @@ export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet !== sheet) {
     rates.sheet = sheet;
     rates.list = [];
+    rates.inherited = [];
   }
-  const list = await getJson<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`);
+  const [list, inherited] = await Promise.all([
+    getJson<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`),
+    getJson<Rate[][]>(`/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`),
+  ]);
   if (session.sheet === sheet) {
     rates.sheet = sheet;
     rates.list = list;
+    rates.inherited = inherited;
   }
 }
 

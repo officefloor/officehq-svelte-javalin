@@ -35,7 +35,77 @@ public final class Rollup {
         }
     }
 
-    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    /**
+     * A rate of a grade; {@code level} is the sheet it is kept on: 0 the sheet itself, 1 its parent, 2 the
+     * parent's parent, 3 the one above that.
+     */
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+        Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+            this(grade, pct, from, to, 0);
+        }
+    }
+
+    /** How many sheets up a grade's rate is looked for when the sheet has none in force. */
+    static final int PARENT_LEVELS = 3;
+
+    /** The sheet's own rates (level 0), then those of its parent, its parent's parent and so on, up to three levels. */
+    static List<Rate> rates(Connection c, String sheet) throws SQLException {
+        List<Rate> rates = new ArrayList<>(ownRates(c, sheet, 0));
+        rates.addAll(ancestorRates(c, sheet));
+        return rates;
+    }
+
+    /** The rates of the sheet's parent (level 1), its parent's parent (level 2) and the one above (level 3). */
+    static List<Rate> ancestorRates(Connection c, String sheet) throws SQLException {
+        List<Rate> rates = new ArrayList<>();
+        // While an as-of view is answered, the scratch database holds only this sheet (its today the as-of date):
+        // the ancestors are read from the store, each with its rates as they stood at the end of that date.
+        LocalDate asof = Database.usingScratch() ? DatedSettings.of(c, sheet).today() : null;
+        try (Connection store = asof != null ? Database.store().getConnection() : null) {
+            Connection src = store != null ? store : c;
+            List<String> chain = ancestors(src, sheet);
+            for (int i = 0; i < chain.size(); i++) {
+                rates.addAll(asof != null ? AsOf.rates(src, chain.get(i), asof, i + 1) : ownRates(src, chain.get(i), i + 1));
+            }
+        }
+        return rates;
+    }
+
+    /** The sheet's ancestors, nearest first, up to three, as named now (the parent is not dated) in {@code src}, the store. */
+    static List<String> ancestors(Connection src, String sheet) throws SQLException {
+        List<String> chain = new ArrayList<>();
+        String at = parentOf(src, sheet);
+        while (at != null && chain.size() < PARENT_LEVELS && !at.equals(sheet) && !chain.contains(at)) {
+            chain.add(at);
+            at = parentOf(src, at);
+        }
+        return chain;
+    }
+
+    /** The sheet's parent sheet id; null when it names none. */
+    static String parentOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    private static List<Rate> ownRates(Connection c, String sheet, int level) throws SQLException {
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date f = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), level));
+                }
+            }
+        }
+        return rates;
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
@@ -153,18 +223,7 @@ public final class Rollup {
         Late late = new Late(today, dated);
         Policy policy = Policy.of(c, sheet);
         BigDecimal cap = dated.capToday();
-        List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
-                }
-            }
-        }
+        List<Rate> rates = rates(c, sheet);
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
@@ -236,18 +295,7 @@ public final class Rollup {
      * {@link #periodDue}: one entry per person on the sheet, in the order they were added (0.00 when none counts).
      */
     static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
-        List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date f = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
-                }
-            }
-        }
+        List<Rate> rates = rates(c, sheet);
         DatedSettings dated = DatedSettings.of(c, sheet);
         Late late = new Late(dated.today(), dated);
         Policy policy = Policy.of(c, sheet);
@@ -306,18 +354,7 @@ public final class Rollup {
      * change; a settled claim is not counted. Reads only.
      */
     static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
-        List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date f = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
-                }
-            }
-        }
+        List<Rate> rates = rates(c, sheet);
         List<Rate> candidate = new ArrayList<>(rates.stream().filter(r -> !r.grade().equals(grade)).toList());
         candidate.add(new Rate(grade, pct, null, null));
         DatedSettings dated = DatedSettings.of(c, sheet);
@@ -409,18 +446,7 @@ public final class Rollup {
         } else if (boundBy(r.status(), r.stated())) {
             figure = r.statedDue();
         } else {
-            List<Rate> rates = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        Date f = rs.getDate(3);
-                        rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
-                    }
-                }
-            }
+            List<Rate> rates = rates(c, sheet);
             figure = dueOn(rates, grade, r.date(), r.amount(), mode);
         }
         if (r.settledDue() != null || figure == null) {
@@ -433,10 +459,21 @@ public final class Rollup {
     }
 
     static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
-        // The rate whose from-date is the latest on or before the date; none when that one ended before it.
+        // The sheet's own rate in force on the date; when it has none, its parent's, then the parent's parent ...
+        for (int level = 0; level <= PARENT_LEVELS; level++) {
+            BigDecimal pct = rateOn(rates, grade, date, level);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    /** The rate of one level in force on the date: the one whose from-date is the latest on or before it; none when that one ended before it. */
+    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date, int level) {
         Rate found = null;
         for (Rate r : rates) {
-            if (r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date))) {
+            if (r.level() == level && r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date))) {
                 found = r;
             }
         }

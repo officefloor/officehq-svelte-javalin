@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setGraceDays, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
+  import { loadRates } from '../rates.svelte';
 
   let limit = $state('');
   let floor = $state('');
@@ -14,6 +15,7 @@
   let entryDate = $state('');
   let graceDays = $state('');
   let pot = $state('');
+  let parent = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
   let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '', noteThreshold: '' });
   let gradeFrom = $state<Record<string, string>>({});
@@ -80,7 +82,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, graceDays: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -125,6 +127,10 @@
   $effect(() => {
     const current = settings.pot ?? '';
     if (!edited.pot) pot = current;
+  });
+  $effect(() => {
+    const current = settings.parent ?? '';
+    if (!edited.parent) parent = current;
   });
   $effect(() => {
     const current = settings.graceDays;
@@ -351,6 +357,12 @@
         edited.pot = false;
         pot = settings.pot ?? ''; // the input shows the value now set
       }
+      if (edited.parent) {
+        await setParent(parent.trim());
+        edited.parent = false;
+        parent = settings.parent ?? ''; // the input shows the value now set
+        if (settings.sheet !== null) await loadRates(settings.sheet); // the rates grades take follow the parent
+      }
       if (edited.graceDays) {
         await setGraceDays(graceDaysValue);
         edited.graceDays = false;
@@ -551,6 +563,10 @@
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => ((settingsError = ''), (edited.pot = true))} onkeydown={editKey('pot')} />
     </label>
     <label>
+      Parent sheet
+      <input data-testid="setting-parent" placeholder="sheet id (blank: none)" bind:value={parent} oninput={() => ((settingsError = ''), (edited.parent = true))} onkeydown={editKey('parent')} />
+    </label>
+    <label>
       Grace days
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
     </label>
@@ -596,6 +612,8 @@
   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
   <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
   <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the largest share takes what rounding leaves over.</p>
+  <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
+  <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>

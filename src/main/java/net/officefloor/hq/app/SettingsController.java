@@ -60,6 +60,8 @@ public final class SettingsController {
     /** The entry date: while set, the default date of a new claim instead of the sheet's today (blank: off; undated). */
     static final String ENTRY_DATE = "entry-date";
     static final String POT = "pot";
+    /** The parent sheet: whose rates a grade takes when the sheet has none in force (blank: none; undated). */
+    static final String PARENT = "parent";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
     static final String GRACE_DAYS = "grace-days";
     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
@@ -104,7 +106,7 @@ public final class SettingsController {
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
-            String pot) {
+            String pot, String parent) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -145,7 +147,8 @@ public final class SettingsController {
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
-                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet)));
+                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
+                    parent(c, sheet)));
         }
     }
 
@@ -211,6 +214,10 @@ public final class SettingsController {
         }
         if (POT.equals(key)) {
             setPot(ctx, sheet, user, text);
+            return;
+        }
+        if (PARENT.equals(key)) {
+            setParent(ctx, sheet, user, text);
             return;
         }
         if (GRACE_DAYS.equals(key)) {
@@ -478,6 +485,57 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, POT, shown, null));
+    }
+
+    /**
+     * Sets the parent sheet (blank: none). It must be a sheet that exists, not the sheet itself, nor one that has
+     * this sheet as an ancestor. It moves the rates grades take, so it audits how it moved the figures.
+     */
+    private static void setParent(Context ctx, String sheet, String user, String text) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            if (!text.isEmpty()) {
+                if (text.equals(sheet)) {
+                    throw new BadRequestResponse("A sheet cannot be its own parent");
+                }
+                try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                    ps.setString(1, text);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new BadRequestResponse("The parent must be a sheet that exists");
+                        }
+                    }
+                }
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (String at = text; at != null && seen.add(at); at = Rollup.parentOf(c, at)) {
+                    if (at.equals(sheet)) {
+                        throw new BadRequestResponse("The parent cannot be a sheet that has this sheet as an ancestor");
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                ps.setString(1, text.isEmpty() ? null : text);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + PARENT + " value=" + text);
+            rollup.audit(c, sheet, user);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, PARENT, text, null));
+    }
+
+    /** The sheet's parent sheet id, as named now in the store even in an as-of view (it is not dated); null when none. */
+    static String parent(Connection c, String sheet) throws SQLException {
+        if (!Database.usingScratch()) {
+            return Rollup.parentOf(c, sheet);
+        }
+        try (Connection store = Database.store().getConnection()) {
+            return Rollup.parentOf(store, sheet);
+        }
     }
 
     /** The sheet's pot (two decimals); null when there is none. */

@@ -36,6 +36,16 @@ public final class Database {
         return SCRATCH;
     }
 
+    /** The store itself, even while this thread answers a read of an as-of view. */
+    static DataSource store() {
+        return DATA_SOURCE;
+    }
+
+    /** Whether this thread's reads go to the scratch database (an as-of view). */
+    static boolean usingScratch() {
+        return USE_SCRATCH.get();
+    }
+
     /** Sends this thread's reads to the scratch database (true) or the store (false). */
     static void useScratch(boolean on) {
         USE_SCRATCH.set(on);

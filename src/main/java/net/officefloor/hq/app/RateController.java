@@ -62,6 +62,26 @@ public final class RateController {
     }
 
     /**
+     * GET /api/sheets/{sheet}/rates/inherited -> [[{grade, pct, from, to}]]: the rates of the sheet's parent, its
+     * parent's parent and the one above (nearest first, up to three), each by grade, then from-date (none first).
+     * A grade takes them, in that order, on a date the sheet has no rate of its own in force.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        List<List<Rate>> levels = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            for (Rollup.Rate r : Rollup.ancestorRates(c, sheet)) {
+                while (levels.size() < r.level()) {
+                    levels.add(new ArrayList<>());
+                }
+                levels.get(r.level() - 1).add(new Rate(r.grade(), pct(r.pct()), r.from() == null ? null : r.from().toString(),
+                        r.to() == null ? null : r.to().toString()));
+            }
+        }
+        ctx.json(levels);
+    }
+
+    /**
      * POST /api/rates {sheet, user, grade, pct, from?, to?} -> {grade, pct, from, to}; sets the grade's rate from
      * that date (or from the beginning of time when none is given) through the to-date (or with no end),
      * replacing one already there. A to-date before the from-date is refused.
