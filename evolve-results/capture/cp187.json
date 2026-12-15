@@ -1,0 +1,64 @@
+{
+  "checkpoint": 187,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp187_cut-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "For every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nFor every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aa3008bd94703570163c97add50c5ec42729cfd0",
+  "reset_sha": "",
+  "preagent_sha": "c55f570a3b287bfc9a82e46367ade23e542d4ba8",
+  "prev_sha": "c55f570a3b287bfc9a82e46367ade23e542d4ba8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0538786000000002,
+    "input_tokens": 44,
+    "output_tokens": 12085,
+    "cache_read_tokens": 1149333,
+    "cache_creation_tokens": 72767,
+    "num_turns": 23,
+    "duration_ms": 264737,
+    "duration_api_ms": 139158,
+    "model": "claude-opus-5-5",
+    "session_id": "b71ec51b-2aff-4043-aa39-20cc7fdbf7a6",
+    "stop_reason": "success",
+    "result_text": "Each pool member's line now shows their cut for every period whose to-date is on or before the sheet's today, in `pool-cut-<period name>`. It is empty when there was no cut. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works.** The app already keeps a snapshot of the sheet after every change, dated with the sheet's today at the time, and can read the sheet \"as of\" any past day. For each past period, the front end reads the pools, the people (with their holds and retirements) and the pot as they stood at the end of the period's to-date. It then works out the cuts with that day as the sheet's today. All of this is front-end only; no server or database changes were needed.\n\n**Changes:**\n- **`cuts.svelte.ts`**: I moved the cut calculation out into an exported function, `cutsOfPools(list, pot, ctx)`, which takes the people and the date to use. The live cuts go through the same function, so past and current cuts are calculated the same way.\n- **`cutHistory.svelte.ts`** (new): reads the sheet as of each past period's to-date and keeps the resulting cuts.\n- **`components/Pools.svelte`**: reloads that history whenever the sheet, its today, its periods, its pools or the pot change, and shows the per-period cuts on each member's line.\n\n**Things to know:**\n- Each past period costs three extra reads of the sheet as of that day (pools, people, settings), one period after another. A sheet with many ended periods will take longer to load these.\n- The type check (`npm run typecheck`) reports 3 errors, all in files I didn't touch: `claims.svelte.ts:261` and `rates.svelte.ts:180` and `:209` (`Hold` not found). The build and tests aren't affected.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0538786000000002,
+        "num_turns": 23,
+        "duration_ms": 264737,
+        "duration_api_ms": 139158,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp187.agent.jsonl",
+  "agent_diff_file": "cp187.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
