@@ -20,14 +20,21 @@ export function held(m: PoolMember): boolean {
   return p ? inHold(p.holds, session.today) : false;
 }
 
+/** Whether a membership's dates include the sheet's today; a member whose dates do not is left out entirely. */
+export function inForce(m: PoolMember): boolean {
+  const today = session.today;
+  if (today === null) return true;
+  return (m.from === null || m.from <= today) && (m.to === null || m.to >= today);
+}
+
 /** Whether a member has no cut: retired, or with a hold in force today. */
 function noCut(m: PoolMember): boolean {
   return retired(m) || held(m);
 }
 
-/** The pool's total share in cents, a retired member's share counting as 0.00. */
+/** The pool's total share in cents, a retired member's share counting as 0.00; a member not in force today is left out. */
 export function totalCents(pool: Pool): number {
-  return pool.members.reduce((t, m) => t + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+  return pool.members.reduce((t, m) => t + (retired(m) || !inForce(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
 }
 
 /** An amount of two decimals as text in cents. */
@@ -60,10 +67,11 @@ function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
   if (potText === null || totalCents(pool) !== 10000) return each;
   const pot = cents(potText);
   let total = 0n;
-  for (const m of pool.members) if (!noCut(m)) total += cents(m.share);
+  const members = pool.members.filter(inForce); // a member whose dates do not include today has no cut at all
+  for (const m of members) if (!noCut(m)) total += cents(m.share);
   let sum = 0n;
   let largest: PoolMember | null = null;
-  for (const m of pool.members) {
+  for (const m of members) {
     if (noCut(m) || total === 0n) {
       each.set(key(m), 0n);
       continue;
