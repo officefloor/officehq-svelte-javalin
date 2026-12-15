@@ -1,0 +1,218 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7af36b42..0eae6a04 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
++  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
+   import { gradeOn, NA, rounded } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -449,6 +449,40 @@
+     }
+   }
+ 
++  // The bulk retire bar: a date (blank: the sheet's today), and how many the last one retired;
++  // the count is cleared while one runs, so two presses with the same result are told apart.
++  let bulkRetireDate = $state('');
++  let bulkRetired = $state<number | null>(null);
++  let bulkRetireError = $state('');
++  let bulkRetiring = false; // a bulk retire is waiting for its answer: a second press is dropped
++
++  async function retireSelected(): Promise<void> {
++    if (bulkRetiring) return;
++    bulkRetired = null;
++    bulkRetireError = '';
++    rowError = null; // retiring acts on the selected rows: an old row error goes
++    // the selected people in list order
++    const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
++    if (ids.length === 0) {
++      bulkRetireError = 'Select at least one person.';
++      return;
++    }
++    const date = bulkRetireDate.trim();
++    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      bulkRetireError = 'Type the retire date as YYYY-MM-DD.';
++      return;
++    }
++    bulkRetiring = true;
++    try {
++      bulkRetired = await bulkRetire(ids, date);
++      selectedPeople = {};
++    } catch {
++      bulkRetireError = 'The selected people could not be retired.';
++    } finally {
++      bulkRetiring = false;
++    }
++  }
++
+   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+ 
+@@ -688,6 +722,13 @@
+     {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-retire-bar">
++    <label>Retire from <input type="date" data-testid="bulk-retire-date" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} /></label>
++    <button type="button" data-testid="bulk-retire" onclick={retireSelected}>Retire selected people</button>
++    {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
++    {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
++  </div>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+@@ -698,7 +739,7 @@
+         {@const own = splitTotalsOf(p)}
+         <tr data-testid="person-row-{p.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
+-            onchange={() => (bulkGradeError = '')} /></td>
++            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
+           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
+           <td data-testid="person-terms">{p.terms ?? ''}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b5139bd9..b44f88ef 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -177,6 +177,16 @@ export async function bulkGrade(ids: number[], grade: Grade, from: string): Prom
+   return r.graded;
+ }
+ 
++/** Retire the people `ids` from `date` (blank: the sheet's today), in list order, each as the row's
++ *  retire would; all or none: a refusal rejects. The sheet's people and claims are re-read, since
++ *  retirement moves the totals. Resolves to how many were retired. */
++export async function bulkRetire(ids: number[], date: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ retired: number }>('/api/people/bulk-retire', { sheet, user: session.user, ids, date });
++  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
++  return r.retired;
++}
++
+ /** Add an alias to the person; refused (rejects) when blank or equal, as names are compared, to any
+  *  name or alias on the sheet. */
+ export async function addAlias(id: number, alias: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3df6ec44..66ef7942 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -67,6 +67,7 @@ public class Application {
+             config.routes.get("/api/sheets/{sheet}/people", PersonController::list);
+             config.routes.post("/api/people", PersonController::add);
+             config.routes.post("/api/people/bulk-grade", PersonController::bulkGrade);
++            config.routes.post("/api/people/bulk-retire", PersonController::bulkRetire);
+             config.routes.post("/api/people/import", PersonController::importPeople);
+             config.routes.post("/api/people/{id}", PersonController::update);
+             config.routes.post("/api/people/{id}/retire", PersonController::retire);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 4f8c6b18..13836710 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -522,6 +522,78 @@ public final class PersonController {
+         ctx.json(Map.of("graded", graded));
+     }
+ 
++    /** {@code ids} the selected people; {@code date} blank is the sheet's today. */
++    record BulkRetire(String sheet, String user, List<Long> ids, String date) {
++    }
++
++    /**
++     * POST /api/people/bulk-retire {sheet, user, ids, date} -> {retired}. Each selected person, in list
++     * order, is retired from {@code date} (blank: the sheet's today) as the row's retire does:
++     * PERSON_RETIRED, then the figures it moved. A person already retired is given the new date. All or
++     * none: an unknown person or a malformed date is refused and nothing is stored; a viewer, or anyone on
++     * an archived sheet, retires nobody.
++     */
++    public static void bulkRetire(Context ctx) throws SQLException {
++        BulkRetire body = ctx.bodyAsClass(BulkRetire.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (body.ids() == null || body.ids().isEmpty()) {
++            throw new BadRequestResponse("Select at least one person");
++        }
++        LocalDate given = date(body.date(), "date");
++        Set<Long> selected = new java.util.HashSet<>(body.ids());
++        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
++            ctx.json(Map.of("retired", 0));
++            return;
++        }
++        int retired = 0;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup.of(c, sheet); // takes the sheet's lock
++                LocalDate date = given != null ? given : SheetController.today(sheet);
++                List<Long> order = new ArrayList<>();
++                List<String> names = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            if (selected.contains(rs.getLong(1))) {
++                                order.add(rs.getLong(1));
++                                names.add(rs.getString(2));
++                            }
++                        }
++                    }
++                }
++                if (order.size() != selected.size()) {
++                    throw new NotFoundResponse("No such person on this sheet");
++                }
++                for (int i = 0; i < order.size(); i++) {
++                    Rollup rollup = Rollup.of(c, sheet);
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = sheet_id) WHERE id = ? AND sheet_id = ?")) {
++                        ps.setDate(1, java.sql.Date.valueOf(date));
++                        ps.setLong(2, order.get(i));
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                    Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user + " name=" + names.get(i) + " from=" + date);
++                    rollup.audit(c, sheet, user);
++                    retired++;
++                }
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("retired", retired));
++    }
++
+     /**
+      * POST /api/people/{id}/retire {sheet, user, date} -> {retiredFrom}. A blank date is the sheet's
+      * today. A person already retired is refused with 409 and nothing is stored.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 27135ab0..ed62c9bd 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -751,7 +751,7 @@ public final class SettingsController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade")) {
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire")) {
+             return;
+         }
+         Map<?, ?> body;
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 47f1cced..19a9a130 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -182,7 +182,7 @@ public final class SheetController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade")) {
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire")) {
+             return;
+         }
+         Map<?, ?> body;
