@@ -1,0 +1,186 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index bf39c3b9..4d92ff01 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,10 +1,22 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+-  import { settings, loadSettings, policyVersion, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
++  import { claims } from '../claims.svelte';
++  import { settings, loadSettings, policyVersion, policyVersionOn, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+   import { loadRates } from '../rates.svelte';
+ 
+   let limit = $state('');
++  /** Whether the policy versions are shown. */
++  let policyShown = $state(false);
++  /** Each policy version (oldest first) with how many of the sheet's claims it is the policy version of. */
++  const policyRows = $derived.by(() => {
++    const counts = new Map<number, number>();
++    for (const c of claims.list) {
++      const v = policyVersionOn(c.date);
++      counts.set(v, (counts.get(v) ?? 0) + 1);
++    }
++    return settings.policyVersionLines.map((p, i) => ({ ...p, version: i + 1, claims: counts.get(i + 1) ?? 0 }));
++  });
+   let floor = $state('');
+   let cap = $state('');
+   let terms = $state('');
+@@ -894,6 +906,14 @@
+   <p>A clerk settles a claim whose due is above the clerk limit in force — its person's grade's own on the sheet's today when one is set, else the sheet's — only as far as PENDING.</p>
+   <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
+   <p>Policy version: <strong data-testid="policy-version">{policyVersion()}</strong></p>
++  <button type="button" data-testid="policy-show" onclick={() => (policyShown = true)}>Show policy versions</button>
++  {#if policyShown}
++    <ul>
++      {#each policyRows as p (p.version)}
++        <li data-testid="policy-line">{p.version} {p.from ?? 'start'} {p.key}={p.value} {p.claims}</li>
++      {/each}
++    </ul>
++  {/if}
+   <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
+   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
+   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index ec6b7ead..33009e45 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -113,6 +113,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   /** The policy versions (the rounding, the floor, the cap, the terms, the late percent and the clerk limit are
+    *  versioned together), in the order made: each one's from-date (null: none, it counts always). */
+   policyVersions: (string | null)[];
++  /** The policy versions, in the order made: each one's from-date (null: none), the setting changed and its value. */
++  policyVersionLines: PolicyVersion[];
+   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
+   permissions: Partial<Record<PermAction, string>>;
+   /** The delegations of the steward role, in the order they were made. */
+@@ -159,6 +161,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   roundingDated: [],
+   capDated: [],
+   policyVersions: [],
++  policyVersionLines: [],
+   permissions: {},
+   delegations: [],
+ });
+@@ -207,6 +210,9 @@ export function capOn(date: string | null): string | null {
+   return v === '' ? null : v;
+ }
+ 
++/** A policy version: its from-date (null: none), the setting changed and its value. */
++export type PolicyVersion = { from: string | null; key: string; value: string };
++
+ /** The current policy version: how many versions have been made. */
+ export function policyVersion(): number {
+   return settings.policyVersions.length;
+@@ -281,13 +287,14 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.roundingDated = [];
+     settings.capDated = [];
+     settings.policyVersions = [];
++    settings.policyVersionLines = [];
+     settings.permissions = {};
+     settings.delegations = [];
+   }
+   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; alertThreshold?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
+     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+-    rounding?: string | null; roundingDated?: DatedValue[]; capDated?: DatedValue[]; policyVersions?: (string | null)[];
++    rounding?: string | null; roundingDated?: DatedValue[]; capDated?: DatedValue[]; policyVersions?: (string | null)[]; policyVersionLines?: PolicyVersion[];
+     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; pendingSla?: string | null; maxOpen?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
+     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
+@@ -341,6 +348,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.roundingDated = sortedByFrom(s.roundingDated, '');
+     settings.capDated = sortedByFrom(s.capDated, '');
+     settings.policyVersions = s.policyVersions ?? [];
++    settings.policyVersionLines = s.policyVersionLines ?? [];
+     settings.permissions = s.permissions ?? {};
+     settings.delegations = s.delegations ?? [];
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/DatedSettings.java b/src/main/java/net/officefloor/hq/app/DatedSettings.java
+index f8bc8c04..cd87ac30 100644
+--- a/src/main/java/net/officefloor/hq/app/DatedSettings.java
++++ b/src/main/java/net/officefloor/hq/app/DatedSettings.java
+@@ -26,23 +26,33 @@ final class DatedSettings {
+     private final Map<String, TreeMap<LocalDate, String>> recorded;
+     /** The policy versions, in the order made: each one's from-date (null: none, it counts always). */
+     private final List<LocalDate> versions;
++    /** The policy versions, in the order made: each one's from-date, key and value. */
++    private final List<Version> versionLines;
++
++    /** A policy version as the screen shows it: its from-date (null: none), the setting changed and its value. */
++    record Version(String from, String key, String value) {
++    }
+ 
+     /** The policy settings: every change to one of them is a new policy version. */
+     static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(SettingsController.ROUNDING, SettingsController.FLOOR,
+             SettingsController.CAP, SettingsController.TERMS, SettingsController.LATE_PCT, SettingsController.CLERK_LIMIT);
+ 
+-    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded, List<LocalDate> versions) {
++    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded, List<Version> versions) {
+         this.today = today;
+         this.start = start;
+         this.recorded = recorded;
+-        this.versions = versions;
++        this.versionLines = versions;
++        this.versions = new ArrayList<>();
++        for (Version v : versions) {
++            this.versions.add(v.from() == null ? null : LocalDate.parse(v.from()));
++        }
+     }
+ 
+     /** The from-dates of the policy versions (from the setting log) made while the sheet's today was on or before {@code day} (null: every one), in the order made. */
+-    private static List<LocalDate> versions(Connection c, String sheet, LocalDate day) throws SQLException {
+-        List<LocalDate> list = new ArrayList<>();
++    private static List<Version> versions(Connection c, String sheet, LocalDate day) throws SQLException {
++        List<Version> list = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT setting_key, from_date FROM setting_log WHERE sheet_id = ?" + (day == null ? "" : " AND made_on <= ?") + " ORDER BY id")) {
++                "SELECT setting_key, from_date, setting FROM setting_log WHERE sheet_id = ?" + (day == null ? "" : " AND made_on <= ?") + " ORDER BY id")) {
+             ps.setString(1, sheet);
+             if (day != null) {
+                 ps.setDate(2, Date.valueOf(day));
+@@ -50,7 +60,8 @@ final class DatedSettings {
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     if (POLICY_KEYS.contains(rs.getString(1))) {
+-                        list.add(rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate());
++                        list.add(new Version(rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate().toString(),
++                                rs.getString(1), rs.getString(3)));
+                     }
+                 }
+             }
+@@ -83,6 +94,11 @@ final class DatedSettings {
+         return list;
+     }
+ 
++    /** The policy versions, in the order made (the first is version 1). */
++    List<Version> policyVersionLines() {
++        return versionLines;
++    }
++
+     /** The sheet's dated settings as stored now. */
+     static DatedSettings of(Connection c, String sheet) throws SQLException {
+         LocalDate today = null;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 2faea737..2fa080ae 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -144,7 +144,8 @@ public final class SettingsController {
+             String rounding, List<DatedSettings.Entry> roundingDated,
+             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
+             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
+-            List<DatedSettings.Entry> capDated, int policyVersion, List<String> policyVersions) {
++            List<DatedSettings.Entry> capDated, int policyVersion, List<String> policyVersions,
++            List<DatedSettings.Version> policyVersionLines) {
+     }
+ 
+     record SetRole(String sheet, String user, String name, String role) {
+@@ -194,7 +195,7 @@ public final class SettingsController {
+                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
+                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
+                     scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet), slaText(c, sheet, "pending_sla"),
+-                    dated.series(CAP, ""), dated.policyVersion(), dated.policyVersions()));
++                    dated.series(CAP, ""), dated.policyVersion(), dated.policyVersions(), dated.policyVersionLines()));
+         }
+     }
+ 
