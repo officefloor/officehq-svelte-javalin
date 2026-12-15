@@ -40,6 +40,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+            config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);

@@ -1,0 +1,94 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The quick-add bar: a DRAFT claim of an amount, dated the sheet's today with an empty note, for a
+ * person named by typing. A name not on the sheet adds the person first, with grade A. The whole
+ * quick-add is one change: when the claim is refused no person is added and nothing is written.
+ */
+public final class QuickAddController {
+
+    private QuickAddController() {
+    }
+
+    /** POST /api/sheets/{id}/quick-add with body {"name", "amount"}: returns the person as stored. */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        QuickAddRequest req = ctx.bodyAsClass(QuickAddRequest.class);
+        if (req == null || req.name() == null || req.name().isBlank()) {
+            throw new BadRequestResponse("a name is required");
+        }
+        String typed = req.name().strip();
+        BigDecimal amount = ClaimController.amount(new ClaimController.ClaimRequest(req.amount(), null, null));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            List<Rollup.Snapshot> before = new ArrayList<>();
+            List<String> entries = new ArrayList<>();
+            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            ClaimController.refuseIfClosed(c, sheet, today);
+            Long personId = null;
+            String name = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    String key = PersonController.nameKey(typed);
+                    while (rs.next()) {
+                        if (PersonController.nameKey(rs.getString(2)).equals(key)) {
+                            personId = rs.getLong(1);
+                            name = rs.getString(2);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (personId == null) {
+                name = typed;
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, 'A')",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    PersonController.executeUnique(ps);
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        personId = keys.getLong(1);
+                    }
+                }
+                entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
+            }
+            before.add(Rollup.take(c, sheet));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, '')")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, amount);
+                ps.setDate(4, Date.valueOf(today));
+                ps.executeUpdate();
+            }
+            entries.add(Audit.line("CLAIM_ADDED", sheet, user,
+                    "person", name, "amount", amount.toPlainString(), "date", today.toString()));
+            PersonController.Person person = PersonController.find(c, sheet, personId);
+            Audit.commitSteps(c, sheet, user, before, entries);
+            ctx.json(person);
+        }
+    }
+
+    /** Body of a quick-add: the typed name and the amount. */
+    public record QuickAddRequest(String name, String amount) {
+    }
+}

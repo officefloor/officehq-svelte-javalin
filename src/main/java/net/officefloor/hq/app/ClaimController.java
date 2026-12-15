@@ -206,7 +206,7 @@ public final class ClaimController {
     }
 
     /** A 409 (writing nothing) when {@code date} falls inside a closed period. */
-    private static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+    static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         if (PeriodController.closedOn(c, sheet, date)) {
             c.rollback();
             throw new ConflictResponse("the claim's date is inside a closed period");
@@ -330,7 +330,7 @@ public final class ClaimController {
     }
 
     /** A number with up to two decimals, 0.00 or more, scaled to two decimals; or a 400. */
-    private static BigDecimal amount(ClaimRequest req) {
+    static BigDecimal amount(ClaimRequest req) {
         String text = req == null || req.amount() == null ? "" : req.amount().trim();
         if (!AMOUNT.matcher(text).matches()) {
             throw new BadRequestResponse("amount must be a number 0.00 or more with up to two decimals");

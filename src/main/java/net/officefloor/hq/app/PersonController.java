@@ -98,7 +98,7 @@ public final class PersonController {
     }
 
     /** One person on a sheet as the store holds them now, or null. */
-    private static Person find(Connection c, String sheet, long personId) throws SQLException {
+    static Person find(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name, grade, version, statement_count, stated_total, statement_date FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
@@ -226,7 +226,7 @@ public final class PersonController {
     }
 
     /** Runs an insert or update, turning a clash on the unique name index into a 409. */
-    private static int executeUnique(PreparedStatement ps) throws SQLException {
+    static int executeUnique(PreparedStatement ps) throws SQLException {
         try {
             return ps.executeUpdate();
         } catch (SQLIntegrityConstraintViolationException e) {
@@ -234,7 +234,7 @@ public final class PersonController {
         }
     }
 
-    private static String nameKey(String name) {
+    static String nameKey(String name) {
         return name.strip().toLowerCase(Locale.ROOT);
     }
 
