@@ -1,0 +1,64 @@
+{
+  "checkpoint": 189,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp189_default-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0cac8752a3477f50ed091420eeedc9520167a34f",
+  "reset_sha": "",
+  "preagent_sha": "539d4f6a4501e29446989be87b821d9af1aab33a",
+  "prev_sha": "539d4f6a4501e29446989be87b821d9af1aab33a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6893905999999999,
+    "input_tokens": 36,
+    "output_tokens": 8341,
+    "cache_read_tokens": 687733,
+    "cache_creation_tokens": 48110,
+    "num_turns": 19,
+    "duration_ms": 208205,
+    "duration_api_ms": 88996,
+    "model": "claude-opus-5-5",
+    "session_id": "90265aff-9b71-45dc-a035-c84eada1b4ce",
+    "stop_reason": "success",
+    "result_text": "I added the sheet's default grade setting, and `bin/e2e` passes all 4 tests: the new default-grade test and the three existing scenarios.\n\n**How it works now**\n- **Setting:** the Settings panel has a \"Default grade\" field (`setting-default-grade`) with no from-date, and shows the value in force (`setting-default-grade-current`). It accepts A, B, C or blank. Blank means A, but the current value is shown as blank with \"(A)\" after it, because that's what the test expects.\n- **Refusals:** anything else, such as `D`, is rejected in the browser with `settings-error`, and the server rejects it too. A refusal writes nothing to the store or the audit file.\n- **Audit:** a successful save writes `SETTING_CHANGED sheet=<id> by=<user> key=default-grade value=<grade>`, with the value left empty when it's blank.\n- **Quick-add bar:** a new person gets the default grade. Their terms and the `PERSON_ADDED grade=\u2026` audit line follow that grade, where both used to be fixed at A.\n- **Import:** a line with a blank grade (`Ben,`) uses the default grade. This also applies when the line matches someone already on the sheet, so updating them through import records the default grade for them from today.\n- **People already on the sheet:** changing the setting doesn't touch them.\n\n**Code changes**\n- **Migration:** `V104__sheet_default_grade.sql` adds a `default_grade` column to `sheet`; null means A.\n- **`SettingsController`:** handles the `default-grade` key, returns `defaultGrade` with the settings, and has a `defaultGrade(c, sheet)` helper for the other two controllers.\n- **`QuickAddController` and `PersonController.importPeople`:** both use that helper instead of a hard-coded A.\n- **Front end:** the new field and its save in `settings.svelte.ts` and `Settings.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6893905999999999,
+        "num_turns": 19,
+        "duration_ms": 208205,
+        "duration_api_ms": 88996,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp189.agent.jsonl",
+  "agent_diff_file": "cp189.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
