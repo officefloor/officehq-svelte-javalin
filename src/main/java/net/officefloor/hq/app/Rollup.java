@@ -216,6 +216,44 @@ public final class Rollup {
         return StatementController.shown(d);
     }
 
+    /** A sheet's figures as its header shows them: how many people, its due-total and its overdue-total. */
+    record SheetTotals(int people, BigDecimal dueTotal, BigDecimal overdueTotal) {
+    }
+
+    /** The sheet's figures as its screen shows them now, read on {@code c}. */
+    static SheetTotals totals(Connection c, String sheet) throws SQLException {
+        Map<Long, Figures> figures = figures(c, sheet);
+        return new SheetTotals(figures.size(), dueTotal(figures), overdueTotal(figures));
+    }
+
+    /** The sheet's children: the sheets naming it as their parent, in id order. */
+    static List<String> childrenOf(Connection c, String sheet) throws SQLException {
+        List<String> children = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    children.add(rs.getString(1));
+                }
+            }
+        }
+        return children;
+    }
+
+    /** The sheet's descendants (its children, their children and so on, at any depth), each once; never the sheet itself. */
+    static List<String> descendants(Connection c, String sheet) throws SQLException {
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        while (!todo.isEmpty()) {
+            for (String child : childrenOf(c, todo.poll())) {
+                if (!child.equals(sheet) && seen.add(child)) {
+                    todo.add(child);
+                }
+            }
+        }
+        return new ArrayList<>(seen);
+    }
+
     /** Every person's figures on the sheet, in the order they were added. */
     private static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
         DatedSettings dated = DatedSettings.of(c, sheet);

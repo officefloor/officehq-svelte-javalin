@@ -9,6 +9,8 @@
   import { loadVoidReasons } from '../voidReasons.svelte';
   import { loadTemplates } from '../templates.svelte';
   import { loadPools } from '../pools.svelte';
+  import { loadDescendants } from '../consolidated.svelte';
+  import Consolidated from '../components/Consolidated.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -95,7 +97,7 @@
   async function reload(): Promise<void> {
     await loadSheet(session.sheet!);
     const sheet = session.sheet!;
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadDescendants(sheet)]);
   }
 
   async function submitAsOf(event: SubmitEvent): Promise<void> {
@@ -146,7 +148,7 @@
       await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
       loadedSheet = null;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadDescendants(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -191,6 +193,7 @@
       {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
     </form>
     <p>Parent sheet <strong data-testid="sheet-parent">{settings.parent ?? ''}</strong></p>
+    <Consolidated />
     <p>
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
