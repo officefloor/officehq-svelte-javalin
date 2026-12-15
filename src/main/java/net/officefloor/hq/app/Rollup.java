@@ -101,11 +101,13 @@ public final class Rollup {
     /** Every person's figures on the sheet, in the order they were added. */
     private static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
         LocalDate today = null;
-        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+        BigDecimal floor = null;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today, due_floor FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     today = rs.getDate(1).toLocalDate();
+                    floor = rs.getBigDecimal(2);
                 }
             }
         }
@@ -152,7 +154,7 @@ public final class Rollup {
                         kept |= r.keepsFigure();
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : r.stated() ? r.statedDue()
-                                : dueOn(rates, grade, r.date(), r.amount());
+                                : dueOn(rates, grade, r.date(), r.amount(), floor);
                         if (figure != null) {
                             due = due.add(figure);
                         }
@@ -167,7 +169,7 @@ public final class Rollup {
 
     /**
      * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count (a held
-     * person's OPEN claims do not): each claim's figure (settled, else stated, else live at its person's grade rate on its date) added up.
+     * person's OPEN claims do not): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
      */
     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = new ArrayList<>();
@@ -181,6 +183,7 @@ public final class Rollup {
                 }
             }
         }
+        BigDecimal floor = floor(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade, p.held FROM claim c "
@@ -197,7 +200,7 @@ public final class Rollup {
                     }
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : r.stated() ? r.statedDue()
-                            : dueOn(rates, rs.getString(7), r.date(), r.amount());
+                            : dueOn(rates, rs.getString(7), r.date(), r.amount(), floor);
                     if (figure != null) {
                         due = due.add(figure);
                     }
@@ -217,8 +220,23 @@ public final class Rollup {
         return pct;
     }
 
-    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount) {
+    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor) {
         BigDecimal pct = rateOn(rates, grade, date);
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return pct == null ? null : floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
+    }
+
+    /** A live due raised to the sheet's floor when below it. */
+    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+    }
+
+    /** The sheet's floor: the least a claim's live due can be. */
+    static BigDecimal floor(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT due_floor FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
     }
 }

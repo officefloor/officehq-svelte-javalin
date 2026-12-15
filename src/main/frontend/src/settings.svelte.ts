@@ -1,5 +1,6 @@
 // The active sheet's settings: the role each user name holds (a name with none is a clerk) and the
-// clerk limit, the largest due a clerk may settle (two decimals as text; null means no limit).
+// clerk limit, the largest due a clerk may settle (two decimals as text; null means no limit), and the
+// floor, the least a claim's live due can be (two decimals as text; it starts at 1.00).
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -8,9 +9,13 @@ export const ROLES: Role[] = ['clerk', 'steward'];
 
 export type RoleRow = { user: string; role: Role };
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; roles: RoleRow[] }>({
+/** The floor a sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
+
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; roles: RoleRow[] }>({
   sheet: null,
   clerkLimit: null,
+  floor: DEFAULT_FLOOR,
   roles: [],
 });
 
@@ -22,14 +27,16 @@ export async function loadSettings(sheet: string): Promise<void> {
   if (settings.sheet !== sheet) {
     settings.sheet = sheet;
     settings.clerkLimit = null;
+    settings.floor = DEFAULT_FLOOR;
     settings.roles = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; roles: RoleRow[] }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; roles: RoleRow[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
     settings.sheet = sheet;
     settings.clerkLimit = s.clerkLimit;
+    settings.floor = s.floor;
     settings.roles = s.roles;
   }
 }
@@ -52,4 +59,11 @@ export async function setClerkLimit(value: string): Promise<void> {
     value,
   });
   if (settings.sheet === sheet) settings.clerkLimit = r.value;
+}
+
+/** Set the floor, the least a claim's live due can be. */
+export async function setFloor(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'floor', value });
+  if (settings.sheet === sheet) settings.floor = r.value;
 }

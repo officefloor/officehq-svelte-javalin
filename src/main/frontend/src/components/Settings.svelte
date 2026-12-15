@@ -1,7 +1,19 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, ROLES, LIMIT, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, ROLES, LIMIT, type Role } from '../settings.svelte';
 
   let limit = $state('');
+  let floor = $state('');
+  // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
+  const edited = { limit: false, floor: false };
+  // Each input shows the value in force until it is typed into.
+  $effect(() => {
+    const current = settings.clerkLimit ?? '';
+    if (!edited.limit) limit = current;
+  });
+  $effect(() => {
+    const current = settings.floor;
+    if (!edited.floor) floor = current;
+  });
   let settingsError = $state('');
   let roleUser = $state('');
   let roleName = $state('');
@@ -14,13 +26,25 @@
     if (busy.settings) return;
     settingsError = '';
     const value = limit.trim();
-    if (value !== '' && !LIMIT.test(value)) {
+    if (edited.limit && value !== '' && !LIMIT.test(value)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
+    const floorValue = floor.trim();
+    if (edited.floor && !LIMIT.test(floorValue)) {
+      settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
       return;
     }
     busy.settings = true;
     try {
-      await setClerkLimit(value);
+      if (edited.limit) {
+        await setClerkLimit(value);
+        edited.limit = false;
+      }
+      if (edited.floor) {
+        await setFloor(floorValue);
+        edited.floor = false;
+      }
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -60,12 +84,17 @@
   <form data-testid="settings-form" onsubmit={saveSettings}>
     <label>
       Clerk limit
-      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => (settingsError = '')} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => ((settingsError = ''), (edited.limit = true))} />
+    </label>
+    <label>
+      Floor
+      <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} />
     </label>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
+  <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>

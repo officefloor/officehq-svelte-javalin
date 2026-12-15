@@ -5,6 +5,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 import { cents, counts, type Claim } from './claims.svelte';
+import { settings } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null };
 
@@ -45,7 +46,7 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
 
 /**
  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded half to even to two decimals; null when no rate applies.
+ * rounded half to even to two decimals, raised to the sheet's floor when below it; null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
   const pct = rateOn(grade, date);
@@ -54,7 +55,8 @@ export function dueCents(amountCents: number, grade: Grade, date: string | null)
   const n = amountCents * hundredths(pct);
   const q = Math.floor(n / 10000);
   const r = n - q * 10000;
-  return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
+  const due = r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
+  return Math.max(due, hundredths(settings.floor));
 }
 
 /** Whether a claim keeps a figure whatever the rates: fixed when settled, or bound by a statement. */
@@ -65,7 +67,7 @@ function keepsFigure(c: Claim): boolean {
 /**
  * A claim's due in cents: the one fixed when it was settled, else the one its person's last statement
  * bound it to, else live at `grade`'s rate in force on
- * the claim's date; null when it has neither.
+ * the claim's date (at least the floor); null when it has neither.
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.due !== null) return cents(c.due);
