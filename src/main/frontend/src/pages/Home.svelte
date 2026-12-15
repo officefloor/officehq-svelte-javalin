@@ -22,6 +22,7 @@
   import Activity from '../components/Activity.svelte';
   import Duplicates from '../components/Duplicates.svelte';
   import SnapshotCompare from '../components/SnapshotCompare.svelte';
+  import SheetCompare from '../components/SheetCompare.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
 
@@ -244,6 +245,7 @@
         <Activity sheet={session.sheet} />
         <Duplicates sheet={session.sheet} />
         <SnapshotCompare sheet={session.sheet} />
+        <SheetCompare />
       {/key}
     </section>
   {:else}

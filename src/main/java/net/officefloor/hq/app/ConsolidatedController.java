@@ -116,6 +116,44 @@ public final class ConsolidatedController {
     }
 
     /**
+     * GET /api/sheets/{id}/grade-due-totals -> {exists, gradeDueTotals}: per grade, the due-totals of
+     * the sheet's people not retired on it added up (n/a skipped), as its summary shows them; while the
+     * screen is shown as of a date, as it stood at the end of that date. A sheet that does not exist
+     * gives exists=false and no grades.
+     */
+    record GradeDueTotals(boolean exists, Map<String, String> gradeDueTotals) {
+    }
+
+    public static void gradeDueTotals(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id is required");
+        }
+        LocalDate asOf = AsOfView.date(ctx);
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        try (Connection c = Database.live().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        ctx.json(new GradeDueTotals(false, Map.of()));
+                        return;
+                    }
+                }
+            }
+            for (Rollup.Figures p : snapshot(c, sheet, asOf).snapshot().people().values()) {
+                if (!p.retired() && p.grade() != null && !"n/a".equals(p.dueTotal())) {
+                    gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
+                }
+            }
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        gradeDue.forEach((g, v) -> out.put(g, v.setScale(2).toPlainString()));
+        ctx.json(new GradeDueTotals(true, out));
+    }
+
+    /**
      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
      */
