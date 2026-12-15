@@ -381,19 +381,15 @@ public final class Rollup {
         BigDecimal cap = dated.capToday();
         List<Rate> rates = rates(c, sheet);
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
-        java.util.Set<Long> heldClaims = new java.util.HashSet<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id, c.held FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
                             rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11), rs.getLong(12));
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
-                    if (rs.getBoolean(13)) {
-                        heldClaims.add(r.id());
-                    }
                 }
             }
         }
@@ -407,8 +403,8 @@ public final class Rollup {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
+                    // a hold takes a claim out of no total; only the person's retirement does
                     Holds held = holds.getOrDefault(id, Holds.NONE);
-                    // a hold leaves a claim in claimed; only the person's retirement takes it out
                     Holds retired = Holds.NONE.live(rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), today);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
@@ -418,7 +414,7 @@ public final class Rollup {
                         if (!r.correction() && r.countsLive(retired)) {
                             claimed = claimed.add(r.amount());
                         }
-                        if (!r.countsLive(heldClaims.contains(r.id()) ? Holds.ALL : held)) {
+                        if (!r.countsLive(held)) {
                             continue;
                         }
                         RoundingMode mode = policy.mode(r.roundDate());
@@ -512,9 +508,8 @@ public final class Rollup {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getLong(11));
                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
-                    // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
-                    Holds held = !isOpen(r.status()) ? Holds.NONE
-                            : rs.getBoolean(12) ? Holds.ALL : holds.getOrDefault(rs.getLong(7), Holds.NONE);
+                    // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
+                    Holds held = !isOpen(r.status()) ? Holds.NONE : holds.getOrDefault(rs.getLong(7), Holds.NONE);
                     if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held) || (carried && !isOpen(then))) {
                         continue;
                     }

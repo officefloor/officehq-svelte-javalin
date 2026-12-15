@@ -1200,8 +1200,8 @@ public final class ClaimController {
 
     /**
      * POST /api/claims/{id}/hold {sheet, user} -> the claim. Toggles whether an OPEN or PENDING claim is held:
-     * CLAIM_HELD when it was not, CLAIM_RELEASED when it was. While held, the claim leaves every live total as a
-     * held person's claims do (a figure a statement binds stays in). A claim in any other status is refused (409)
+     * CLAIM_HELD when it was not, CLAIM_RELEASED when it was. A held claim still counts in every
+     * total, as a held person's claims do. A claim in any other status is refused (409)
      * and writes nothing.
      */
     public static void hold(Context ctx) throws SQLException {

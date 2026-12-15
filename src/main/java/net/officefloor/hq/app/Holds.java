@@ -13,9 +13,9 @@ import java.util.Map;
 
 /**
  * A person's holds: each runs from its from-date to its to-date (both inclusive; open-ended when there
- * is no to-date). A person's OPEN claims dated within one of their holds count in no live due figure, unless
- * a statement binds them. From the day the sheet's today reaches a person's retirement date, their open
- * claims count in none either, as if held over every date (see {@link #live}).
+ * is no to-date). A hold takes nothing out of any total: it only keeps a person from a pool's cut while it is
+ * in force. From the day the sheet's today reaches a person's retirement date, their open claims count in no
+ * live due figure (unless a statement binds them), as if held over every date (see {@link #live}).
  */
 public record Holds(List<Hold> list) {
 
@@ -90,18 +90,17 @@ public record Holds(List<Hold> list) {
     /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
     private static final Hold ALWAYS = new Hold(LocalDate.MIN, null);
 
-    /** Holds over every date: what a held claim counts by in live totals, whatever its person's holds. */
+    /** Holds over every date: what a retired person's open claims count by in live totals. */
     static final Holds ALL = new Holds(List.of(ALWAYS));
 
-    /** These holds as they apply to live totals: with a hold over every date added when the person is
-     *  retired from {@code retiredFrom} and the sheet's {@code today} is on or after it. */
+    /** What applies to live totals in place of these holds: a hold takes nothing out of a total, so none, but a
+     *  hold over every date when the person is retired from {@code retiredFrom} and the sheet's {@code today} is
+     *  on or after it. */
     Holds live(LocalDate retiredFrom, LocalDate today) {
         if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
-            return this;
+            return NONE;
         }
-        List<Hold> all = new ArrayList<>(list);
-        all.add(ALWAYS);
-        return new Holds(all);
+        return ALL;
     }
 
     /** One person's holds as they apply to live totals (see {@link #live}). */

@@ -39,11 +39,11 @@ public final class StatementController {
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
             boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, boolean held) {
-        /** Whether the claim counts in the statement: as in every live total, an OPEN claim dated within
-         *  one of the person's holds does not, unless an earlier statement binds it; a deferred claim does not
+        /** Whether the claim counts in the statement: as in every live total, an OPEN claim of a retired
+         *  person does not, unless an earlier statement binds it (a hold takes nothing out); a deferred claim does not
          *  and is left unbound. */
         boolean counts(Holds held) {
-            return !deferred && Rollup.countsLive(status, stated, date, this.held ? Holds.ALL : held);
+            return !deferred && Rollup.countsLive(status, stated, date, held);
         }
     }
 

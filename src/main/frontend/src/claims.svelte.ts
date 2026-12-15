@@ -49,7 +49,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether a steward waived the claim's late charge (it bears none from then on); null (or absent) in a reply
    *  that does not report it. */
   waived?: boolean | null;
-  /** Whether the claim is held: an open claim held counts in no live total, unless a statement binds it; null (or
+  /** Whether the claim is held (a held claim still counts in every total); null (or
    *  absent) in a reply that does not report it. */
   held?: boolean | null };
 
@@ -97,10 +97,11 @@ export function inHold(holds: Hold[], date: string): boolean {
 /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
 const ALWAYS: Hold = { from: '0000-01-01', to: null };
 
-/** A person's holds as they apply to live totals: their own, and from the day the sheet's `today` reaches
- *  their `retiredFrom` date, a hold over every date (their open claims leave every live total, unless bound). */
-export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, today: string | null = session.today): Hold[] {
-  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [...p.holds, ALWAYS] : p.holds;
+/** What applies to a person's live totals in place of their holds: a hold takes nothing out of a total (it only
+ *  keeps them from a pool's cut), but from the day the sheet's `today` reaches their `retiredFrom` date, a hold
+ *  over every date (their open claims leave every live total, unless bound). */
+export function liveHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+  return claimedHolds(p, today);
 }
 
 /** A person's retirement as it applies to claimed: from the day the sheet's `today` reaches their `retiredFrom`
@@ -123,7 +124,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c) || isDeferred(c)) return false;
   const bound = c.stated;
-  return bound || !(c.held || inHold(holds, c.date));
+  return bound || !inHold(holds, c.date);
 }
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */

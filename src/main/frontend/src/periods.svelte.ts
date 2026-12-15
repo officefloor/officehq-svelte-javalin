@@ -52,8 +52,8 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
   if (status === 'SETTLED') return true;
   if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
   const bound = c.stated;
-  // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
-  return bound || !(isOpen(c) && (c.held || inHold(holds, c.date)));
+  // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
+  return bound || !(isOpen(c) && inHold(holds, c.date));
 }
 
 /** A person's due-total for a period in cents: the figures (as shown now) of their claims whose due-by
