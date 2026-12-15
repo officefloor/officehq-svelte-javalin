@@ -1,0 +1,244 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 4be6cf1c..7fad02dd 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -5,7 +5,8 @@
+   import { gradeOn } from '../rates.svelte';
+   import { session, shownToday } from '../session.svelte';
+   import { cents, money } from '../claims.svelte';
+-  import { dueTotalOf, nameKey, overdueFor, statusCounts, trimmedSum } from '../totals.svelte';
++  import { dueTotalOf, nameKey, overdueFor, splitTotalsOf, statusCounts, trimmedSum } from '../totals.svelte';
++  import { personCutCents } from '../cuts.svelte';
+   import { descendants } from '../consolidated.svelte';
+ 
+   // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
+@@ -15,12 +16,17 @@
+     ...people.list.map((p) => ({
+       keys: [p.name, ...p.aliases].map(nameKey),
+       due: dueTotalOf(p),
+-      overdue: overdueFor(p).cents
++      overdue: overdueFor(p).cents,
++      ...splitTotalsOf(p),
++      cut: Number(personCutCents(p.id))
+     })),
+     ...(below.persons ?? []).map((p) => ({
+       keys: p.keys,
+       due: p.dueTotal === null ? null : cents(p.dueTotal),
+-      overdue: cents(p.overdueTotal)
++      overdue: cents(p.overdueTotal),
++      settled: cents(p.settledTotal ?? '0.00'),
++      open: cents(p.openTotal ?? '0.00'),
++      cut: cents(p.cutTotal ?? '0.00')
+     }))
+   ]);
+   // Each person once across the tree: people whose names or aliases match, as names are compared, are one.
+@@ -40,6 +46,9 @@
+   // The trim rule once over the whole tree: every person's figure, leaving out the single highest and lowest.
+   const dueTotal = $derived(trimmedSum(tree.map((p) => p.due).filter((d): d is number => d !== null)));
+   const overdueTotal = $derived(trimmedSum(tree.map((p) => p.overdue)));
++  const settledTotal = $derived(trimmedSum(tree.map((p) => p.settled)));
++  const openTotal = $derived(trimmedSum(tree.map((p) => p.open)));
++  const cutTotal = $derived(trimmedSum(tree.map((p) => p.cut)));
+ 
+   // Per grade: the sheet's own due-totals of the people on it (retired left out, as its summary shows them)
+   // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
+@@ -58,6 +67,9 @@
+     People <strong data-testid="consolidated-people-count">{peopleCount}</strong>
+     Due total <strong data-testid="consolidated-due-total">{figure(money(dueTotal))}</strong>
+     Overdue total <strong data-testid="consolidated-overdue-total">{figure(money(overdueTotal))}</strong>
++    Settled total <strong data-testid="consolidated-settled-total">{figure(money(settledTotal))}</strong>
++    Open total <strong data-testid="consolidated-open-total">{figure(money(openTotal))}</strong>
++    Cut total <strong data-testid="consolidated-cut-total">{figure(money(cutTotal))}</strong>
+   </p>
+   <table>
+     <thead><tr><th>Grade</th><th>Due total</th></tr></thead>
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 392f00c3..f9f25507 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -23,7 +23,7 @@ export type Descendants = {
+ };
+ 
+ /** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
+- *  when n/a) and overdue-total; and their sheet, plain name and grade in force on that sheet's today. Each
++ *  when n/a), overdue-total, settled-total, open-total and cut total; and their sheet, plain name and grade in force on that sheet's today. Each
+  *  sheet's people come in list order. */
+ export type PersonFigures = {
+   keys: string[];
+@@ -32,6 +32,10 @@ export type PersonFigures = {
+   sheet: string;
+   name: string;
+   grade: string;
++  /** Their settled-total, open-total and cut total, trimmed by the screen once over the whole tree. */
++  settledTotal: string;
++  openTotal: string;
++  cutTotal: string;
+ };
+ 
+ const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [], overdueCount: 0 };
+diff --git a/src/main/frontend/src/cuts.svelte.ts b/src/main/frontend/src/cuts.svelte.ts
+index 8bfea917..4e90d1f6 100644
+--- a/src/main/frontend/src/cuts.svelte.ts
++++ b/src/main/frontend/src/cuts.svelte.ts
+@@ -162,9 +162,17 @@ export function personCutCents(personId: number): bigint {
+   return personTotals.get(personId) ?? 0n;
+ }
+ 
+-/** The sheet's cut total in cents: everyone's cut totals added up. */
++/** The sheet's cut total in cents: everyone's cut totals (0 for a person no pool shows a cut) added up,
++ *  leaving out the single highest and the single lowest when there are three or more. */
+ export function sheetCutCents(): bigint {
++  const values = people.list.map((p) => personCutCents(p.id));
+   let t = 0n;
+-  for (const v of personTotals.values()) t += v;
+-  return t;
++  for (const v of values) t += v;
++  if (values.length < 3) return t;
++  let hi = values[0], lo = values[0];
++  for (const v of values) {
++    if (v > hi) hi = v;
++    if (v < lo) lo = v;
++  }
++  return t - hi - lo;
+ }
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 04a9296d..bf8d05e9 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -288,9 +288,10 @@ export function bandOf(p: Person): '' | 'HIGH' | 'MID' | 'LOW' {
+   return 'LOW';
+ }
+ 
+-/** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
++/** The sheet's settled-total and open-total: everyone's added up, each trimmed as for {@link trimmedSum}. */
+ export function sheetSplitTotals(): { settled: number; open: number } {
+-  return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
++  const each = people.list.map(splitTotalsOf);
++  return { settled: trimmedSum(each.map((s) => s.settled)), open: trimmedSum(each.map((s) => s.open)) };
+ }
+ 
+ /** The due-total of every tag ever used on the sheet, sorted by tag: the due of the claims that count which carry
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 1501894e..7a1b348a 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -24,15 +24,17 @@ public final class ConsolidatedController {
+     /**
+      * One descendant person's figures, for the screen to trim once over the whole tree and count each person once:
+      * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total; and, for the
+-     * tree export, their sheet, name and grade in force on that sheet's today. Each sheet's people come in list order.
++     * tree export, their sheet, name and grade in force on that sheet's today; then their settled-total, open-total
++     * and cut total, which the screen also trims once over the tree. Each sheet's people come in list order.
+      */
+     record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal, String sheet, String name,
+-            String grade) {
++            String grade, String settledTotal, String openTotal, String cutTotal) {
+     }
+ 
+     /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
+     private static java.util.List<PersonFigures> persons(Connection c, String sheet, int[] overdueCounts) throws SQLException {
+         java.util.Map<Long, Rollup.Figures> figures = Rollup.figures(c, sheet);
++        java.util.Map<Long, BigDecimal> cuts = PoolCuts.personTotals(c, sheet);
+         java.util.Map<Long, java.util.List<String>> aliases = new java.util.HashMap<>();
+         try (java.sql.PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+@@ -50,7 +52,9 @@ public final class ConsolidatedController {
+             keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
+             BigDecimal due = e.getValue().dueTotal();
+             out.add(new PersonFigures(keys, due == null ? null : ClaimController.money(due),
+-                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade()));
++                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade(),
++                    ClaimController.money(e.getValue().settledTotal()), ClaimController.money(e.getValue().openTotal()),
++                    ClaimController.money(cuts.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)))));
+         }
+         return out;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 739ecd69..0ea95394 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -28,9 +28,11 @@ import java.util.Objects;
+  */
+ public final class Rollup {
+ 
+-    /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
++    /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals); and
++     *  their settled-total and open-total as the screen shows them (the due of their SETTLED, and open, claims that
++     *  count, shared parts moved in and out by the claim's status). */
+     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
+-            int overdueCount, String grade) {
++            int overdueCount, String grade, BigDecimal settledTotal, BigDecimal openTotal) {
+         /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
+          *  nothing) divided by 100, minus 5 for every
+          *  overdue claim that counts, rounded half to even to a whole number. */
+@@ -475,10 +477,13 @@ public final class Rollup {
+         Map<Long, Map<Long, BigDecimal>> shares = ClaimShareController.ofSheet(c, sheet);
+         // each person's figures before the cap, then the parts of shared claims they hold
+         record Raw(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled, int overdueCount,
+-                boolean shown, String grade) {
++                boolean shown, String grade, BigDecimal settledTotal, BigDecimal openTotal) {
+         }
+         Map<Long, Raw> raw = new LinkedHashMap<>();
+         Map<Long, BigDecimal> heldParts = new HashMap<>();
++        // the parts held of others' claims, by the claim's status: SETTLED, or any other (open)
++        Map<Long, BigDecimal> heldSettled = new HashMap<>();
++        Map<Long, BigDecimal> heldOpen = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
+             ps.setString(1, sheet);
+@@ -493,6 +498,8 @@ public final class Rollup {
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     BigDecimal settled = BigDecimal.ZERO.setScale(2);
++                    BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
++                    BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
+                     int overdueCount = 0;
+                     boolean kept = false;
+                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
+@@ -515,6 +522,12 @@ public final class Rollup {
+                             BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
+                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
+                             due = due.add(shownDue);
++                            boolean settledClaim = r.status().equals("SETTLED");
++                            if (settledClaim) {
++                                settledTotal = settledTotal.add(shownDue);
++                            } else if (isOpen(r.status())) {
++                                openTotal = openTotal.add(shownDue);
++                            }
+                             // a shared claim's holders each take their part (at their own grade's rate; a settled
+                             // claim's parts frozen with its due); its own person the rest
+                             for (Map.Entry<Long, BigDecimal> sh : shares.getOrDefault(r.id(), Map.of()).entrySet()) {
+@@ -527,7 +540,13 @@ public final class Rollup {
+                                     continue;
+                                 }
+                                 due = due.subtract(part);
++                                if (settledClaim) {
++                                    settledTotal = settledTotal.subtract(part);
++                                } else {
++                                    openTotal = openTotal.subtract(part);
++                                }
+                                 heldParts.merge(sh.getKey(), part, BigDecimal::add);
++                                (settledClaim ? heldSettled : heldOpen).merge(sh.getKey(), part, BigDecimal::add);
+                                 moves.merge(id, part.negate(), BigDecimal::add);
+                                 moves.merge(sh.getKey(), part, BigDecimal::add);
+                             }
+@@ -542,7 +561,7 @@ public final class Rollup {
+                         }
+                     }
+                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
+-                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today)));
++                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today), settledTotal, openTotal));
+                 }
+             }
+         }
+@@ -553,7 +572,9 @@ public final class Rollup {
+             BigDecimal part = heldParts.get(e.getKey());
+             BigDecimal due = part == null ? f.due() : f.due().add(part);
+             figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
+-                    f.overdue(), f.settled(), f.overdueCount(), f.grade()));
++                    f.overdue(), f.settled(), f.overdueCount(), f.grade(),
++                    f.settledTotal().add(heldSettled.getOrDefault(e.getKey(), BigDecimal.ZERO)),
++                    f.openTotal().add(heldOpen.getOrDefault(e.getKey(), BigDecimal.ZERO))));
+         }
+         return figures;
+     }
