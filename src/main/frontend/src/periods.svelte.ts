@@ -120,6 +120,11 @@ export function classicPeriodDueCents(p: Period): number {
   return sum;
 }
 
+/** How many claims belong to the period (their due-by falls in it), VOID and DELETED claims left out. */
+export function periodClaimCount(p: Period): number {
+  return claims.list.filter((c) => c.dueBy >= p.from && c.dueBy <= p.to && c.status !== 'VOID' && c.status !== 'DELETED').length;
+}
+
 /** The closed period whose dates contain `date`; undefined when none does. */
 export function closedPeriodOf(date: string): Period | undefined {
   const p = periodOf(date);
