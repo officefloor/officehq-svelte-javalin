@@ -1,0 +1,135 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 15670a47..86650166 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -103,7 +103,21 @@ export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, toda
+   return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [...p.holds, ALWAYS] : p.holds;
+ }
+ 
+-/** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and
++/** A person's retirement as it applies to claimed: from the day the sheet's `today` reaches their `retiredFrom`
++ *  date, a hold over every date; their own holds do not take a claim out of claimed. */
++export function claimedHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
++  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [ALWAYS] : [];
++}
++
++/** Whether a claim counts toward claimed: as {@link counts}, but a hold (the person's or the claim's) does not
++ *  take it out; `holds` is the person's retirement ({@link claimedHolds}). */
++export function countsClaimed(c: Claim, holds: Hold[] = []): boolean {
++  if (c.status === 'SETTLED') return true;
++  if (!isOpen(c) || isDeferred(c)) return false;
++  return c.stated || !inHold(holds, c.date);
++}
++
++/** Whether a claim counts toward the due figures: only open (OPEN, PENDING) and SETTLED claims do, and
+  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
+ export function counts(c: Claim, holds: Hold[] = []): boolean {
+   if (c.status === 'SETTLED') return true;
+@@ -193,10 +207,11 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
+-/** The sum of a person's counted claims, in cents, given the person's `holds`; a correction (a claim that
++/** The sum of a person's claims that count toward claimed ({@link countsClaimed}), in cents, given the person's
++ *  retirement as `holds` ({@link claimedHolds}); a hold leaves a claim in claimed. A correction (a claim that
+  *  corrects another) is left out of claimed. */
+ export function claimedOf(personId: number, holds: Hold[] = []): number {
+-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, holds) && !c.corrects ? cents(c.amount) : 0), 0);
++  return claimsOf(personId).reduce((sum, c) => sum + (countsClaimed(c, holds) && !c.corrects ? cents(c.amount) : 0), 0);
+ }
+ 
+ /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cab6425c..ae92ed60 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,7 +3,7 @@
+   import { csvValue, downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+-  import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
++  import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
+   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
+@@ -956,7 +956,7 @@
+           {#if shows('aliases')}<td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>{/if}
+           <td data-testid="person-origin">{p.origin ?? ''}</td>
+           <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
+-          {#if shows('claimed')}<td data-testid="person-claimed">{figure(money(claimedOf(p.id, liveHolds(p))))}</td>{/if}
++          {#if shows('claimed')}<td data-testid="person-claimed">{figure(money(claimedOf(p.id, claimedHolds(p))))}</td>{/if}
+           {#if shows('due-total')}<td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>{/if}
+           <td data-testid="person-settled-total">{figure(money(own.settled))}</td>
+           <td data-testid="person-open-total">{figure(money(own.open))}</td>
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 08cf7018..31038af8 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -1,6 +1,6 @@
+ // The sheet's figures, computed in one place so every panel that shows one shows the same value.
+ import { people, personTagsOf, type Person } from './people.svelte';
+-import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
++import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
+ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { settings, type Role } from './settings.svelte';
+@@ -86,9 +86,9 @@ export function isActive(p: Person): boolean {
+   return claimsOf(p.id).some((c) => isOpen(c) && counts(c, liveHolds(p)) && from <= c.date && c.date <= today);
+ }
+ 
+-/** The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound). */
++/** The sheet's claimed-total: everyone's claimed added up (a held claim still counts). */
+ export function sheetClaimedCents(): number {
+-  return people.list.reduce((sum, p) => sum + claimedOf(p.id, liveHolds(p)), 0);
++  return people.list.reduce((sum, p) => sum + claimedOf(p.id, claimedHolds(p)), 0);
+ }
+ 
+ /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+diff --git a/src/main/java/net/officefloor/hq/app/Holds.java b/src/main/java/net/officefloor/hq/app/Holds.java
+index 379550ef..c6c31d1d 100644
+--- a/src/main/java/net/officefloor/hq/app/Holds.java
++++ b/src/main/java/net/officefloor/hq/app/Holds.java
+@@ -13,7 +13,7 @@ import java.util.Map;
+ 
+ /**
+  * A person's holds: each runs from its from-date to its to-date (both inclusive; open-ended when there
+- * is no to-date). A person's OPEN claims dated within one of their holds count in no live total, unless
++ * is no to-date). A person's OPEN claims dated within one of their holds count in no live due figure, unless
+  * a statement binds them. From the day the sheet's today reaches a person's retirement date, their open
+  * claims count in none either, as if held over every date (see {@link #live}).
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5891d4a0..255fb371 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -363,24 +363,26 @@ public final class Rollup {
+         Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
++                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+                     Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
+                     Holds held = holds.getOrDefault(id, Holds.NONE);
++                    // a hold leaves a claim in claimed; only the person's retirement takes it out
++                    Holds retired = Holds.NONE.live(rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), today);
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     boolean kept = false;
+                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
++                        if (!r.correction() && r.countsLive(retired)) {
++                            claimed = claimed.add(r.amount());
++                        }
+                         if (!r.countsLive(heldClaims.contains(r.id()) ? Holds.ALL : held)) {
+                             continue;
+                         }
+-                        if (!r.correction()) {
+-                            claimed = claimed.add(r.amount());
+-                        }
+                         RoundingMode mode = policy.mode(r.roundDate());
+                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
+                                 : boundBy(r.status(), r.stated()) ? r.statedDue()
