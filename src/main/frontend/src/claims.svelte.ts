@@ -80,10 +80,11 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether a claim is deferred on `today`: OPEN, deferred until a date `today` has not reached. A deferred
- *  claim counts in no total, is not overdue and cannot be settled; from that date on it is OPEN like any other. */
+/** Whether a claim is deferred on `today`: deferred until a date `today` has not reached, and not bound by a
+ *  statement. A deferred claim counts in no total, is not overdue and cannot be settled; from that date on it is
+ *  OPEN like any other. While a statement binds it the deferral waits, taking effect once the binding ends. */
 export function isDeferred(c: Claim, today: string | null = shownToday()): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+  return !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
 }
 
 /** A hold on a person, from a date to a date (both YYYY-MM-DD and inclusive); `to` null is open-ended. */
@@ -113,16 +114,18 @@ export function claimedHolds(p: { retiredFrom: string | null }, today: string | 
 /** Whether a claim counts toward claimed: as {@link counts}, but a hold (the person's or the claim's) does not
  *  take it out; `holds` is the person's retirement ({@link claimedHolds}). */
 export function countsClaimed(c: Claim, holds: Hold[] = []): boolean {
+  if (isDeferred(c)) return false;
   if (c.status === 'SETTLED') return true;
-  if (!isOpen(c) || isDeferred(c)) return false;
+  if (!isOpen(c)) return false;
   return c.stated || !inHold(holds, c.date);
 }
 
 /** Whether a claim counts toward the due figures: only open (OPEN, PENDING) and SETTLED claims do, and
  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
 export function counts(c: Claim, holds: Hold[] = []): boolean {
+  if (isDeferred(c)) return false;
   if (c.status === 'SETTLED') return true;
-  if (!isOpen(c) || isDeferred(c)) return false;
+  if (!isOpen(c)) return false;
   const bound = c.stated;
   return bound || !inHold(holds, c.date);
 }

@@ -190,10 +190,12 @@ public final class Rollup {
     }
 
     /**
-     * The SQL column (over claim {@code c}) of whether a claim is deferred now: OPEN, with a deferred-until date
-     * the sheet's today has not reached. A deferred claim counts in no total, is not overdue and cannot be settled.
+     * The SQL column (over claim {@code c}) of whether a claim is deferred now: deferred until a date the sheet's
+     * today has not reached, and not bound by a statement. A deferred claim counts in no total, is not overdue and
+     * cannot be settled. While a statement binds the claim its deferral waits: it stays in the totals and counts and
+     * can be settled; the deferral takes effect once the binding ends (even on a claim settled while bound).
      */
-    static final String DEFERRED = "(c.status = 'OPEN' AND c.deferred_until IS NOT NULL"
+    static final String DEFERRED = "(NOT c.stated AND c.deferred_until IS NOT NULL"
             + " AND c.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = c.sheet_id))";
 
     /** Whether a status counts as open: OPEN, or PENDING (settled by a clerk above the limit, awaiting a steward). */

@@ -30,9 +30,9 @@ final class AsOf {
     /** A claim as it stood at the end of the day. */
     record Claim(long id, long personId, BigDecimal amount, LocalDate date, LocalDate dueBy, LocalDate deferredUntil,
             boolean stated, BigDecimal statedDue, String status, BigDecimal settledDue) {
-        /** Whether it was deferred then: OPEN with a deferred-until date the day had not reached. */
+        /** Whether it was deferred then: unbound, with a deferred-until date the day had not reached. */
         boolean deferred(LocalDate day) {
-            return status.equals("OPEN") && deferredUntil != null && deferredUntil.isAfter(day);
+            return !stated && deferredUntil != null && deferredUntil.isAfter(day);
         }
     }
 

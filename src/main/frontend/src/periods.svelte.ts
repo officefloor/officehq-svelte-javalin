@@ -52,8 +52,9 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
  *  either bound by a statement or, while still open now, outside its person's `holds`), and not deferred now. */
 export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
   const status = statusAt(c, day);
+  if (isDeferred(c)) return false;
   if (status === 'SETTLED') return true;
-  if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
+  if (status !== 'OPEN' && status !== 'PENDING') return false;
   const bound = c.stated;
   // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
   return bound || !(isOpen(c) && inHold(holds, c.date));
