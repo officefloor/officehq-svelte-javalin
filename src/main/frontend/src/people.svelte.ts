@@ -183,3 +183,14 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
   if (people.sheet !== sheet || !sheet) return;
   await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }
+
+/** Transfer the person to sheet `toSheet` (a steward only): they arrive there with their grades, terms,
+ *  contact, aliases and claims, and leave this sheet, so the sheet's people, claims, pools and periods are
+ *  re-read. Refused (rejects) for a retired person, this sheet's own id, a name, alias or contact already
+ *  on the other sheet, or anyone but a steward. */
+export async function transferPerson(id: number, toSheet: string): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`/api/people/${id}/transfer`, { sheet, user: session.user, to: toSheet });
+  if (people.sheet !== sheet || !sheet) return;
+  await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
+}

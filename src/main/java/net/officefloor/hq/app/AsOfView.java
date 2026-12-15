@@ -163,7 +163,7 @@ final class AsOfView {
         }
     }
 
-    private static void snapshot(String sheet) throws SQLException {
+    static void snapshot(String sheet) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today;
             try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {

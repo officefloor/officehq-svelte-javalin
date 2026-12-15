@@ -14,8 +14,14 @@ public final class ConsolidatedController {
     private ConsolidatedController() {
     }
 
-    /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals. */
-    record Descendants(int sheets, int people, String dueTotal, String overdueTotal) {
+    /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals;
+     *  {@code own} the sheet's own figures as it shows them now (what an as-of view consolidates, as the
+     *  consolidated figures are not dated). */
+    record Descendants(int sheets, int people, String dueTotal, String overdueTotal, Own own) {
+    }
+
+    /** A sheet's own figures now: its people, due-total and overdue-total. */
+    record Own(int people, String dueTotal, String overdueTotal) {
     }
 
     /**
@@ -37,7 +43,9 @@ public final class ConsolidatedController {
                 due = due.add(t.dueTotal());
                 overdue = overdue.add(t.overdueTotal());
             }
-            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue)));
+            Rollup.SheetTotals self = Rollup.totals(c, sheet);
+            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue),
+                    new Own(self.people(), ClaimController.money(self.dueTotal()), ClaimController.money(self.overdueTotal()))));
         } finally {
             Database.useScratch(scratch);
         }

@@ -4,9 +4,14 @@
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
-export type Descendants = { sheets: number; people: number; dueTotal: string; overdueTotal: string };
+/** `own`: the active sheet's own figures as they stand now, which an as-of view consolidates (the
+ *  consolidated figures are not dated); null until read. */
+export type Descendants = {
+  sheets: number; people: number; dueTotal: string; overdueTotal: string;
+  own: { people: number; dueTotal: string; overdueTotal: string } | null;
+};
 
-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', own: null };
 
 export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
 

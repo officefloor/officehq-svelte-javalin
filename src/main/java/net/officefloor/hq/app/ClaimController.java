@@ -1655,7 +1655,7 @@ public final class ClaimController {
      * within the period its due-by falls in, {@code <period name>-<n>}, or {@code X-<n>} for a claim in no
      * period; otherwise it takes the sheet's next sheet-wide number.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         int next;
         LocalDate today;
         Date from;

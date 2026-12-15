@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -198,6 +198,30 @@
       rowError = { id: p.id, message: 'The person could not be merged (a steward merges two people, neither retired).' };
     } finally {
       merging = false;
+    }
+  }
+
+  // The sheet id typed on each row to transfer the person to.
+  let transferTo = $state<Record<number, string>>({});
+  let transferring = false; // a transfer is waiting for its answer: a second press is dropped
+
+  async function transfer(p: Person): Promise<void> {
+    if (transferring) return;
+    rowError = null;
+    patronError = null;
+    const to = (transferTo[p.id] ?? '').trim();
+    if (!to) {
+      rowError = { id: p.id, message: 'Type the id of the sheet to transfer to.' };
+      return;
+    }
+    transferring = true;
+    try {
+      await transferPerson(p.id, to);
+      delete transferTo[p.id];
+    } catch {
+      rowError = { id: p.id, message: 'The person could not be transferred (a steward transfers a person who is not retired, to another sheet without their name, aliases or contact).' };
+    } finally {
+      transferring = false;
     }
   }
 
@@ -689,6 +713,9 @@
                 {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select></label>
             <button type="button" data-testid="person-merge" onclick={() => mergeInto(p)}>Merge</button>
+            <label>Transfer to sheet
+              <input data-testid="person-transfer-to" bind:value={transferTo[p.id]} oninput={() => clearRowError(p)} /></label>
+            <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
             {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>

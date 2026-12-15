@@ -74,6 +74,7 @@ public class Application {
             config.routes.post("/api/people/{id}/watch", PersonController::watch);
             config.routes.post("/api/people/{id}/aliases", PersonController::addAlias);
             config.routes.post("/api/people/{id}/merge", PersonController::merge);
+            config.routes.post("/api/people/{id}/transfer", PersonController::transfer);
             config.routes.post("/api/quick-add", QuickAddController::add);
             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
             config.routes.get("/api/sheets/{sheet}/tags", ClaimController::tags);
