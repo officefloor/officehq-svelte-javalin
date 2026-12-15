@@ -18,7 +18,8 @@ import java.util.List;
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds each of
  * their counting claims (OPEN or SETTLED) to the figure it has then; their other claims are left
- * unbound (live). A bound claim shows and totals its bound figure until the person's next statement.
+ * unbound (live). The figure bound is the claim's due as shown then, late charge included; a bound claim shows
+ * and totals it as it is (its late charge no longer follows the sheet's today) until the statement is cancelled.
  */
 public final class StatementController {
 
@@ -117,8 +118,8 @@ public final class StatementController {
             boolean kept = false;
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             int count = 0;
-            // The statement binds each claim's figure; its due-total shows the late charge on top as of
-            // today, but the charge itself stays live.
+            // The statement binds each claim's due as shown today, late charge included: while bound, it no
+            // longer follows the sheet's today.
             Rollup.Late late = Rollup.Late.of(c, sheet);
             Rollup.Policy policy = Rollup.Policy.of(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
@@ -131,8 +132,12 @@ public final class StatementController {
                         figure = figureOf(c, sheet, grades.on(r.date()), r, mode);
                         if (figure != null) {
                             kept = true;
-                            total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(r.id(), figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
+                            // the figure as shown: a live one takes its late charge (and the floor) by today, and
+                            // is bound so; a figure already bound or settled stays as it is
+                            if (r.settledDue() == null && !Rollup.boundBy(r.status(), r.stated())) {
+                                figure = late.liveDue(r.id(), figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode);
+                            }
+                            total = total.add(figure);
                         }
                     }
                     ps.setBoolean(1, r.counts(held));
@@ -299,8 +304,10 @@ public final class StatementController {
                                 : Rollup.dueOn(rates, grades.on(r.date()), r.date(), r.amount(), mode, id);
                         if (figure != null) {
                             kept = true;
-                            total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(id, figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
+                            if (r.settledDue() == null && !Rollup.boundBy(r.status(), r.stated())) {
+                                figure = late.liveDue(id, figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode);
+                            }
+                            total = total.add(figure);
                         }
                     }
                     ps.setBoolean(1, counts);

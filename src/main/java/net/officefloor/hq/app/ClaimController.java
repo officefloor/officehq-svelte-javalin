@@ -1866,8 +1866,9 @@ public final class ClaimController {
                     : !settling ? null
                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode, claim.id());
-            // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
-            if (settling && due != null) {
+            // Settling freezes the late charge the claim has gathered by the sheet's today into its due; a bound
+            // figure already carries its late charge and settles as it is.
+            if (settling && due != null && !claim.stated()) {
                 LocalDate claimDate = LocalDate.parse(claim.date());
                 due = Rollup.Late.of(c, sheet).liveDue(claim.id(), due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, claimDate),
                         claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
@@ -1931,8 +1932,11 @@ public final class ClaimController {
     private static BigDecimal liveDueOf(Connection c, String sheet, Claim claim, String grade, LocalDate roundDate) throws SQLException {
         LocalDate claimDate = LocalDate.parse(claim.date());
         RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
-        BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
-                : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), mode, claim.id());
+        if (claim.stated()) {
+            // a bound figure is the due as shown when the statement was taken, late charge included
+            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+        }
+        BigDecimal figure = dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), mode, claim.id());
         return Rollup.Late.of(c, sheet).liveDue(claim.id(), figure, new BigDecimal(claim.amount()),
                 Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
     }

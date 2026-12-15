@@ -160,15 +160,15 @@ export function lateCents(c: Claim, figure: number): number {
 }
 
 /**
- * A claim's due in cents: the one fixed when it was settled, else live: the greater of the floor in force on
- * its date and its figure — the one its person's last statement bound it to, else the rate figure at the grade
- * in force on the claim's date (of `grades`) — plus its late charge (a correction: no floor, no charge);
- * null when it has no figure.
+ * A claim's due in cents: the one fixed when it was settled, else the one its person's last statement bound
+ * it to (its due as shown then, late charge included), else live: the greater of the floor in force on its date
+ * and the rate figure at the grade in force on the claim's date (of `grades`) plus its late charge (a
+ * correction: no floor, no charge); null when it has no figure.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
-    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
+  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+  const figure = dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
   return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
 }
 

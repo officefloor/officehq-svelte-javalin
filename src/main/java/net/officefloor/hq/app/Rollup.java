@@ -384,7 +384,7 @@ public final class Rollup {
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
-                            BigDecimal shownDue = r.settledDue() != null ? figure
+                            BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
                             // overdue: an open claim whose due-by (plus its grade's grace) is before today
@@ -478,7 +478,7 @@ public final class Rollup {
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode, r.id());
                     if (figure != null) {
-                        BigDecimal shown = r.settledDue() != null ? figure
+                        BigDecimal shown = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
                                 : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(),
                                         grades.get(rs.getLong(7)).on(r.date()), mode);
                         due.merge(rs.getLong(7), shown, BigDecimal::add);
@@ -597,7 +597,8 @@ public final class Rollup {
             List<Rate> rates = rates(c, sheet);
             figure = dueOn(rates, grade, r.date(), r.amount(), mode, claimId);
         }
-        if (r.settledDue() != null || figure == null) {
+        // a settled figure, and a bound one (the due as shown when the statement was taken), stand as they are
+        if (r.settledDue() != null || boundBy(r.status(), r.stated()) || figure == null) {
             return figure;
         }
         BigDecimal floor = floor(c, sheet, r.date());
