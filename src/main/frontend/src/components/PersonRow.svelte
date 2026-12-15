@@ -88,6 +88,25 @@
     }
   }
 
+  let holding = $state(false);
+
+  /** Puts the person on hold, or takes them off it when they are held. */
+  async function toggleHold(): Promise<void> {
+    if (holding) return; // a second press before the first has answered
+    personError = '';
+    holding = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/hold`, { held: !person.held }));
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? (person.held ? 'This person is no longer on hold.' : 'This person is on hold already.')
+        : 'The hold could not be changed.';
+    } finally {
+      holding = false;
+    }
+  }
+
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
 
@@ -168,6 +187,12 @@
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
     <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+    <td>
+      <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={toggleHold}>
+        {person.held ? 'Release' : 'Hold'}
+      </button>
+    </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
@@ -184,7 +209,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="14">
+    <td colspan="15">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount

@@ -42,6 +42,8 @@ export type Claim = {
  * the due-total (two decimals, or n/a) and date of the last one (null before the first).
  * `retiredFrom` is the date (yyyy-MM-dd) they are retired from, null when not retired: a person
  * with one counts as retired at once, whatever the date, and no claim dated after it can be added.
+ * `held` is whether they are on hold: their OPEN claims then count in no live total (their own
+ * claimed and due-total, the sheet's totals, a period's total); their SETTLED claims still do.
  */
 export type Person = {
   id: number;
@@ -52,6 +54,7 @@ export type Person = {
   statedTotal: string | null;
   statementDate: string | null;
   retiredFrom: string | null;
+  held: boolean;
   claims: Claim[];
 };
 /** A grade's rate from a from-date (null: from the beginning of time). */
@@ -91,7 +94,7 @@ export function periodDueCents(period: Period): number {
   let sum = 0;
   for (const p of people.list) {
     for (const c of p.claims) {
-      if (counts(c) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p.grade) ?? 0;
+      if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p.grade) ?? 0;
     }
   }
   return sum;
@@ -130,9 +133,14 @@ export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
-/** The sum of a person's counted claims (OPEN or SETTLED), in cents. */
+/** Whether a person's claim counts in the live totals: as `counts`, but not OPEN while they are held. */
+export function countsLive(c: Claim, p: Person): boolean {
+  return c.status === 'SETTLED' || (c.status === 'OPEN' && !p.held);
+}
+
+/** The sum of a person's claims that count live (OPEN unless held, or SETTLED), in cents. */
 export function claimedCents(p: Person): number {
-  return p.claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
 }
 
 /** `amountCents` times a two-decimal percent, divided by 100, in cents rounded half to even. */
@@ -172,7 +180,7 @@ export function dueCents(c: Claim, grade: Grade): number | null {
  * keeps a fixed figure (settled, or bound by a statement).
  */
 export function personDueCents(p: Person): number | null {
-  const counted = p.claims.filter(counts);
+  const counted = p.claims.filter((c) => countsLive(c, p));
   if (rateOn(p.grade, session.today) === undefined && !counted.some(fixed)) return null;
   return counted.reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
 }

@@ -32,6 +32,7 @@
       p.statedTotal = saved.statedTotal;
       p.statementDate = saved.statementDate;
       p.retiredFrom = saved.retiredFrom;
+      p.held = saved.held;
       p.claims = saved.claims;
     }
   }
@@ -186,7 +187,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}

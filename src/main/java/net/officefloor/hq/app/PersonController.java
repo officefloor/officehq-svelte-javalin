@@ -47,7 +47,7 @@ public final class PersonController {
                     long id = keys.getLong(1);
                     Audit.commit(c, sheet, user, before, Audit.line("PERSON_ADDED", sheet, user,
                             "name", req.name(), "grade", req.grade()));
-                    ctx.json(new Person(id, req.name(), req.grade(), 1, 0, null, null, null, List.of()));
+                    ctx.json(new Person(id, req.name(), req.grade(), 1, 0, null, null, null, false, List.of()));
                 }
             }
         }
@@ -100,7 +100,7 @@ public final class PersonController {
     /** One person on a sheet as the store holds them now, or null. */
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -108,7 +108,7 @@ public final class PersonController {
                     return null;
                 }
                 return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
-                        rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)),
+                        rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)), rs.getBoolean(8),
                         ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()));
             }
         }
@@ -119,13 +119,13 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     people.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
-                            rs.getInt(5), rs.getString(6), date(rs.getDate(7)), date(rs.getDate(8)), claims.getOrDefault(id, List.of())));
+                            rs.getInt(5), rs.getString(6), date(rs.getDate(7)), date(rs.getDate(8)), rs.getBoolean(9), claims.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -251,6 +251,78 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold with body {"held"}: puts the person on hold
+     * (true) or takes them off it (false). While held their OPEN claims count in no live total.
+     * Refused (409) when they are already in that state.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        HoldRequest req = ctx.bodyAsClass(HoldRequest.class);
+        if (req == null || req.held() == null) {
+            throw new BadRequestResponse("held is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("no such person");
+                    }
+                    if (rs.getBoolean(2) == req.held()) {
+                        c.rollback();
+                        throw new ConflictResponse(req.held() ? "the person is on hold already" : "the person is not on hold");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, req.held());
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Person person = find(c, sheet, personId);
+            Audit.commit(c, sheet, user, before, Audit.line(req.held() ? "PERSON_HELD" : "PERSON_RELEASED",
+                    sheet, user, "name", name));
+            ctx.json(person);
+        }
+    }
+
+    /** Body of a hold: true to put the person on hold, false to take them off it. */
+    public record HoldRequest(Boolean held) {
+    }
+
+    /** Whether a claim counts in the live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+    static boolean countsLive(ClaimController.Claim claim, boolean held) {
+        return claim.status().equals("SETTLED") || (claim.status().equals("OPEN") && !held);
+    }
+
+    /** The ids of the people on the sheet who are on hold. */
+    static Set<Long> heldIds(Connection c, String sheet) throws SQLException {
+        Set<Long> ids = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND held")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
+    }
+
     /** A 409 (writing nothing) when the person is retired from a date before {@code date}. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -322,11 +394,12 @@ public final class PersonController {
     /**
      * A person as the screen shows them, with their claims newest first: their statement count,
      * and the due-total and date (yyyy-MM-dd) of their last statement (null before the first), and
-     * the date they are retired from (null when not retired).
+     * the date they are retired from (null when not retired), and whether they are on hold (their
+     * OPEN claims then count in no live total).
      */
     public record Person(long id, String name, String grade, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
-            List<ClaimController.Claim> claims) {
+            boolean held, List<ClaimController.Claim> claims) {
     }
 
     /** A refused edit (409): {@code conflict} is "version" and {@code current} what is stored now. */

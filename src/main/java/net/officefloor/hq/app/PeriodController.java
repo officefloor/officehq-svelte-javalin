@@ -13,6 +13,8 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * The sheet's periods: each a name unique on the sheet and an inclusive from and to date, no two
@@ -132,9 +134,10 @@ public final class PeriodController {
                 }
             }
             BigDecimal total = BigDecimal.ZERO.setScale(2);
-            for (List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
-                for (ClaimController.Claim claim : claims) {
-                    if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
+            Set<Long> held = PersonController.heldIds(c, sheet);
+            for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
+                for (ClaimController.Claim claim : e.getValue()) {
+                    if (!PersonController.countsLive(claim, held.contains(e.getKey()))) {
                         continue;
                     }
                     LocalDate date = LocalDate.parse(claim.date());
