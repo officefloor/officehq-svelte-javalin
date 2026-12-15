@@ -211,6 +211,14 @@ public final class Rollup {
      * its person's hold does not, unless bound): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
      */
     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        return periodDueByPerson(c, sheet, from, to).values().stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+    }
+
+    /**
+     * Every person's due-total for the dates from {@code from} to {@code to} (inclusive), as for
+     * {@link #periodDue}: one entry per person on the sheet, in the order they were added (0.00 when none counts).
+     */
+    static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
@@ -228,7 +236,15 @@ public final class Rollup {
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
-        BigDecimal due = BigDecimal.ZERO.setScale(2);
+        Map<Long, BigDecimal> due = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    due.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
@@ -247,7 +263,7 @@ public final class Rollup {
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor, mode);
                     if (figure != null) {
-                        due = due.add(late.withCharge(figure, r.status(), r.dueBy(), mode));
+                        due.merge(rs.getLong(7), late.withCharge(figure, r.status(), r.dueBy(), mode), BigDecimal::add);
                     }
                 }
             }

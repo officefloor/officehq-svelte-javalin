@@ -3,14 +3,17 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { claims, counts, cents } from './claims.svelte';
-import { people } from './people.svelte';
+import { people, type Person } from './people.svelte';
 import { claimDueCents } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
   /** Whether the period is closed: no claim dated in it can be added, edited or have its status changed. */
   closed: boolean;
   /** The due-total fixed when the period was closed (two decimals); null while it is open. */
-  total: string | null };
+  total: string | null;
+  /** Each person's due-total fixed when the period was closed (by person id, two decimals); a person
+   * not in it (added later) has 0.00. Empty while the period is open. */
+  people: Record<string, string> };
 
 /** `list` is ordered by from-date. */
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
@@ -20,16 +23,24 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total in cents: the figures of the counted claims whose date falls in it. */
-export function periodDueCents(p: Period): number {
-  if (p.closed && p.total !== null) return cents(p.total);
+/** A person's due-total for a period in cents: the figures of their counted claims whose date falls
+ * in it; for a closed period, the figure fixed when it was closed (0 for a person added later). */
+export function personPeriodDueCents(person: Person, p: Period): number {
+  if (p.closed) {
+    const fixed = p.people?.[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
   let sum = 0;
   for (const c of claims.list) {
-    if (c.date < p.from || c.date > p.to) continue;
-    const person = people.list.find((x) => x.id === c.personId);
-    if (person && counts(c, person.holds)) sum += claimDueCents(c, person.grades) ?? 0;
+    if (c.personId !== person.id || c.date < p.from || c.date > p.to) continue;
+    if (counts(c, person.holds)) sum += claimDueCents(c, person.grades) ?? 0;
   }
   return sum;
+}
+
+/** A period's due-total in cents: the sum of every person's due-total for it. */
+export function periodDueCents(p: Period): number {
+  return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
 }
 
 /** The closed period whose dates contain `date`; undefined when none does. */
