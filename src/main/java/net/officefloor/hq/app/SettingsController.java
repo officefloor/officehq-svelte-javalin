@@ -144,7 +144,8 @@ public final class SettingsController {
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
             String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
-            List<DatedSettings.Entry> capDated, int policyVersion, List<String> policyVersions) {
+            List<DatedSettings.Entry> capDated, int policyVersion, List<String> policyVersions,
+            List<DatedSettings.Version> policyVersionLines) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -194,7 +195,7 @@ public final class SettingsController {
                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
                     scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet), slaText(c, sheet, "pending_sla"),
-                    dated.series(CAP, ""), dated.policyVersion(), dated.policyVersions()));
+                    dated.series(CAP, ""), dated.policyVersion(), dated.policyVersions(), dated.policyVersionLines()));
         }
     }
 

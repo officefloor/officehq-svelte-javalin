@@ -26,23 +26,33 @@ final class DatedSettings {
     private final Map<String, TreeMap<LocalDate, String>> recorded;
     /** The policy versions, in the order made: each one's from-date (null: none, it counts always). */
     private final List<LocalDate> versions;
+    /** The policy versions, in the order made: each one's from-date, key and value. */
+    private final List<Version> versionLines;
+
+    /** A policy version as the screen shows it: its from-date (null: none), the setting changed and its value. */
+    record Version(String from, String key, String value) {
+    }
 
     /** The policy settings: every change to one of them is a new policy version. */
     static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(SettingsController.ROUNDING, SettingsController.FLOOR,
             SettingsController.CAP, SettingsController.TERMS, SettingsController.LATE_PCT, SettingsController.CLERK_LIMIT);
 
-    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded, List<LocalDate> versions) {
+    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded, List<Version> versions) {
         this.today = today;
         this.start = start;
         this.recorded = recorded;
-        this.versions = versions;
+        this.versionLines = versions;
+        this.versions = new ArrayList<>();
+        for (Version v : versions) {
+            this.versions.add(v.from() == null ? null : LocalDate.parse(v.from()));
+        }
     }
 
     /** The from-dates of the policy versions (from the setting log) made while the sheet's today was on or before {@code day} (null: every one), in the order made. */
-    private static List<LocalDate> versions(Connection c, String sheet, LocalDate day) throws SQLException {
-        List<LocalDate> list = new ArrayList<>();
+    private static List<Version> versions(Connection c, String sheet, LocalDate day) throws SQLException {
+        List<Version> list = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT setting_key, from_date FROM setting_log WHERE sheet_id = ?" + (day == null ? "" : " AND made_on <= ?") + " ORDER BY id")) {
+                "SELECT setting_key, from_date, setting FROM setting_log WHERE sheet_id = ?" + (day == null ? "" : " AND made_on <= ?") + " ORDER BY id")) {
             ps.setString(1, sheet);
             if (day != null) {
                 ps.setDate(2, Date.valueOf(day));
@@ -50,7 +60,8 @@ final class DatedSettings {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (POLICY_KEYS.contains(rs.getString(1))) {
-                        list.add(rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate());
+                        list.add(new Version(rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate().toString(),
+                                rs.getString(1), rs.getString(3)));
                     }
                 }
             }
@@ -81,6 +92,11 @@ final class DatedSettings {
             list.add(d == null ? null : d.toString());
         }
         return list;
+    }
+
+    /** The policy versions, in the order made (the first is version 1). */
+    List<Version> policyVersionLines() {
+        return versionLines;
     }
 
     /** The sheet's dated settings as stored now. */

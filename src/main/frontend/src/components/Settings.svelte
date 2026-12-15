@@ -1,10 +1,22 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, policyVersion, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { claims } from '../claims.svelte';
+  import { settings, loadSettings, policyVersion, policyVersionOn, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
   let limit = $state('');
+  /** Whether the policy versions are shown. */
+  let policyShown = $state(false);
+  /** Each policy version (oldest first) with how many of the sheet's claims it is the policy version of. */
+  const policyRows = $derived.by(() => {
+    const counts = new Map<number, number>();
+    for (const c of claims.list) {
+      const v = policyVersionOn(c.date);
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    return settings.policyVersionLines.map((p, i) => ({ ...p, version: i + 1, claims: counts.get(i + 1) ?? 0 }));
+  });
   let floor = $state('');
   let cap = $state('');
   let terms = $state('');
@@ -894,6 +906,14 @@
   <p>A clerk settles a claim whose due is above the clerk limit in force — its person's grade's own on the sheet's today when one is set, else the sheet's — only as far as PENDING.</p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
   <p>Policy version: <strong data-testid="policy-version">{policyVersion()}</strong></p>
+  <button type="button" data-testid="policy-show" onclick={() => (policyShown = true)}>Show policy versions</button>
+  {#if policyShown}
+    <ul>
+      {#each policyRows as p (p.version)}
+        <li data-testid="policy-line">{p.version} {p.from ?? 'start'} {p.key}={p.value} {p.claims}</li>
+      {/each}
+    </ul>
+  {/if}
   <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>

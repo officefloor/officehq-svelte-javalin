@@ -113,6 +113,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The policy versions (the rounding, the floor, the cap, the terms, the late percent and the clerk limit are
    *  versioned together), in the order made: each one's from-date (null: none, it counts always). */
   policyVersions: (string | null)[];
+  /** The policy versions, in the order made: each one's from-date (null: none), the setting changed and its value. */
+  policyVersionLines: PolicyVersion[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
   permissions: Partial<Record<PermAction, string>>;
   /** The delegations of the steward role, in the order they were made. */
@@ -159,6 +161,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   roundingDated: [],
   capDated: [],
   policyVersions: [],
+  policyVersionLines: [],
   permissions: {},
   delegations: [],
 });
@@ -206,6 +209,9 @@ export function capOn(date: string | null): string | null {
   const v = inForce(settings.capDated, date, '');
   return v === '' ? null : v;
 }
+
+/** A policy version: its from-date (null: none), the setting changed and its value. */
+export type PolicyVersion = { from: string | null; key: string; value: string };
 
 /** The current policy version: how many versions have been made. */
 export function policyVersion(): number {
@@ -281,13 +287,14 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.roundingDated = [];
     settings.capDated = [];
     settings.policyVersions = [];
+    settings.policyVersionLines = [];
     settings.permissions = {};
     settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; alertThreshold?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    rounding?: string | null; roundingDated?: DatedValue[]; capDated?: DatedValue[]; policyVersions?: (string | null)[];
+    rounding?: string | null; roundingDated?: DatedValue[]; capDated?: DatedValue[]; policyVersions?: (string | null)[]; policyVersionLines?: PolicyVersion[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; pendingSla?: string | null; maxOpen?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
@@ -341,6 +348,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.roundingDated = sortedByFrom(s.roundingDated, '');
     settings.capDated = sortedByFrom(s.capDated, '');
     settings.policyVersions = s.policyVersions ?? [];
+    settings.policyVersionLines = s.policyVersionLines ?? [];
     settings.permissions = s.permissions ?? {};
     settings.delegations = s.delegations ?? [];
   }
