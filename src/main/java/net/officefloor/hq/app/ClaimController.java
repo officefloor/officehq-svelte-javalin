@@ -208,8 +208,10 @@ public final class ClaimController {
             Claim claim;
             String personName;
             String grade;
+            LocalDate roundDate;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, p.grade, c.opened_by, c.stated, c.stated_due, c.corrects FROM claim c "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, p.grade, c.opened_by, c.stated, c.stated_due, c.corrects, "
+                            + Rollup.ROUND_DATE + " FROM claim c "
                             + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -222,6 +224,7 @@ public final class ClaimController {
                             rs.getObject(7, Integer.class), moneyOrNull(rs.getBigDecimal(8)), rs.getString(10),
                             rs.getBoolean(11), moneyOrNull(rs.getBigDecimal(12)), rs.getObject(13, Integer.class));
                     personName = rs.getString(6);
+                    roundDate = rs.getDate(14).toLocalDate();
                 }
             }
             // The grade in force on the claim's date finds its rate.
@@ -247,12 +250,14 @@ public final class ClaimController {
             // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate
             // there is no figure to keep, and the due stays live. A claim bound by a statement settles at its bound figure.
             boolean settling = t.to().equals("SETTLED");
+            // The claim rounds by the sheet's policy date, against its own date (a correction: the date of the claim it corrects).
+            RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
             BigDecimal due = !settling ? null
                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
-                    : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()));
+                    : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {
-                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.date()));
+                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.date()), mode);
             }
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit; a due of n/a is
             // within any limit. A steward settles anything.
@@ -287,12 +292,12 @@ public final class ClaimController {
     /**
      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
      * whose from-date is the latest on or before it; one with no from-date applies from the beginning
-     * of time): amount x rate / 100, rounded half to even to two decimals, raised to the sheet's floor
+     * of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding), raised to the sheet's floor
      * when below it (a correction, with its negative amount, has no floor); null when no rate applies. The
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
-    static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount)
-            throws SQLException {
+    static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount,
+            RoundingMode mode) throws SQLException {
         BigDecimal pct = null;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
@@ -308,7 +313,7 @@ public final class ClaimController {
             }
         }
         return pct == null ? null
-                : Rollup.floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), Rollup.floor(c, sheet));
+                : Rollup.floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), Rollup.floor(c, sheet));
     }
 
     /** The sheet's next claim number, taken under a lock on the sheet's row (within the caller's transaction). */

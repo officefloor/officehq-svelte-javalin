@@ -38,7 +38,7 @@ public final class Rollup {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate) {
         /** Whether the claim counts in a live total: a held person's OPEN claims do not. */
         boolean countsLive(boolean held) {
             return status.equals("SETTLED") || (status.equals("OPEN") && !held);
@@ -100,6 +100,7 @@ public final class Rollup {
         LocalDate today = null;
         BigDecimal floor = null;
         Late late = Late.of(c, sheet);
+        Policy policy = Policy.of(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT today, due_floor FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -122,12 +123,13 @@ public final class Rollup {
         }
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, status, settled_due, stated, stated_due FROM claim WHERE sheet_id = ?")) {
+                "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
+                        + " FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
+                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate());
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
                 }
             }
@@ -150,13 +152,14 @@ public final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(r.amount());
+                        RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : r.stated() ? r.statedDue()
-                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), floor);
+                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), floor, mode);
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
-                            due = due.add(late.withCharge(figure, r.status(), r.date()));
+                            due = due.add(late.withCharge(figure, r.status(), r.date(), mode));
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
@@ -185,10 +188,11 @@ public final class Rollup {
         }
         BigDecimal floor = floor(c, sheet);
         Late late = Late.of(c, sheet);
+        Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held, " + ROUND_DATE + " FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -196,15 +200,16 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(9).toLocalDate());
                     if (!r.countsLive(rs.getBoolean(8))) {
                         continue;
                     }
+                    RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : r.stated() ? r.statedDue()
-                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor);
+                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor, mode);
                     if (figure != null) {
-                        due = due.add(late.withCharge(figure, r.status(), r.date()));
+                        due = due.add(late.withCharge(figure, r.status(), r.date(), mode));
                     }
                 }
             }
@@ -222,9 +227,10 @@ public final class Rollup {
         return pct;
     }
 
-    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor) {
+    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor,
+            RoundingMode mode) {
         BigDecimal pct = rateOn(rates, grade, date);
-        return pct == null ? null : floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
+        return pct == null ? null : floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), floor);
     }
 
     /** A live due raised to the sheet's floor when below it; a correction's (a negative amount's) due has no floor. */
@@ -247,8 +253,8 @@ public final class Rollup {
 
     /**
      * The sheet's late charge: an OPEN claim whose due-by (its date plus the terms) is before today
-     * gains the late percent of its figure for every full 30 days it is overdue, rounded half to even to
-     * two decimals. The charge follows the sheet's today; a statement never binds it, settling freezes it.
+     * gains the late percent of its figure for every full 30 days it is overdue, rounded to two decimals
+     * by the claim's rounding (see {@link Policy}). The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
     record Late(LocalDate today, int terms, BigDecimal pct) {
         static Late of(Connection c, String sheet) throws SQLException {
@@ -267,19 +273,45 @@ public final class Rollup {
          * The charge on {@code figure} for a claim of {@code status} dated {@code date}; zero when not overdue,
          * and zero for a correction (a negative figure), which takes no late charge.
          */
-        BigDecimal charge(BigDecimal figure, String status, LocalDate date) {
+        BigDecimal charge(BigDecimal figure, String status, LocalDate date, RoundingMode mode) {
             if (figure == null || figure.signum() < 0 || today == null || !status.equals("OPEN") || pct.signum() == 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
             long days = ChronoUnit.DAYS.between(date.plusDays(terms), today);
             long periods = days > 0 ? days / 30 : 0;
             return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                    .setScale(2, RoundingMode.HALF_EVEN);
+                    .setScale(2, mode);
         }
 
         /** The figure with its late charge on top; null when there is no figure. */
-        BigDecimal withCharge(BigDecimal figure, String status, LocalDate date) {
-            return figure == null ? null : figure.add(charge(figure, status, date));
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate date, RoundingMode mode) {
+            return figure == null ? null : figure.add(charge(figure, status, date, mode));
+        }
+    }
+
+    /**
+     * The SQL column (over claim {@code c}) of the date a claim rounds by: its own date, or for a
+     * correction the date of the claim of the same person it corrects.
+     */
+    static final String ROUND_DATE = "COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id"
+            + " AND o.person_id = c.person_id AND o.claim_number = c.corrects), c.claim_date)";
+
+    /**
+     * The sheet's rounding policy date (when blank, the sheet's today): a claim whose rounding date is
+     * before it rounds its live figures half up; on or after it, half to even.
+     */
+    record Policy(LocalDate date) {
+        static Policy of(Connection c, String sheet) throws SQLException {
+            try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(policy_date, today) FROM sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return new Policy(rs.next() ? rs.getDate(1).toLocalDate() : null);
+                }
+            }
+        }
+
+        RoundingMode mode(LocalDate roundDate) {
+            return date != null && roundDate.isBefore(date) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
     }
 }

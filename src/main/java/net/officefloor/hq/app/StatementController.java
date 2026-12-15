@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -31,7 +32,7 @@ public final class StatementController {
     }
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate) {
         /** Whether the claim counts in the statement: a held person's OPEN claims do not, as in every live total. */
         boolean counts(boolean held) {
             return status.equals("SETTLED") || (status.equals("OPEN") && !held);
@@ -78,36 +79,38 @@ public final class StatementController {
             Grades grades = Grades.of(c, personId, sheet);
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, amount, claim_date, status, settled_due, stated, stated_due FROM claim "
-                            + "WHERE person_id = ? AND sheet_id = ? ORDER BY id FOR UPDATE")) {
+                    "SELECT c.id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + Rollup.ROUND_DATE
+                            + " FROM claim c WHERE c.person_id = ? AND c.sheet_id = ? ORDER BY c.id FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         rows.add(new Row(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7)));
+                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate()));
                     }
                 }
             }
             // The due-total as the screen shows it: the sum of the counting claims' figures; n/a (null)
             // when the grade in force on today has no rate and no counting claim has a figure.
-            boolean rateToday = ClaimController.dueNow(c, sheet, grades.on(today), today, BigDecimal.ONE) != null;
+            boolean rateToday = ClaimController.dueNow(c, sheet, grades.on(today), today, BigDecimal.ONE, RoundingMode.HALF_EVEN) != null;
             boolean kept = false;
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             int count = 0;
             // The statement binds each claim's figure; its due-total shows the late charge on top as of
             // today, but the charge itself stays live.
             Rollup.Late late = Rollup.Late.of(c, sheet);
+            Rollup.Policy policy = Rollup.Policy.of(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                 for (Row r : rows) {
                     BigDecimal figure = null;
                     if (r.counts(held)) {
                         count++;
-                        figure = figureOf(c, sheet, grades.on(r.date()), r);
+                        RoundingMode mode = policy.mode(r.roundDate());
+                        figure = figureOf(c, sheet, grades.on(r.date()), r, mode);
                         if (figure != null) {
                             kept = true;
-                            total = total.add(late.withCharge(figure, r.status(), r.date()));
+                            total = total.add(late.withCharge(figure, r.status(), r.date(), mode));
                         }
                     }
                     ps.setBoolean(1, r.counts(held));
@@ -136,14 +139,14 @@ public final class StatementController {
     }
 
     /** A claim's figure now: its settled due, else its bound figure, else live; null when it has none. */
-    private static BigDecimal figureOf(Connection c, String sheet, String grade, Row r) throws SQLException {
+    private static BigDecimal figureOf(Connection c, String sheet, String grade, Row r, RoundingMode mode) throws SQLException {
         if (r.settledDue() != null) {
             return r.settledDue();
         }
         if (r.stated()) {
             return r.statedDue();
         }
-        return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount());
+        return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount(), mode);
     }
 
     /** The person's statement summary. */

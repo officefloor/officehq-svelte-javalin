@@ -4,7 +4,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade, GradeFrom } from './people.svelte';
-import { cents, counts, type Claim } from './claims.svelte';
+import { cents, claims, counts, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -54,28 +54,45 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
   return pct;
 }
 
+/** How a claim's live figures round: half up (away from zero) or half to even. */
+export type Rounding = 'half-up' | 'half-even';
+
+/**
+ * A claim's rounding: half up when the date it rounds by — its own, or for a correction the date of the
+ * claim it corrects — is before the sheet's policy date (blank: the sheet's today); half to even otherwise.
+ */
+export function roundingOf(c: Claim): Rounding {
+  let date = c.date;
+  if (c.corrects !== null) {
+    const corrected = claims.list.find((o) => o.personId === c.personId && o.number === c.corrects);
+    if (corrected) date = corrected.date;
+  }
+  const policy = settings.policyDate !== '' ? settings.policyDate : session.today;
+  return policy !== null && date < policy ? 'half-up' : 'half-even';
+}
+
 /**
  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded half to even to two decimals, raised to the sheet's floor when below it (a correction has no
+ * rounded to two decimals by `rounding`, raised to the sheet's floor when below it (a correction has no
  * floor); null when no rate applies.
  */
-export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
+export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even'): number | null {
   const pct = rateOn(grade, date);
   if (pct === undefined) return null;
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
-  const n = amountCents * hundredths(pct);
-  const q = Math.floor(n / 10000);
-  const r = n - q * 10000;
-  const due = r > 5000 || (r === 5000 && Math.abs(q % 2) === 1) ? q + 1 : q;
+  const due = rounded(amountCents * hundredths(pct), 10000, rounding);
   // A correction (a negative amount) has no floor.
   return amountCents < 0 ? due : Math.max(due, hundredths(settings.floor));
 }
 
-/** `num / den` rounded half to even (non-negative integers). */
-function roundHalfEven(num: number, den: number): number {
-  const q = Math.floor(num / den);
-  const r = num - q * den;
-  return r * 2 > den || (r * 2 === den && q % 2 === 1) ? q + 1 : q;
+/** `num / den` (integers, `den` positive) rounded by `rounding`, symmetrically about zero. */
+function rounded(num: number, den: number, rounding: Rounding): number {
+  const a = Math.abs(num);
+  const q = Math.floor(a / den);
+  const r = a - q * den;
+  const up = r * 2 > den || (r * 2 === den && (rounding === 'half-up' || q % 2 === 1));
+  const m = up ? q + 1 : q;
+  return num < 0 ? -m : m;
 }
 
 /** How many full 30 days a claim is past its due-by on `today`; 0 when it is not past it. */
@@ -87,14 +104,14 @@ function overduePeriods(c: Claim, today: string | null): number {
 
 /**
  * The late charge on `figure` (cents) for a claim: an OPEN claim gains the sheet's late percent of its
- * figure for every full 30 days it is overdue on the sheet's today, rounded half to even. A statement
+ * figure for every full 30 days it is overdue on the sheet's today, rounded by the claim's rounding. A statement
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
   if (c.status !== 'OPEN' || figure < 0) return 0; // a correction takes no late charge
   const periods = overduePeriods(c, session.today);
   if (periods === 0) return 0;
-  return roundHalfEven(figure * hundredths(settings.latePct) * periods, 10000);
+  return rounded(figure * hundredths(settings.latePct) * periods, 10000, roundingOf(c));
 }
 
 /**
@@ -105,7 +122,7 @@ export function lateCents(c: Claim, figure: number): number {
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
   const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
-    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date);
+    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c));
   return figure === null ? null : figure + lateCents(c, figure);
 }
 

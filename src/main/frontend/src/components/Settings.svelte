@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
 
   let limit = $state('');
   let floor = $state('');
   let terms = $state('');
   let latePct = $state('');
+  let policyDate = $state('');
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, terms: false, latePct: false };
+  const edited = { limit: false, floor: false, terms: false, latePct: false, policyDate: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -23,6 +24,10 @@
   $effect(() => {
     const current = settings.latePct;
     if (!edited.latePct) latePct = current;
+  });
+  $effect(() => {
+    const current = settings.policyDate;
+    if (!edited.policyDate) policyDate = current;
   });
   let settingsError = $state('');
 
@@ -66,6 +71,11 @@
       settingsError = 'Type a late percent of 0.00 or more, with up to two decimals.';
       return;
     }
+    const policyDateValue = policyDate.trim();
+    if (edited.policyDate && policyDateValue !== '' && !POLICY_DATE.test(policyDateValue)) {
+      settingsError = 'Type a policy date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+      return;
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -83,6 +93,10 @@
       if (edited.latePct) {
         await setLatePct(latePctValue);
         edited.latePct = false;
+      }
+      if (edited.policyDate) {
+        await setPolicyDate(policyDateValue);
+        edited.policyDate = false;
       }
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -137,6 +151,10 @@
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
     </label>
+    <label>
+      Policy date
+      <input data-testid="setting-policy-date" placeholder="YYYY-MM-DD (blank: today)" bind:value={policyDate} oninput={() => ((settingsError = ''), (edited.policyDate = true))} onkeydown={editKey('policyDate')} />
+    </label>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -144,6 +162,8 @@
   <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+  <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
+  <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>

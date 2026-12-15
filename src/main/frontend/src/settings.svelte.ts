@@ -3,7 +3,8 @@
 // floor, the least a claim's live due can be (two decimals as text; it starts at 1.00), and the terms,
 // the number of days after its date a claim is due by (whole days as text; they start at 14), and the
 // late percent, what an overdue claim gains of its figure for every full 30 days overdue (two decimals
-// as text; it starts at 0.00).
+// as text; it starts at 0.00), and the policy date (YYYY-MM-DD; blank means the sheet's today): a claim
+// dated before it rounds its live figures half up, one dated on or after it half to even.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -24,12 +25,13 @@ export const DEFAULT_LATE_PCT = '0.00';
 /** Terms the form accepts: a whole number of days, 0 or more. */
 export const DAYS = /^\d{1,4}$/;
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; roles: RoleRow[] }>({
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; roles: RoleRow[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
   terms: DEFAULT_TERMS,
   latePct: DEFAULT_LATE_PCT,
+  policyDate: '',
   roles: [],
 });
 
@@ -44,9 +46,10 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.floor = DEFAULT_FLOOR;
     settings.terms = DEFAULT_TERMS;
     settings.latePct = DEFAULT_LATE_PCT;
+    settings.policyDate = '';
     settings.roles = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; roles: RoleRow[] }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; roles: RoleRow[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -55,6 +58,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.floor = s.floor;
     settings.terms = s.terms;
     settings.latePct = s.latePct;
+    settings.policyDate = s.policyDate ?? '';
     settings.roles = s.roles;
   }
 }
@@ -98,4 +102,14 @@ export async function setLatePct(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'late-pct', value });
   if (settings.sheet === sheet) settings.latePct = r.value;
+}
+
+/** A policy date the form accepts (or blank, for the sheet's today). */
+export const POLICY_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Set the policy date (blank: the sheet's today), which decides how claims' live figures round. */
+export async function setPolicyDate(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'policy-date', value });
+  if (settings.sheet === sheet) settings.policyDate = r.value ?? '';
 }
