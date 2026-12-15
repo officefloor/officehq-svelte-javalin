@@ -1,17 +1,17 @@
 <script lang="ts">
   // The summary panel: figures drawn from the same lists and helpers the screen shows, so they agree.
   import { people, GRADES } from '../people.svelte';
-  import { claimsOf, money } from '../claims.svelte';
+  import { money } from '../claims.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
-  import { dueTotalCents, gradeOn } from '../rates.svelte';
+  import { gradeOn } from '../rates.svelte';
   import { session } from '../session.svelte';
-  import { statusCounts } from '../totals.svelte';
+  import { dueTotalOf, statusCounts } from '../totals.svelte';
 
   // Per grade: the people (retired excluded) on it on the sheet's today, and their due-totals added
   // up, skipping those that are n/a.
   const byGrade = $derived(GRADES.map((g) => {
     const on = people.list.filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g);
-    const due = on.reduce((sum, p) => sum + (dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds) ?? 0), 0);
+    const due = on.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
     return { grade: g, count: on.length, due };
   }));
 

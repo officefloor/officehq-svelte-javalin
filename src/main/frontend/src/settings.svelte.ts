@@ -27,12 +27,15 @@ export const DEFAULT_LATE_PCT = '0.00';
 /** Terms the form accepts: a whole number of days, 0 or more. */
 export const DAYS = /^\d{1,4}$/;
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string;
+  /** The cap, the most a person's due-total can be (two decimals as text; null means none). */
+  cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, string>> }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
+  cap: null,
   terms: DEFAULT_TERMS,
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
@@ -50,6 +53,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.sheet = sheet;
     settings.clerkLimit = null;
     settings.floor = DEFAULT_FLOOR;
+    settings.cap = null;
     settings.terms = DEFAULT_TERMS;
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
@@ -57,13 +61,14 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.roles = [];
     settings.gradeTerms = {};
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>> }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
     settings.sheet = sheet;
     settings.clerkLimit = s.clerkLimit;
     settings.floor = s.floor;
+    settings.cap = s.cap ?? null;
     settings.terms = s.terms;
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate ?? '';
@@ -98,6 +103,13 @@ export async function setFloor(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'floor', value });
   if (settings.sheet === sheet) settings.floor = r.value;
+}
+
+/** Set the cap, the most a person's due-total can be (blank: none). */
+export async function setCap(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'cap', value });
+  if (settings.sheet === sheet) settings.cap = r.value;
 }
 
 /** Set the terms, the number of days after its date a claim is due by. */

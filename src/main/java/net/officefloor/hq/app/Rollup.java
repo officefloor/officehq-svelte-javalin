@@ -118,6 +118,7 @@ public final class Rollup {
         BigDecimal floor = null;
         Late late = Late.of(c, sheet);
         Policy policy = Policy.of(c, sheet);
+        BigDecimal cap = cap(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT today, due_floor FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -182,7 +183,7 @@ public final class Rollup {
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
-                    figures.put(id, new Figures(rs.getString(2), claimed, rateToday || kept ? due : null));
+                    figures.put(id, new Figures(rs.getString(2), claimed, rateToday || kept ? capped(due, cap) : null));
                 }
             }
         }
@@ -306,6 +307,21 @@ public final class Rollup {
             return due;
         }
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+    }
+
+    /** The sheet's cap: the most a person's due-total can be; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT due_cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
+    /** A person's due-total held to the cap: the cap when above it; n/a (null) is not capped. */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return dueTotal != null && cap != null && dueTotal.compareTo(cap) > 0 ? cap.setScale(2) : dueTotal;
     }
 
     /** The sheet's floor: the least a claim's live due can be. */

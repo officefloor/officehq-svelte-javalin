@@ -119,7 +119,7 @@ public final class StatementController {
                 }
                 ps.executeBatch();
             }
-            BigDecimal dueTotal = rateToday || kept ? total : null;
+            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.cap(c, sheet)) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);

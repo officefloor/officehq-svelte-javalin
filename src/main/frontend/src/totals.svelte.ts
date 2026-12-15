@@ -3,13 +3,34 @@ import { people, type Person } from './people.svelte';
 import { claims, claimedOf, claimsOf, type ClaimStatus } from './claims.svelte';
 import { dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
+import { settings } from './settings.svelte';
 
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
-/** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
+/** The sheet's cap in cents; null when there is none. */
+function capCents(): number | null {
+  return settings.cap === null || settings.cap === '' ? null : Math.round(Number(settings.cap) * 100);
+}
+
+/** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
  *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
-export function dueTotalOf(p: Person): number | null {
+function figuresOf(p: Person): number | null {
   return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds);
+}
+
+/** A person's due-total in cents: the sum of their figures, at most the sheet's cap; null (n/a),
+ *  which is not capped, as for {@link figuresOf}. Everything that adds up due-totals uses this. */
+export function dueTotalOf(p: Person): number | null {
+  const sum = figuresOf(p);
+  const cap = capCents();
+  return sum !== null && cap !== null && sum > cap ? cap : sum;
+}
+
+/** A person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+export function excessOf(p: Person): number {
+  const sum = figuresOf(p);
+  const cap = capCents();
+  return sum !== null && cap !== null && sum > cap ? sum - cap : 0;
 }
 
 /** A person's overdue claims that count: how many, and their due in cents. */

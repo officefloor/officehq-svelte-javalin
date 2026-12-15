@@ -34,6 +34,8 @@ public final class SettingsController {
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     static final String CLERK_LIMIT = "clerk-limit";
     static final String FLOOR = "floor";
+    /** The cap: the most a person's due-total can be (blank: none). */
+    static final String CAP = "cap";
     static final String TERMS = "terms";
     /** The key prefix of a grade's own terms: terms-A, terms-B, terms-C. */
     static final String TERMS_PREFIX = "terms-";
@@ -51,7 +53,7 @@ public final class SettingsController {
     }
 
     /** The settings as the screen shows them: the clerk limit (two decimals, or null), the floor, the terms (days) and the roles set. */
-    record Settings(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
+    record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
             Map<String, String> gradeTerms) {
     }
 
@@ -77,8 +79,10 @@ public final class SettingsController {
             }
             BigDecimal limit = clerkLimit(c, sheet);
             BigDecimal floor = Rollup.floor(c, sheet);
+            BigDecimal cap = Rollup.cap(c, sheet);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
-                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), String.valueOf(terms(c, sheet)),
+                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor),
+                    cap == null ? null : ClaimController.money(cap), String.valueOf(terms(c, sheet)),
                     ClaimController.money(latePct(c, sheet)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
                     gradeTerms(c, sheet)));
         }
@@ -117,8 +121,8 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/settings {sheet, user, key, value} -> {key, value}; key is clerk-limit (value blank for no
-     * limit) or floor (value required). A floor change moves live dues, so it audits how it moved the figures.
+     * POST /api/settings {sheet, user, key, value} -> {key, value}; key is clerk-limit or cap (value blank for
+     * none) or floor (value required). A floor or cap change moves due-totals, so it audits how it moved the figures.
      */
     public static void setSetting(Context ctx) throws SQLException {
         SetSetting body = ctx.bodyAsClass(SetSetting.class);
@@ -132,7 +136,7 @@ public final class SettingsController {
             setGradeTerms(ctx, sheet, user, key, key.substring(TERMS_PREFIX.length()), trimmed(body.value()));
             return;
         }
-        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !TERMS.equals(key) && !LATE_PCT.equals(key)
+        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key) && !LATE_PCT.equals(key)
                 && !POLICY_DATE.equals(key) && !PERIOD_NUMBERING_FROM.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
@@ -162,7 +166,8 @@ public final class SettingsController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
-            String column = FLOOR.equals(key) ? "due_floor" : LATE_PCT.equals(key) ? "late_pct" : "clerk_limit";
+            String column = FLOOR.equals(key) ? "due_floor" : LATE_PCT.equals(key) ? "late_pct"
+                    : CAP.equals(key) ? "due_cap" : "clerk_limit";
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                 ps.setBigDecimal(1, value);
                 ps.setString(2, sheet);

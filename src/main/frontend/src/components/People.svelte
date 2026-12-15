@@ -5,7 +5,7 @@
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
-  import { dueTotalOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
+  import { dueTotalOf, excessOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -320,7 +320,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
@@ -328,6 +328,7 @@
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, p.holds))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
+          <td data-testid="person-excess">{money(excessOf(p))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
           <td data-testid="person-statement-count">{p.statements.count}</td>

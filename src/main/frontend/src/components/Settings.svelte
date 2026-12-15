@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
   let floor = $state('');
+  let cap = $state('');
   let terms = $state('');
   let latePct = $state('');
   let policyDate = $state('');
@@ -18,7 +19,7 @@
     }
   });
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -27,6 +28,10 @@
   $effect(() => {
     const current = settings.floor;
     if (!edited.floor) floor = current;
+  });
+  $effect(() => {
+    const current = settings.cap ?? '';
+    if (!edited.cap) cap = current;
   });
   $effect(() => {
     const current = settings.terms;
@@ -76,6 +81,11 @@
       settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
       return;
     }
+    const capValue = cap.trim();
+    if (edited.cap && capValue !== '' && !LIMIT.test(capValue)) {
+      settingsError = 'Type a cap of 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
     const termsValue = terms.trim();
     if (edited.terms && !DAYS.test(termsValue)) {
       settingsError = 'Type terms as a whole number of days, 0 or more.';
@@ -111,6 +121,10 @@
       if (edited.floor) {
         await setFloor(floorValue);
         edited.floor = false;
+      }
+      if (edited.cap) {
+        await setCap(capValue);
+        edited.cap = false;
       }
       if (edited.terms) {
         await setTerms(termsValue);
@@ -180,6 +194,10 @@
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} onkeydown={editKey('floor')} />
     </label>
     <label>
+      Cap
+      <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => ((settingsError = ''), (edited.cap = true))} onkeydown={editKey('cap')} />
+    </label>
+    <label>
       Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
     </label>
@@ -208,6 +226,8 @@
   </form>
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
+  <p>Cap in force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong>{#if settings.cap === null} (none){/if}</p>
+  <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
   {#each GRADES as g (g)}
     <p>Grade {g} terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong>{#if settings.gradeTerms[g] === undefined} (the sheet's terms){/if}</p>
