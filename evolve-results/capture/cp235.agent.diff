@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6e744b95..1733bed2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,7 +3,7 @@
+   import { csvValue, downloadCsv } from '../csv';
+   import { previewSettled } from '../preview.svelte';
+   import { HttpError } from '../api/http';
+-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
++  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, bulkHold, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
+   import { voidReasons, countVoided } from '../voidReasons.svelte';
+   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
+@@ -710,6 +710,42 @@
+     }
+   }
+ 
++  // The bulk hold bar: a from-date (blank: the sheet's today), a to-date (blank: open-ended), and how
++  // many the last one held; the count is cleared while one runs, so two presses with the same result are told apart.
++  let bulkHoldFrom = $state('');
++  let bulkHoldTo = $state('');
++  let bulkHeld = $state<number | null>(null);
++  let bulkHoldError = $state('');
++  let bulkHolding = false; // a bulk hold is waiting for its answer: a second press is dropped
++
++  async function holdSelected(): Promise<void> {
++    if (bulkHolding) return;
++    bulkHeld = null;
++    bulkHoldError = '';
++    rowError = null; // holding acts on the selected rows: an old row error goes
++    // the selected people in list order
++    const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
++    if (ids.length === 0) {
++      bulkHoldError = 'Select at least one person.';
++      return;
++    }
++    const from = bulkHoldFrom.trim();
++    const to = bulkHoldTo.trim();
++    if ((from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
++      bulkHoldError = 'Type the hold dates as YYYY-MM-DD.';
++      return;
++    }
++    bulkHolding = true;
++    try {
++      bulkHeld = await bulkHold(ids, from, to);
++      selectedPeople = {};
++    } catch {
++      bulkHoldError = 'The selected people could not be put on hold (check the dates).';
++    } finally {
++      bulkHolding = false;
++    }
++  }
++
+   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+   // Sorted as the screen's sort select says; a stable sort, so equal keys keep list order.
+   // A restricted user sees only their own person and the people of the crews that person leads or belongs to,
+@@ -1055,6 +1091,14 @@
+     {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-hold-bar">
++    <label>Hold from <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} /></label>
++    <label>to <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} /></label>
++    <button type="button" data-testid="bulk-hold" onclick={holdSelected}>Hold selected people</button>
++    {#if bulkHeld !== null}Held <strong data-testid="bulk-held">{bulkHeld}</strong>{/if}
++    {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
++  </div>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+   <label>Sort by
+     <select data-testid="sort-by" bind:value={view.sortBy}>
+@@ -1078,7 +1122,7 @@
+         {@const own = splitTotalsOf(p)}
+         <tr data-testid="person-row-{p.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
+-            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
++            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; bulkHoldError = ''; }} /></td>
+           <td data-testid="person-name" style="white-space: pre">{shownName(p)}</td>
+           <td data-testid="person-grade">{gradeOn(p.grades, shownToday())}</td>
+           {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 9bdc93dd..ff49bb0d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -261,6 +261,16 @@ export async function bulkRetire(ids: number[], date: string): Promise<number> {
+   return r.retired;
+ }
+ 
++/** Hold the people `ids` from `from` (blank: the sheet's today) to `to` (blank: open-ended), in list
++ *  order, each as the row's hold would; all or none: a refusal rejects. The sheet's people and claims
++ *  are re-read, since holds move the totals. Resolves to how many were held. */
++export async function bulkHold(ids: number[], from: string, to: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ held: number }>('/api/people/bulk-hold', { sheet, user: session.user, ids, from, to });
++  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
++  return r.held;
++}
++
+ /** Add an alias to the person; refused (rejects) when blank or equal, as names are compared, to any
+  *  name or alias on the sheet. */
+ export async function addAlias(id: number, alias: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a7cc1d87..35847a48 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -71,6 +71,7 @@ public class Application {
+             config.routes.post("/api/people", PersonController::add);
+             config.routes.post("/api/people/bulk-grade", PersonController::bulkGrade);
+             config.routes.post("/api/people/bulk-retire", PersonController::bulkRetire);
++            config.routes.post("/api/people/bulk-hold", PersonController::bulkHold);
+             config.routes.post("/api/people/import", PersonController::importPeople);
+             config.routes.post("/api/people/{id}", PersonController::update);
+             config.routes.post("/api/people/{id}/grade", PersonController::rowGrade);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index cc26f2de..b7302f12 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -826,6 +826,79 @@ public final class PersonController {
+         ctx.json(Map.of("retired", retired));
+     }
+ 
++    /** {@code ids} the selected people; {@code from} blank is the sheet's today, {@code to} blank open-ended. */
++    record BulkHold(String sheet, String user, List<Long> ids, String from, String to) {
++    }
++
++    /**
++     * POST /api/people/bulk-hold {sheet, user, ids, from, to} -> {held}. Each selected person, in list
++     * order, gets a hold from {@code from} (blank: the sheet's today) to {@code to} (blank: open-ended) as
++     * the row's hold does: PERSON_HELD, then the figures it moved. All or none: an unknown person, a
++     * malformed date or a to-date before the from-date is refused and nothing is stored; a viewer, or
++     * anyone on an archived sheet, holds nobody.
++     */
++    public static void bulkHold(Context ctx) throws SQLException {
++        BulkHold body = ctx.bodyAsClass(BulkHold.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (body.ids() == null || body.ids().isEmpty()) {
++            throw new BadRequestResponse("Select at least one person");
++        }
++        LocalDate givenFrom = date(body.from(), "from-date");
++        LocalDate to = date(body.to(), "to-date");
++        Set<Long> selected = new java.util.HashSet<>(body.ids());
++        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
++            ctx.json(Map.of("held", 0));
++            return;
++        }
++        int held = 0;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup.of(c, sheet); // takes the sheet's lock
++                LocalDate from = givenFrom != null ? givenFrom : Rollup.Late.of(c, sheet).today();
++                if (from == null) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                if (to != null && to.isBefore(from)) {
++                    throw new BadRequestResponse("The to-date cannot be before the from-date");
++                }
++                List<Long> order = new ArrayList<>();
++                List<String> names = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            if (selected.contains(rs.getLong(1))) {
++                                order.add(rs.getLong(1));
++                                names.add(rs.getString(2));
++                            }
++                        }
++                    }
++                }
++                if (order.size() != selected.size()) {
++                    throw new NotFoundResponse("No such person on this sheet");
++                }
++                for (int i = 0; i < order.size(); i++) {
++                    Rollup rollup = Rollup.of(c, sheet);
++                    Holds.add(c, order.get(i), from, to);
++                    Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user + " name=" + names.get(i) + " from=" + from);
++                    rollup.audit(c, sheet, user);
++                    held++;
++                }
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("held", held));
++    }
++
+     /**
+      * POST /api/people/{id}/retire {sheet, user, date} -> {retiredFrom}. A blank date is the sheet's
+      * today. A person already retired is refused with 409 and nothing is stored.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 96ee997b..b18eafff 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -1244,7 +1244,7 @@ public final class SettingsController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/plans/generate") || path.equals("/api/periods/generate")) {
++        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/people/bulk-hold") || path.equals("/api/plans/generate") || path.equals("/api/periods/generate")) {
+             return;
+         }
+         Map<?, ?> body;
