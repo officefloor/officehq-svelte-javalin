@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5c26786e..15737a57 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,17 +1,17 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claims, cents, counts, claimedOf, money } from '../claims.svelte';
+-  import { dueCents, NA } from '../rates.svelte';
++  import { claims, cents, counts, claimedOf, claimsOf, money } from '../claims.svelte';
++  import { dueTotalCents, NA } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+ 
+   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+ 
+-  /** A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
+-   *  null when none applies. */
++  /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
++   *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
+   function dueTotalOf(p: Person): number | null {
+-    return dueCents(claimedOf(p.id), p.grade, session.today);
++    return dueTotalCents(claimsOf(p.id), p.grade, session.today);
+   }
+ 
+   function shownDue(d: number | null): string {
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index efa7f36e..6ba35b41 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -4,21 +4,19 @@
+     addClaim,
+     updateClaim,
+     changeStatus,
+-    cents,
+     money,
+     AMOUNT,
+     type Claim,
+     type ClaimAction,
+   } from '../claims.svelte';
+   import type { Grade } from '../people.svelte';
+-  import { dueCents, NA } from '../rates.svelte';
++  import { claimDueCents, NA } from '../rates.svelte';
+ 
+   let { personId, grade }: { personId: number; grade: Grade } = $props();
+ 
+   /** A claim's due: the one fixed when it was settled, else live at the person's grade rate in force on the claim's date. */
+   function dueOf(c: Claim): string {
+-    if (c.due !== null) return c.due;
+-    const d = dueCents(cents(c.amount), grade, c.date);
++    const d = claimDueCents(c, grade);
+     return d === null ? NA : money(d);
+   }
+ 
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 9ed1ab4d..a449177e 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -4,6 +4,7 @@
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ import type { Grade } from './people.svelte';
++import { cents, counts, type Claim } from './claims.svelte';
+ 
+ export type Rate = { grade: Grade; pct: string; from: string | null };
+ 
+@@ -44,13 +45,36 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
+ 
+ /**
+  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
+- * rounded half up (away from zero) to two decimals; null when no rate applies.
++ * rounded half to even to two decimals; null when no rate applies.
+  */
+ export function dueCents(amountCents: number, grade: Grade, date: string | null): number | null {
+   const pct = rateOn(grade, date);
+   if (pct === undefined) return null;
+   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
+-  return Math.floor((amountCents * hundredths(pct) + 5000) / 10000);
++  const n = amountCents * hundredths(pct);
++  const q = Math.floor(n / 10000);
++  const r = n - q * 10000;
++  return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
++}
++
++/**
++ * A claim's due in cents: the one fixed when it was settled, else live at `grade`'s rate in force on
++ * the claim's date; null when it has neither.
++ */
++export function claimDueCents(c: Claim, grade: Grade): number | null {
++  if (c.due !== null) return cents(c.due);
++  return dueCents(cents(c.amount), grade, c.date);
++}
++
++/**
++ * A due-total over `list` (one person's claims) in cents: the sum of the counted claims' figures.
++ * n/a (null) when `grade` has no rate on `today`, unless a counted settled claim keeps a figure —
++ * then it is the sum of the figures there are.
++ */
++export function dueTotalCents(list: Claim[], grade: Grade, today: string | null): number | null {
++  const counted = list.filter(counts);
++  if (rateOn(grade, today) === undefined && !counted.some((c) => c.due !== null)) return null;
++  return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
+ }
+ 
+ /** Re-read the rates of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2b747f24..5c22f0f3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -229,7 +229,7 @@ public final class ClaimController {
+     /**
+      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
+      * whose from-date is the latest on or before it; one with no from-date applies from the beginning
+-     * of time): amount x rate / 100, rounded half up to two decimals; null when no rate applies. The
++     * of time): amount x rate / 100, rounded half to even to two decimals; null when no rate applies. The
+      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
+      */
+     private static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount)
+@@ -248,7 +248,7 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
++        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+     }
+ 
+     /** The sheet's next claim number, taken under a lock on the sheet's row (within the caller's transaction). */
