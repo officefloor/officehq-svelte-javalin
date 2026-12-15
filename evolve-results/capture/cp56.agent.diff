@@ -1,0 +1,114 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 7ac2af1d..8c329280 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -105,15 +105,23 @@ function overduePeriods(c: Claim, today: string | null): number {
+ }
+ 
+ /**
+- * The late charge on `figure` (cents) for a claim: an OPEN claim gains the late percent in force on its date of its
+- * figure for every full 30 days it is overdue on the sheet's today, rounded by the claim's rounding. A statement
++ * The late charge on `figure` (cents) for a claim: for every full 30 days an OPEN claim is overdue on the sheet's
++ * today, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure,
++ * rounded by the claim's rounding; the charges added up. A statement
+  * never binds the charge; a settled claim has it frozen into its due.
+  */
+ export function lateCents(c: Claim, figure: number): number {
+   if (!isOpen(c) || isDeferred(c) || figure < 0) return 0; // a correction, or a deferred claim, takes no late charge
+   const periods = overduePeriods(c, session.today);
+-  if (periods === 0) return 0;
+-  return rounded(figure * hundredths(latePctOn(c.date)) * periods, 10000, roundingOf(c));
++  const due = Date.parse(dueBy(c));
++  let total = 0;
++  for (let k = 1; k <= periods; k++) {
++    // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
++    const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
++    const pct = hundredths(latePctOn(boundary));
++    if (pct !== 0) total += rounded(figure * pct, 10000, roundingOf(c));
++  }
++  return total;
+ }
+ 
+ /**
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index a927141d..c286d708 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -174,14 +174,15 @@ export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' |
+  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
+  * already recorded; then show the value now in force on the sheet's today (null: none).
+  */
+-async function saveDated(key: DatedKey, value: string, from: string): Promise<string | null> {
+-  const r = await postJson<{ value: string | null; current: string | null }>('/api/settings', {
++async function saveDated(key: DatedKey, value: string, from: string, saved?: (r: { value: string | null; from: string }) => void): Promise<string | null> {
++  const r = await postJson<{ value: string | null; from: string; current: string | null }>('/api/settings', {
+     sheet: session.sheet,
+     user: session.user,
+     key,
+     value,
+     from,
+   });
++  saved?.(r);
+   return r.current ?? null;
+ }
+ 
+@@ -231,10 +232,15 @@ export async function setGradeTerms(grade: Grade, value: string, from = ''): Pro
+   settings.gradeTerms = next;
+ }
+ 
+-/** Set the late percent, what an overdue claim gains of its figure for every full 30 days overdue, from `from`. */
++/** Set the late percent from `from`: each full 30 days a claim is overdue, it gains the percent in force on that boundary date of its figure. */
+ export async function setLatePct(value: string, from = ''): Promise<void> {
+   const sheet = session.sheet;
+-  const current = await saveDated('late-pct', value, from);
++  const current = await saveDated('late-pct', value, from, (r) => {
++    if (settings.sheet !== sheet) return;
++    // each late charge takes the percent in force on its boundary date, so keep the series current
++    const rest = settings.latePctDated.filter((e) => e.from !== r.from);
++    settings.latePctDated = sortedByFrom([...rest, { from: r.from, value: r.value ?? DEFAULT_LATE_PCT }], DEFAULT_LATE_PCT);
++  });
+   if (settings.sheet === sheet) settings.latePct = current ?? DEFAULT_LATE_PCT;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 13bdb7bc..2d920207 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -379,8 +379,9 @@ public final class Rollup {
+ 
+     /**
+      * The sheet's late charge: an OPEN claim whose due-by (fixed when it was created) is before today
+-     * gains the late percent of its figure for every full 30 days it is overdue, rounded to two decimals
+-     * by the claim's rounding (see {@link Policy}); the late percent is the one in force on the claim's date. The charge follows the sheet's today; a statement never binds it, settling freezes it.
++     * gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its due-by
++     * plus 30, 60, 90 ... days) of its figure, each rounded to two decimals by the claim's rounding (see
++     * {@link Policy}), the charges added up. The charge follows the sheet's today; a statement never binds it, settling freezes it.
+      */
+     record Late(LocalDate today, DatedSettings settings) {
+         static Late of(Connection c, String sheet) throws SQLException {
+@@ -393,14 +394,20 @@ public final class Rollup {
+          * and zero for a correction (a negative figure), which takes no late charge.
+          */
+         BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
+-            BigDecimal pct = settings.latePctOn(date);
+-            if (figure == null || figure.signum() < 0 || today == null || !isOpen(status) || pct.signum() == 0) {
+-                return BigDecimal.ZERO.setScale(2);
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            if (figure == null || figure.signum() < 0 || today == null || !isOpen(status)) {
++                return total;
+             }
+             long days = ChronoUnit.DAYS.between(dueBy, today);
+             long periods = days > 0 ? days / 30 : 0;
+-            return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+-                    .setScale(2, mode);
++            // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
++            for (long k = 1; k <= periods; k++) {
++                BigDecimal pct = settings.latePctOn(dueBy.plusDays(30 * k));
++                if (pct.signum() != 0) {
++                    total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
++                }
++            }
++            return total;
+         }
+ 
+         /** The figure with its late charge on top; null when there is no figure. */
