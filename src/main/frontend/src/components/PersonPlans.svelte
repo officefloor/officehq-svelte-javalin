@@ -12,6 +12,7 @@
   let every = $state('');
   let day = $state('');
   let end = $state('');
+  let target = $state('');
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
@@ -66,6 +67,7 @@
     const n = every.trim();
     const dm = day.trim();
     const e = end.trim();
+    const sh = target.trim();
     if (!AMOUNT.test(a) || Number(a) <= 0) {
       error = 'Type an amount more than 0, with up to two decimals.';
       return;
@@ -92,12 +94,13 @@
     }
     submitting = true;
     try {
-      await addPlan(personId, { amount: a, start: s, every: n, day: dm, end: e });
+      await addPlan(personId, { amount: a, start: s, every: n, day: dm, end: e, target: sh });
       amount = '';
       start = '';
       every = '';
       day = '';
       end = '';
+      target = '';
     } catch {
       error = 'The plan could not be added.';
     } finally {
@@ -139,6 +142,7 @@
     <label>Start <input type="date" data-testid="plan-form-start" bind:value={start} oninput={() => (error = '')} /></label>
     <label>Every (days) <input data-testid="plan-form-every" bind:value={every} oninput={() => (error = '')} /></label>
     <label>Or monthly on day <input data-testid="plan-form-day" bind:value={day} oninput={() => (error = '')} /></label>
+    <label>On sheet (a descendant; blank: this sheet) <input data-testid="plan-form-sheet" bind:value={target} oninput={() => (error = '')} /></label>
     <label>End <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="plan-form-submit">Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}

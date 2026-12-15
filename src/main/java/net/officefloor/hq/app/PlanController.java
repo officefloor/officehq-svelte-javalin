@@ -33,7 +33,9 @@ import java.util.regex.Pattern;
  * (on the sheet's today): a plan date on or after the day it was paused and before the day it was resumed is
  * skipped, never made. A plan's amount can be changed (on the sheet's today, by the add form's amount rules): the
  * claims generated from then on take the new amount, those already made keep theirs; the plan lists its changes,
- * oldest first.
+ * oldest first. A plan may name one of the sheet's descendants (any other sheet is refused): its claims are then
+ * made for the person of the same name on that sheet (none when there is none), by that sheet's claim rules and
+ * audited on that sheet, up to this sheet's today; the plan still counts what it made.
  */
 public final class PlanController {
 
@@ -46,7 +48,8 @@ public final class PlanController {
     private PlanController() {
     }
 
-    record AddPlan(String sheet, String user, String amount, String start, String every, String day, String end) {
+    record AddPlan(String sheet, String user, String amount, String start, String every, String day, String end,
+            String target) {
     }
 
     record Generate(String sheet, String user) {
@@ -138,8 +141,12 @@ public final class PlanController {
         if (end.isBefore(start)) {
             throw new BadRequestResponse("The end date must be on or after the start date");
         }
+        String target = trimmed(body.target());
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            if (!target.isEmpty() && !Rollup.descendants(c, sheet).contains(target)) {
+                throw new BadRequestResponse("The plan's sheet must be one of this sheet's descendants");
+            }
             String personName;
             try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
@@ -153,8 +160,8 @@ public final class PlanController {
             }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date,"
+                            + " target_sheet_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -163,6 +170,7 @@ public final class PlanController {
                 ps.setObject(5, every);
                 ps.setObject(6, day);
                 ps.setDate(7, Date.valueOf(end));
+                ps.setString(8, target.isEmpty() ? null : target);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -171,7 +179,8 @@ public final class PlanController {
             }
             Audit.record("PLAN_ADDED sheet=" + sheet + " by=" + user + " name=" + personName + " amount="
                     + ClaimController.money(amount) + " start=" + start
-                    + (every != null ? " every=" + every : " day=" + day) + " end=" + end);
+                    + (every != null ? " every=" + every : " day=" + day) + " end=" + end
+                    + (target.isEmpty() ? "" : " sheet=" + target));
             c.commit();
             ctx.json(new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day, end.toString(),
                     0, false, List.of(), List.of()));
@@ -197,24 +206,35 @@ public final class PlanController {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
-                    Rollup rollup = Rollup.of(c, sheet);
+                    // each sheet a plan makes claims on (this one, or a descendant it names), with its figures before
+                    Map<String, Rollup> rollups = new java.util.LinkedHashMap<>();
+                    rollups.put(sheet, Rollup.of(c, sheet));
                     record Row(long id, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
-                            LocalDate end) {
+                            LocalDate end, String target) {
                     }
                     List<Row> plans = new ArrayList<>();
                     try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT id, person_id, amount, start_date, every_days, month_day, end_date FROM plan"
+                            "SELECT id, person_id, amount, start_date, every_days, month_day, end_date, target_sheet_id FROM plan"
                                     + " WHERE sheet_id = ? ORDER BY id")) {
                         ps.setString(1, sheet);
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
                                 plans.add(new Row(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
                                         rs.getDate(4).toLocalDate(), rs.getObject(5, Integer.class),
-                                        rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate()));
+                                        rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate(), rs.getString(8)));
                             }
                         }
                     }
                     for (Row p : plans) {
+                        String on = p.target() == null ? sheet : p.target();
+                        Long personId = p.target() == null ? Long.valueOf(p.personId())
+                                : namesake(c, sheet, p.personId(), on);
+                        if (personId == null) {
+                            continue; // no person of the same name on the sheet it names: nothing to make
+                        }
+                        if (!rollups.containsKey(on)) {
+                            rollups.put(on, Rollup.of(c, on));
+                        }
                         Set<LocalDate> done = madeDates(c, p.id());
                         List<Pause> pauses = pauses(c, p.id());
                         LocalDate last = p.end().isBefore(today) ? p.end() : today;
@@ -225,7 +245,7 @@ public final class PlanController {
                             Savepoint sp = c.setSavepoint();
                             long claim;
                             try {
-                                claim = ClaimController.addPlanned(c, sheet, user, p.personId(), p.amount(), d);
+                                claim = ClaimController.addPlanned(c, on, user, personId, p.amount(), d);
                             } catch (HttpResponseException refused) {
                                 c.rollback(sp); // the claim form refuses this date: tried again next time
                                 continue;
@@ -241,7 +261,9 @@ public final class PlanController {
                             made++;
                         }
                     }
-                    rollup.audit(c, sheet, user);
+                    for (Map.Entry<String, Rollup> r : rollups.entrySet()) {
+                        r.getValue().audit(c, r.getKey(), user);
+                    }
                     c.commit();
                 } catch (SQLException | RuntimeException e) {
                     c.rollback();
@@ -250,6 +272,19 @@ public final class PlanController {
             }
         }
         ctx.json(Map.of("made", made));
+    }
+
+    /** The id of the first person on {@code target} with the name of person {@code personId} of {@code sheet}; null when none. */
+    private static Long namesake(Connection c, String sheet, long personId, String target) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT t.id FROM person p JOIN person t ON t.name = p.name"
+                + " WHERE p.id = ? AND p.sheet_id = ? AND t.sheet_id = ? ORDER BY t.id LIMIT 1")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setString(3, target);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
     }
 
     /** A plan's dates from its start up to {@code last}: every N days, or monthly on a day of the month. */

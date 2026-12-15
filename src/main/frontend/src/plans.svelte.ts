@@ -37,7 +37,7 @@ export async function loadPlans(sheet: string): Promise<void> {
 }
 
 /** Add a plan for a person; a bad amount or interval, or an end before the start, is refused (rejects). */
-export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
+export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string; target: string }): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`/api/people/${personId}/plans`, { sheet, user: session.user, ...f });
   if (plans.sheet !== sheet || plans.list.some((x) => x.id === p.id)) return;
