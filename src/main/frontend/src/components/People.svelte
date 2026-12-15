@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { people, type Grade, type Person } from '../people.svelte';
-  import { postJson } from '../api/http';
+  import { HttpError, postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
 
@@ -49,8 +49,10 @@
         if (i >= 0) people.list[i] = saved;
       }
       reset();
-    } catch {
-      formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
+    } catch (e) {
+      formError = e instanceof HttpError && e.status === 409
+        ? 'That name is already in use.'
+        : id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
     }
