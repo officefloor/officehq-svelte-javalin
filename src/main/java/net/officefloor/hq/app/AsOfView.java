@@ -133,6 +133,32 @@ final class AsOfView {
         }
     }
 
+    /** A read made on a connection to {@code sheet} as it stood at the end of {@code asof}. */
+    @FunctionalInterface
+    interface Read<T> {
+        T on(Connection c) throws SQLException;
+    }
+
+    /**
+     * Reads {@code sheet} as it stood at the end of {@code asof}, with that date as its today: the sheet is put into
+     * the scratch database and {@code read} runs on it, with this thread's reads sent there (as for an as-of request).
+     */
+    static <T> T read(String sheet, LocalDate asof, Read<T> read) throws SQLException {
+        ReentrantLock lock = LOCKS.computeIfAbsent(sheet, k -> new ReentrantLock());
+        boolean scratch = Database.usingScratch();
+        lock.lock();
+        try {
+            load(sheet, asof);
+            Database.useScratch(true);
+            try (Connection c = Database.scratch().getConnection()) {
+                return read.on(c);
+            }
+        } finally {
+            Database.useScratch(scratch);
+            lock.unlock();
+        }
+    }
+
     /**
      * After every request: a change that went through on a sheet is kept as a snapshot of the sheet, made
      * on its today now.

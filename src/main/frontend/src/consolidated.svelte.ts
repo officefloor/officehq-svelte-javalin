@@ -1,17 +1,15 @@
 // The consolidated figures of the active sheet's descendants: its children (the sheets naming it as their
 // parent), their children and so on, each sheet's figures as that sheet shows them, added up. The screen
-// adds the active sheet's own figures to these; a sheet with no children shows its own.
+// adds the active sheet's own figures to these; a sheet with no children shows its own. While an as-of date
+// is set, every sheet of the tree is taken as it stood at the end of that day, with that date as its today.
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
-/** `own`: the active sheet's own figures as they stand now, which an as-of view consolidates (the
- *  consolidated figures are not dated); null until read. */
-export type Descendants = {
-  sheets: number; people: number; dueTotal: string; overdueTotal: string;
-  own: { people: number; dueTotal: string; overdueTotal: string } | null;
-};
+/** The descendants' figures added up; while an as-of date is set, each descendant as it stood at the end of
+ *  that day, with that date as its today (the tree is the one the sheets name now). */
+export type Descendants = { sheets: number; people: number; dueTotal: string; overdueTotal: string };
 
-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', own: null };
+const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
 
 export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
 

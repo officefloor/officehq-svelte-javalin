@@ -5,14 +5,12 @@
   import { cents, money } from '../claims.svelte';
   import { sheetDueCents, sheetOverdue } from '../totals.svelte';
   import { descendants } from '../consolidated.svelte';
-  import { asOf } from '../asof.svelte';
 
+  // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
   const below = $derived(descendants.figures);
-  // Viewed as of a date, the sheet's own figures are still those it shows now: consolidation is not dated.
-  const own = $derived(asOf.date ? below.own : null);
-  const peopleCount = $derived((own ? own.people : people.list.length) + below.people);
-  const dueTotal = $derived((own ? cents(own.dueTotal) : sheetDueCents()) + cents(below.dueTotal));
-  const overdueTotal = $derived((own ? cents(own.overdueTotal) : sheetOverdue().cents) + cents(below.overdueTotal));
+  const peopleCount = $derived(people.list.length + below.people);
+  const dueTotal = $derived(sheetDueCents() + cents(below.dueTotal));
+  const overdueTotal = $derived(sheetOverdue().cents + cents(below.overdueTotal));
 </script>
 
 <section data-testid="consolidated">

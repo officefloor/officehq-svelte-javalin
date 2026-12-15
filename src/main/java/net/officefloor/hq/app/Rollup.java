@@ -414,6 +414,21 @@ public final class Rollup {
      * {@link #periodDue}: one entry per person on the sheet, in the order they were added (0.00 when none counts).
      */
     static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        return periodFigures(c, sheet, from, to, false);
+    }
+
+    /**
+     * Every person's carried figure for the period from {@code from} to {@code to}: the figures (as for
+     * {@link #periodDue}) of their claims that belong to a period of the sheet ending before {@code from}, that
+     * counted at the end of {@code to} and were then still OPEN or PENDING by their status log. One entry per
+     * person on the sheet, in the order they were added (0.00 when none is carried).
+     */
+    static Map<Long, BigDecimal> periodCarriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        return periodFigures(c, sheet, from, to, true);
+    }
+
+    private static Map<Long, BigDecimal> periodFigures(Connection c, String sheet, LocalDate from, LocalDate to, boolean carried)
+            throws SQLException {
         List<Rate> rates = rates(c, sheet);
         DatedSettings dated = DatedSettings.of(c, sheet);
         Late late = new Late(dated.today(), dated);
@@ -432,10 +447,16 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id FROM claim c "
-                        + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.due_by >= ? AND c.due_by <= ?")) {
+                        + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND "
+                        + (carried
+                                ? "EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND c.due_by >= q.from_date"
+                                        + " AND c.due_by <= q.to_date AND q.to_date < ?)"
+                                : "c.due_by >= ? AND c.due_by <= ?"))) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
-            ps.setDate(3, Date.valueOf(to));
+            if (!carried) {
+                ps.setDate(3, Date.valueOf(to));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
@@ -443,7 +464,7 @@ public final class Rollup {
                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
                     // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
                     Holds held = isOpen(r.status()) ? holds.getOrDefault(rs.getLong(7), Holds.NONE) : Holds.NONE;
-                    if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held)) {
+                    if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held) || (carried && !isOpen(then))) {
                         continue;
                     }
                     RoundingMode mode = policy.mode(r.roundDate());

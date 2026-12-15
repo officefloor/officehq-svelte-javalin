@@ -17,6 +17,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** Each person's due-total fixed when the period was closed (by person id, two decimals); a person
    * not in it (added later) has 0.00. Empty while the period is open. */
   people: Record<string, string>;
+  /** Each person's carried figure fixed with their due-total when the period was closed or soft-closed
+   * (by person id, two decimals); a person not in it has 0.00. Empty while the period is open. */
+  carried: Record<string, string>;
   /** The most OPEN or PENDING claims a person may have due in the period; null for no cap. */
   cap: number | null };
 
@@ -66,8 +69,13 @@ export function personPeriodDueCents(person: Person, p: Period): number {
 
 /** A person's carried figure for a period in cents: the figures (as shown now) of their claims that
  * belong to a period ending before `p` starts, that counted at the end of `p`'s last day and were then
- * still OPEN or PENDING (by the status log). */
+ * still OPEN or PENDING (by the status log); for a closed or soft-closed period, the figure fixed when
+ * it was closed (0 for a person added later). */
 export function personPeriodCarriedCents(person: Person, p: Period): number {
+  if (p.closed || p.soft) {
+    const fixed = p.carried?.[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
   const holds = liveHolds(person);
   let sum = 0;
   for (const c of claims.list) {

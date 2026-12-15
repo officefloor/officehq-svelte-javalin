@@ -34,10 +34,16 @@ public final class PeriodController {
      * was closed (two decimals), null while it is open; {@code people} each person's due-total fixed then
      * (by person id; a person not in it has 0.00), empty while it is open. {@code soft} is whether it is
      * soft-closed: its figures are fixed as for a close, but claims dated in it can still be changed
-     * ({@code closed} is then false).
+     * ({@code closed} is then false). {@code carried} is each person's carried figure fixed with their
+     * due-total (by person id; a person not in it has 0.00), empty while it is open.
      */
     record Period(long id, String name, String from, String to, boolean closed, String total,
-            Map<Long, String> people, boolean soft, Integer cap) {
+            Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried) {
+
+        Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
+                boolean soft, Integer cap) {
+            this(id, name, from, to, closed, total, people, soft, cap, Map.of());
+        }
 
         /** A period not soft-closed. */
         Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people) {
@@ -68,11 +74,11 @@ public final class PeriodController {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8)));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>()));
                 }
             }
             try (PreparedStatement ps2 = c.prepareStatement(
-                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id "
+                    "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t JOIN period p ON p.id = t.period_id "
                             + "WHERE p.sheet_id = ? ORDER BY t.person_id")) {
                 ps2.setString(1, sheet);
                 try (ResultSet rs = ps2.executeQuery()) {
@@ -81,6 +87,7 @@ public final class PeriodController {
                         for (Period p : periods) {
                             if (p.id() == periodId) {
                                 p.people().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
+                                p.carried().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(4)));
                             }
                         }
                     }
@@ -364,10 +371,11 @@ public final class PeriodController {
                     throw new ForbiddenResponse("The user's role may not close a period");
                 }
                 Map<Long, String> people = new LinkedHashMap<>();
-                BigDecimal total = closeWithin(c, sheet, user, id, name, from, to, false, soft, people);
+                Map<Long, String> carried = new LinkedHashMap<>();
+                BigDecimal total = closeWithin(c, sheet, user, id, name, from, to, false, soft, people, carried);
                 c.commit();
                 ctx.json(new Period(id, name, from.toString(), to.toString(), !soft, ClaimController.money(total), people,
-                        soft));
+                        soft, null, carried));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -380,10 +388,10 @@ public final class PeriodController {
      * transaction, after it has locked the sheet's row: fixes each person's due-total and the period's
      * total afresh at this moment and audits PERIOD_CLOSED (with auto=yes at its end for a close made by a
      * change of the sheet's today), or PERIOD_SOFT_CLOSED for a soft close. Fills {@code people} with each
-     * person's fixed due-total and returns the total.
+     * person's fixed due-total and {@code carried} with their fixed carried figure, and returns the total.
      */
     static BigDecimal closeWithin(Connection c, String sheet, String user, long id, String name, LocalDate from,
-            LocalDate to, boolean auto, boolean soft, Map<Long, String> people) throws SQLException {
+            LocalDate to, boolean auto, boolean soft, Map<Long, String> people, Map<Long, String> carried) throws SQLException {
         // A soft-closed period's figures are taken afresh: its period_person_total rows go first, and the
         // live figures are computed with the period treated as open.
         try (PreparedStatement ps = c.prepareStatement(
@@ -397,15 +405,19 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+        Map<Long, BigDecimal> carriedBy = Rollup.periodCarriedByPerson(c, sheet, from, to);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
                 total = total.add(e.getValue());
                 people.put(e.getKey(), ClaimController.money(e.getValue()));
                 ps.setLong(1, id);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue());
+                BigDecimal kept = carriedBy.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2));
+                carried.put(e.getKey(), ClaimController.money(kept));
+                ps.setBigDecimal(4, kept);
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -455,7 +467,7 @@ public final class PeriodController {
             return;
         }
         for (Open p : due) {
-            closeWithin(c, sheet, user, p.id(), p.name(), p.from(), p.to(), true, false, new LinkedHashMap<>());
+            closeWithin(c, sheet, user, p.id(), p.name(), p.from(), p.to(), true, false, new LinkedHashMap<>(), new LinkedHashMap<>());
         }
     }
 

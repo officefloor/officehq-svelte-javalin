@@ -1903,11 +1903,12 @@ public final class PersonController {
         }
     }
 
-    /** A closed period's figure for the merged person is added to the other's. */
+    /** A closed period's figures (due-total and carried) for the merged person are added to the other's. */
     private static void mergePeriodTotals(Connection c, long from, long into) throws SQLException {
         update(c, "UPDATE period_person_total t SET total = total + (SELECT f.total FROM period_person_total f"
+                + " WHERE f.period_id = t.period_id AND f.person_id = ?), carried = carried + (SELECT f.carried FROM period_person_total f"
                 + " WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM"
-                + " period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)", from, into, from);
+                + " period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)", from, from, into, from);
         update(c, "DELETE FROM period_person_total f WHERE f.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total t"
                 + " WHERE t.period_id = f.period_id AND t.person_id = ?)", from, into);
         update(c, "UPDATE period_person_total SET person_id = ? WHERE person_id = ?", into, from);
