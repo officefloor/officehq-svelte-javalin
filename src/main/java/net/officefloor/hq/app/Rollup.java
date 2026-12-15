@@ -189,6 +189,18 @@ public final class Rollup {
         }
     }
 
+    /** Audit one {@code ROLLUP} line for every person on the sheet (in the order they were added), then its {@code TOTALS}. */
+    public static void auditAll(Connection c, String sheet, String user) throws SQLException {
+        Map<Long, Figures> all = figures(c, sheet);
+        String prefix = " sheet=" + sheet + " by=" + user;
+        for (Figures now : all.values()) {
+            Audit.record("ROLLUP" + prefix + " person=" + now.name() + " claimed=" + ClaimController.money(now.claimed())
+                    + " due-total=" + shown(now.dueTotal()) + " overdue-total=" + ClaimController.money(now.overdueTotal()));
+        }
+        Audit.record("TOTALS" + prefix + " claimed-total=" + ClaimController.money(claimedTotal(all))
+                + " due-total=" + ClaimController.money(dueTotal(all)) + " overdue-total=" + ClaimController.money(overdueTotal(all)));
+    }
+
     private static BigDecimal claimedTotal(Map<Long, Figures> figures) {
         return figures.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
     }

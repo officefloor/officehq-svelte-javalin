@@ -36,3 +36,9 @@ export async function archiveSheet(): Promise<void> {
   const res = await postJson<{ id: string; archived: boolean }>('/api/sheets/archive', { id: session.sheet, user: session.user });
   if (res.id === session.sheet) session.archived = res.archived;
 }
+
+/** Clone the active sheet to another sheet id (one never used); gives the id cloned to. */
+export async function cloneSheet(to: string): Promise<string> {
+  const res = await postJson<{ id: string; to: string }>('/api/sheets/clone', { id: session.sheet, user: session.user, to });
+  return res.to;
+}

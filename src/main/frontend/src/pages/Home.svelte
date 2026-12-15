@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet } from '../session.svelte';
   import { loadPeople } from '../people.svelte';
   import { loadClaims } from '../claims.svelte';
   import { loadRates } from '../rates.svelte';
@@ -35,7 +35,10 @@
   let asofInput = $state('');
   let asofError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { today: false, signin: false, sheet: false, archive: false, asof: false };
+  const busy = { today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
+  let cloneTo = $state('');
+  // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
+  let clonedTo = $state('');
 
   async function once(key: keyof typeof busy, run: () => Promise<void>): Promise<void> {
     if (busy[key]) return;
@@ -73,6 +76,24 @@
         await archiveSheet();
       } catch {
         sheetError = 'The sheet could not be archived.';
+      }
+    });
+  }
+
+  async function submitClone(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    return once('clone', async () => {
+      sheetError = '';
+      clonedTo = '';
+      const to = cloneTo.trim();
+      if (to === '') {
+        sheetError = 'Type the id of the sheet to clone to.';
+        return;
+      }
+      try {
+        clonedTo = await cloneSheet(to);
+      } catch {
+        sheetError = 'The sheet could not be cloned (a steward clones it, to a sheet id never used).';
       }
     });
   }
@@ -147,6 +168,7 @@
       // does not, so the next load can follow as soon as this one has answered.
       await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
+      clonedTo = '';
       loadedSheet = null;
       await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadDescendants(sheet)]);
     } catch {
@@ -198,6 +220,11 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
+    <form data-testid="sheet-clone-form" onsubmit={submitClone}>
+      <label>Clone to sheet id <input data-testid="sheet-clone-to" bind:value={cloneTo} oninput={() => (sheetError = '')} /></label>
+      <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+      Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+    </form>
     {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Periods /><People /><Summary /><AuditViewer />{/key}
   {/if}
 {/if}

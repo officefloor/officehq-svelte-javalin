@@ -64,6 +64,7 @@ public class Application {
             config.routes.post("/api/sheets/load", SessionController::loadSheet);
             config.routes.post("/api/sheets/today", SheetController::setToday);
             config.routes.post("/api/sheets/archive", SheetController::archive);
+            config.routes.post("/api/sheets/clone", SheetCloneController::cloneSheet);
             config.routes.get("/api/sheets/{sheet}/people", PersonController::list);
             config.routes.post("/api/people", PersonController::add);
             config.routes.post("/api/people/bulk-grade", PersonController::bulkGrade);
