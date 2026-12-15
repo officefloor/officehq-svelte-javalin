@@ -4,6 +4,13 @@
   import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
   import { session } from '../session.svelte';
 
+  // The rate calendar: the first day of each month of the sheet's today's calendar year (YYYY-MM-01).
+  const monthStarts = $derived.by(() => {
+    const year = session.today?.slice(0, 4);
+    if (!year) return [];
+    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}-01`);
+  });
+
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
@@ -161,4 +168,23 @@
       {g} <strong data-testid="rate-current-{g}">{figure(rateOn(g, session.today) ?? NA)}</strong>{' '}
     {/each}
   </p>
+
+  {#if monthStarts.length > 0}
+    <table data-testid="rate-calendar">
+      <caption>Rates in force on the first of each month</caption>
+      <thead>
+        <tr><th>Grade</th>{#each monthStarts as m (m)}<th>{m.slice(0, 7)}</th>{/each}</tr>
+      </thead>
+      <tbody>
+        {#each GRADES as g (g)}
+          <tr>
+            <th>{g}</th>
+            {#each monthStarts as m (m)}
+              <td data-testid="rate-month-{g}-{m.slice(0, 7)}">{figure(rateOn(g, m) ?? NA)}</td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>

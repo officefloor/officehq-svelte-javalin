@@ -34,7 +34,7 @@ public final class CrewController {
     }
 
     /** A crew with its lead and its members, in the order they were added. */
-    record Crew(String name, long leadId, String lead, List<Member> members) {
+    record Crew(String name, Long leadId, String lead, List<Member> members) {
     }
 
     /** GET /api/sheets/{sheet}/crews -> [Crew], in the order they were added. */
@@ -119,7 +119,7 @@ public final class CrewController {
                 Crew existing = of(c, sheet).stream().filter(x -> x.name().equals(crew)).findFirst()
                         .orElseThrow(() -> new NotFoundResponse("No such crew"));
                 String person = personName(c, sheet, personId);
-                if (existing.leadId() == personId) {
+                if (existing.leadId() != null && existing.leadId() == personId) {
                     throw new ConflictResponse("The lead cannot be a member of their own crew");
                 }
                 if (existing.members().stream().anyMatch(m -> m.personId() == personId)) {
@@ -147,12 +147,12 @@ public final class CrewController {
     static List<Crew> of(Connection c, String sheet) throws SQLException {
         Map<String, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT k.name, k.lead_id, p.name FROM crew k JOIN person p ON p.id = k.lead_id "
+                "SELECT k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id "
                         + "WHERE k.sheet_id = ? ORDER BY k.added_seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    crews.put(rs.getString(1), new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
+                    crews.put(rs.getString(1), new Crew(rs.getString(1), rs.getObject(2, Long.class), rs.getString(3), new ArrayList<>()));
                 }
             }
         }
@@ -186,12 +186,10 @@ public final class CrewController {
                 + "k.sheet_id = m.sheet_id AND k.name = m.crew AND k.lead_id = ?)", into, into);
     }
 
-    /** A person leaving the sheet: their memberships go, and so do the crews they lead (with their members). */
+    /** A person leaving the sheet: their memberships go; the crews they lead stay, with their members, without a lead. */
     static void drop(Connection c, long person) throws SQLException {
         update(c, "DELETE FROM crew_member WHERE person_id = ?", person);
-        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew k WHERE k.sheet_id = m.sheet_id "
-                + "AND k.name = m.crew AND k.lead_id = ?)", person);
-        update(c, "DELETE FROM crew WHERE lead_id = ?", person);
+        update(c, "UPDATE crew SET lead_id = NULL WHERE lead_id = ?", person);
     }
 
     private static void update(Connection c, String sql, long... args) throws SQLException {

@@ -329,12 +329,18 @@ public final class PoolController {
         List<Pool> out = new ArrayList<>();
         for (CrewController.Crew k : CrewController.of(c, sheet)) {
             List<Member> people = new ArrayList<>();
-            people.add(new Member(k.leadId(), null, k.lead(), null, retired.getOrDefault(k.leadId(), false), null, null));
+            if (k.leadId() != null) { // a crew whose lead has left the sheet has none
+                people.add(new Member(k.leadId(), null, k.lead(), null, retired.getOrDefault(k.leadId(), false), null, null));
+            }
             for (CrewController.Member m : k.members()) {
                 people.add(new Member(m.personId(), null, m.name(), null, retired.getOrDefault(m.personId(), false), null,
                         null));
             }
             int n = people.size();
+            if (n == 0) {
+                out.add(new Pool(k.name(), List.of(), BigDecimal.ZERO.setScale(2).toPlainString(), false, true));
+                continue;
+            }
             long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, RoundingMode.HALF_EVEN).longValue();
             long first = 10000 - each * (n - 1);
             List<Member> members = new ArrayList<>();

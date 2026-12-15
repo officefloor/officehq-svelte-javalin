@@ -98,7 +98,7 @@
     {#each crews.list as crew (crew.name)}
       <li data-testid="crew-row-{crew.name}">
         <strong data-testid="crew-name">{crew.name}</strong>
-        Lead <span data-testid="crew-lead">{people.list.find((p) => p.id === crew.leadId)?.name ?? crew.lead}</span>
+        Lead <span data-testid="crew-lead">{people.list.find((p) => p.id === crew.leadId)?.name ?? crew.lead ?? ''}</span>
         Due-total <span data-testid="crew-due-total">{figure(money(crewDueCents(crew)))}</span>
         <ul>
           {#each crew.members as m (m.personId)}

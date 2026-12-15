@@ -8,7 +8,8 @@ import { dueTotalOf } from './totals.svelte';
 import { loadPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
-export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
+/** `leadId` and `lead` are null for a crew whose lead has left the sheet. */
+export type Crew = { name: string; leadId: number | null; lead: string | null; members: CrewMember[] };
 
 export const crews = $state<{ sheet: string | null; list: Crew[] }>({ sheet: null, list: [] });
 
@@ -47,7 +48,7 @@ export async function addCrewMember(crew: string, personId: number): Promise<voi
 /** A crew's due-total in cents: its lead's and members' due-totals added up, an n/a one skipped. */
 export function crewDueCents(crew: Crew): number {
   let sum = 0;
-  for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+  for (const id of [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]) {
     const p = people.list.find((x) => x.id === id);
     const d = p ? dueTotalOf(p) : null;
     if (d !== null) sum += d;
