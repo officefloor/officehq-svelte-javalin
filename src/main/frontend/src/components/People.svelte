@@ -7,6 +7,7 @@
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { crews } from '../crews.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -14,7 +15,7 @@
   import { generatePlans } from '../plans.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
-  import { agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+  import { myRole, agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -674,7 +675,23 @@
 
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   // Sorted as the screen's sort select says; a stable sort, so equal keys keep list order.
-  const shownPeople = $derived(sortPeople(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null)));
+  // A restricted user sees only their own person and the people of the crews that person leads or belongs to.
+  const visibleIds = $derived.by((): Set<number> | null => {
+    if (myRole() !== 'restricted') return null;
+    const me = people.list.find((p) => p.name === session.user);
+    const ids = new Set<number>();
+    if (!me) return ids;
+    ids.add(me.id);
+    for (const k of crews.list) {
+      const memberIds = k.members.map((m) => m.personId);
+      if (k.leadId !== me.id && !memberIds.includes(me.id)) continue;
+      if (k.leadId !== null) ids.add(k.leadId);
+      for (const id of memberIds) ids.add(id);
+    }
+    return ids;
+  });
+  const listedPeople = $derived(visibleIds === null ? people.list : people.list.filter((p) => visibleIds.has(p.id)));
+  const shownPeople = $derived(sortPeople(view.showRetired ? listedPeople : listedPeople.filter((p) => p.retiredFrom === null)));
 
   function compareKeys(a: string | number, b: string | number): number {
     return a < b ? -1 : a > b ? 1 : 0;

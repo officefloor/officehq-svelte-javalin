@@ -33,7 +33,9 @@ public final class SettingsController {
     public static final String STEWARD = "steward";
     /** A viewer sees every screen and figure and can change nothing. */
     public static final String VIEWER = "viewer";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** A restricted user sees on the people list only their own person and the people of their crews; otherwise acts as a clerk. */
+    public static final String RESTRICTED = "restricted";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The roles the permission matrix may name: a viewer may take no action. */
     private static final Set<String> PERM_ROLE_NAMES = Set.of(CLERK, STEWARD);
     static final String CLERK_LIMIT = "clerk-limit";
@@ -194,7 +196,7 @@ public final class SettingsController {
         }
         String role = trimmed(body.role());
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("The role must be clerk, steward or viewer");
+            throw new BadRequestResponse("The role must be clerk, steward, viewer or restricted");
         }
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
@@ -999,7 +1001,9 @@ public final class SettingsController {
                 }
             }
         }
-        return roles.contains(roleOf(c, sheet, user));
+        String role = roleOf(c, sheet, user);
+        // A restricted user takes actions as a clerk does: the role narrows only what the people list shows.
+        return roles.contains(RESTRICTED.equals(role) ? CLERK : role);
     }
 
     /** The sheet's period numbering from as set (YYYY-MM-DD); blank when it is off. */

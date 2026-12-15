@@ -13,8 +13,10 @@ import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 
 // A viewer sees every screen and figure and can change nothing: the server refuses each change by one.
-export type Role = 'clerk' | 'steward' | 'viewer';
-export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
+// A restricted user sees on the people list only their own person (the one with their name) and the people of
+// the crews that person leads or belongs to; every other figure is still over the whole sheet.
+export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
+export const ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
 /** The roles the permission matrix may name (a viewer may take no action). */
 export const PERM_ROLE_NAMES: Role[] = ['clerk', 'steward'];
 
