@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 590bd779..5f4a3f41 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -489,6 +489,27 @@
+     downloadCsv(`statement-${session.sheet ?? 'sheet'}-${p.id}.csv`, lines);
+   }
+ 
++  /** Download a person's row as CSV: a `cell,value` line per figure, each value as the row shows it
++   *  (worked out the same way even when its column is hidden). */
++  async function exportRow(p: Person): Promise<void> {
++    clearRowError(p);
++    await previewSettled();
++    const cells: [string, string][] = [
++      ['person-name', shownName(p)],
++      ['person-grade', gradeOn(p.grades, shownToday())],
++      ['person-claimed', figure(money(claimedOf(p.id, claimedHolds(p))))],
++      ['person-due-total', figure(shownDue(dueTotalOf(p)))],
++      ['person-statement-count', String(p.statements.count)],
++      ['person-overdue-total', figure(money(overdueFor(p).cents))],
++      ['person-hold', p.held ? 'yes' : 'no'],
++      ['person-retired', p.retiredFrom === null ? 'no' : 'yes'],
++      ['person-aliases', (p.aliases ?? []).join(', ')],
++      ['person-score', String(scoreOf(p))],
++    ];
++    const lines = ['cell,value', ...cells.map((c) => c.map(csvValue).join(','))];
++    downloadCsv(`person-${session.sheet ?? 'sheet'}-${p.id}.csv`, lines);
++  }
++
+   // What the last bulk open did; cleared while one runs, so two presses with the same result are told apart.
+   let bulkOpenResult = $state<{ opened: number; refused: number } | null>(null);
+   let bulkOpenError = $state('');
+@@ -1203,6 +1224,7 @@
+             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+             <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
+             <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement</button>
++            <button type="button" data-testid="person-export" onclick={() => exportRow(p)}>Export row</button>
+             <button type="button" data-testid="person-watch" onclick={() => watch(p)}>{p.watched ? 'Unwatch' : 'Watch'}</button>
+             <ul data-testid="person-holds">
+               {#each p.holds as h, i (i)}<li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>{/each}
