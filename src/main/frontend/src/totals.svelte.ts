@@ -169,6 +169,17 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
   return split;
 }
 
+/** A person's score: their settled figure (the due of their SETTLED claims that count) divided by 100, minus 5
+ *  for every overdue claim of theirs that counts, rounded half to even to a whole number. */
+export function scoreOf(p: Person): number {
+  const settled = splitTotalsOf(p).settled; // cents: the figure divided by 100 is cents / 10 000
+  let q = Math.floor(settled / 10_000);
+  const r = settled - q * 10_000;
+  if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q += 1;
+  const score = q - 5 * overdueFor(p).count;
+  return score === 0 ? 0 : score;
+}
+
 /** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
 export function sheetSplitTotals(): { settled: number; open: number } {
   return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });

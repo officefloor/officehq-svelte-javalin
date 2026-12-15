@@ -79,18 +79,22 @@ export const view = $state<{ showRetired: boolean; sortBy: SortKey }>({ showReti
 export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 export const SORT_KEYS: SortKey[] = ['added', 'name', 'grade', 'due-total'];
 
-export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
+// `addedHere`: the people this screen has just added by a quick add, which a restricted user still sees on the list
+// until the people are next re-read from the store.
+export const people = $state<{ sheet: string | null; list: Person[]; addedHere: number[] }>({ sheet: null, list: [], addedHere: [] });
 
 /** Re-read the people of `sheet` from the store; a reply for a sheet no longer active is dropped. */
 export async function loadPeople(sheet: string): Promise<void> {
   if (people.sheet !== sheet) {
     people.sheet = sheet;
     people.list = [];
+    people.addedHere = [];
   }
   const list = await getJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/people?user=${encodeURIComponent(session.user ?? '')}`);
   if (session.sheet === sheet) {
     people.sheet = sheet;
     people.list = list;
+    people.addedHere = [];
   }
 }
 
@@ -145,7 +149,10 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>('/api/quick-add',
     { sheet, user: session.user, name, amount });
-  if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
+  if (people.sheet === sheet) {
+    if (!people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
+    if (r.personAdded) people.addedHere.push(r.person.id);
+  }
   if (claims.sheet === sheet) claims.list.unshift(r.claim);
 }
 
