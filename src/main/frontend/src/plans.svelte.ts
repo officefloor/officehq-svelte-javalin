@@ -61,12 +61,13 @@ export async function pausePlan(planId: number, on: boolean): Promise<void> {
   await loadPlans(sheet);
 }
 
-/** Change a plan's amount from the sheet's today: the claims generated from then on take it. A bad amount is
- *  refused (rejects). Resolves once the plans shown are re-read. */
+/** Change a plan's amount from the sheet's today: the claims generated from then on take it, and so do the
+ *  claims it already generated that are still DRAFT. A bad amount is refused (rejects). Resolves once the plans
+ *  and claims shown are re-read. */
 export async function changePlanAmount(planId: number, amount: string): Promise<void> {
   const sheet = session.sheet!;
   await postJson(`/api/plans/${planId}/amount`, { sheet, user: session.user, amount });
-  await loadPlans(sheet);
+  await Promise.all([loadClaims(sheet), loadPlans(sheet)]);
 }
 
 /** Whether a plan date falls in one of the plan's pauses: on or after the day paused, before the day resumed. */

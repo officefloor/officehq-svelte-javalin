@@ -422,6 +422,29 @@ public final class PlanController {
                     }
                     Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + personName + " start="
                             + start + " amount=" + ClaimController.money(amount));
+                    // the claims it generated that are still DRAFT take the new amount, each as the claim form edits it
+                    Map<String, Rollup> rollups = new java.util.LinkedHashMap<>();
+                    rollups.put(sheet, Rollup.of(c, sheet));
+                    List<Long> generated = new ArrayList<>();
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT pc.claim_id, cl.sheet_id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id"
+                                    + " WHERE pc.plan_id = ? ORDER BY pc.plan_date, pc.claim_id")) {
+                        ps.setLong(1, planId);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                generated.add(rs.getLong(1));
+                                if (!rollups.containsKey(rs.getString(2))) {
+                                    rollups.put(rs.getString(2), Rollup.of(c, rs.getString(2)));
+                                }
+                            }
+                        }
+                    }
+                    for (long claimId : generated) {
+                        ClaimController.editPlanned(c, user, claimId, amount);
+                    }
+                    for (Map.Entry<String, Rollup> r : rollups.entrySet()) {
+                        r.getValue().audit(c, r.getKey(), user);
+                    }
                     c.commit();
                 } catch (SQLException | RuntimeException e) {
                     c.rollback();

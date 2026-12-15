@@ -555,6 +555,60 @@ public final class ClaimController {
         return id;
     }
 
+    /**
+     * Change a plan-generated claim's amount as the claim form would edit it: only a DRAFT whose amount differs, not
+     * locked by another user, outside every closed period and without lines is edited (CLAIM_EDITED written); any
+     * other is left as it is. Returns the sheet the claim is on when it was edited, else null.
+     */
+    static String editPlanned(Connection c, String user, long id, BigDecimal amount) throws SQLException {
+        String sheet;
+        String personName;
+        String number;
+        LocalDate date;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.sheet_id, p.name, c.status, c.claim_number, c.claim_date, c.due_by, c.locked_by, c.amount, c.note"
+                        + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? FOR UPDATE")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                sheet = rs.getString(1);
+                personName = rs.getString(2);
+                number = rs.getString(4);
+                date = rs.getDate(5).toLocalDate();
+                String lockedBy = rs.getString(7);
+                if (!"DRAFT".equals(rs.getString(3)) || rs.getBigDecimal(8).compareTo(amount) == 0
+                        || (lockedBy != null && !lockedBy.equals(user))
+                        || inClosedPeriod(c, sheet, rs.getDate(6).toLocalDate())
+                        || ClaimLineController.hasLines(c, id)) {
+                    return null;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, amount);
+            ps.setString(2, user);
+            ps.setLong(3, id);
+            ps.setString(4, sheet);
+            ps.executeUpdate();
+        }
+        ClaimLog.version(c, sheet, id);
+        audit("CLAIM_EDITED", new Valid(sheet, user, amount, date, null, null, null, null), personName, number);
+        return sheet;
+    }
+
+    /** Whether {@code date} falls in a closed period of the sheet. */
+    private static boolean inClosedPeriod(Connection c, String sheet, LocalDate date) throws SQLException {
+        try {
+            PeriodController.refuseIfClosed(c, sheet, date);
+            return false;
+        } catch (ConflictResponse closed) {
+            return true;
+        }
+    }
+
     /** Edit the DRAFT a pasted line matches to the line's amount (CLAIM_EDITED written when it changes) and give its id. */
     private static long editPasted(Connection c, String sheet, String user, PastedClaim p) throws SQLException {
         Valid v = p.claim();
