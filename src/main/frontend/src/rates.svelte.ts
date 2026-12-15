@@ -55,7 +55,7 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
 }
 
 /** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
- *  parent, up to three levels up; undefined when none applies. With `claimId`, the rate that claim uses: a
+ *  parent, up to three levels up, then (for a clone) its source's and so on up its lineage; undefined when none applies. With `claimId`, the rate that claim uses: a
  *  forward-only rate saved after the claim was added is left out (for it, the version before it, if any, stands). */
 export function rateOn(grade: Grade, date: string | null, claimId: number | null = null): string | undefined {
   for (const list of [rates.list, ...rates.inherited]) {

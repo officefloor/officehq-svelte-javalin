@@ -108,6 +108,12 @@ public final class SheetCloneController {
             ps.setString(i, to);
             ps.executeUpdate();
         }
+        // the clone takes the rates of the sheet it was copied from when neither it nor its parents have one
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET cloned_from = ? WHERE id = ?")) {
+            ps.setString(1, from);
+            ps.setString(2, to);
+            ps.executeUpdate();
+        }
 
         Map<String, Function<Map<String, Object>, Object>> sheetOnly = Map.of("SHEET_ID", r -> to);
         // what is kept by sheet alone

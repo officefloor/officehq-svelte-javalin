@@ -90,7 +90,8 @@ public final class RateController {
 
     /**
      * GET /api/sheets/{sheet}/rates/inherited -> [[{grade, pct, from, to}]]: the rates of the sheet's parent, its
-     * parent's parent and the one above (nearest first, up to three), each by grade, then from-date (none first).
+     * parent's parent and the one above (nearest first, up to three), then for a clone those of the sheet it was cloned
+     * from and of that sheet's own lineage (see {@link Rollup#lineage}), each by grade, then from-date (none first).
      * A grade takes them, in that order, on a date the sheet has no rate of its own in force.
      */
     public static void inherited(Context ctx) throws SQLException {

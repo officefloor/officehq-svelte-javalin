@@ -50,10 +50,10 @@ final class AsOf {
     /** The sheet's rates at the end of {@code day}, by grade, then from-date (none first). */
     static List<Rollup.Rate> rates(Connection c, String sheet, LocalDate day) throws SQLException {
         List<Rollup.Rate> rates = new ArrayList<>(rates(c, sheet, day, 0));
-        // the ancestors named now (the parent is not dated), each with its rates at the end of the day
+        // the lineage named now (the parent and source are not dated), each with its rates at the end of the day
         try (Connection store = Database.usingScratch() ? Database.store().getConnection() : null) {
             Connection src = store != null ? store : c;
-            List<String> chain = Rollup.ancestors(src, sheet);
+            List<String> chain = Rollup.lineage(src, sheet);
             for (int i = 0; i < chain.size(); i++) {
                 rates.addAll(rates(src, chain.get(i), day, i + 1));
             }

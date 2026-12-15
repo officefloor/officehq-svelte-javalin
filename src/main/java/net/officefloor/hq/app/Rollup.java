@@ -67,7 +67,10 @@ public final class Rollup {
         return rates;
     }
 
-    /** The rates of the sheet's parent (level 1), its parent's parent (level 2) and the one above (level 3). */
+    /**
+     * The rates of the sheets of the sheet's lineage (see {@link #lineage}): its parent (level 1), its parent's
+     * parent (level 2) and the one above (level 3), then for a clone its source and that sheet's lineage.
+     */
     static List<Rate> ancestorRates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         // While an as-of view is answered, the scratch database holds only this sheet (its today the as-of date):
@@ -75,7 +78,7 @@ public final class Rollup {
         LocalDate asof = Database.usingScratch() ? DatedSettings.of(c, sheet).today() : null;
         try (Connection store = asof != null ? Database.store().getConnection() : null) {
             Connection src = store != null ? store : c;
-            List<String> chain = ancestors(src, sheet);
+            List<String> chain = lineage(src, sheet);
             for (int i = 0; i < chain.size(); i++) {
                 rates.addAll(asof != null ? AsOf.rates(src, chain.get(i), asof, i + 1) : ownRates(src, chain.get(i), i + 1));
             }
@@ -92,6 +95,41 @@ public final class Rollup {
             at = parentOf(src, at);
         }
         return chain;
+    }
+
+    /**
+     * The sheets whose rates the sheet takes, in order, for a grade with none in force on a date: its ancestors (see
+     * {@link #ancestors}); then, for a clone, the sheet it was cloned from, followed by that sheet's own lineage (its
+     * ancestors, then its source, and so on). Each sheet appears once; the sheet itself never.
+     */
+    static List<String> lineage(Connection src, String sheet) throws SQLException {
+        List<String> chain = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheet);
+        for (String at = sheet; at != null; ) {
+            for (String a : ancestors(src, at)) {
+                if (seen.add(a)) {
+                    chain.add(a);
+                }
+            }
+            String source = sourceOf(src, at);
+            if (source == null || !seen.add(source)) {
+                break;
+            }
+            chain.add(source);
+            at = source;
+        }
+        return chain;
+    }
+
+    /** The sheet a clone was copied from; null when the sheet is not a clone. */
+    static String sourceOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 
     /** The sheet's parent sheet id; null when it names none. */
@@ -624,8 +662,13 @@ public final class Rollup {
      * after the claim was added (null: the rate in force, leaving none out).
      */
     static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date, Long claimId) {
-        // The sheet's own rate in force on the date; when it has none, its parent's, then the parent's parent ...
-        for (int level = 0; level <= PARENT_LEVELS; level++) {
+        // The sheet's own rate in force on the date; when it has none, its parent's, then the parent's parent ...,
+        // then (for a clone) its source's and so on up the lineage (see lineage)
+        int deepest = 0;
+        for (Rate r : rates) {
+            deepest = Math.max(deepest, r.level());
+        }
+        for (int level = 0; level <= deepest; level++) {
             BigDecimal pct = rateOn(rates, grade, date, level, claimId);
             if (pct != null) {
                 return pct;
