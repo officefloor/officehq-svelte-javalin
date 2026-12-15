@@ -211,4 +211,28 @@ public final class AuditController {
         }
         return null;
     }
+
+    /**
+     * GET /api/sheets/{sheet}/activity -> ["&lt;user&gt; &lt;EVENT&gt; &lt;count&gt;", ...]: for every user
+     * and every event in the sheet's lines of the audit file, how many lines that user wrote of that event,
+     * sorted by user then event. It records nothing.
+     */
+    public static void activity(Context ctx) {
+        String sheet = ctx.pathParam("sheet").trim();
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.lines()) {
+            String[] parts = line.split(" ");
+            if (parts.length < 2 || !carries(parts, "sheet", sheet)) {
+                continue;
+            }
+            String by = valueOf(parts, "by");
+            if (by == null || by.isEmpty()) {
+                continue;
+            }
+            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(out);
+    }
 }

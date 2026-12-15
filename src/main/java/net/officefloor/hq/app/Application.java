@@ -158,6 +158,7 @@ public class Application {
             config.routes.post("/api/settings", SettingsController::setSetting);
             config.routes.post("/api/delegations", DelegationController::delegate);
             config.routes.get("/api/sheets/{sheet}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{sheet}/activity", AuditController::activity);
         }).start(port);
     }
 

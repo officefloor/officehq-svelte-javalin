@@ -29,6 +29,7 @@
   import Dashboard from '../components/Dashboard.svelte';
   import Header from '../components/Header.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
   import { asOf } from '../asof.svelte';
   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
 
@@ -261,6 +262,6 @@
       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
     </form>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity />{/key}
   {/if}
 {/if}
