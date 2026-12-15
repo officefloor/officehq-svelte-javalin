@@ -1,5 +1,9 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
+  import { downloadCsv } from '../csv';
+  import { claims, counts, money } from '../claims.svelte';
+  import { people } from '../people.svelte';
+  import { claimDueCents } from '../rates.svelte';
   import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, loadPolicyLines, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -21,6 +25,25 @@
     if (forSheet === sheet) {
       policyLines = lines.map((l) => `${l.version} ${l.from ?? 'start'} ${l.key}=${l.value ?? ''} ${l.claims}`);
     }
+  }
+
+  /** Download the policy versions, oldest first, as the store holds them now: each with how many
+   *  claims it is the policy version of and the due of those that count, added up (n/a as 0.00). */
+  async function exportPolicy() {
+    const forSheet = sheet;
+    const lines = await loadPolicyLines(forSheet);
+    if (forSheet !== sheet) return;
+    const versionOn = (date: string) => lines.filter((l) => l.from === null || l.from <= date).length;
+    const due = new Map<number, number>();
+    for (const c of claims.list) {
+      if (!counts(c)) continue;
+      const p = people.list.find((x) => x.id === c.personId);
+      const v = versionOn(c.date);
+      due.set(v, (due.get(v) ?? 0) + ((p === undefined ? null : claimDueCents(c, p.grades)) ?? 0));
+    }
+    downloadCsv([['version', 'from', 'key', 'value', 'claims', 'due-total'],
+      ...lines.map((l) => [String(l.version), l.from ?? '', l.key, l.value ?? '', String(l.claims), money(due.get(l.version) ?? 0)])],
+      `policy-${forSheet}.csv`);
   }
 
   const MESSAGES: Record<SettingKey, string> = {
@@ -152,7 +175,8 @@
 <section data-testid="settings">
   <h3>Settings</h3>
   <p>Policy version <span data-testid="policy-version">{policyVersion()}</span>
-    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show versions</button></p>
+    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show versions</button>
+    <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export versions CSV</button></p>
   {#if policyLines !== null}
     <ul data-testid="policy-lines">
       {#each policyLines as line, i (i)}
