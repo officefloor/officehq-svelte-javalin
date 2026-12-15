@@ -50,6 +50,8 @@ export const DAYS = /^\d{1,4}$/;
 export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string;
   /** The cap, the most a person's due-total can be (two decimals as text; null means none). */
   cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
+  /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
+  graceDays: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, string>>;
   /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
@@ -66,6 +68,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
   periodNumberingFrom: '',
+  graceDays: '',
   roles: [],
   gradeTerms: {},
   floorDated: [{ from: null, value: DEFAULT_FLOOR }],
@@ -122,6 +125,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
+    settings.graceDays = '';
     settings.roles = [];
     settings.gradeTerms = {};
     settings.floorDated = [{ from: null, value: DEFAULT_FLOOR }];
@@ -132,7 +136,7 @@ export async function loadSettings(sheet: string): Promise<void> {
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    permissions: Partial<Record<PermAction, string>> }>(
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -144,6 +148,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate ?? '';
     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
+    settings.graceDays = s.graceDays ?? '';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
     settings.floorDated = sortedByFrom(s.floorDated, DEFAULT_FLOOR);
@@ -248,6 +253,13 @@ export async function setPeriodNumberingFrom(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'period-numbering-from', value });
   if (settings.sheet === sheet) settings.periodNumberingFrom = r.value ?? '';
+}
+
+/** Set the grace days (blank: off); when the sheet's today changes, each open period past its to-date plus them is closed. */
+export async function setGraceDays(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'grace-days', value });
+  if (settings.sheet === sheet) settings.graceDays = r.current ?? '';
 }
 
 /** Set the permission matrix entry of `action`: the comma separated roles that may take it (blank: its standing rule). */

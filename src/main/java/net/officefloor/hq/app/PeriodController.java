@@ -187,36 +187,83 @@ public final class PeriodController {
                 if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
                     throw new ForbiddenResponse("The user's role may not close a period");
                 }
-                Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
-                BigDecimal total = BigDecimal.ZERO.setScale(2);
                 Map<Long, String> people = new LinkedHashMap<>();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
-                    for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
-                        total = total.add(e.getValue());
-                        people.put(e.getKey(), ClaimController.money(e.getValue()));
-                        ps.setLong(1, id);
-                        ps.setLong(2, e.getKey());
-                        ps.setBigDecimal(3, e.getValue());
-                        ps.addBatch();
-                    }
-                    ps.executeBatch();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
-                    ps.setBigDecimal(1, total);
-                    ps.setLong(2, id);
-                    ps.setString(3, sheet);
-                    ps.executeUpdate();
-                }
-                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name + " total="
-                        + ClaimController.money(total));
+                BigDecimal total = closeWithin(c, sheet, user, id, name, from, to, false, people);
                 c.commit();
                 ctx.json(new Period(id, name, from.toString(), to.toString(), true, ClaimController.money(total), people));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             }
+        }
+    }
+
+    /**
+     * Closes the open period within the caller's transaction, after it has locked the sheet's row: fixes
+     * each person's due-total and the period's total at this moment and audits PERIOD_CLOSED (with
+     * auto=yes at its end for a close made by a change of the sheet's today). Fills {@code people} with
+     * each person's fixed due-total and returns the total.
+     */
+    static BigDecimal closeWithin(Connection c, String sheet, String user, long id, String name, LocalDate from,
+            LocalDate to, boolean auto, Map<Long, String> people) throws SQLException {
+        Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                total = total.add(e.getValue());
+                people.put(e.getKey(), ClaimController.money(e.getValue()));
+                ps.setLong(1, id);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, id);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name + " total="
+                + ClaimController.money(total) + (auto ? " auto=yes" : ""));
+        return total;
+    }
+
+    /**
+     * After the sheet's today is set to {@code today}, within the caller's transaction (the sheet's row
+     * locked): closes, in order of their to-dates, every open period whose to-date plus the sheet's grace
+     * days is before {@code today}, each as a close by hand by {@code user} would. Grace days off: none.
+     * A period the user's role may not close is left open, as a close by hand would be refused.
+     */
+    static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return;
+        }
+        record Open(long id, String name, LocalDate from, LocalDate to) {
+        }
+        List<Open> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed "
+                        + "ORDER BY to_date, id FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate to = rs.getDate(4).toLocalDate();
+                    if (to.plusDays(grace).isBefore(today)) {
+                        due.add(new Open(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), to));
+                    }
+                }
+            }
+        }
+        if (due.isEmpty() || !SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
+            return;
+        }
+        for (Open p : due) {
+            closeWithin(c, sheet, user, p.id(), p.name(), p.from(), p.to(), true, new LinkedHashMap<>());
         }
     }
 

@@ -54,17 +54,24 @@ public final class SheetController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            Rollup rollup = Rollup.of(c, id);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-                ps.setDate(1, Date.valueOf(today));
-                ps.setString(2, id);
-                if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("No such sheet");
+            try {
+                Rollup rollup = Rollup.of(c, id);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setString(2, id);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
                 }
+                // With grace days set, the periods now past their grace are closed, as by hand.
+                PeriodController.autoClose(c, id, user, today);
+                // Changing today has no line of its own; only the figures it moves are audited.
+                rollup.audit(c, id, user);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
             }
-            // Changing today has no line of its own; only the figures it moves are audited.
-            rollup.audit(c, id, user);
-            c.commit();
         }
         ctx.json(Map.of("id", id, "today", today.toString()));
     }

@@ -49,6 +49,8 @@ public final class SettingsController {
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
+    static final String GRACE_DAYS = "grace-days";
     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
     static final String PERM_PREFIX = "perm-";
     static final String PERM_OPEN = "open";
@@ -86,7 +88,8 @@ public final class SettingsController {
      */
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
-            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions) {
+            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
+            String graceDays) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -124,7 +127,7 @@ public final class SettingsController {
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
-                    permissions(c, sheet)));
+                    permissions(c, sheet), graceDaysText(c, sheet)));
         }
     }
 
@@ -182,6 +185,10 @@ public final class SettingsController {
         }
         if (PERIOD_NUMBERING_FROM.equals(key)) {
             setPeriodNumberingFrom(ctx, sheet, user, text);
+            return;
+        }
+        if (GRACE_DAYS.equals(key)) {
+            setGraceDays(ctx, sheet, user, text);
             return;
         }
         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
@@ -325,6 +332,54 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, PERIOD_NUMBERING_FROM, shown, null));
+    }
+
+    /**
+     * Sets the grace days: a whole number of days, 0 or more, or blank for off. It is not dated; it takes
+     * effect at the next change of the sheet's today, so it moves no figure the rollup audits.
+     */
+    private static void setGraceDays(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+            throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more, or blank");
+        }
+        Integer days = text.isEmpty() ? null : Integer.parseInt(text);
+        String shown = days == null ? "" : String.valueOf(days);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                if (days == null) {
+                    ps.setNull(1, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(1, days);
+                }
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + GRACE_DAYS + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, GRACE_DAYS, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The sheet's grace days; null when they are off. */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    private static String graceDaysText(Connection c, String sheet) throws SQLException {
+        Integer d = graceDays(c, sheet);
+        return d == null ? "" : String.valueOf(d);
     }
 
     /**
