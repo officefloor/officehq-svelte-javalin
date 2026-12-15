@@ -1,0 +1,392 @@
+diff --git a/src/main/frontend/src/components/Grades.svelte b/src/main/frontend/src/components/Grades.svelte
+new file mode 100644
+index 00000000..f7b24a2d
+--- /dev/null
++++ b/src/main/frontend/src/components/Grades.svelte
+@@ -0,0 +1,54 @@
++<script lang="ts">
++  import { grades, retireGrade, isGradeRetired } from '../grades.svelte';
++  import { GRADES, type Grade } from '../people.svelte';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let chosen = $state<Grade>('A');
++  let error = $state('');
++  let saving = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return;
++    error = '';
++    if (isGradeRetired(chosen)) {
++      error = `Grade ${chosen} is already retired.`;
++      return;
++    }
++    saving = true;
++    try {
++      await retireGrade(sheet, chosen);
++    } catch {
++      error = 'Could not retire that grade: it may already be retired.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="grades">
++  <h3>Grades</h3>
++  <p>A retired grade stays with the people on it, but cannot be chosen for anyone again.</p>
++  <table>
++    <thead><tr><th>Grade</th><th>Retired</th></tr></thead>
++    <tbody>
++      {#each grades.list as g (g.grade)}
++        <tr data-testid="grade-row-{g.grade}">
++          <td>{g.grade}</td>
++          <td data-testid="grade-retired">{g.retired ? 'yes' : 'no'}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <form data-testid="grade-retire-form" onsubmit={submit}>
++    <label>
++      Grade
++      <select data-testid="grade-retire-select" bind:value={chosen} onchange={() => (error = '')}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="grade-retire" disabled={saving}>Retire grade</button>
++    {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
++  </form>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4e03d94a..4ff6ae0b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -637,6 +637,9 @@
+       } else if (e instanceof HttpError && e.status === 409
+         && String((e.body as { title?: string } | null)?.title ?? '').includes('contact')) {
+         error = 'That contact is already in use on this sheet.';
++      } else if (e instanceof HttpError && e.status === 409
++        && String((e.body as { title?: string } | null)?.title ?? '').includes('retired')) {
++        error = 'That grade is retired: it cannot be chosen.';
+       } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
+       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
+     } finally {
+diff --git a/src/main/frontend/src/grades.svelte.ts b/src/main/frontend/src/grades.svelte.ts
+new file mode 100644
+index 00000000..e12108a6
+--- /dev/null
++++ b/src/main/frontend/src/grades.svelte.ts
+@@ -0,0 +1,31 @@
++// The active sheet's grades (A, B and C) and which are retired: a retired grade stays with the
++// people already on it but cannot be chosen for a new person or in an edit (the server refuses it).
++// Re-read whenever a sheet is loaded.
++import { getJson, postJson } from './api/http';
++import type { Grade } from './people.svelte';
++
++export type GradeState = { grade: Grade; retired: boolean };
++
++export const grades = $state<{ sheet: string | null; list: GradeState[] }>({ sheet: null, list: [] });
++
++function base(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
++}
++
++export async function loadGrades(sheet: string): Promise<void> {
++  grades.sheet = sheet;
++  grades.list = [];
++  const list = await getJson<GradeState[]>(base(sheet));
++  if (grades.sheet === sheet) grades.list = list;
++}
++
++/** Whether the grade is retired on the active sheet (as last read). */
++export function isGradeRetired(grade: string): boolean {
++  return grades.list.some((g) => g.grade === grade && g.retired);
++}
++
++/** Retires a grade on the sheet; an unknown grade, or one already retired, is refused. */
++export async function retireGrade(sheet: string, grade: Grade): Promise<void> {
++  const list = await postJson<GradeState[]>(`${base(sheet)}/retire`, { grade });
++  if (grades.sheet === sheet) grades.list = list;
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 39395d37..27fed164 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -10,6 +10,7 @@
+   import Holidays from '../components/Holidays.svelte';
+   import Notes from '../components/Notes.svelte';
+   import VoidReasons from '../components/VoidReasons.svelte';
++  import Grades from '../components/Grades.svelte';
+   import Pools from '../components/Pools.svelte';
+   import Crews from '../components/Crews.svelte';
+   import Templates from '../components/Templates.svelte';
+@@ -232,6 +233,7 @@
+         <Delegations sheet={session.sheet} />
+         <Holidays sheet={session.sheet} />
+         <VoidReasons sheet={session.sheet} />
++        <Grades sheet={session.sheet} />
+         <Notes sheet={session.sheet} />
+         <Templates sheet={session.sheet} />
+         <Pools sheet={session.sheet} />
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index c1ee9d49..2f3086be 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -12,6 +12,7 @@ import { loadDelegations } from './delegations.svelte';
+ import { loadHolidays } from './holidays.svelte';
+ import { loadSettings } from './settings.svelte';
+ import { loadVoidReasons } from './voidReasons.svelte';
++import { loadGrades } from './grades.svelte';
+ import { fetchNotes, showNotes } from './notes.svelte';
+ import { loadPools } from './pools.svelte';
+ import { loadCrews } from './crews.svelte';
+@@ -80,7 +81,7 @@ export async function loadSheet(id: string): Promise<void> {
+   session.today = res.today;
+   session.archived = res.archived;
+   session.lastBatch = res.lastBatch ?? null;
+-  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
++  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadGrades(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
+ }
+ 
+ export async function setToday(today: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 031329db..1ee4805e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -134,6 +134,8 @@ public class Application {
+             config.routes.put("/api/sheets/{id}/settings", SettingController::set);
+             config.routes.get("/api/sheets/{id}/holidays", AsOfView.wrap(HolidayController::list));
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
++            config.routes.get("/api/sheets/{id}/grades", AsOfView.wrap(GradeController::list));
++            config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
+             config.routes.get("/api/sheets/{id}/void-reasons", AsOfView.wrap(VoidReasonController::list));
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 27ed8fab..de62db8a 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -104,7 +104,7 @@ public final class CloneController {
+             return row;
+         };
+         for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_role", "rate", "rate_version", "holiday",
+-                "void_reason", "claim_template", "sheet_tag", "pool")) {
++                "void_reason", "grade_retired", "claim_template", "sheet_tag", "pool")) {
+             rows(c, table, "SELECT * FROM " + table + " WHERE sheet_id = ?", sheet, toSheet, false);
+         }
+         // periods, all open
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+new file mode 100644
+index 00000000..fee91065
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -0,0 +1,106 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * The sheet's grades (A, B and C) and which of them are retired. A retired grade stays with the
++ * people already on it, but cannot be chosen for a new person or in an edit
++ * ({@link #refuseIfRetired}); the quick-add bar's and a blank import grade's default falls back to
++ * A while the default grade is retired ({@link SettingController#defaultGrade}).
++ */
++public final class GradeController {
++
++    static final List<String> GRADES = List.of("A", "B", "C");
++
++    private GradeController() {
++    }
++
++    record RetireInput(String grade) {
++    }
++
++    record Grade(String grade, boolean retired) {
++    }
++
++    /** GET /api/sheets/{id}/grades -> [{grade, retired}] for A, B and C. */
++    public static void list(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(grades(c, sheet));
++        }
++    }
++
++    /** POST /api/sheets/{id}/grades/retire {grade} -> [{grade, retired}]; an unknown or retired grade is refused. */
++    public static void retire(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        RetireInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(RetireInput.class);
++        String grade = in == null || in.grade() == null ? "" : in.grade().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        SheetController.today(sheet); // refuses an unknown sheet
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                if (retired(c, sheet).contains(grade)) {
++                    throw new ConflictResponse("grade " + grade + " is already retired");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO grade_retired (sheet_id, grade) VALUES (?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, grade);
++                    ps.executeUpdate();
++                }
++                Audit.record("GRADE_RETIRED sheet=" + sheet + " by=" + user + " grade=" + grade);
++            }
++            ctx.json(grades(c, sheet));
++        }
++    }
++
++    /** Refuses (409) choosing a grade retired on the sheet. */
++    static void refuseIfRetired(Connection c, String sheet, String grade) throws SQLException {
++        if (retired(c, sheet).contains(grade)) {
++            throw new ConflictResponse("grade " + grade + " is retired: it cannot be chosen");
++        }
++    }
++
++    /** The sheet's retired grades. */
++    static Set<String> retired(Connection c, String sheet) throws SQLException {
++        Set<String> set = new java.util.HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT grade FROM grade_retired WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    set.add(rs.getString(1));
++                }
++            }
++        }
++        return set;
++    }
++
++    private static List<Grade> grades(Connection c, String sheet) throws SQLException {
++        Set<String> retired = retired(c, sheet);
++        List<Grade> list = new ArrayList<>();
++        for (String g : GRADES) {
++            list.add(new Grade(g, retired.contains(g)));
++        }
++        return list;
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b80fabee..bea861c7 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -309,6 +309,7 @@ public final class PersonController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             long id;
+             synchronized (Audit.class) {
++                GradeController.refuseIfRetired(c, sheet, in.grade());
+                 refuseIfAlias(c, sheet, in.name());
+                 refuseIfUsedInTree(sheet, in.name());
+                 id = insert(c, sheet, user, in);
+@@ -430,6 +431,14 @@ public final class PersonController {
+                         throw new ConflictResponse(at + "the name " + in.name() + " is given on another line");
+                     }
+                     Person target = match == null ? null : find(c, sheet, match);
++                    // a retired grade is not chosen by a line leaving its person's grade as it is
++                    if (target == null || !in.grade().equals(target.grade())) {
++                        try {
++                            GradeController.refuseIfRetired(c, sheet, in.grade());
++                        } catch (ConflictResponse e) {
++                            throw new ConflictResponse(at + e.getMessage());
++                        }
++                    }
+                     try {
+                         if (target == null) {
+                             refuseIfUsedInTree(sheet, in.name());
+@@ -555,6 +564,10 @@ public final class PersonController {
+                 // the row showed them (in force on the sheet's today) records nothing
+                 boolean baseTerms = termsFrom == null && !java.util.Objects.equals(termsValue(in), was.terms());
+                 ps.setObject(2, baseTerms ? termsValue(in) : terms(c, personId), java.sql.Types.INTEGER);
++                // a save leaving the grade as it was, with no from-date, does not choose it
++                if (from != null || !in.grade().equals(was.grade())) {
++                    GradeController.refuseIfRetired(c, sheet, in.grade());
++                }
+                 refuseIfAlias(c, sheet, in.name());
+                 // a person clashing with the tree may only be saved renamed to a name that does not
+                 refuseIfUsedInTree(sheet, in.name());
+@@ -651,6 +664,9 @@ public final class PersonController {
+                         throw new NotFoundResponse("no such person");
+                     }
+                     was.add(p);
++                    if (from != null || !grade.equals(p.grade())) {
++                        GradeController.refuseIfRetired(c, sheet, grade);
++                    }
+                 }
+                 for (Person p : was) {
+                     changed.add(regrade(c, sheet, user, p, grade, from == null ? today : from, from != null));
+@@ -717,6 +733,9 @@ public final class PersonController {
+                 if (was == null) {
+                     throw new NotFoundResponse("no such person");
+                 }
++                if (!grade.equals(was.grade())) {
++                    GradeController.refuseIfRetired(c, sheet, grade);
++                }
+                 ctx.json(regrade(c, sheet, user, was, grade, today, false));
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index da448f34..c3337fa2 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -587,10 +587,11 @@ public final class SettingController {
+         return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+     }
+ 
+-    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else A. */
++    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else (none, or retired) A. */
+     static String defaultGrade(Connection c, String sheet) throws SQLException {
+         String v = value(c, sheet, DEFAULT_GRADE);
+-        return v == null || v.isEmpty() ? "A" : v;
++        // a retired default grade cannot be chosen: the default falls back to A
++        return v == null || v.isEmpty() || GradeController.retired(c, sheet).contains(v) ? "A" : v;
+     }
+ 
+     static String value(Connection c, String sheet, String key) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index dfaac974..65fe02ce 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -53,6 +53,7 @@ final class SheetHistory {
+             {"holiday", "sheet_id = ?"},
+             {"sheet_tag", "sheet_id = ?"},
+             {"void_reason", "sheet_id = ?"},
++            {"grade_retired", "sheet_id = ?"},
+             {"claim_template", "sheet_id = ?"},
+             {"pool", "sheet_id = ?"},
+             {"pool_member", "sheet_id = ?"},
+diff --git a/src/main/resources/db/migration/V102__grade_retired.sql b/src/main/resources/db/migration/V102__grade_retired.sql
+new file mode 100644
+index 00000000..4eb432df
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__grade_retired.sql
+@@ -0,0 +1,8 @@
++-- A grade retired on a sheet: people already on it keep it, but it can no longer be chosen for a
++-- new person or in an edit (the person form, the inline grade, a bulk grade, the quick-add bar or
++-- an import). A grade is retired once.
++CREATE TABLE grade_retired (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade    VARCHAR(10)  NOT NULL,
++    PRIMARY KEY (sheet_id, grade)
++);
