@@ -611,7 +611,7 @@
   <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
   <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
-  <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the largest share takes what rounding leaves over.</p>
+  <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the smallest non-zero cut (the latest added on a tie) takes what rounding leaves over.</p>
   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
