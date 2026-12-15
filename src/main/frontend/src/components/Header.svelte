@@ -4,6 +4,7 @@
   import { people } from '../people.svelte';
   import { money } from '../claims.svelte';
   import { NA } from '../rates.svelte';
+  import { crews, crewDueCents } from '../crews.svelte';
   import { dueTotalOf, myPerson, overdueFor, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
 
   const byStatus = $derived(statusCounts());
@@ -17,6 +18,12 @@
     return d === null ? NA : money(d);
   });
   const myOverdue = $derived(me === null ? '' : money(overdueFor(me).cents));
+  // The due-totals of the crews the user's person leads, added up; blank when they lead none.
+  const myCrewDue = $derived.by(() => {
+    if (me === null) return '';
+    const led = crews.list.filter((k) => k.leadId === me.id);
+    return led.length === 0 ? '' : money(led.reduce((sum, k) => sum + crewDueCents(k), 0));
+  });
 </script>
 
 <header data-testid="header">
@@ -28,6 +35,7 @@
   <span>Overdue total <strong data-testid="header-overdue-total">{figure(money(overdue.cents))}</strong></span>
   <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
   <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
+  <span>My crew due total <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
 </header>
 
 <style>
