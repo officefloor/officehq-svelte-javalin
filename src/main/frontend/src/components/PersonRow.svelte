@@ -177,7 +177,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
-    corrects = c.corrects === null ? '' : String(c.corrects);
+    corrects = c.corrects ?? '';
   }
 
   function cancel(): void {
@@ -195,7 +195,7 @@
       return;
     }
     const negative = amount.trim().startsWith('-') && Number(amount.trim()) !== 0;
-    if (corrects.trim() !== '' && !/^\d+$/.test(corrects.trim())) {
+    if (corrects.trim() !== '' && !/^(\d+|\S+-\d+)$/.test(corrects.trim())) {
       formError = 'Type the number of the claim it corrects.';
       return;
     }

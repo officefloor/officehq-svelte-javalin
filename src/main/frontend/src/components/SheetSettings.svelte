@@ -17,6 +17,8 @@
   let lateTouched = $state(false);
   let policyDate = $state('');
   let policyTouched = $state(false);
+  let numberingFrom = $state('');
+  let numberingTouched = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -47,10 +49,16 @@
     // With no other setting typed into, a policy date that differs from the one saved counts as
     // typed into, even with no keystroke (blanking an already blank field changes it back to the
     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
+    const numbering = numberingFrom.trim();
     const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched;
-    const policyChanged = policyTouched || (!othersTouched && policy !== people.settings.policyDate);
-    const both = !othersTouched && !policyChanged;
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+    // The period numbering from date is saved likewise: when typed into, or when it differs from
+    // the one saved while no other setting was typed into.
+    const numberingChanged = numberingTouched
+      || (!othersTouched && !policyTouched && numbering !== people.settings.periodNumberingFrom);
+    const policyChanged = policyTouched
+      || (!othersTouched && !numberingTouched && policy !== people.settings.policyDate);
+    const both = !othersTouched && !policyChanged && !numberingChanged;
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -86,6 +94,13 @@
       }
       body.policyDate = policy;
     }
+    if (numberingChanged) {
+      if (numbering !== '' && !validDate(numbering)) {
+        settingsError = 'Type the period numbering from date as yyyy-MM-dd, or leave it blank for off.';
+        return;
+      }
+      body.periodNumberingFrom = numbering;
+    }
     savingSettings = true;
     try {
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
@@ -94,6 +109,7 @@
       termsTouched = false;
       lateTouched = false;
       policyTouched = false;
+      numberingTouched = false;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -158,6 +174,12 @@
       Policy date (claims dated before it round half up, on or after it half to even; blank for the sheet's today)
       <input data-testid="setting-policy-date" bind:value={policyDate}
         oninput={() => { settingsError = ''; policyTouched = true; }} />
+    </label>
+    <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{people.settings.periodNumberingFrom}</strong></p>
+    <label>
+      Period numbering from (claims opened on or after it are numbered within their period; blank for off)
+      <input data-testid="setting-period-numbering-from" bind:value={numberingFrom}
+        oninput={() => { settingsError = ''; numberingTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}

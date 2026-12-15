@@ -17,7 +17,7 @@ export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 /**
  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
- * `number` is its number on the sheet, given when opened (null for a draft, and for a claim voided while a draft; a voided claim keeps its number).
+ * `number` is its number on the sheet, given when opened: the sheet-wide sequence ("3") or, with period numbering on, its period's ("P1-2", "X-1" in no period) (null for a draft, and for a claim voided while a draft; a voided claim keeps its number).
  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
  * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
  * (null when never opened); that user cannot settle it. `stated` is whether the person's last
@@ -31,13 +31,13 @@ export type Claim = {
   date: string;
   note: string;
   status: ClaimStatus;
-  number: number | null;
+  number: string | null;
   settledDue: string | null;
   openedBy: string | null;
   stated: boolean;
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
-  corrects: number | null;
+  corrects: string | null;
 };
 /**
  * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).
@@ -86,16 +86,17 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
  * date plus the terms), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
- * the date before which a claim rounds half up (on or after it, half to even), and `roles` the
+ * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
+ * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, and `roles` the
  * names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '', roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
 });
 
 /**
