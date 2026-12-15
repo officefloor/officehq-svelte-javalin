@@ -1,0 +1,64 @@
+{
+  "checkpoint": 134,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp134_sorting",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6b5f2fa1a881ce925050626d15b70a9f6043dd8b",
+  "reset_sha": "",
+  "preagent_sha": "37448095a1c8c8b4b0a4058b8f3f4257431ef175",
+  "prev_sha": "37448095a1c8c8b4b0a4058b8f3f4257431ef175",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3423826,
+    "input_tokens": 18,
+    "output_tokens": 3186,
+    "cache_read_tokens": 246353,
+    "cache_creation_tokens": 28665,
+    "num_turns": 9,
+    "duration_ms": 141674,
+    "duration_api_ms": 40940,
+    "model": "claude-opus-5-5",
+    "session_id": "4e991e9d-a919-4aac-86aa-6761e5d89a26",
+    "stop_reason": "success",
+    "result_text": "The people list now has a sort select (`data-testid=\"sort-by\"`) with four options: added, name, grade and due-total. All 4 tests in `bin/e2e` pass.\n\nThe change is front end only; the server and stored data are untouched.\n- **Where the choice lives:** it's kept on each user's own screen, next to the existing \"show retired\" setting in `people.svelte.ts`. It starts at \"added\" when the screen opens and stays the same when you load another sheet. Another signed-in user sees their own order.\n- **How each key sorts:**\n  - **name:** names are trimmed and lower-cased before comparing, the same way the app already compares names.\n  - **grade:** uses the grade the person has on the sheet's today.\n  - **due-total:** smallest first, with n/a last.\n  - Equal keys keep list order.\n- **What it doesn't touch:** sorting only changes the rows shown in `components/People.svelte`. The stored list order, the rollup lines, the CSV export and the bulk actions all still use list order.\n\nOne thing you might notice: with a sort other than \"added\" chosen, the move up/down buttons still change the list order, but the row won't visibly move.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3423826,
+        "num_turns": 9,
+        "duration_ms": 141674,
+        "duration_api_ms": 40940,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp134.agent.jsonl",
+  "agent_diff_file": "cp134.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
