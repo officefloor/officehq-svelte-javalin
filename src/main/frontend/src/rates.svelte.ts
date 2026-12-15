@@ -203,3 +203,14 @@ export async function setRate(grade: Grade, pct: string, from: string | null, to
   const others = rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from));
   rates.list = [...others, r].sort(byGradeAndFrom);
 }
+
+/** A rate preview: how many OPEN and PENDING claims at `grade` would show a different due at `pct`, and the
+ *  sum of the differences (new due minus current, two decimals). */
+export type RatePreview = { grade: Grade; pct: string; count: number; diff: string };
+
+/** Preview `pct` as `grade`'s rate on every date, worked out by the store; nothing is saved. */
+export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
+  const sheet = session.sheet ?? '';
+  const q = `grade=${encodeURIComponent(grade)}&pct=${encodeURIComponent(pct)}`;
+  return getJson<RatePreview>(`/api/sheets/${encodeURIComponent(sheet)}/rates/preview?${q}`);
+}

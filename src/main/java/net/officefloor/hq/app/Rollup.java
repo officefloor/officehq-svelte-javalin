@@ -295,6 +295,75 @@ public final class Rollup {
         return due;
     }
 
+    /** A rate preview's result: how many claims would show a different due, and the sum of the differences. */
+    record Preview(int count, BigDecimal diff) {
+    }
+
+    /**
+     * How the sheet's OPEN and PENDING claims of people on {@code grade} (the grade in force on each claim's date)
+     * would move if {@code pct} were that grade's rate on every date: how many would show a different due, and the
+     * sum of new due minus current due (a due that is n/a counts as 0.00). A claim bound by a statement does not
+     * change; a settled claim is not counted. Reads only.
+     */
+    static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date f = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate()));
+                }
+            }
+        }
+        List<Rate> candidate = new ArrayList<>(rates.stream().filter(r -> !r.grade().equals(grade)).toList());
+        candidate.add(new Rate(grade, pct, null, null));
+        DatedSettings dated = DatedSettings.of(c, sheet);
+        Late late = new Late(dated.today(), dated);
+        Policy policy = Policy.of(c, sheet);
+        Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
+                        + ", c.due_by, " + DEFERRED + ", p.grade FROM claim c JOIN person p ON p.id = c.person_id"
+                        + " WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'PENDING') ORDER BY c.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                            rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(),
+                            rs.getDate(9).toLocalDate(), rs.getBoolean(10));
+                    String on = grades.getOrDefault(r.personId(), new Grades(rs.getString(11), List.of())).on(r.date());
+                    if (!on.equals(grade) || r.settledDue() != null || boundBy(r.status(), r.stated())) {
+                        continue;
+                    }
+                    RoundingMode mode = policy.mode(r.roundDate());
+                    BigDecimal floor = dated.floorOn(r.date());
+                    BigDecimal now = liveDue(late, r, dueOn(rates, on, r.date(), r.amount(), mode), floor, on, mode);
+                    BigDecimal then = liveDue(late, r, dueOn(candidate, on, r.date(), r.amount(), mode), floor, on, mode);
+                    if (Objects.equals(now, then) || (now != null && then != null && now.compareTo(then) == 0)) {
+                        continue;
+                    }
+                    count++;
+                    diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
+                }
+            }
+        }
+        return new Preview(count, diff.setScale(2));
+    }
+
+    /** A live claim's due from its rate figure, as {@link #claimDue} works it out: a deferred claim takes no late charge. */
+    private static BigDecimal liveDue(Late late, ClaimRow r, BigDecimal figure, BigDecimal floor, String grade, RoundingMode mode) {
+        if (figure == null) {
+            return null;
+        }
+        return r.deferred() ? floored(r.amount(), figure, floor)
+                : late.liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
+    }
+
     /**
      * The status a claim had at the end of {@code day}, as its status log (oldest first) records it; null when it
      * was not yet added then. A claim with no log is taken at its {@code current} status.

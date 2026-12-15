@@ -148,6 +148,32 @@ public final class RateController {
         ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString()));
     }
 
+    record Preview(String grade, String pct, int count, String diff) {
+    }
+
+    /**
+     * GET /api/sheets/{sheet}/rates/preview?grade=&pct= -> {grade, pct, count, diff}: how many OPEN and PENDING
+     * claims of people on the grade would show a different due if the candidate rate applied to the grade on every
+     * date, and the sum of the differences (new due minus current). Saves nothing and audits nothing.
+     */
+    public static void preview(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        String grade = trimmed(ctx.queryParam("grade"));
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        String text = trimmed(ctx.queryParam("pct"));
+        if (!PCT.matcher(text).matches()) {
+            throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
+        }
+        BigDecimal pct = new BigDecimal(text).setScale(2);
+        Rollup.Preview p;
+        try (Connection c = Database.dataSource().getConnection()) {
+            p = Rollup.preview(c, sheet, grade, pct);
+        }
+        ctx.json(new Preview(grade, pct(pct), p.count(), ClaimController.money(p.diff())));
+    }
+
     private static String pct(BigDecimal pct) {
         return pct.setScale(2).toPlainString();
     }
