@@ -1038,12 +1038,24 @@ public final class ClaimController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        LocalDate date;
+        LocalDate date = redateDate(body.date());
+        ctx.json(redateOne(sheet, user, id, date));
+    }
+
+    /** The new date of a re-dating; one that is not a date is a bad request. */
+    private static LocalDate redateDate(String raw) {
         try {
-            date = LocalDate.parse(trimmed(body.date()));
+            return LocalDate.parse(trimmed(raw));
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("The new date must be a date (YYYY-MM-DD)");
         }
+    }
+
+    /**
+     * Re-date claim {@code id} to {@code date} in its own transaction by the rules of re-dating one claim and return
+     * it; a re-dating not allowed is refused (an HTTP error response) and writes nothing.
+     */
+    private static Claim redateOne(String sheet, String user, long id, LocalDate date) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
@@ -1095,8 +1107,33 @@ public final class ClaimController {
             Claim redated = new Claim(id, claim.personId(), claim.amount(), date.toString(), claim.note(), claim.status(), number,
                     claim.due(), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), List.of(),
                     claim.deferredUntil(), claim.proofs());
-            ctx.json(redated.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+            return redated.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id));
         }
+    }
+
+    /** A bulk re-dating asked for: who asks, on which sheet, the claims selected and their new date. */
+    record BulkRedate(String sheet, String user, List<Long> ids, String date) {
+    }
+
+    /** What a bulk re-dating did: how many it re-dated and refused, and the claims it re-dated. */
+    record BulkRedated(int redated, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/claims/bulk-redate {sheet, user, ids, date} -> {redated, refused, claims}. Each selected claim is
+     * re-dated on its own by the rules of re-dating one claim, in list order (people in list order, a person's
+     * newest claim first); one the re-dating is refused for is left as it is and counted as refused.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        BulkRedate body = ctx.bodyAsClass(BulkRedate.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        LocalDate date = redateDate(body.date());
+        Bulk done = bulkEach(sheet, user, body.ids(), id -> redateOne(sheet, user, id, date));
+        ctx.json(new BulkRedated(done.claims().size(), done.refused(), done.claims()));
     }
 
     /** A split asked for: who asks, on which sheet, and the amount split off. */

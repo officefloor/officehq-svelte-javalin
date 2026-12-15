@@ -93,6 +93,7 @@ public class Application {
             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
             config.routes.get("/api/sheets/{sheet}/settle-batch", ClaimController::lastBatch);
             config.routes.post("/api/claims/bulk-reassign", ClaimController::bulkReassign);
+            config.routes.post("/api/claims/bulk-redate", ClaimController::bulkRedate);
             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
             config.routes.post("/api/claims/{id}/defer", ClaimController::defer);
             config.routes.post("/api/claims/{id}/remind", ClaimController::remind);

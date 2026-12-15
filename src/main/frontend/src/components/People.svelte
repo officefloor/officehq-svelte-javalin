@@ -2,7 +2,7 @@
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
-  import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
+  import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
@@ -450,6 +450,32 @@
     }
   }
 
+  // The bulk re-date: the new date for the selected claims, and what the last one did; the result is
+  // cleared while one runs, so two presses with the same result are told apart.
+  let bulkRedateDate = $state('');
+  let bulkRedateResult = $state<{ redated: number; refused: number } | null>(null);
+  let bulkRedateError = $state('');
+  let bulkRedating = false; // a bulk re-date is waiting for its answer: a second press is dropped
+
+  async function redateSelected(): Promise<void> {
+    if (bulkRedating) return;
+    bulkRedateResult = null;
+    bulkRedateError = '';
+    const date = bulkRedateDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      bulkRedateError = 'Pick the new date for the selected claims.';
+      return;
+    }
+    bulkRedating = true;
+    try {
+      bulkRedateResult = await bulkRedate(date);
+    } catch {
+      bulkRedateError = 'The selected claims could not be re-dated.';
+    } finally {
+      bulkRedating = false;
+    }
+  }
+
   // The people selected for a bulk grade, by id; cleared once a bulk grade goes through or another sheet loads.
   let selectedPeople = $state<Record<number, boolean>>({});
   let selectedSheet: string | null = null;
@@ -805,6 +831,17 @@
       refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong>
     {/if}
     {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-redate-bar">
+    <label>Re-date to <input type="date" data-testid="bulk-redate-date" bind:value={bulkRedateDate}
+      oninput={() => (bulkRedateError = '')} /></label>
+    <button type="button" data-testid="bulk-redate" onclick={redateSelected}>Re-date selected claims</button>
+    {#if bulkRedateResult}
+      Re-dated <strong data-testid="bulk-redated">{bulkRedateResult.redated}</strong>,
+      refused <strong data-testid="bulk-redate-refused">{bulkRedateResult.refused}</strong>
+    {/if}
+    {#if bulkRedateError}<p data-testid="bulk-redate-error" role="alert">{bulkRedateError}</p>{/if}
   </div>
 
   <div data-testid="import-people-box">

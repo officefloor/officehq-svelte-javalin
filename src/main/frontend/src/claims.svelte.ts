@@ -407,3 +407,20 @@ export async function bulkReassign(personId: number): Promise<{ reassigned: numb
   selection.ids = selection.ids.filter((x) => !ids.includes(x));
   return { reassigned: r.reassigned, refused: r.refused };
 }
+
+/** Re-date the selected claims together, each by the rules of re-dating one claim, in list order; each
+ *  that cannot be re-dated is left as it is. The selection is cleared. */
+export async function bulkRedate(date: string): Promise<{ redated: number; refused: number }> {
+  const sheet = session.sheet;
+  const ids = [...selection.ids];
+  const r = await postJson<{ redated: number; refused: number; claims: Claim[] }>('/api/claims/bulk-redate',
+    { sheet, user: session.user, ids, date });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+    }
+  }
+  selection.ids = selection.ids.filter((x) => !ids.includes(x));
+  return { redated: r.redated, refused: r.refused };
+}
