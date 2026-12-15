@@ -180,6 +180,16 @@ export function scoreOf(p: Person): number {
   return score === 0 ? 0 : score;
 }
 
+/** A person's band by the sheet's score thresholds: HIGH at or above the high one, MID at or above the mid one,
+ *  else LOW; blank while either threshold is blank. */
+export function bandOf(p: Person): '' | 'HIGH' | 'MID' | 'LOW' {
+  if (settings.scoreMid === '' || settings.scoreHigh === '') return '';
+  const score = scoreOf(p);
+  if (score >= Number(settings.scoreHigh)) return 'HIGH';
+  if (score >= Number(settings.scoreMid)) return 'MID';
+  return 'LOW';
+}
+
 /** The sheet's settled-total and open-total: everyone's added up (not trimmed). */
 export function sheetSplitTotals(): { settled: number; open: number } {
   return people.list.map(splitTotalsOf).reduce((a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }), { settled: 0, open: 0 });
