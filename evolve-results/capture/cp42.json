@@ -1,0 +1,64 @@
+{
+  "checkpoint": 42,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp42_rate-end-dates",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A rate may carry a to-date as well as a from-date (RATE_SET gains to=<date> at the end when one\nwas given; a to-date before the from-date is refused). A rate applies through its to-date; a claim\ndated after the to-date of the rate that would apply to it, with no later rate in force on the\nclaim's date, has due n/a, and everything that reads due follows (a total skips it, a statement\nbinds n/a, the late charge has nothing to add to).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate may carry a to-date as well as a from-date (RATE_SET gains to=<date> at the end when one\nwas given; a to-date before the from-date is refused). A rate applies through its to-date; a claim\ndated after the to-date of the rate that would apply to it, with no later rate in force on the\nclaim's date, has due n/a, and everything that reads due follows (a total skips it, a statement\nbinds n/a, the late charge has nothing to add to).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b156b5c758dfb65addf34b6f95cd0128a1c739e7",
+  "reset_sha": "",
+  "preagent_sha": "1bef7e686ab4371de39b77d869d9e55e7032ead1",
+  "prev_sha": "1bef7e686ab4371de39b77d869d9e55e7032ead1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6051516,
+    "input_tokens": 28,
+    "output_tokens": 8415,
+    "cache_read_tokens": 488298,
+    "cache_creation_tokens": 42385,
+    "num_turns": 15,
+    "duration_ms": 164250,
+    "duration_api_ms": 82314,
+    "model": "claude-opus-5-5",
+    "session_id": "0c9b39e8-b33a-4dbb-8ee3-e2ae3ef672db",
+    "stop_reason": "success",
+    "result_text": "A rate can now carry a to-date, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves:**\n- The rate form has a new **To** field (`rate-form-to`), and the rates table has a To column (`rate-to`).\n- A to-date earlier than the from-date is refused and shows `rate-form-error`. Both the form and the server check this, and a refused rate writes nothing to the store or the audit file.\n- `RATE_SET` gets ` to=<date>` at the end of the line only when a to-date was given.\n- Setting a rate again for the same grade and from-date also replaces its to-date. Leaving the to-date blank clears it.\n- A rate applies up to and including its to-date. To find a claim's rate, the app still takes the rate with the latest from-date on or before the claim's date. If that rate ended before the claim's date, the claim's due is n/a. Older rates without an end date do not take over again.\n- Totals, statements and the late charge all go through the same rate lookup, so they treat these claims as n/a. A person's due total is n/a when no rate applies today and none of their claims has a figure. The \"rates in force today\" line shows n/a for a rate that has ended.\n\n**Where the changes are:**\n- **Stored data:** a new migration `V32__rate_to_date.sql` adds a nullable `to_date` column to the rate table. It also adds a database check that the to-date is not before the from-date.\n- **Server:**\n  - `RateController` accepts, checks, saves and returns the to-date, and writes it to the audit line.\n  - The rate lookup in `Rollup.rateOn` and in `ClaimController.dueNow` (used when a claim is settled and for statements) treats an ended rate as no rate.\n- **Front end:** `rates.svelte.ts` has the same rule in `rateOn` and sends the to-date when a rate is set.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6051516,
+        "num_turns": 15,
+        "duration_ms": 164250,
+        "duration_api_ms": 82314,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp42.agent.jsonl",
+  "agent_diff_file": "cp42.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
