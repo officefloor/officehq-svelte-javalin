@@ -3,6 +3,8 @@
     claimsOf,
     addClaim,
     updateClaim,
+    lockClaim,
+    unlockClaim,
     changeStatus,
     reassignClaim,
     resettleClaim,
@@ -53,7 +55,9 @@
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
-  function openEditor(c: Claim): void {
+  let locking = false; // a lock is waiting for its answer: a second press is dropped
+
+  async function openEditor(c: Claim): Promise<void> {
     actionError = null;
     if (c.status !== 'DRAFT') {
       actionError = { id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` };
@@ -64,6 +68,22 @@
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
     }
+    if (locking) return;
+    locking = true;
+    try {
+      await lockClaim(c.id);
+    } catch {
+      actionError = { id: c.id, message: c.lockedBy && c.lockedBy !== session.user
+        ? `The claim is being edited by ${c.lockedBy}.` : 'The claim cannot be edited now: another user may be editing it.' };
+      return;
+    } finally {
+      locking = false;
+    }
+    fill(c);
+  }
+
+  /** Fill the form with a claim's values: its editor is open. */
+  function fill(c: Claim): void {
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -71,6 +91,31 @@
     corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
+
+  /** Cancel the open editor: its lock is released. */
+  function cancel(): void {
+    const id = editingId;
+    reset();
+    if (id !== null) unlockClaim(id).catch(() => undefined);
+  }
+
+  // An editor this user left open (its lock is still theirs in the store) opens again when the claims load.
+  $effect(() => {
+    if (editingId !== null) return;
+    const mine = list.find((c) => c.lockedBy === session.user && c.status === 'DRAFT');
+    if (mine) fill(mine);
+  });
+
+  // A change of the sheet's today releases every lock: the open editor closes.
+  let todayWas: string | null = session.today;
+  $effect(() => {
+    const today = session.today;
+    if (today !== todayWas) {
+      todayWas = today;
+      for (const c of list) if (c.lockedBy) c.lockedBy = null;
+      reset();
+    }
+  });
 
   function reset(): void {
     editingId = null;
@@ -426,7 +471,7 @@
       </select>
       <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
       {#if editingId === c.id}
-        <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+        <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
       {:else}
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {/if}

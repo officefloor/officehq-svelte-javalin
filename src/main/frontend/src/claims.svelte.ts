@@ -27,7 +27,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** How many proofs the claim has. */
   proofs: number;
   /** The number of the claim this one was split off; null for a claim not split off another. */
-  splitFrom?: string | null };
+  splitFrom?: string | null;
+  /** The user whose open editor locks the claim for everyone else; null (or absent) while unlocked. */
+  lockedBy?: string | null };
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
@@ -137,6 +139,25 @@ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;
   }
+}
+
+/** Lock a claim for its editor: refused (rejects) when it cannot be edited or another user's editor holds it. */
+export async function lockClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson(`/api/claims/${id}/lock`, { sheet, user: session.user });
+  const locked = claims.sheet === sheet ? claims.list.find((x) => x.id === id) : undefined;
+  if (!locked) return;
+  // The store released any other claim of the same person this user had locked: their one editor moved.
+  for (const c of claims.list) if (c.personId === locked.personId && c.lockedBy === session.user) c.lockedBy = null;
+  locked.lockedBy = session.user;
+}
+
+/** Release the user's own lock on a claim: its editor was cancelled. */
+export async function unlockClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = claims.list.find((x) => x.id === id);
+  if (c && c.lockedBy === session.user) c.lockedBy = null;
+  await postJson(`/api/claims/${id}/unlock`, { sheet, user: session.user });
 }
 
 /** Ask the store to move a claim's status on; a change it does not allow is refused (rejects). */

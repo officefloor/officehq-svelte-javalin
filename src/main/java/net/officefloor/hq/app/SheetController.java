@@ -57,6 +57,15 @@ public final class SheetController {
             c.setAutoCommit(false);
             try {
                 Rollup rollup = Rollup.of(c, id);
+                // A change of today closes every claim editor: their locks are released.
+                try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+                    ps.setString(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && (rs.getDate(1) == null || !rs.getDate(1).toLocalDate().equals(today))) {
+                            ClaimController.releaseLocks(c, id);
+                        }
+                    }
+                }
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                     ps.setDate(1, Date.valueOf(today));
                     ps.setString(2, id);
