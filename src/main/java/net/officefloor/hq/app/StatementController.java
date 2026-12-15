@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds each of
  * their counting claims (OPEN or SETTLED) to the figure it has then; their other claims are left
- * unbound (live). The figure bound is the claim's due as shown then, late charge included; a bound claim shows
+ * unbound (live). The figure bound is the claim's due as shown then: its floored rate figure plus the late charge on it; a bound claim shows
  * and totals it as it is (its late charge no longer follows the sheet's today) until the statement is cancelled.
  */
 public final class StatementController {

@@ -778,13 +778,13 @@ public final class Rollup {
         }
 
         /**
-         * A claim's live due: the greater of the floor in force on its date and its figure (the rate figure, or
-         * the one a statement bound) plus its late charge; a correction (a negative amount) has no floor and
+         * A claim's live due: its figure (the rate figure) raised to the floor in force on its date, plus the
+         * late charge worked out on that floored figure; a correction (a negative amount) has no floor and
          * no charge. Null when there is no figure.
          */
         BigDecimal liveDue(BigDecimal figure, BigDecimal amount, BigDecimal floor, String status, LocalDate dueBy, LocalDate date,
                 String grade, RoundingMode mode) {
-            return figure == null ? null : floored(amount, withCharge(figure, status, dueBy, date, grade, mode), floor);
+            return figure == null ? null : withCharge(floored(amount, figure, floor), status, dueBy, date, grade, mode);
         }
 
         /** The figure with its late charge on top; null when there is no figure. */

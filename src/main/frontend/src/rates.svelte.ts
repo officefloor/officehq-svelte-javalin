@@ -111,7 +111,7 @@ export function roundingOf(c: Claim): Rounding {
 
 /**
  * The rate figure on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded to two decimals by `rounding` — before the late charge and the floor (see {@link claimDueCents});
+ * rounded to two decimals by `rounding` — before the floor and the late charge (see {@link claimDueCents});
  * null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even',
@@ -167,15 +167,17 @@ export function lateCents(c: Claim, figure: number): number {
 
 /**
  * A claim's due in cents: the one fixed when it was settled, else the one its person's last statement bound
- * it to (its due as shown then, late charge included), else live: the greater of the floor in force on its date
- * and the rate figure at the grade in force on the claim's date (of `grades`) plus its late charge (a
- * correction: no floor, no charge); null when it has no figure.
+ * it to (its due as shown then: its floored figure plus the late charge on it), else live: the rate figure at the
+ * grade in force on the claim's date (of `grades`) raised to the floor in force on its date, plus the late charge
+ * worked out on that floored figure (a correction: no floor, no charge); null when it has no figure.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
   const figure = dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
-  return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
+  if (figure === null) return null;
+  const base = floored(cents(c.amount), figure, c.date);
+  return base + lateCents(c, base);
 }
 
 /**

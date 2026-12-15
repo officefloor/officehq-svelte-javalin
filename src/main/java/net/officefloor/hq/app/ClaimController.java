@@ -2249,7 +2249,7 @@ public final class ClaimController {
         }
     }
 
-    /** A claim's live due as it would be opened: its bound figure, else its rate figure, plus its late charge and the floor; null for none. */
+    /** A claim's live due as it would be opened: its bound figure, else its rate figure, raised to the floor, plus its late charge; null for none. */
     private static BigDecimal liveDueOf(Connection c, String sheet, Claim claim, String grade, LocalDate roundDate) throws SQLException {
         LocalDate claimDate = LocalDate.parse(claim.date());
         RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
@@ -2276,7 +2276,7 @@ public final class ClaimController {
      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
      * whose from-date is the latest on or before it, unless its to-date is before it; one with no from-date
      * applies from the beginning of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding) — the rate
-     * figure, before any late charge and the floor (see {@link Rollup.Late#liveDue}); null when no rate applies. The
+     * figure, before the floor and any late charge (see {@link Rollup.Late#liveDue}); null when no rate applies. The
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
     static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount,
