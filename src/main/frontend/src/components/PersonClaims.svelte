@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    claims,
     claimsOf,
     addClaim,
     updateClaim,
@@ -60,6 +61,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let error = $state('');
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
@@ -97,6 +99,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects === null ? '' : String(c.corrects);
+    ref = c.ref ?? '';
     error = '';
   }
 
@@ -131,6 +134,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     error = '';
   }
 
@@ -423,7 +427,7 @@
     if (inlineSaving) return;
     inlineSaving = true;
     try {
-      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects === null ? '' : String(c.corrects) });
+      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects === null ? '' : String(c.corrects), ref: c.ref ?? '' });
       inlineAmounts[c.id] = '';
       // The store released the claim's lock on save: an editor this user had open on it is closed.
       if (editingId === c.id) reset();
@@ -446,7 +450,7 @@
       return;
     }
     const negative = amount.trim().startsWith('-');
-    const f = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
+    const f = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
     if (f.corrects !== '' && !NUMBER.test(f.corrects)) {
       error = 'Name the claim corrected by its number.';
       return;
@@ -474,7 +478,10 @@
       reset();
     } catch (e) {
       const refused = e instanceof HttpError && e.status === 409;
-      error = refused && negative ? 'The correction must name a settled claim of this person.'
+      // The store refuses a reference another claim on the sheet already carries (compared without regard to case).
+      const refUsed = f.ref !== '' && claims.list.some((c) => c.id !== editingId && (c.ref ?? '').toLowerCase() === f.ref.toLowerCase());
+      error = refused && refUsed ? `The reference ${f.ref} is already used on this sheet.`
+        : refused && negative ? 'The correction must name a settled claim of this person.'
         : editingId === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       submitting = false;
@@ -487,6 +494,7 @@
   <label>Date <input type="date" data-testid="claim-form-date" bind:value={date} oninput={() => (error = '')} /></label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
   <label>Corrects <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} /></label>
+  <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
@@ -505,6 +513,7 @@
       <span data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
+      <span data-testid="claim-ref">{c.ref ?? ''}</span>
       <span data-testid="claim-split-from">{c.splitFrom ?? ''}</span>
       <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{c.status}</span>

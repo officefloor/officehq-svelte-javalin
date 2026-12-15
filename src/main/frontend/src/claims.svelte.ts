@@ -35,15 +35,18 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lateEntry?: boolean | null;
   /** The last sheet-today (YYYY-MM-DD) a reminder was written for the claim; null (or absent) when never
    *  reminded, or in a reply that does not report it. */
-  remindedOn?: string | null };
+  remindedOn?: string | null;
+  /** The claim's external reference ('' for none); null (or absent) in a reply that does not report it. */
+  ref?: string | null };
 
-/** A claim from a reply, keeping the late entry and reminded date `old` had when the reply does not report them
+/** A claim from a reply, keeping the late entry, reminded date and reference `old` had when the reply does not report them
  *  (a reminded date is never cleared). */
 function kept(old: Claim, c: Claim): Claim {
   return {
     ...c,
     lateEntry: c.lateEntry ?? old.lateEntry ?? false,
     remindedOn: c.remindedOn ?? old.remindedOn ?? null,
+    ref: c.ref ?? old.ref ?? '',
   };
 }
 
@@ -140,7 +143,8 @@ export async function loadClaims(sheet: string): Promise<void> {
   }
 }
 
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
+/** `ref` is the external reference (blank for none; the store trims it and refuses one already used on the sheet). */
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
 
 export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
   const sheet = session.sheet;
@@ -148,7 +152,7 @@ export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
   if (claims.sheet === sheet) claims.list.unshift(c);
 }
 
-/** Paste lines of name,amount,date,note: the store adds a DRAFT claim per line, in order, or refuses
+/** Paste lines of name,amount,date,note (a note ending in ` #<reference>` gives the claim that reference): the store adds a DRAFT claim per line, in order, or refuses
  *  (rejects) the whole paste when any line fails the claim form's rules. Returns how many were added. */
 export async function pasteClaims(text: string): Promise<number> {
   const sheet = session.sheet;

@@ -117,7 +117,7 @@ public final class QuickAddController {
                 rollup.audit(c, sheet, user);
                 c.commit();
                 ctx.json(new Added(person, personAdded, new ClaimController.Claim(claimId, person.id(),
-                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString(), java.util.List.of(drafted)).withLateEntry(late)));
+                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString(), java.util.List.of(drafted)).withLateEntry(late).withRef("")));
             } catch (SQLException e) {
                 c.rollback();
                 if ("23505".equals(e.getSQLState())) {
