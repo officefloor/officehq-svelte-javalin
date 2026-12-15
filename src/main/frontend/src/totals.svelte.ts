@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, personTagsOf, type Person } from './people.svelte';
-import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -116,6 +116,30 @@ export function sheetOverdue(): { count: number; cents: number } {
 /** The number of the sheet's claims in each status. */
 export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
+}
+
+/** The day (YYYY-MM-DD) a REVIEW claim went to REVIEW: the sheet's today of its latest REVIEW log entry; null otherwise. */
+export function reviewDayOf(c: Claim): string | null {
+  if (c.status !== 'REVIEW') return null;
+  for (let i = c.log.length - 1; i >= 0; i--) {
+    if (c.log[i].status === 'REVIEW') return c.log[i].date;
+  }
+  return null;
+}
+
+/** Whether a claim is late for review: REVIEW, and its review day plus the sheet's review SLA days is before
+ *  the sheet's today. With no SLA set, no claim is late. */
+export function isReviewLate(c: Claim, today: string | null = session.today): boolean {
+  const day = reviewDayOf(c);
+  if (day === null || today === null || settings.reviewSla === '') return false;
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + Number(settings.reviewSla));
+  return d.toISOString().slice(0, 10) < today;
+}
+
+/** How many claims on the sheet are late for review ({@link isReviewLate}). */
+export function reviewLateCount(): number {
+  return claims.list.filter((c) => isReviewLate(c)).length;
 }
 
 /** A person's settled-total and open-total in cents: the due of their SETTLED claims that count (at their

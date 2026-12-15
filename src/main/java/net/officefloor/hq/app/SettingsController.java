@@ -74,6 +74,8 @@ public final class SettingsController {
     static final String GRACE_DAYS = "grace-days";
     /** The escalation gap in days: a reminder at least this long after the previous one escalates the claim (blank: off; undated). */
     static final String ESCALATE_AFTER = "escalate-after";
+    /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
+    static final String REVIEW_SLA = "review-sla";
     /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
@@ -121,7 +123,7 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
-            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter) {
+            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -166,7 +168,7 @@ public final class SettingsController {
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
-                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet)));
+                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet)));
         }
     }
 
@@ -252,6 +254,10 @@ public final class SettingsController {
         }
         if (ESCALATE_AFTER.equals(key)) {
             setEscalateAfter(ctx, sheet, user, text);
+            return;
+        }
+        if (REVIEW_SLA.equals(key)) {
+            setReviewSla(ctx, sheet, user, text);
             return;
         }
         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
@@ -723,6 +729,50 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new Saved(sheet, user, ESCALATE_AFTER, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /**
+     * Sets the review SLA: a whole number of days, 0 or more, or blank for none. It is not dated, and moves no
+     * figure the rollup audits.
+     */
+    private static void setReviewSla(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+            throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more, or blank");
+        }
+        Integer days = text.isEmpty() ? null : Integer.parseInt(text);
+        String shown = days == null ? "" : String.valueOf(days);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                if (days == null) {
+                    ps.setNull(1, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(1, days);
+                }
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + REVIEW_SLA + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, REVIEW_SLA, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The sheet's review SLA as text: whole days, or blank when there is none. */
+    private static String reviewSlaText(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? "" : String.valueOf(v);
+            }
+        }
     }
 
     /** The sheet's escalation gap in days; null when it is off. */

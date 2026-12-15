@@ -65,6 +65,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   graceDays: string;
   /** The escalation gap (whole days as text; blank means off): a reminder at least this long after the previous one escalates the claim. */
   escalateAfter: string;
+  /** The review SLA (whole days as text; blank means none), not dated: a REVIEW claim whose review day plus them is before the sheet's today is late. */
+  reviewSla: string;
   /** The fiscal year start month (1 to 12, as text; 1 unless set), not dated. */
   fiscalStartMonth: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
@@ -106,6 +108,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   parent: null,
   graceDays: '',
   escalateAfter: '',
+  reviewSla: '',
   fiscalStartMonth: '1',
   roles: [],
   gradeTerms: {},
@@ -197,6 +200,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.parent = null;
     settings.graceDays = '';
     settings.escalateAfter = '';
+    settings.reviewSla = '';
     settings.fiscalStartMonth = '1';
     settings.roles = [];
     settings.gradeTerms = {};
@@ -221,7 +225,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     rounding?: string | null; roundingDated?: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; reviewSla?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
@@ -241,6 +245,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.parent = s.parent ?? null;
     settings.graceDays = s.graceDays ?? '';
     settings.escalateAfter = s.escalateAfter ?? '';
+    settings.reviewSla = s.reviewSla ?? '';
     settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
@@ -478,6 +483,13 @@ export async function setEscalateAfter(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'escalate-after', value });
   if (settings.sheet === sheet) settings.escalateAfter = r.current ?? '';
+}
+
+/** Set the review SLA in days (blank: none); a REVIEW claim whose review day plus them is before the sheet's today is late. */
+export async function setReviewSla(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'review-sla', value });
+  if (settings.sheet === sheet) settings.reviewSla = r.current ?? '';
 }
 
 /** Set the fiscal year start month (1 to 12); refused (rejects) for anything else. */
