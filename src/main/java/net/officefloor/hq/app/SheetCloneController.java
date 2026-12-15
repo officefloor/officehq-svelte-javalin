@@ -156,6 +156,10 @@ public final class SheetCloneController {
                 Map.of("SHEET_ID", r -> to, "PERSON_ID", person), false);
         insertAll(c, "person_patron", rows(c, "person_patron", ofPeople, List.of(from), "named_seq"), Set.of("NAMED_SEQ"),
                 Map.of("PERSON_ID", person, "PATRON_ID", r -> personIds.get(((Number) r.get("PATRON_ID")).longValue())), false);
+        insertAll(c, "crew", rows(c, "crew", "sheet_id = ?", List.of(from), "added_seq"), Set.of("ADDED_SEQ"),
+                Map.of("SHEET_ID", r -> to, "LEAD_ID", r -> personIds.get(((Number) r.get("LEAD_ID")).longValue())), false);
+        insertAll(c, "crew_member", rows(c, "crew_member", "sheet_id = ?", List.of(from), "added_seq"), Set.of("ADDED_SEQ"),
+                Map.of("SHEET_ID", r -> to, "PERSON_ID", person), false);
         insertAll(c, "pool_member", rows(c, "pool_member", "sheet_id = ?", List.of(from), "added_seq"), Set.of("ADDED_SEQ"),
                 Map.of("SHEET_ID", r -> to, "PERSON_ID", r -> r.get("PERSON_ID") == null ? null : person.apply(r)), false);
 

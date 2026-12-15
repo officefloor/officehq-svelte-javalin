@@ -1558,6 +1558,8 @@ public final class PersonController {
                 }
                 // pool memberships move; shares are added where the other is already a member
                 mergePools(c, sheet, id, into);
+                // crews they lead are led by the other; memberships move
+                CrewController.merge(c, id, into);
                 // closed periods' figures follow the claims
                 mergePeriodTotals(c, id, into);
                 // plans move with the claims they made
@@ -1802,6 +1804,7 @@ public final class PersonController {
                 // what belonged to this sheet is dropped
                 update(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
                 update(c, "DELETE FROM pool_member WHERE person_id = ?", id);
+                CrewController.drop(c, id);
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 // their statements go with them (to the person they merge into, if any)

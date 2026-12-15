@@ -129,6 +129,9 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/search", SearchController::search);
             config.routes.post("/api/pools", PoolController::add);
             config.routes.post("/api/pool-members", PoolController::addMember);
+            config.routes.get("/api/sheets/{sheet}/crews", CrewController::list);
+            config.routes.post("/api/crews", CrewController::add);
+            config.routes.post("/api/crew-members", CrewController::addMember);
             config.routes.get("/api/sheets/{sheet}/templates", TemplateController::list);
             config.routes.post("/api/templates", TemplateController::save);
             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
