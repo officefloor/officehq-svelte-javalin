@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 64be9ee3..022fc105 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -169,10 +169,20 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
+   return split;
+ }
+ 
+-/** A person's score: their settled figure (the due of their SETTLED claims that count) divided by 100, minus 5
+- *  for every overdue claim of theirs that counts, rounded half to even to a whole number. */
++/** A person's score's settled figure in cents: the due of their SETTLED claims that count and correct nothing. */
++function scoreSettledCents(p: Person): number {
++  const holds = liveHolds(p);
++  let settled = 0;
++  for (const c of claimsOf(p.id)) {
++    if (c.status === 'SETTLED' && !c.corrects && counts(c, holds)) settled += claimDueCents(c, p.grades) ?? 0;
++  }
++  return settled;
++}
++
++/** A person's score: their settled figure (the due of their SETTLED claims that count, corrections left out)
++ *  divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number. */
+ export function scoreOf(p: Person): number {
+-  const settled = splitTotalsOf(p).settled; // cents: the figure divided by 100 is cents / 10 000
++  const settled = scoreSettledCents(p); // cents: the figure divided by 100 is cents / 10 000
+   let q = Math.floor(settled / 10_000);
+   const r = settled - q * 10_000;
+   if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q += 1;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 99560bfb..f424658b 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -30,7 +30,8 @@ public final class Rollup {
+     /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
+     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
+             int overdueCount) {
+-        /** The person's score as the screen shows it: their settled figure divided by 100, minus 5 for every
++        /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
++         *  nothing) divided by 100, minus 5 for every
+          *  overdue claim that counts, rounded half to even to a whole number. */
+         long score() {
+             return settled.movePointLeft(2).setScale(0, RoundingMode.HALF_EVEN).longValue() - 5L * overdueCount;
+@@ -490,7 +491,8 @@ public final class Rollup {
+                             BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
+                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
+                             due = due.add(shownDue);
+-                            if (r.status().equals("SETTLED")) {
++                            // the score's settled figure leaves out corrections
++                            if (r.status().equals("SETTLED") && !r.correction()) {
+                                 settled = settled.add(shownDue);
+                             }
+                             // overdue: an open claim whose due-by (plus its grade's grace) is before today
