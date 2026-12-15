@@ -76,6 +76,17 @@ export async function rollover(sheet: string, year: string): Promise<number> {
   return r.made;
 }
 
+/** Undoes the sheet's last rollover (only the steward who made it, on the same sheet-today, and
+ *  while no claim belongs to a period it generated): the periods it generated are removed and the
+ *  opening balances it set taken back; the sheet's periods and openings are re-read. */
+export async function undoRollover(sheet: string): Promise<void> {
+  const list = await postJson<Period[]>(`${base(sheet)}/rollover/undo`, {});
+  if (periods.sheet === sheet) {
+    periods.list = list;
+    await loadOpenings(sheet).catch(() => {});
+  }
+}
+
 /** Generates the four calendar quarters of `year`, named <yyyy>-Q1 to <yyyy>-Q4, as the period form
  *  adds them (one whose name is taken or whose days overlap a period is left out); resolves to how many were made. */
 export async function generateQuarters(sheet: string, year: string): Promise<number> {

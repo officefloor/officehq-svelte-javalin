@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { money } from '../claims.svelte';
   import { people } from '../people.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periods, type Period } from '../periods.svelte';
   import { periodDueCents } from '../figures.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -191,6 +191,21 @@
     }
   }
 
+  async function undoLastRollover(): Promise<void> {
+    if (rolling) return;
+    rolloverError = '';
+    rolling = true;
+    try {
+      await undoRollover(sheet);
+    } catch (e) {
+      const title = e instanceof HttpError && e.body && typeof e.body === 'object' && 'title' in e.body
+        ? String((e.body as { title: unknown }).title) : '';
+      rolloverError = title ? `Could not undo the rollover: ${title}.` : 'Could not undo the rollover.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   const dueTotal = (p: Period): number => periodDueCents(p, people.list);
@@ -330,6 +345,7 @@
         oninput={() => (rolloverError = '')} />
     </label>
     <button type="submit" data-testid="rollover" disabled={rolling}>Roll year over</button>
+    <button type="button" data-testid="rollover-undo" disabled={rolling} onclick={undoLastRollover}>Undo last rollover</button>
     {#if rolledOver !== null}<span>Made: <span data-testid="rollover-made">{rolledOver}</span></span>{/if}
     {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
   </form>
