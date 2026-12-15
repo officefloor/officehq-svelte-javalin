@@ -57,12 +57,14 @@ public final class SheetController {
             c.setAutoCommit(false);
             try {
                 Rollup rollup = Rollup.of(c, id);
+                boolean changed = false;
                 // A change of today closes every claim editor: their locks are released.
                 try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
                     ps.setString(1, id);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next() && (rs.getDate(1) == null || !rs.getDate(1).toLocalDate().equals(today))) {
                             ClaimController.releaseLocks(c, id);
+                            changed = true;
                         }
                     }
                 }
@@ -75,6 +77,10 @@ public final class SheetController {
                 }
                 // The user acts as a steward by the new today.
                 DelegationController.noteActingFor(c, id, user);
+                // Each person's due-total as it stood on the day being left, before any period closes.
+                if (changed) {
+                    rollup.snapshot(id, user);
+                }
                 // With grace days set, the periods now past their grace are closed, as by hand.
                 PeriodController.autoClose(c, id, user, today);
                 // Changing today has no line of its own; only the figures it moves are audited.

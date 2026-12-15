@@ -85,6 +85,16 @@ public final class Rollup {
         return new Rollup(figures(c, sheet));
     }
 
+    /**
+     * Audit one {@code SNAPSHOT} line per person (in list order) with their due-total as it stood in this
+     * snapshot, taken before the change: written when the sheet's today changes, for the day being left.
+     */
+    public void snapshot(String sheet, String user) {
+        for (Figures f : before.values()) {
+            Audit.record("SNAPSHOT sheet=" + sheet + " by=" + user + " name=" + f.name() + " due-total=" + shown(f.dueTotal()));
+        }
+    }
+
     /** Audit how the change moved the sheet's figures since this snapshot; nothing when none moved. */
     public void audit(Connection c, String sheet, String user) throws SQLException {
         Map<Long, Figures> after = figures(c, sheet);
