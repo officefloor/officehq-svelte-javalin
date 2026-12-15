@@ -28,8 +28,12 @@ public final class StatementController {
     record TakeStatement(String sheet, String user, String asof) {
     }
 
-    /** A person's statements as the screen shows them: how many, and the last one's due-total and date. */
-    record Summary(int count, String dueTotal, String date) {
+    /** A person's statements as the screen shows them: how many, the last one's due-total and date, and a line
+     *  per statement still standing, oldest first by its date: "<statement date> <due-total>". */
+    record Summary(int count, String dueTotal, String date, List<String> lines) {
+        Summary(int count, String dueTotal, String date) {
+            this(count, dueTotal, date, List.of());
+        }
     }
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
@@ -376,9 +380,27 @@ public final class StatementController {
                 if (!rs.next()) {
                     return new Summary(0, null, null);
                 }
-                return new Summary(rs.getInt(3), shown(rs.getBigDecimal(2)), rs.getDate(1).toLocalDate().toString());
+                return new Summary(rs.getInt(3), shown(rs.getBigDecimal(2)), rs.getDate(1).toLocalDate().toString(),
+                        lines(c, sheet, personId));
             }
         }
+    }
+
+    /** The person's statement lines, oldest first by statement date (its as-of date, else the day it was taken):
+     *  "<statement date> <due-total>". Statements a merge or transfer brought over sort among them by date. */
+    private static List<String> lines(Connection c, String sheet, long personId) throws SQLException {
+        List<String> list = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(asof, taken_on) d, due_total FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY d, id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(rs.getDate(1).toLocalDate() + " " + shown(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return list;
     }
 
     /** A due-total as shown: two decimals, or n/a. */

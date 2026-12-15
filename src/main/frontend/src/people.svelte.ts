@@ -14,8 +14,9 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
  *  from-date (null) and applies from the beginning of time. */
 export type GradeFrom = { grade: Grade; from: string | null };
 
-/** A person's statements: how many, and the last one's due-total (two decimals or n/a) and date. */
-export type Statements = { count: number; dueTotal: string | null; date: string | null };
+/** A person's statements: how many, the last one's due-total (two decimals or n/a) and date, and a line per
+ *  statement still standing, oldest first: "<statement date> <due-total>". */
+export type Statements = { count: number; dueTotal: string | null; date: string | null; lines?: string[] };
 
 /** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
  *  with a retirement date counts as retired at once, whatever the date. */
