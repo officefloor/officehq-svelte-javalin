@@ -70,15 +70,15 @@ import { sheetGrades } from './grades.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
   'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'pending-sla', 'max-open', 'score-mid', 'score-high', 'score-log', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
-  'perm-reopen'] as const;
+  'perm-reopen', 'perm-today'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
- *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+ *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward; today by anyone but a viewer).
  *  The server enforces it. Not dated. */
 /** The kinds a proof may be; a proof added with none chosen is a receipt. */
 export const PROOF_KINDS = ['receipt', 'photo'] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
-export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen'] as const;
+export const PERM_KEYS = ['perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close', 'perm-reopen', 'perm-today'] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
 function isPerm(key: SettingKey): boolean {
   return (PERM_KEYS as readonly string[]).includes(key);
@@ -86,7 +86,7 @@ function isPerm(key: SettingKey): boolean {
 /** The standing rule each action keeps while its entry is blank. */
 export const STANDING_PERMS: Record<PermKey, string> = {
   'perm-open': 'clerk,steward', 'perm-settle': 'clerk,steward', 'perm-void': 'clerk,steward',
-  'perm-reassign': 'steward', 'perm-close': 'clerk,steward', 'perm-reopen': 'steward',
+  'perm-reassign': 'steward', 'perm-close': 'clerk,steward', 'perm-reopen': 'steward', 'perm-today': 'clerk,steward',
 };
 /** The per-grade terms keys. */
 export const GRADE_TERMS_KEYS = ['terms-A', 'terms-B', 'terms-C'] as const;

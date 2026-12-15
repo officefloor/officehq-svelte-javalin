@@ -108,6 +108,9 @@ public final class SheetController {
         LocalDate was = today(id);
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            if (!SettingController.permitted(c, id, user, "today")) {
+                throw new ForbiddenResponse("your role cannot change the sheet's today");
+            }
             ps.setDate(1, Date.valueOf(date));
             ps.setString(2, id);
             synchronized (Audit.class) {

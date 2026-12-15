@@ -103,10 +103,10 @@ import java.util.regex.Pattern;
  * alert-threshold (not dated): an amount 0.00 or more with up to two decimals (kept with two); blank
  * means off. After a change's rollup lines, each person whose due-total went from at or below it (or
  * no due-total) to above it is written an ALERT line (see Rollup.alerts).
- * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen (not dated): the roles that
+ * perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen, perm-today (not dated): the roles that
  * may take the action, a comma separated list of clerk and steward (kept trimmed, without repeats, in
  * the order given); blank keeps the standing rule: open, settle, void and close by clerk and steward,
- * reassign and reopen by steward. The opener still cannot settle their own claim, the clerk limit and
+ * reassign and reopen by steward, today (changing the sheet's today) by anyone but a viewer. The opener still cannot settle their own claim, the clerk limit and
  * proof threshold still apply, and approving or rejecting stays with stewards.
  * fiscal-start-month (not dated): the month a fiscal year starts in, a whole number 1 to 12; it is 1
  * unless set and cannot be blank. A fiscal year is named FY<yyyy> by the calendar year of its first day
@@ -174,7 +174,7 @@ public final class SettingController {
     /** The per-grade clerk limit keys: clerk-limit-A, -B, -C (dated). */
     static final List<String> GRADE_CLERK_LIMIT = List.of(CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
     /** The permission matrix's actions; each has the undated key perm-<action>. */
-    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     /** The roles each action allows while its perm-<action> setting is blank. */
     private static final Map<String, List<String>> STANDING_PERMS = Map.of(
             "open", List.of(RoleController.CLERK, RoleController.STEWARD),
@@ -182,7 +182,8 @@ public final class SettingController {
             "void", List.of(RoleController.CLERK, RoleController.STEWARD),
             "close", List.of(RoleController.CLERK, RoleController.STEWARD),
             "reassign", List.of(RoleController.STEWARD),
-            "reopen", List.of(RoleController.STEWARD));
+            "reopen", List.of(RoleController.STEWARD),
+            "today", List.of(RoleController.CLERK, RoleController.STEWARD));
     static final String PERM_PREFIX = "perm-";
     /** The grade a person added by the quick-add bar or an import line with a blank grade gets (not dated); blank means A. */
     static final String DEFAULT_GRADE = "default-grade";
