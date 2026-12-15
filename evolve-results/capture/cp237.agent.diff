@@ -1,0 +1,62 @@
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 9368708e..c2adfe57 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -26,12 +26,12 @@ export type RoleRow = { user: string; role: Role };
+ export type Delegation = { user: string; from: string; to: string; by: string };
+ 
+ /** The actions of the permission matrix. */
+-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+-export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
++export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ /** The standing rule of each action: the roles that may take it while its entry is blank. */
+ export const PERM_DEFAULTS: Record<PermAction, string> = {
+-  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
++  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward',
+ };
+ 
+ /** A permission entry the form accepts: a comma separated list of roles, or blank. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b18eafff..1e650828 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -104,6 +104,7 @@ public final class SettingsController {
+     static final String PERM_REASSIGN = "reassign";
+     static final String PERM_CLOSE = "close";
+     static final String PERM_REOPEN = "reopen";
++    static final String PERM_TODAY = "today";
+     /** The actions of the permission matrix, each with its standing rule: the roles that may take it while its entry is blank. */
+     static final Map<String, List<String>> PERM_DEFAULTS = orderedDefaults();
+     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+@@ -120,6 +121,7 @@ public final class SettingsController {
+         m.put(PERM_REASSIGN, List.of(STEWARD));
+         m.put(PERM_CLOSE, List.of(CLERK, STEWARD));
+         m.put(PERM_REOPEN, List.of(STEWARD));
++        m.put(PERM_TODAY, List.of(CLERK, STEWARD));
+         return java.util.Collections.unmodifiableMap(m);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 72e9e952..711e8fb5 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+ import java.sql.Date;
+@@ -76,6 +77,9 @@ public final class SheetController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
++                if (!SettingsController.allowed(c, id, user, SettingsController.PERM_TODAY)) {
++                    throw new ForbiddenResponse("The user's role may not change the sheet's today");
++                }
+                 Rollup rollup = Rollup.of(c, id);
+                 boolean changed = false;
+                 LocalDate dayLeft = null;

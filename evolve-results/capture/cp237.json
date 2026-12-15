@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "408a5f9242d46f1b7d2ecfcb234c4fcd70890560",
+  "reset_sha": "",
+  "preagent_sha": "b9dc35c3606f4299ef9112093dd6ac213c1f1e27",
+  "prev_sha": "b9dc35c3606f4299ef9112093dd6ac213c1f1e27",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3771682,
+    "input_tokens": 28,
+    "output_tokens": 4244,
+    "cache_read_tokens": 385321,
+    "cache_creation_tokens": 26889,
+    "num_turns": 14,
+    "duration_ms": 206957,
+    "duration_api_ms": 53994,
+    "model": "claude-opus-5-5",
+    "session_id": "1da0ee8e-1529-4fd2-aad7-d26b4a95aeae",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now has a \"today\" entry for which roles may change the sheet's today. `bin/e2e` passes all 4 tests in the spec.\n\n- **Setting it:** saving `perm-today` uses the same matrix code as the other entries, so it writes `SETTING_CHANGED \u2026 key=perm-today value=<roles>`. A blank value removes the entry, and the standing rule applies again: clerks and stewards may change today, viewers may not.\n- **Server:** `SettingsController.java` lists `today` as a new action with clerk and steward as its default. `SheetController.setToday` now checks the permission first. If the user's role isn't allowed, it refuses with \"The user's role may not change the sheet's today\", and the screen shows that in `sheet-error`. The check runs before anything else, so a refused change writes nothing to the store or the audit file.\n- **Front end:** `today` is added to the actions list and its defaults in `settings.svelte.ts`. The Settings screen picks it up from that list, so it gets the `setting-perm-today` input and the `setting-perm-today-current` value without any other changes.\n\nThe comment at the top of the `V38__sheet_permission.sql` migration still lists only the original six actions. I didn't edit it because Flyway will refuse to start if an applied migration changes. Nothing in the schema needed to change, since the table already stores any action name.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3771682,
+        "num_turns": 14,
+        "duration_ms": 206957,
+        "duration_api_ms": 53994,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
