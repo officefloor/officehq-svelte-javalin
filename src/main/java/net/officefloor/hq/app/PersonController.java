@@ -1359,11 +1359,12 @@ public final class PersonController {
     /**
      * POST /api/people/{id}/merge {sheet, user, into} -> {}. Only a steward merges the person into another on the
      * sheet: the merged person's claims move to the other (numbers and dates kept, listed after the other's claims
-     * in the order they were added, each losing any figure a statement bound); their name and aliases become
+     * in the order they were added, each keeping any figure a statement bound); their name and aliases become
      * aliases of the other; their patrons are added to the other's (not the other themselves, no repeats); anyone
      * naming them as patron names the other instead (no repeats); their pool memberships move to the other (shares
-     * added when the other is already a member). Their statements, holds, watchers and contact are dropped and
-     * they leave the sheet. Audited PERSON_MERGED, then the figures it moved. Merging into the same person, or when
+     * added when the other is already a member). Their statements are carried to the other (the count adds up; the other's
+     * last statement stays theirs or, having none, becomes the merged person's); their holds, watchers and contact
+     * are dropped and they leave the sheet. Audited PERSON_MERGED, then the figures it moved. Merging into the same person, or when
      * either is retired, or by anyone but a steward, is refused (409) and writes nothing.
      */
     public static void merge(Context ctx) throws SQLException {
@@ -1407,7 +1408,7 @@ public final class PersonController {
                 }
                 for (long claimId : claimIds) {
                     try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                            "UPDATE claim SET person_id = ?,"
                                     + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ? AND sheet_id = ?")) {
                         ps.setLong(1, into);
                         ps.setLong(2, claimId);
@@ -1461,7 +1462,8 @@ public final class PersonController {
                 // plans move with the claims they made
                 update(c, "UPDATE plan SET person_id = ? WHERE person_id = ?", into, id);
                 // the rest of the merged person goes
-                update(c, "DELETE FROM statement WHERE person_id = ?", id);
+                // their statements are carried to the other
+                StatementController.carry(c, id, into, sheet);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_grade WHERE person_id = ?", id);
@@ -1488,14 +1490,14 @@ public final class PersonController {
      * terms, contact, aliases and their claims (status, dates, notes, tags, frozen figures and logs). Each
      * claim that had a number takes the other sheet's next number, in the order the claims were opened (the
      * sheet's today when each was opened, then the order they were added); figures a statement bound are
-     * lost, statements are not carried (the count starts at 0) and nor are references. The person leaves
+     * kept and statements are carried (as a merge carries them), but references are not. The person leaves
      * this sheet entirely: their patron links (both ways), pool memberships, holds, watches and closed
      * periods' figures are dropped. Audited PERSON_TRANSFERRED on each sheet, each followed by the figures
      * it moved there. Refused (409, nothing written) for anyone but a steward, a retired person, this
      * sheet's own id, an archived sheet, when the person's contact is already on the other sheet, or when their
      * name or an alias is (as names are compared) on another sheet of the other sheet's tree. When their name or
      * an alias is already on the other sheet, the arriving person is merged into that person, as a merge does
-     * (claims listed after theirs, name and aliases joined to theirs, grades, contact and bound figures lost),
+     * (claims listed after theirs, name and aliases joined to theirs, grades and contact lost, bound figures and statements kept),
      * audited PERSON_MERGED after PERSON_TRANSFERRED there; refused when that person is retired or the names
      * belong to more than one person there. A sheet id never used starts an empty sheet, as loading it would.
      */
@@ -1645,10 +1647,10 @@ public final class PersonController {
                         ps.executeUpdate();
                     }
                 }
-                // the claims move: no statement binding, no reference, no settle batch of this sheet's
+                // the claims move, keeping any figure a statement bound: no reference, no settle batch of this sheet's
                 for (long claimId : claimIds) {
                     try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ext_ref = NULL, settle_batch = NULL"
+                            "UPDATE claim SET sheet_id = ?, ext_ref = NULL, settle_batch = NULL"
                                     + " WHERE id = ? AND sheet_id = ?")) {
                         ps.setString(1, to);
                         ps.setLong(2, claimId);
@@ -1701,7 +1703,8 @@ public final class PersonController {
                 update(c, "DELETE FROM pool_member WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
-                update(c, "DELETE FROM statement WHERE person_id = ?", id);
+                // their statements go with them (to the person they merge into, if any)
+                StatementController.carry(c, id, into == null ? id : into, to);
                 update(c, "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", id);
                 update(c, "DELETE FROM plan WHERE person_id = ?", id);
                 update(c, "DELETE FROM period_person_total WHERE person_id = ?", id);

@@ -193,7 +193,7 @@ public final class StatementController {
             long statementId;
             BigDecimal dueTotal;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE")) {
+                    "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY carried_rank, id DESC LIMIT 1 FOR UPDATE")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -336,12 +336,40 @@ public final class StatementController {
         return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount(), mode);
     }
 
+    /**
+     * Carry the statements of person {@code from} to person {@code into} on sheet {@code toSheet} (a merge, or a
+     * transfer; {@code from == into} for a person transferred on their own). The receiving person's count becomes
+     * their own plus the other's; their last statement stays theirs, or, having none, becomes the other's.
+     */
+    static void carry(Connection c, long from, long into, String toSheet) throws SQLException {
+        int offset = 0;
+        if (from != into) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT MAX(carried_rank) FROM statement WHERE person_id = ?")) {
+                ps.setLong(1, into);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getObject(1) != null) {
+                        offset = rs.getInt(1) + 1;
+                    }
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET person_id = ?, sheet_id = ?, carried_rank = carried_rank + ? WHERE person_id = ?")) {
+            ps.setLong(1, into);
+            ps.setString(2, toSheet);
+            ps.setInt(3, offset);
+            ps.setLong(4, from);
+            ps.executeUpdate();
+        }
+    }
+
     /** The person's statement summary. */
     static Summary summary(String sheet, long personId) throws SQLException {
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
                         "SELECT COALESCE(asof, taken_on), due_total, (SELECT COUNT(*) FROM statement s2 WHERE s2.person_id = s.person_id) "
-                                + "FROM statement s WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC LIMIT 1")) {
+                                + "FROM statement s WHERE sheet_id = ? AND person_id = ? ORDER BY carried_rank, id DESC LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             try (ResultSet rs = ps.executeQuery()) {
