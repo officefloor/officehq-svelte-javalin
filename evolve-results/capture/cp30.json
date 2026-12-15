@@ -1,0 +1,64 @@
+{
+  "checkpoint": 30,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp30_corrections",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim with a negative amount is a correction. It is allowed only when the claim form names, by\nnumber, a SETTLED claim of the same person that it corrects; otherwise it is refused. A\ncorrection's due is its amount times the rate, rounded like any claim, with no floor and no late\ncharge. It is numbered, opened and settled like any claim, counts in every total, and shows the\nnumber it corrects.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim with a negative amount is a correction. It is allowed only when the claim form names, by\nnumber, a SETTLED claim of the same person that it corrects; otherwise it is refused. A\ncorrection's due is its amount times the rate, rounded like any claim, with no floor and no late\ncharge. It is numbered, opened and settled like any claim, counts in every total, and shows the\nnumber it corrects.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5d4b49d3c9a7821406a3a7f79d8921bc19a1808a",
+  "reset_sha": "",
+  "preagent_sha": "9a46f5b97f3826f6aa1db49793776e8ca2e38450",
+  "prev_sha": "9a46f5b97f3826f6aa1db49793776e8ca2e38450",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.904976,
+    "input_tokens": 40,
+    "output_tokens": 12278,
+    "cache_read_tokens": 918080,
+    "cache_creation_tokens": 59455,
+    "num_turns": 21,
+    "duration_ms": 233887,
+    "duration_api_ms": 124174,
+    "model": "claude-opus-5-5",
+    "session_id": "5885044d-cca3-4bac-b127-c6aab87058fc",
+    "stop_reason": "success",
+    "result_text": "Corrections are in, and `bin/e2e` passes all 4 tests: the new \"corrections\" test and the three other scenarios.\n\n**How it behaves**\n- **Adding a correction:** a claim can now have a negative amount, but only if the claim form's new `corrects` field holds the number of a SETTLED claim belonging to the same person. Otherwise the server refuses it: a blank or malformed number gets a 400; a number that isn't one of the person's settled claims gets a 409. A refusal writes nothing to the store or the audit file. The form checks the same things first and shows `claim-form-error`. The rule applies when adding a claim and when saving a draft in the editor, which now fills in `corrects` too.\n- **Due:** a correction's due is its amount times the rate, rounded half to even like any claim. It gets no floor and no late charge. It is numbered, opened and settled like any claim, and counts in every total. Each claim row now has a `claim-corrects` cell showing the number it corrects, or nothing for an ordinary claim.\n\n**Changes**\n- **Stored data:** a new migration, `V24__claim_corrects.sql`, adds the `corrects` column. The old `CHECK (amount >= 0)` from V5 had no name, so it couldn't be dropped directly. Instead, the migration copies `amount` into a new column, drops the old one along with its check, and renames the new one back. It then adds a named check: `amount >= 0 OR corrects IS NOT NULL`. As a side effect, `amount` is now the last column in the table; I checked that no SQL relies on column order.\n- **Server (`ClaimController`):** accepts signed amounts, checks the `corrects` number, stores and returns it, and drops the floor and late charge for corrections.\n- **Front end:**\n  - `people.svelte.ts`: `cents()` and `money()` now handle negative values. Before, `money()` would have shown \u221230 cents wrongly instead of `-0.30`.\n  - `PersonRow.svelte`: adds the new form field and the `claim-corrects` cell.\n\n**Choices the request didn't settle**\n- **Positive amount with a `corrects` number:** I refuse it, since only a negative amount is a correction.\n- **Quick add:** it still allows only amounts of 0.00 or more, because it has no field for the claim being corrected.\n- **Overdue:** a correction can still count as overdue (and in the overdue total) like any OPEN claim; only its late charge is zero.\n- **No duplicate check:** one settled claim can be corrected more than once. The test does this with claim 1.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.904976,
+        "num_turns": 21,
+        "duration_ms": 233887,
+        "duration_api_ms": 124174,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp30.agent.jsonl",
+  "agent_diff_file": "cp30.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
