@@ -8,7 +8,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The sheet's number for the claim, given when it is opened; none for a draft or a voided claim. */
   number: number | null;
   /** The due fixed when the claim was settled (two decimals); null while its due is live. */
-  due: string | null };
+  due: string | null;
+  /** The user who opened the claim; null for a claim never opened. */
+  openedBy: string | null };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'void';

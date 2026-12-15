@@ -10,6 +10,7 @@
     type ClaimAction,
   } from '../claims.svelte';
   import type { Grade } from '../people.svelte';
+  import { session } from '../session.svelte';
   import { claimDueCents, NA } from '../rates.svelte';
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
@@ -60,6 +61,10 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.` };
       return;
     }
+    if (action === 'settle' && c.openedBy === session.user) {
+      actionError = { id: c.id, message: 'The user who opened a claim cannot settle it.' };
+      return;
+    }
     try {
       await changeStatus(c.id, action);
     } catch {
@@ -102,6 +107,7 @@
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-status">{c.status}</span>
+      <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
