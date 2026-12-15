@@ -1,0 +1,61 @@
+// The claims on the active sheet, newest first. Amounts travel as text with two decimals.
+import { getJson, postJson } from './api/http';
+import { session } from './session.svelte';
+
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+
+export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+
+/** An amount the form accepts: 0.00 or more, up to two decimals. */
+export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** An amount (two decimals) in whole cents, so sums are exact. */
+export function cents(amount: string): number {
+  const [whole, frac = ''] = amount.split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** Whole cents shown with two decimals. */
+export function money(c: number): string {
+  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+}
+
+/** The claims of one person, newest first. */
+export function claimsOf(personId: number): Claim[] {
+  return claims.list.filter((c) => c.personId === personId);
+}
+
+/** The sum of a person's claims, in cents. */
+export function claimedOf(personId: number): number {
+  return claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0);
+}
+
+/** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+export async function loadClaims(sheet: string): Promise<void> {
+  if (claims.sheet !== sheet) {
+    claims.sheet = sheet;
+    claims.list = [];
+  }
+  const list = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
+  if (session.sheet === sheet) {
+    claims.sheet = sheet;
+    claims.list = list;
+  }
+}
+
+export type ClaimInput = { amount: string; date: string; note: string };
+
+export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/people/${personId}/claims`, { sheet, user: session.user, ...f });
+  if (claims.sheet === sheet) claims.list.unshift(c);
+}
+
+export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}`, { sheet, user: session.user, ...f });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = c;
+  }
+}

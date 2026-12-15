@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
   import { loadPeople } from '../people.svelte';
+  import { loadClaims } from '../claims.svelte';
   import People from '../components/People.svelte';
 
   let name = $state('');
@@ -46,7 +47,8 @@
     }
     try {
       await loadSheet(sheetInput.trim());
-      await loadPeople(session.sheet!);
+      const sheet = session.sheet!;
+      await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }

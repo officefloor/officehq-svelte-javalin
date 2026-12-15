@@ -1,0 +1,154 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * A person's claims: each has an amount (required, 0.00 or more, up to two decimals), a date
+ * (defaults to the sheet's today) and a note (may be empty).
+ */
+public final class ClaimController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+
+    private ClaimController() {
+    }
+
+    /** A claim as the screen shows it: the amount with two decimals, the date as YYYY-MM-DD. */
+    record Claim(long id, long personId, String amount, String date, String note) {
+    }
+
+    record SaveClaim(String sheet, String user, String amount, String date, String note) {
+    }
+
+    private record Valid(String sheet, String user, BigDecimal amount, LocalDate date, String note) {
+    }
+
+    /** GET /api/sheets/{sheet}/claims -> [{id, personId, amount, date, note}], newest first. */
+    public static void list(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        List<Claim> claims = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
+                }
+            }
+        }
+        ctx.json(claims);
+    }
+
+    /** POST /api/people/{id}/claims {sheet, user, amount, date, note} -> the claim. */
+    public static void add(Context ctx) throws SQLException {
+        long personId = ctx.pathParamAsClass("id", Long.class).get();
+        Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, body.sheet());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, body.sheet());
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, body.amount());
+                ps.setDate(4, Date.valueOf(body.date()));
+                ps.setString(5, body.note());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.json(new Claim(keys.getLong(1), personId, money(body.amount()), body.date().toString(),
+                            body.note()));
+                }
+            }
+        }
+    }
+
+    /** POST /api/claims/{id} {sheet, user, amount, date, note} -> the claim. */
+    public static void update(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
+        long personId;
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, body.sheet());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    personId = rs.getLong(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, body.amount());
+                ps.setDate(2, Date.valueOf(body.date()));
+                ps.setString(3, body.note());
+                ps.setLong(4, id);
+                ps.setString(5, body.sheet());
+                ps.executeUpdate();
+            }
+        }
+        ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note()));
+    }
+
+    /** The request checked: an amount of 0.00 or more with up to two decimals, a date (blank is the sheet's today). */
+    private static Valid valid(SaveClaim body) throws SQLException {
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String amount = trimmed(body.amount());
+        if (!AMOUNT.matcher(amount).matches()) {
+            throw new BadRequestResponse("The amount must be a number of 0.00 or more with up to two decimals");
+        }
+        String dateText = trimmed(body.date());
+        LocalDate date;
+        if (dateText.isEmpty()) {
+            date = SheetController.today(sheet);
+        } else {
+            SheetController.today(sheet); // the sheet must exist
+            try {
+                date = LocalDate.parse(dateText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The date must be a date (YYYY-MM-DD)");
+            }
+        }
+        String note = body.note() == null ? "" : body.note();
+        return new Valid(sheet, user, new BigDecimal(amount).setScale(2), date, note);
+    }
+
+    private static String money(BigDecimal amount) {
+        return amount.setScale(2).toPlainString();
+    }
+
+    private static String trimmed(String s) {
+        return s == null ? "" : s.trim();
+    }
+}

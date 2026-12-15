@@ -1,6 +1,10 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { claims, cents, claimedOf, money } from '../claims.svelte';
+  import PersonClaims from './PersonClaims.svelte';
+
+  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
 
   let editingId = $state<number | null>(null);
   let name = $state('');
@@ -57,15 +61,18 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{p.grade}</td>
+          <td data-testid="person-claimed">{money(claimedOf(p.id))}</td>
           <td><button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button></td>
+          <td><PersonClaims personId={p.id} /></td>
         </tr>
       {/each}
     </tbody>
   </table>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
 </section>
