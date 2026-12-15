@@ -5,7 +5,7 @@
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
-  import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
+  import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
   import { DAYS } from '../settings.svelte';
@@ -159,7 +159,7 @@
   /** The patrons cell: each patron as `<name> <share>`, sorted by name. */
   function patronsText(p: Person): string {
     const shares = sharesOf(p);
-    return patronsOf(p).map((x) => `${x.name} ${money(shares.get(x.id) ?? 0)}`).join(', ');
+    return patronsOf(p).map((x) => `${shownName(x)} ${money(shares.get(x.id) ?? 0)}`).join(', ');
   }
 
   /** The person's backing in cents: over their patrons, each patron's settled figure (SETTLED claims dated within
@@ -990,7 +990,7 @@
         <tr data-testid="person-row-{p.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
             onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
-          <td data-testid="person-name" style="white-space: pre">{p.name}</td>
+          <td data-testid="person-name" style="white-space: pre">{shownName(p)}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}
           {#if shows('contact')}<td data-testid="person-contact">{p.contact ?? ''}</td>{/if}

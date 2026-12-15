@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,7 +21,7 @@ public final class SearchController {
     private SearchController() {
     }
 
-    /** One person found: their sheet, name and due-total as that sheet shows it ("n/a" when none). */
+    /** One person found: their sheet, name shown with the grade in force on that sheet's today, and due-total as that sheet shows it ("n/a" when none). */
     record Found(String sheet, String name, String dueTotal) {
     }
 
@@ -41,16 +42,30 @@ public final class SearchController {
             List<Found> found = new ArrayList<>();
             for (String s : sheets) {
                 Map<Long, List<String>> aliases = aliasesOf(c, s);
+                Map<Long, Grades> grades = Grades.ofSheet(c, s);
+                LocalDate today = todayOf(c, s);
                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.figures(c, s).entrySet()) {
                     Rollup.Figures f = e.getValue();
                     if (matches(f.name(), needle) || aliases.getOrDefault(e.getKey(), List.of()).stream().anyMatch(a -> matches(a, needle))) {
-                        found.add(new Found(s, f.name(), StatementController.shown(f.dueTotal())));
+                        Grades g = grades.get(e.getKey());
+                        String name = g == null ? f.name() : f.name() + " (" + g.on(today) + ")";
+                        found.add(new Found(s, name, StatementController.shown(f.dueTotal())));
                     }
                 }
             }
             ctx.json(found);
         } finally {
             Database.useScratch(scratch);
+        }
+    }
+
+    /** The sheet's today; null when the sheet has no row. */
+    private static LocalDate todayOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
         }
     }
 

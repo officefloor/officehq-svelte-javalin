@@ -54,6 +54,12 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
   return grade;
 }
 
+/** How the screen shows a person's name: `<name> (<grade in force on the sheet's today>)`. Exports, audit
+ *  lines, the import and paste boxes and name selects use the plain name instead. */
+export function shownName(p: { name: string; grades: GradeFrom[] }): string {
+  return `${p.name} (${gradeOn(p.grades, session.today)})`;
+}
+
 /** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
  *  parent, up to three levels up, then (for a clone) its source's and so on up its lineage; undefined when none applies. With `claimId`, the rate that claim uses: a
  *  forward-only rate saved after the claim was added is left out (for it, the version before it, if any, stands). */
