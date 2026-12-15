@@ -53,6 +53,8 @@ export const DAYS = /^\d{1,4}$/;
 export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string;
   /** The cap, the most a person's due-total can be (two decimals as text; null means none). */
   cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
+  /** The entry date (YYYY-MM-DD; blank means off): while set, the default date of a new claim. */
+  entryDate: string;
   /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
   graceDays: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
@@ -75,6 +77,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
   periodNumberingFrom: '',
+  entryDate: '',
   graceDays: '',
   roles: [],
   gradeTerms: {},
@@ -141,6 +144,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
+    settings.entryDate = '';
     settings.graceDays = '';
     settings.roles = [];
     settings.gradeTerms = {};
@@ -153,7 +157,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.permissions = {};
     settings.delegations = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[] }>(
@@ -168,6 +172,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate ?? '';
     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
+    settings.entryDate = s.entryDate ?? '';
     settings.graceDays = s.graceDays ?? '';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
@@ -299,6 +304,13 @@ export async function setPeriodNumberingFrom(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'period-numbering-from', value });
   if (settings.sheet === sheet) settings.periodNumberingFrom = r.value ?? '';
+}
+
+/** Set the entry date (blank: off); while set, it is the default date of a new claim instead of the sheet's today. */
+export async function setEntryDate(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'entry-date', value });
+  if (settings.sheet === sheet) settings.entryDate = r.value ?? '';
 }
 
 /** Set the grace days (blank: off); when the sheet's today changes, each open period past its to-date plus them is closed. */

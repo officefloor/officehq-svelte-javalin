@@ -250,6 +250,11 @@ public final class PersonController {
         LocalDate from = date(body.from(), "from-date");
         Set<Long> selected = new java.util.HashSet<>(body.ids());
         int graded = 0;
+        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
+            // a viewer, or anyone on an archived sheet, changes nothing: every selected person is refused
+            ctx.json(Map.of("graded", 0));
+            return;
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {

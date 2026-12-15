@@ -28,7 +28,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
-  import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+  import { settings, proofThresholdOn, noteThresholdOn } from '../settings.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -403,7 +403,7 @@
       error = 'Only a correction (a negative amount) names a claim it corrects.';
       return;
     }
-    const closed = closedPeriodOf(f.date === '' ? (session.today ?? '') : f.date);
+    const closed = closedPeriodOf(f.date === '' ? (settings.entryDate !== '' ? settings.entryDate : (session.today ?? '')) : f.date);
     if (closed) {
       error = `The date is in the closed period ${closed.name}.`;
       return;

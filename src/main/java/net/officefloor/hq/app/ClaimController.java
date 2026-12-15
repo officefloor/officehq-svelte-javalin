@@ -218,7 +218,7 @@ public final class ClaimController {
 
     /**
      * POST /api/claims/paste {sheet, user, text} -> {added, claims}. Each non-blank line is
-     * name,amount,date,note (the note may hold commas; a blank date is the sheet's today; the note may be
+     * name,amount,date,note (the note may hold commas; a blank date is the sheet's entry date, else its today; the note may be
      * absent) and makes a DRAFT claim, in order, for the person of that name on the sheet (matched as names
      * are: trimmed, without regard to case). Every line is checked first by the claim form's rules; if any
      * fails, the paste is refused and nothing is written.
@@ -1420,7 +1420,7 @@ public final class ClaimController {
         }
     }
 
-    /** The request checked: an amount with up to two decimals, a date (blank is the sheet's today), the number it corrects (blank for none). */
+    /** The request checked: an amount with up to two decimals, a date (blank is the sheet's entry date, else its today), the number it corrects (blank for none). */
     private static Valid valid(SaveClaim body) throws SQLException {
         String sheet = trimmed(body.sheet());
         String user = trimmed(body.user());
@@ -1436,7 +1436,7 @@ public final class ClaimController {
         String dateText = trimmed(body.date());
         LocalDate date;
         if (dateText.isEmpty()) {
-            date = SheetController.today(sheet);
+            date = SheetController.entryDate(sheet); // the entry date while set, else the sheet's today
         } else {
             SheetController.today(sheet); // the sheet must exist
             try {

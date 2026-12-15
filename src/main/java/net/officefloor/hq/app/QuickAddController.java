@@ -14,7 +14,7 @@ import java.time.LocalDate;
 import java.util.regex.Pattern;
 
 /**
- * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today with an empty
+ * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's entry date (while set, else its today) with an empty
  * note for the named person (matched as person names are: trimmed, without regard to case). A name
  * not on the sheet adds the person first, with grade A. The whole quick-add is one transaction, and
  * every check is made before anything is written, so a refusal stores and audits nothing.
@@ -57,7 +57,7 @@ public final class QuickAddController {
             c.setAutoCommit(false);
             try {
                 Rollup rollup = Rollup.of(c, sheet);
-                LocalDate date = today(c, sheet); // read under the sheet's lock
+                LocalDate date = SheetController.entryDate(c, sheet); // the entry date while set, else today
                 PeriodController.refuseIfClosed(c, sheet, date);
                 PersonController.Person person = find(c, sheet, name);
                 if (person != null) {

@@ -39,6 +39,26 @@ public final class SheetController {
         }
     }
 
+    /** The default date of a new claim on the sheet: its entry date while set, else its today. */
+    public static LocalDate entryDate(String sheet) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return entryDate(c, sheet);
+        }
+    }
+
+    /** The default date of a new claim on the sheet, read on {@code c}: its entry date while set, else its today. */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(entry_date, today) FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
     /** POST /api/sheets/today {id, user, today} -> {id, today}. */
     public static void setToday(Context ctx) throws SQLException {
         SetToday body = ctx.bodyAsClass(SetToday.class);
@@ -161,7 +181,7 @@ public final class SheetController {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade")) {
             return;
         }
         Map<?, ?> body;

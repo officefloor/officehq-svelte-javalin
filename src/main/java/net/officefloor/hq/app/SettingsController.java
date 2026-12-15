@@ -51,6 +51,8 @@ public final class SettingsController {
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The entry date: while set, the default date of a new claim instead of the sheet's today (blank: off; undated). */
+    static final String ENTRY_DATE = "entry-date";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
     static final String GRACE_DAYS = "grace-days";
     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
@@ -92,7 +94,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
             String graceDays, List<DelegationController.Delegation> delegations,
-            String noteThreshold, List<DatedSettings.Entry> noteThresholdDated) {
+            String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -132,7 +134,7 @@ public final class SettingsController {
                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
-                    noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, "")));
+                    noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet)));
         }
     }
 
@@ -190,6 +192,10 @@ public final class SettingsController {
         }
         if (PERIOD_NUMBERING_FROM.equals(key)) {
             setPeriodNumberingFrom(ctx, sheet, user, text);
+            return;
+        }
+        if (ENTRY_DATE.equals(key)) {
+            setEntryDate(ctx, sheet, user, text);
             return;
         }
         if (GRACE_DAYS.equals(key)) {
@@ -342,6 +348,46 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, PERIOD_NUMBERING_FROM, shown, null));
+    }
+
+    /**
+     * Sets the entry date: a date (YYYY-MM-DD), or blank for off. It only changes the date a claim created
+     * later takes by default, so it moves no figure the rollup audits.
+     */
+    private static void setEntryDate(Context ctx, String sheet, String user, String text) throws SQLException {
+        LocalDate date = null;
+        if (!text.isEmpty()) {
+            try {
+                date = LocalDate.parse(text);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The entry date must be a date (YYYY-MM-DD) or blank");
+            }
+        }
+        String shown = date == null ? "" : date.toString();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                ps.setDate(1, date == null ? null : Date.valueOf(date));
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + ENTRY_DATE + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, ENTRY_DATE, shown, null));
+    }
+
+    /** The sheet's entry date as set (YYYY-MM-DD); blank when it is off. */
+    static String entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? "" : d.toLocalDate().toString();
+            }
+        }
     }
 
     /**
@@ -535,7 +581,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade")) {
             return;
         }
         Map<?, ?> body;

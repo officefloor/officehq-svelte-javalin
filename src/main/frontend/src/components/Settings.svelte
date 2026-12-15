@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setGraceDays, setGradeTerms, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -11,6 +11,7 @@
   let noteThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  let entryDate = $state('');
   let graceDays = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
   let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '', noteThreshold: '' });
@@ -42,7 +43,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -79,6 +80,10 @@
   $effect(() => {
     const current = settings.periodNumberingFrom;
     if (!edited.periodNumberingFrom) periodNumberingFrom = current;
+  });
+  $effect(() => {
+    const current = settings.entryDate;
+    if (!edited.entryDate) entryDate = current;
   });
   $effect(() => {
     const current = settings.graceDays;
@@ -153,6 +158,11 @@
     const periodNumberingFromValue = periodNumberingFrom.trim();
     if (edited.periodNumberingFrom && periodNumberingFromValue !== '' && !POLICY_DATE.test(periodNumberingFromValue)) {
       settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
+      return;
+    }
+    const entryDateValue = entryDate.trim();
+    if (edited.entryDate && entryDateValue !== '' && !POLICY_DATE.test(entryDateValue)) {
+      settingsError = 'Type the entry date as YYYY-MM-DD, or leave it blank for off.';
       return;
     }
     const graceDaysValue = graceDays.trim();
@@ -247,6 +257,10 @@
       if (edited.periodNumberingFrom) {
         await setPeriodNumberingFrom(periodNumberingFromValue);
         edited.periodNumberingFrom = false;
+      }
+      if (edited.entryDate) {
+        await setEntryDate(entryDateValue);
+        edited.entryDate = false;
       }
       if (edited.graceDays) {
         await setGraceDays(graceDaysValue);
@@ -416,6 +430,10 @@
       <input data-testid="setting-period-numbering-from" placeholder="YYYY-MM-DD (blank: off)" bind:value={periodNumberingFrom} oninput={() => ((settingsError = ''), (edited.periodNumberingFrom = true))} onkeydown={editKey('periodNumberingFrom')} />
     </label>
     <label>
+      Entry date
+      <input data-testid="setting-entry-date" placeholder="YYYY-MM-DD (blank: off)" bind:value={entryDate} oninput={() => ((settingsError = ''), (edited.entryDate = true))} onkeydown={editKey('entryDate')} />
+    </label>
+    <label>
       Grace days
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
     </label>
@@ -450,6 +468,8 @@
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
+  <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
+  <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
