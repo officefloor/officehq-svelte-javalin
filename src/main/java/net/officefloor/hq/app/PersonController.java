@@ -50,6 +50,7 @@ public final class PersonController {
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
         SheetController.today(body.sheet()); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             refuseNameInUse(c, body, null);
             try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -58,10 +59,14 @@ public final class PersonController {
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
                 ps.executeUpdate();
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.json(new Person(keys.getLong(1), body.name(), body.grade()));
+                    id = keys.getLong(1);
                 }
+                audit("PERSON_ADDED", body);
+                c.commit();
+                ctx.json(new Person(id, body.name(), body.grade()));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -73,6 +78,7 @@ public final class PersonController {
         long id = ctx.pathParamAsClass("id", Long.class).get();
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             refuseNameInUse(c, body, id);
             try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
@@ -83,11 +89,19 @@ public final class PersonController {
                 if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
+                audit("PERSON_EDITED", body);
+                c.commit();
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
         }
         ctx.json(new Person(id, body.name(), body.grade()));
+    }
+
+    /** Record a saved person in the audit file; called just before the write is committed. */
+    private static void audit(String event, SavePerson body) {
+        Audit.record(event + " sheet=" + body.sheet() + " by=" + body.user()
+                + " name=" + body.name() + " grade=" + body.grade());
     }
 
     /** The request with its sheet, user and name trimmed, refused when a required value is missing. */

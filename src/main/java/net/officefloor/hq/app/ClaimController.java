@@ -60,13 +60,16 @@ public final class ClaimController {
         long personId = ctx.pathParamAsClass("id", Long.class).get();
         Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
         try (Connection c = Database.dataSource().getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            c.setAutoCommit(false);
+            String personName;
+            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
                 ps.setString(2, body.sheet());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         throw new NotFoundResponse("No such person on this sheet");
                     }
+                    personName = rs.getString(1);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -78,11 +81,14 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(body.date()));
                 ps.setString(5, body.note());
                 ps.executeUpdate();
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.json(new Claim(keys.getLong(1), personId, money(body.amount()), body.date().toString(),
-                            body.note()));
+                    id = keys.getLong(1);
                 }
+                audit("CLAIM_ADDED", body, personName);
+                c.commit();
+                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note()));
             }
         }
     }
@@ -93,8 +99,11 @@ public final class ClaimController {
         Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
         long personId;
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, body.sheet());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -102,6 +111,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("No such claim on this sheet");
                     }
                     personId = rs.getLong(1);
+                    personName = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -113,6 +123,8 @@ public final class ClaimController {
                 ps.setString(5, body.sheet());
                 ps.executeUpdate();
             }
+            audit("CLAIM_EDITED", body, personName);
+            c.commit();
         }
         ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note()));
     }
@@ -142,6 +154,12 @@ public final class ClaimController {
         }
         String note = body.note() == null ? "" : body.note();
         return new Valid(sheet, user, new BigDecimal(amount).setScale(2), date, note);
+    }
+
+    /** Record a saved claim in the audit file; called just before the write is committed. */
+    private static void audit(String event, Valid body, String personName) {
+        Audit.record(event + " sheet=" + body.sheet() + " by=" + body.user() + " person=" + personName
+                + " amount=" + money(body.amount()) + " date=" + body.date());
     }
 
     private static String money(BigDecimal amount) {
