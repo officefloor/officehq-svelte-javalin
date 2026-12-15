@@ -1839,6 +1839,8 @@ public final class PersonController {
                 // the rest of the merged person goes
                 // their statements are carried to the other
                 StatementController.carry(c, id, into, sheet);
+                // the shares they hold pass to the other
+                ClaimShareController.merge(c, id, into);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_grade WHERE person_id = ?", id);
@@ -2039,6 +2041,8 @@ public final class PersonController {
                 ps.executeUpdate();
             }
         }
+        // the shares they hold here, and those on their claims, stay behind and go
+        ClaimShareController.dropPerson(c, id);
         // the claims move, keeping any figure a statement bound: no reference, no settle batch of this sheet's
         for (long claimId : claimIds) {
             try (PreparedStatement ps = c.prepareStatement(

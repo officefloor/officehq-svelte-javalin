@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, personTagsOf, type Person } from './people.svelte';
-import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, isOpen, partCents, sharesOf, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings, type Role } from './settings.svelte';
@@ -15,7 +15,44 @@ function capCents(): number | null {
 /** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
  *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
 function figuresOf(p: Person): number | null {
-  return dueTotalCents(claimsOf(p.id), p.grades, session.today, liveHolds(p));
+  const sum = dueTotalCents(claimsOf(p.id), p.grades, session.today, liveHolds(p));
+  const parts = sharedPartsOf(p);
+  if (sum === null && !parts.holds) return null;
+  return (sum ?? 0) + parts.settled + parts.open;
+}
+
+/**
+ * How shared claims move a person's figures, in cents, split by the claim's status (SETTLED, or open): plus the parts
+ * they hold of other people's counted claims, less the holders' parts of their own counted claims. A holder's part is
+ * the claim's due times their share divided by 100, rounded half to even. `holds`: whether they hold a part of a
+ * claim with a figure (their due-total is then not n/a).
+ */
+function sharedPartsOf(p: Person): { settled: number; open: number; holds: boolean } {
+  const parts = { settled: 0, open: 0, holds: false };
+  const add = (c: Claim, cents: number) => {
+    if (c.status === 'SETTLED') parts.settled += cents;
+    else parts.open += cents;
+  };
+  if (claims.shares.length === 0) return parts;
+  const own = liveHolds(p);
+  for (const c of claimsOf(p.id)) {
+    const shares = sharesOf(c.id);
+    if (shares.length === 0 || !counts(c, own)) continue;
+    const due = claimDueCents(c, p.grades);
+    if (due === null) continue;
+    for (const s of shares) add(c, -partCents(due, s.share));
+  }
+  for (const s of claims.shares) {
+    if (s.personId !== p.id) continue;
+    const c = claims.list.find((x) => x.id === s.claimId);
+    const owner = c ? people.list.find((x) => x.id === c.personId) : undefined;
+    if (!c || !owner || !counts(c, liveHolds(owner))) continue;
+    const due = claimDueCents(c, owner.grades);
+    if (due === null) continue;
+    parts.holds = true;
+    add(c, partCents(due, s.share));
+  }
+  return parts;
 }
 
 /** A person's due-total in cents: the sum of their figures, at most the sheet's cap; null (n/a),
@@ -166,6 +203,9 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
     if (c.status === 'SETTLED') split.settled += due;
     else if (isOpen(c)) split.open += due;
   }
+  const parts = sharedPartsOf(p);
+  split.settled += parts.settled;
+  split.open += parts.open;
   return split;
 }
 

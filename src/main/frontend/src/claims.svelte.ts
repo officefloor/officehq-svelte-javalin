@@ -129,7 +129,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
 /** `lastBatch` is the number of the sheet's last settle batch; null when there has been none. */
-export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], lastBatch: null });
+export const claims = $state<{ sheet: string | null; list: Claim[]; used: string[]; comments: ClaimComment[]; lines: ClaimLine[]; shares: ClaimShare[]; lastBatch: number | null }>({ sheet: null, list: [], used: [], comments: [], lines: [], shares: [], lastBatch: null });
 
 /** A comment written on a claim: by whom, on the sheet's today then (YYYY-MM-DD), and its text. */
 export type ClaimComment = { id: number; claimId: number; by: string; date: string; text: string };
@@ -162,6 +162,32 @@ export async function addLine(claimId: number, f: { label: string; qty: string; 
   if (!claims.lines.some((x) => x.id === r.line.id)) claims.lines = [...claims.lines, r.line];
   const c = claims.list.find((x) => x.id === claimId);
   if (c) c.amount = r.amount;
+}
+
+/** A share of a claim held by another person on the sheet: their percent of its due (two decimals). */
+export type ClaimShare = { id: number; claimId: number; personId: number; share: string };
+
+/** A claim's shares, in the order they were added. */
+export function sharesOf(claimId: number): ClaimShare[] {
+  return claims.shares.filter((s) => s.claimId === claimId);
+}
+
+/** A holder's part of a claim's due, in cents: the due times the share divided by 100, rounded half to even. */
+export function partCents(dueCents: number, share: string): number {
+  const num = dueCents * cents(share); // the part is num / 10 000 cents
+  const negative = num < 0;
+  const a = Math.abs(num);
+  let q = Math.floor(a / 10_000);
+  const r = a - q * 10_000;
+  if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q += 1;
+  return negative ? -q : q;
+}
+
+/** Ask the store to share a claim with another person; a refused share rejects. */
+export async function shareClaim(claimId: number, personId: number, share: string): Promise<void> {
+  const sheet = session.sheet;
+  const s = await postJson<ClaimShare>(`/api/claims/${claimId}/shares`, { sheet, user: session.user, personId, share });
+  if (claims.sheet === sheet && !claims.shares.some((x) => x.id === s.id)) claims.shares = [...claims.shares, s];
 }
 
 /** A claim's tags as a list ([] for none). */
@@ -223,14 +249,16 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.used = [];
     claims.comments = [];
     claims.lines = [];
+    claims.shares = [];
     claims.lastBatch = null;
     selection.ids = [];
   }
-  const [list, used, comments, lines, batch] = await Promise.all([
+  const [list, used, comments, lines, shares, batch] = await Promise.all([
     getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`),
     getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`),
     getJson<ClaimComment[]>(`/api/sheets/${encodeURIComponent(sheet)}/comments`),
     getJson<ClaimLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-lines`),
+    getJson<ClaimShare[]>(`/api/sheets/${encodeURIComponent(sheet)}/claim-shares`),
     getJson<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
   ]);
   if (session.sheet === sheet) {
@@ -239,6 +267,7 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.used = used;
     claims.comments = comments;
     claims.lines = lines;
+    claims.shares = shares;
     claims.lastBatch = batch.last;
   }
 }

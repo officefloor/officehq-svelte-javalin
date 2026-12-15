@@ -930,6 +930,8 @@ public final class ClaimController {
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
+            // a share held by the claim's new person goes
+            ClaimShareController.dropOwnShares(c);
             ClaimLog.version(c, sheet, id);
             Audit.record("CLAIM_REASSIGNED sheet=" + sheet + " by=" + user + " person=" + toName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())

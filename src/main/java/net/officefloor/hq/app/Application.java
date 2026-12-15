@@ -116,6 +116,8 @@ public class Application {
             config.routes.post("/api/claims/{id}/comments", CommentController::add);
             config.routes.get("/api/sheets/{sheet}/claim-lines", ClaimLineController::list);
             config.routes.post("/api/claims/{id}/lines", ClaimLineController::add);
+            config.routes.get("/api/sheets/{sheet}/claim-shares", ClaimShareController::list);
+            config.routes.post("/api/claims/{id}/shares", ClaimShareController::add);
             config.routes.post("/api/claims/{id}/lock", ClaimController::lock);
             config.routes.post("/api/claims/{id}/unlock", ClaimController::unlock);
             config.routes.post("/api/claims/{id}", ClaimController::update);

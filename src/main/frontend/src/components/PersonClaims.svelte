@@ -22,6 +22,8 @@
     commentsOf,
     addLine,
     linesOf,
+    sharesOf,
+    shareClaim,
     splitClaim,
     settlePartClaim,
     AMOUNT,
@@ -607,6 +609,57 @@
     }
   }
 
+  // The person picked and the percent typed to share each claim with, by claim id.
+  let shareWith = $state<Record<number, string>>({});
+  let sharePcts = $state<Record<number, string>>({});
+
+  /** A share the form accepts: a percent with up to two decimals. */
+  const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+
+  /** A claim's holders as the claim shows them: <name> <share>, comma and space separated. */
+  function shownShares(c: Claim): string {
+    return sharesOf(c.id)
+      .map((s) => `${people.list.find((p) => p.id === s.personId)?.name ?? ''} ${s.share}`)
+      .join(', ');
+  }
+
+  async function share(c: Claim): Promise<void> {
+    actionError = null;
+    if (['SETTLED', 'VOID', 'DELETED'].includes(c.status)) {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be shared.` };
+      return;
+    }
+    const to = Number(shareWith[c.id] ?? '');
+    if (!to) {
+      actionError = { id: c.id, message: 'Pick the person to share the claim with.' };
+      return;
+    }
+    if (to === c.personId) {
+      actionError = { id: c.id, message: "A claim cannot be shared with its own person." };
+      return;
+    }
+    const pct = (sharePcts[c.id] ?? '').trim();
+    if (!SHARE.test(pct) || cents(pct) <= 0) {
+      actionError = { id: c.id, message: 'Type a share more than 0.00 with up to two decimals.' };
+      return;
+    }
+    const held = sharesOf(c.id);
+    if (held.some((s) => s.personId === to)) {
+      actionError = { id: c.id, message: 'That person already holds a share of the claim.' };
+      return;
+    }
+    if (held.reduce((sum, s) => sum + cents(s.share), 0) + cents(pct) > 10_000) {
+      actionError = { id: c.id, message: 'The shares would total more than 100.00.' };
+      return;
+    }
+    try {
+      await shareClaim(c.id, to, pct);
+      delete sharePcts[c.id];
+    } catch {
+      actionError = { id: c.id, message: 'The claim could not be shared.' };
+    }
+  }
+
   // The amount typed to change each draft's amount in its row, by claim id.
   let inlineAmounts = $state<Record<number, string>>({});
   let inlineSaving = false; // an inline save is waiting for its answer: a second press is dropped
@@ -821,6 +874,16 @@
         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
       </select>
       <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
+      <span data-testid="claim-shares" title="Shared with">{shownShares(c)}</span>
+      <select data-testid="claim-share-select" aria-label="Share with person" value={shareWith[c.id] ?? ''}
+        onchange={(e) => { shareWith[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
+        <option value="">Share with…</option>
+        {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <input data-testid="claim-share-pct" aria-label="Share percent" inputmode="decimal" placeholder="Share %"
+        value={sharePcts[c.id] ?? ''}
+        oninput={(e) => { sharePcts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button>
       <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="Amount"
         value={inlineAmounts[c.id] ?? ''}
         oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
