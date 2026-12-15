@@ -82,6 +82,17 @@ export async function takeStatement(id: number): Promise<void> {
   if (p) p.statements = st;
 }
 
+/** Cancel the person's last statement (a steward only): the claims it bound become live again, so
+ *  the sheet's claims are re-read along with the person's statement summary. */
+export async function cancelStatement(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const st = await postJson<Statements>(`/api/people/${id}/unstate`, { sheet, user: session.user });
+  if (people.sheet !== sheet || !sheet) return;
+  await loadClaims(sheet);
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.statements = st;
+}
+
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the person
  *  named `name` (matched without regard to case); a name not on the sheet adds the person with grade A
  *  first. One change in the store: a refusal (rejects) adds neither. */

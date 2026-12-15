@@ -348,7 +348,7 @@ public final class PeriodController {
 
     /**
      * After the sheet's today is set to {@code today}, within the caller's transaction (the sheet's row
-     * locked): closes, in order of their to-dates, every open period whose to-date plus the sheet's grace
+     * locked): closes, in order of their to-dates, every open period (not a soft-closed one: its figures stay as fixed) whose to-date plus the sheet's grace
      * days is before {@code today}, each as a close by hand by {@code user} would. Grace days off: none.
      * The close follows the sheet's grace days, not the permission matrix: it is made whoever moved today.
      */
@@ -361,7 +361,7 @@ public final class PeriodController {
         }
         List<Open> due = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed "
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed AND NOT soft "
                         + "ORDER BY to_date, id FOR UPDATE")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {

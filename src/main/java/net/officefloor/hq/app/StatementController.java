@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -133,6 +134,73 @@ public final class StatementController {
             }
             Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
                     + " due-total=" + shown(dueTotal) + " claims=" + count);
+            rollup.audit(c, sheet, user);
+            c.commit();
+        }
+        ctx.json(summary(sheet, personId));
+    }
+
+    /**
+     * POST /api/people/{id}/unstate {sheet, user} -> the person's statement summary. Only a steward cancels
+     * a person's last statement: the claims it bound become live again (a figure an earlier statement bound
+     * is not restored), and the statement before it, if any, becomes the last one.
+     */
+    public static void cancel(Context ctx) throws SQLException {
+        long personId = ctx.pathParamAsClass("id", Long.class).get();
+        TakeStatement body = ctx.bodyAsClass(TakeStatement.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("Only a steward can cancel a statement");
+            }
+            long statementId;
+            BigDecimal dueTotal;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new ConflictResponse("This person has no statement to cancel");
+                    }
+                    statementId = rs.getLong(1);
+                    dueTotal = rs.getBigDecimal(2);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                ps.setLong(1, statementId);
+                ps.executeUpdate();
+            }
+            // The last statement bound every claim of the person still bound: they all become live.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ? AND stated")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + name
+                    + " due-total=" + shown(dueTotal));
             rollup.audit(c, sheet, user);
             c.commit();
         }

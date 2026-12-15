@@ -788,7 +788,7 @@ public final class ClaimController {
 
     /**
      * POST /api/claims/{id}/redate {sheet, user, date} -> the claim. Only a steward re-dates an OPEN or PENDING claim
-     * outside every closed period to a new date outside every closed period and not after its person's retirement.
+     * outside every closed period to a date (its own date included) outside every closed period and not after its person's retirement.
      * Its due-by stays as it was fixed and a figure a statement bound it to stays bound; its period follows the new
      * date and, while per-period numbering is on and the period changes, it takes the next number of its new
      * period's sequence (its old number is never given out again). A re-dating not allowed is refused (400/409)
@@ -839,10 +839,6 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be re-dated");
             }
             LocalDate old = LocalDate.parse(claim.date());
-            if (date.equals(old)) {
-                c.rollback();
-                throw new ConflictResponse("The claim is already dated " + date);
-            }
             PeriodController.refuseIfClosed(c, sheet, old);
             PeriodController.refuseIfClosed(c, sheet, date);
             PersonController.refuseIfRetired(c, claim.personId(), sheet, date);
