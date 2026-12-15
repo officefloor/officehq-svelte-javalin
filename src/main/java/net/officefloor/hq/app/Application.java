@@ -124,6 +124,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+            config.routes.post("/api/sheets/{id}/rates/withdraw", RateController::withdraw);
             config.routes.get("/api/sheets/{id}/descendants/figures", ConsolidatedController::figures);
             config.routes.get("/api/sheets/{id}/tree/people", ConsolidatedController::treePeople);
             config.routes.get("/api/sheets/{id}/grade-due-totals", ConsolidatedController::gradeDueTotals);

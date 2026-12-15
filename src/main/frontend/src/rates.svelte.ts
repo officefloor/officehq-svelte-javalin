@@ -262,6 +262,18 @@ export async function setRate(sheet: string, grade: Grade, rate: string, from: s
 }
 
 /** Sets every pasted line of grade,rate,from,to in order (all or none); how many were set. */
+/** Withdraws the newest version of a grade's rate for a from-date (null: from the start), as only a
+ *  steward may: the version before it applies again, or, with none, the rate is gone. */
+export async function withdrawRate(sheet: string, grade: Grade, from: string | null): Promise<void> {
+  const r = await postJson<{ rate: Rate | null }>(`${base(sheet)}/withdraw`, { grade, from: from ?? '' });
+  if (rates.sheet !== sheet) return;
+  const i = rates.list.findIndex((x) => x.grade === grade && x.from === from);
+  if (r.rate === null) {
+    if (i >= 0) rates.list.splice(i, 1);
+  } else if (i >= 0) rates.list[i] = r.rate;
+  else rates.list.push(r.rate);
+}
+
 export async function importRates(sheet: string, text: string): Promise<number> {
   const r = await postJson<{ set: number; rates: Rate[] }>(`${base(sheet)}/import`, { text });
   if (rates.sheet === sheet) {

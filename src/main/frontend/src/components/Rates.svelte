@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { type Grade } from '../people.svelte';
   import { sheetGrades } from '../grades.svelte';
-  import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
+  import { importRates, previewRate, rateOn, rates, setRate, validRate, withdrawRate } from '../rates.svelte';
   import { money } from '../claims.svelte';
   import { shownToday } from '../session.svelte';
 
@@ -81,6 +81,22 @@
     [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
   );
 
+  let withdrawing = $state(false);
+
+  /** Withdraws a rate row's newest version; a refusal shows the rate form's error. */
+  async function withdraw(r: { grade: Grade; from: string | null }): Promise<void> {
+    if (withdrawing) return;
+    error = '';
+    withdrawing = true;
+    try {
+      await withdrawRate(sheet, r.grade, r.from);
+    } catch {
+      error = 'Could not withdraw that rate: only a steward can withdraw a rate.';
+    } finally {
+      withdrawing = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing
@@ -151,7 +167,7 @@
 
   <table data-testid="rates-list">
     <thead>
-      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr>
+      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th><th></th></tr>
     </thead>
     <tbody>
       {#each list as r (`${r.grade}-${r.from ?? 'start'}`)}
@@ -161,6 +177,7 @@
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{fig(r.rate)}</td>
           <td data-testid="rate-version">{r.version}</td>
+          <td><button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button></td>
         </tr>
       {/each}
     </tbody>
