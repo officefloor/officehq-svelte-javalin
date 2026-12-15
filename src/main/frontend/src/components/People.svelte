@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -31,6 +31,7 @@
   let gradeFrom = $state(''); // an edit only: the date the grade is recorded from; blank is the sheet's today
   let terms = $state(''); // the person's own terms in days; blank is none
   let contact = $state(''); // the person's contact; blank is none
+  let tags = $state(''); // the person's tags, comma separated; blank is none
   let error = $state('');
 
   // The person whose last row action (a statement) was refused, and why.
@@ -560,6 +561,7 @@
     gradeFrom = '';
     terms = p.terms ?? '';
     contact = p.contact ?? '';
+    tags = personTagsOf(p).join(', ');
     error = '';
   }
 
@@ -570,6 +572,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     error = '';
   }
 
@@ -593,8 +596,8 @@
     }
     submitting = true;
     try {
-      if (editingId === null) await addPerson(name, grade, terms.trim(), contact.trim());
-      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim(), terms.trim(), contact.trim());
+      if (editingId === null) await addPerson(name, grade, terms.trim(), contact.trim(), tags);
+      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim(), terms.trim(), contact.trim(), tags);
       reset();
     } catch (e) {
       if (e instanceof HttpError && e.status === 412) await showCurrent();
@@ -703,6 +706,10 @@
       Contact
       <input data-testid="person-form-contact" placeholder="blank: none" bind:value={contact} oninput={() => (error = '')} />
     </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save person'}</button>
     {#if editingId !== null}
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
@@ -803,7 +810,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -815,6 +822,7 @@
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-terms">{p.terms ?? ''}</td>
           <td data-testid="person-contact">{p.contact ?? ''}</td>
+          <td data-testid="person-tags">{personTagsOf(p).join(', ')}</td>
           <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
           <td data-testid="person-origin">{p.origin ?? ''}</td>
           <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>

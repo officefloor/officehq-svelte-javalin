@@ -1853,7 +1853,7 @@ public final class ClaimController {
     }
 
     /** Keep every one of {@code tags} (comma separated) among the tags ever used on the sheet. */
-    private static void useTags(Connection c, String sheet, String tags) throws SQLException {
+    static void useTags(Connection c, String sheet, String tags) throws SQLException {
         if (tags == null || tags.isEmpty()) {
             return;
         }

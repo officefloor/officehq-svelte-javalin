@@ -36,6 +36,8 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   terms: string | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact: string | null;
+  /** The person's tags, sorted and comma separated ('' for none); null (or absent) in a reply that does not report them. */
+  tags?: string | null;
   /** The person's aliases, sorted as names are compared: other names they are found by. */
   aliases: string[];
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
@@ -70,9 +72,9 @@ export async function loadPeople(sheet: string): Promise<void> {
 }
 
 /** Add a person with their own `terms` in days (blank: none) and `contact` (blank: none). */
-export async function addPerson(name: string, grade: Grade, terms: string, contact: string): Promise<void> {
+export async function addPerson(name: string, grade: Grade, terms: string, contact: string, tags: string): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>('/api/people', { sheet, user: session.user, name, grade, terms, contact });
+  const p = await postJson<Person>('/api/people', { sheet, user: session.user, name, grade, terms, contact, tags });
   if (people.sheet === sheet) people.list.push(p);
 }
 
@@ -80,9 +82,9 @@ export async function addPerson(name: string, grade: Grade, terms: string, conta
  *  `gradeFrom` (blank: the sheet's today); refused with a 412 HttpError when someone else has saved
  *  them since. */
 export async function updatePerson(id: number, version: number, name: string, grade: Grade, gradeFrom: string, terms: string,
-    contact: string): Promise<void> {
+    contact: string, tags: string): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version, gradeFrom, terms, contact });
+  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version, gradeFrom, terms, contact, tags });
   if (people.sheet === sheet) {
     const i = people.list.findIndex((x) => x.id === id);
     if (i >= 0) people.list[i] = p;
@@ -245,4 +247,9 @@ export async function importPeople(text: string): Promise<{ added: number; updat
   const r = await postJson<{ added: number; updated: number }>('/api/people/import', { sheet, user: session.user, text });
   if (people.sheet === sheet && sheet) await loadPeople(sheet);
   return { added: r.added, updated: r.updated };
+}
+
+/** A person's tags as a list ([] for none). */
+export function personTagsOf(p: Person): string[] {
+  return p.tags ? p.tags.split(',') : [];
 }

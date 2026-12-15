@@ -154,6 +154,7 @@ public final class QuickAddController {
                         .withTerms(PersonController.termsOf(c, rs.getLong(1), sheet))
                         .withContact(PersonController.contactOf(c, rs.getLong(1), sheet))
                         .withAliases(PersonController.aliasesOf(c, rs.getLong(1)))
+                        .withTags(PersonController.tagsOf(c, rs.getLong(1), sheet))
                         .withRetirements(PersonController.retirementsOf(c, rs.getLong(1)));
             }
         }
