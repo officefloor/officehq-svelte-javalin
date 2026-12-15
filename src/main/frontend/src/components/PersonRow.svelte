@@ -67,6 +67,38 @@
     }
   }
 
+  /** The person chosen to move each claim to (an id, '' for none), by claim id. */
+  let reassignTo = $state<Record<number, string>>({});
+
+  /** Moves a claim to the person chosen for it; it becomes their newest claim. */
+  async function reassign(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    const to = reassignTo[c.id] ?? '';
+    if (to === '') {
+      claimErrors[c.id] = 'Choose the person to move this claim to.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/reassign`, { personId: Number(to) });
+      const from = people.list.find((p) => p.id === person.id);
+      if (from) from.claims = from.claims.filter((x) => x.id !== c.id);
+      people.list.find((p) => p.id === saved.personId)?.claims.unshift(saved);
+      delete reassignTo[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can move a claim to another person.'
+        : e instanceof HttpError && e.status === 409
+        ? `This claim cannot be moved now (it is ${c.status}, its period is closed, the person is retired by its date, or it was changed by someone else).`
+        : 'The claim could not be moved.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The error of the last person action refused (a statement). */
   let personError = $state('');
   let stating = $state(false);
@@ -360,6 +392,15 @@
         />
         <button type="button" data-testid="claim-reject" disabled={changing === c.id} onclick={() => changeStatus(c, 'reject')}>Reject</button>
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
+        <select
+          data-testid="claim-reassign-to"
+          value={reassignTo[c.id] ?? ''}
+          onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        >
+          <option value="">Move to…</option>
+          {#each patronCandidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+        </select>
+        <button type="button" data-testid="claim-reassign" disabled={changing === c.id} onclick={() => reassign(c)}>Move</button>
         {#if claimErrors[c.id]}<span data-testid="claim-error">{claimErrors[c.id]}</span>{/if}
       </td>
       <td>

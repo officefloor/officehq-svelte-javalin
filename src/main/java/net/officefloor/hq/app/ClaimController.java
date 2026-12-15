@@ -202,7 +202,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
+                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.id, c.listed DESC, c.id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -319,6 +319,75 @@ public final class ClaimController {
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign with body {"personId"}: a steward moves a
+     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number and date,
+     * loses any statement binding (live again until its new person's next statement) and is listed
+     * as the new person's newest claim. Refused (403) for a non-steward; refused (409) for a
+     * settled or voided claim, the same person, a date inside a closed period or after the new
+     * person's retirement, or a correction of a claim the new person does not have.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ReassignRequest req = ctx.bodyAsClass(ReassignRequest.class);
+        if (req == null || req.personId() == null) {
+            throw new BadRequestResponse("choose the person to move the claim to");
+        }
+        long toId = req.personId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can reassign a claim");
+            }
+            Claim claim = find(c, sheet, claimId);
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("a " + claim.status() + " claim cannot be reassigned");
+            }
+            if (claim.personId() == toId) {
+                c.rollback();
+                throw new ConflictResponse("the claim is already this person's");
+            }
+            String from = personName(c, sheet, claim.personId());
+            String to = personName(c, sheet, toId);
+            LocalDate date = LocalDate.parse(claim.date());
+            refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, toId, date);
+            refuseUnlessCorrectable(c, sheet, toId, claim.corrects());
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
+                            + "WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setLong(4, claim.personId());
+                ps.setString(5, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("the claim changed meanwhile");
+                }
+            }
+            String[] fields = withNumber(claim.number(),
+                    "person", to, "amount", claim.amount(), "date", claim.date());
+            fields = java.util.Arrays.copyOf(fields, fields.length + 4);
+            fields[fields.length - 4] = "from";
+            fields[fields.length - 3] = from;
+            fields[fields.length - 2] = "to";
+            fields[fields.length - 1] = to;
+            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
+            ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
+                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects()));
+        }
+    }
+
+    /** Body of a reassignment: the id of the person the claim moves to. */
+    public record ReassignRequest(Long personId) {
     }
 
     /** A 409 (writing nothing) when {@code date} falls inside a closed period. */
@@ -540,7 +609,7 @@ public final class ClaimController {
     public static Map<Long, List<Claim>> bySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
