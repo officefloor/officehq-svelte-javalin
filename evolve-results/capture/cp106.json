@@ -1,0 +1,64 @@
+{
+  "checkpoint": 106,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp106_pool-cuts",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pot (two decimals, settings, blank means none, not dated; SETTING_CHANGED key=pot\nvalue=<pot>). Each member of a balanced pool shows a cut: the pot times their share divided by\n100, rounded half to even to two decimals; a retired member cuts 0.00. The remainder, the pot minus\nthe cuts added up, goes to the member with the largest share, the earliest added on a tie, so the\ncuts total exactly the pot. An unbalanced pool, or no pot, shows no cut (an empty cell).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pot (two decimals, settings, blank means none, not dated; SETTING_CHANGED key=pot\nvalue=<pot>). Each member of a balanced pool shows a cut: the pot times their share divided by\n100, rounded half to even to two decimals; a retired member cuts 0.00. The remainder, the pot minus\nthe cuts added up, goes to the member with the largest share, the earliest added on a tie, so the\ncuts total exactly the pot. An unbalanced pool, or no pot, shows no cut (an empty cell).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ced8b68398a5c6f07c21376b8a2ef218018f4e75",
+  "reset_sha": "",
+  "preagent_sha": "9b915096eefa5fac09a562a75cab09a0fe1ae368",
+  "prev_sha": "9b915096eefa5fac09a562a75cab09a0fe1ae368",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7903516,
+    "input_tokens": 36,
+    "output_tokens": 8915,
+    "cache_read_tokens": 792418,
+    "cache_creation_tokens": 56678,
+    "num_turns": 19,
+    "duration_ms": 213720,
+    "duration_api_ms": 111026,
+    "model": "claude-opus-5-5",
+    "session_id": "3874b174-62c1-45a5-a0a7-18b842f727f7",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a pot setting, and each member of a balanced pool shows their cut of it. All 4 tests in `bin/e2e` pass.\n\n**Stored data and server**\n- A new migration, `V64__sheet_pot.sql`, adds a `pot` column to the sheet. Empty means no pot.\n- `SettingsController` takes the `pot` key. It accepts an amount with at most two decimals, or blank to clear it, and refuses anything else. It isn't dated.\n- Each save writes `SETTING_CHANGED sheet=<id> by=<user> key=pot value=<pot>` to the audit file. The settings the screen loads now include the pot.\n\n**Front end**\n- `settings.svelte.ts` holds the pot and has a `setPot` function to save it.\n- `Settings.svelte` has a pot field (`setting-pot`) and shows the saved value (`setting-pot-current`), checked the same way as the other money fields.\n- `Pools.svelte` shows a `pool-cut` cell on each member row:\n  - Each cut is the pot times the share divided by 100, rounded half to even to two decimals. The sums are done in whole cents, so there are no floating-point rounding errors.\n  - A retired member cuts 0.00 and can't receive the remainder.\n  - The remainder goes to the active member with the largest share, the earliest added on a tie, so the cuts add up exactly to the pot.\n  - When the pool isn't balanced or there's no pot, the cell is empty.\n\nThe cuts are worked out in the browser, not stored. They use the same \"retired\" rule that the pool's existing total and balanced check already uses.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7903516,
+        "num_turns": 19,
+        "duration_ms": 213720,
+        "duration_api_ms": 111026,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp106.agent.jsonl",
+  "agent_diff_file": "cp106.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
