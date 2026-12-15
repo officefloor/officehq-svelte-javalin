@@ -50,6 +50,7 @@ public class Application {
             config.routes.post("/api/claims/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
+            config.routes.post("/api/claims/{id}/resettle", ClaimController::resettle);
             config.routes.post("/api/claims/{id}", ClaimController::update);
             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);

@@ -128,6 +128,17 @@ export async function changeStatus(id: number, action: ClaimAction, reason = '')
   }
 }
 
+/** Ask the store to re-settle a SETTLED claim (a steward only, outside closed periods): its due is frozen again
+ *  at today's figure as an open claim bound by no statement. A refused re-settle rejects. */
+export async function resettleClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/resettle`, { sheet, user: session.user });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = c;
+  }
+}
+
 /** Ask the store to move a claim to another person (a steward only; DRAFT, OPEN or PENDING); it comes back
  *  unbound by any statement and is listed as its new person's newest claim. A refused move rejects. */
 export async function reassignClaim(id: number, personId: number): Promise<void> {

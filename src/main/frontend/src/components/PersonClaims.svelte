@@ -5,6 +5,7 @@
     updateClaim,
     changeStatus,
     reassignClaim,
+    resettleClaim,
     isSelected,
     setSelected,
     money,
@@ -123,6 +124,29 @@
     }
   }
 
+  async function resettle(c: Claim): Promise<void> {
+    actionError = null;
+    if (c.status !== 'SETTLED') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be re-settled.` };
+      return;
+    }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    try {
+      await resettleClaim(c.id);
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? 'The claim cannot be re-settled: only a steward may re-settle a settled claim.'
+          : 'The claim could not be re-settled.',
+      };
+    }
+  }
+
   // The person picked to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
 
@@ -228,6 +252,7 @@
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
       <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason"
         value={rejectReasons[c.id] ?? ''}
