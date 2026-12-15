@@ -207,10 +207,10 @@ public final class ClaimController {
         }
     }
 
-    /** An amount times a percent, divided by 100, rounded half up to cents; null with no rate. */
+    /** An amount times a percent, divided by 100, rounded half to even to cents; null with no rate. */
     private static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return pct == null ? null
-                : amount.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_UP);
+                : amount.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
     }
 
     /** A stored amount with two decimals, or null. */

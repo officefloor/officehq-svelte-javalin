@@ -73,9 +73,13 @@ export function claimedCents(p: Person): number {
   return p.claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
 
-/** `amountCents` times a two-decimal percent, divided by 100, in cents rounded half up. */
+/** `amountCents` times a two-decimal percent, divided by 100, in cents rounded half to even. */
 function applyRate(amountCents: number, pct: string): number {
-  return Math.floor((amountCents * cents(pct) + 5000) / 10000);
+  const product = amountCents * cents(pct);
+  const whole = Math.floor(product / 10000);
+  const rest = product - whole * 10000;
+  if (rest > 5000 || (rest === 5000 && whole % 2 === 1)) return whole + 1;
+  return whole;
 }
 
 /** Whether a claim's due was fixed when it was settled. */
@@ -94,12 +98,14 @@ export function dueCents(c: Claim, grade: Grade): number | null {
 }
 
 /**
- * A person's due-total: their claimed times their grade's rate in force on the sheet's today, in
- * cents; null when no rate is in force.
+ * A person's due-total, in cents: the sum of the dues of their counted claims (those with a
+ * figure). Null (n/a) when their grade has no rate on the sheet's today, unless a counted claim
+ * keeps the figure it was settled at.
  */
 export function personDueCents(p: Person): number | null {
-  const pct = rateOn(p.grade, session.today);
-  return pct === undefined ? null : applyRate(claimedCents(p), pct);
+  const counted = p.claims.filter(counts);
+  if (rateOn(p.grade, session.today) === undefined && !counted.some(frozen)) return null;
+  return counted.reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
 }
 
 /** Cents shown with two decimals, or n/a when there is no value. */
