@@ -48,7 +48,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   batch?: number | null;
   /** Whether a steward waived the claim's late charge (it bears none from then on); null (or absent) in a reply
    *  that does not report it. */
-  waived?: boolean | null };
+  waived?: boolean | null;
+  /** Whether the claim is held: an open claim held counts in no live total, unless a statement binds it; null (or
+   *  absent) in a reply that does not report it. */
+  held?: boolean | null };
 
 /** A claim from a reply, keeping the late entry, reminded date, reference and tags `old` had when the reply does not report them
  *  (a reminded date is never cleared). */
@@ -62,6 +65,7 @@ function kept(old: Claim, c: Claim): Claim {
     batch: c.batch ?? old.batch ?? null,
     waived: c.waived ?? old.waived ?? false,
     photos: c.photos ?? old.photos ?? 0,
+    held: c.held ?? old.held ?? false,
   };
 }
 
@@ -105,7 +109,7 @@ export function counts(c: Claim, holds: Hold[] = []): boolean {
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c) || isDeferred(c)) return false;
   const bound = c.stated;
-  return bound || !inHold(holds, c.date);
+  return bound || !(c.held || inHold(holds, c.date));
 }
 
 /** `used` is every tag the store says was ever used on the sheet, as last read. */
@@ -302,6 +306,16 @@ export async function addProof(id: number, kind = ''): Promise<void> {
 export async function deferClaim(id: number, until: string): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/defer`, { sheet, user: session.user, until });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+  }
+}
+
+/** Ask the store to hold an OPEN or PENDING claim, or release it when held; a refused one rejects. */
+export async function holdClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/hold`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = kept(claims.list[i], c);

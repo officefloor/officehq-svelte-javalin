@@ -343,15 +343,19 @@ public final class Rollup {
         BigDecimal cap = dated.capToday();
         List<Rate> rates = rates(c, sheet);
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
+        java.util.Set<Long> heldClaims = new java.util.HashSet<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id, c.held FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
                             rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11), rs.getLong(12));
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
+                    if (rs.getBoolean(13)) {
+                        heldClaims.add(r.id());
+                    }
                 }
             }
         }
@@ -371,7 +375,7 @@ public final class Rollup {
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     boolean kept = false;
                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
-                        if (!r.countsLive(held)) {
+                        if (!r.countsLive(heldClaims.contains(r.id()) ? Holds.ALL : held)) {
                             continue;
                         }
                         if (!r.correction()) {
@@ -452,7 +456,7 @@ public final class Rollup {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id, c.held FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND "
                         + (carried
                                 ? "EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND c.due_by >= q.from_date"
@@ -469,7 +473,8 @@ public final class Rollup {
                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getLong(11));
                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
                     // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
-                    Holds held = isOpen(r.status()) ? holds.getOrDefault(rs.getLong(7), Holds.NONE) : Holds.NONE;
+                    Holds held = !isOpen(r.status()) ? Holds.NONE
+                            : rs.getBoolean(12) ? Holds.ALL : holds.getOrDefault(rs.getLong(7), Holds.NONE);
                     if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), held) || (carried && !isOpen(then))) {
                         continue;
                     }

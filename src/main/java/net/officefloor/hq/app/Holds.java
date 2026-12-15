@@ -90,6 +90,9 @@ public record Holds(List<Hold> list) {
     /** A hold over every date: what a person's retirement is from the day the sheet's today reaches it. */
     private static final Hold ALWAYS = new Hold(LocalDate.MIN, null);
 
+    /** Holds over every date: what a held claim counts by in live totals, whatever its person's holds. */
+    static final Holds ALL = new Holds(List.of(ALWAYS));
+
     /** These holds as they apply to live totals: with a hold over every date added when the person is
      *  retired from {@code retiredFrom} and the sheet's {@code today} is on or after it. */
     Holds live(LocalDate retiredFrom, LocalDate today) {

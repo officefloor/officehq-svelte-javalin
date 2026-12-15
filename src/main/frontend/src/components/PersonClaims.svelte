@@ -13,6 +13,7 @@
     resettleClaim,
     deferClaim,
     remindClaim,
+    holdClaim,
     waiveClaim,
     redateClaim,
     addProof,
@@ -422,6 +423,19 @@
     }
   }
 
+  async function toggleHold(c: Claim): Promise<void> {
+    actionError = null;
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be held or released.` };
+      return;
+    }
+    try {
+      await holdClaim(c.id);
+    } catch {
+      actionError = { id: c.id, message: 'The claim could not be held or released.' };
+    }
+  }
+
   async function waive(c: Claim): Promise<void> {
     actionError = null;
     if (c.status !== 'OPEN' && c.status !== 'PENDING') {
@@ -708,6 +722,8 @@
           <option value={k}>{k}</option>
         {/each}
       </select>
+      <span data-testid="claim-held" title="Held">{c.held ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
       <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span>
       <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
       <span data-testid="claim-waived" title="Late charge waived">{c.waived ? 'yes' : 'no'}</span>
