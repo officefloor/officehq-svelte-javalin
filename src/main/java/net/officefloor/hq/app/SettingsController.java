@@ -283,11 +283,11 @@ public final class SettingsController {
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.termsOf(c, personId, sheet);
         if (own != null) {
-            return date.plusDays(own);
+            return HolidayController.past(c, sheet, date.plusDays(own));
         }
         Grades grades = Grades.of(c, personId, sheet);
         String grade = grades == null ? null : grades.on(date);
-        return date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date));
+        return HolidayController.past(c, sheet, date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date)));
     }
 
     /**

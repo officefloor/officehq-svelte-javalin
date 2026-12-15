@@ -5,8 +5,10 @@
   import { loadRates } from '../rates.svelte';
   import { loadPeriods } from '../periods.svelte';
   import { loadSettings } from '../settings.svelte';
+  import { loadHolidays } from '../holidays.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
+  import Holidays from '../components/Holidays.svelte';
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
@@ -83,7 +85,7 @@
   async function reload(): Promise<void> {
     await loadSheet(session.sheet!);
     const sheet = session.sheet!;
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet)]);
   }
 
   async function submitAsOf(event: SubmitEvent): Promise<void> {
@@ -133,7 +135,7 @@
       // does not, so the next load can follow as soon as this one has answered.
       await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -180,6 +182,6 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Periods /><People /><Summary />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Periods /><People /><Summary />{/key}
   {/if}
 {/if}

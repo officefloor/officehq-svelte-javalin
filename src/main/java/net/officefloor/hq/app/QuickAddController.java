@@ -62,7 +62,7 @@ public final class QuickAddController {
                 // The claim belongs to the period of its due-by: its date plus the terms it gets (a new
                 // person's are those of the grade they are added at). Worked out before anything is written.
                 LocalDate dueBy = person != null ? SettingsController.dueBy(c, sheet, person.id(), date)
-                        : date.plusDays(DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date));
+                        : HolidayController.past(c, sheet, date.plusDays(DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date)));
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {
                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
