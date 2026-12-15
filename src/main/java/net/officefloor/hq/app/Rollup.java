@@ -34,10 +34,13 @@ public final class Rollup {
      * in force on the sheet's today (null with none); and whether they are retired (have a retirement
      * date, whatever it is); and their score: the figures of their SETTLED claims that count and correct nothing divided by
      * 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
-     * (as the front end's personScore).
+     * (as the front end's personScore); and their settled-total and open-total (the figures of their
+     * SETTLED, and of their OPEN and PENDING, claims that count, each their own part of a shared claim
+     * and the parts they hold of others', n/a skipped, before the cap) and cut total (their cuts across
+     * every pool, 0.00 with none), each with two decimals.
      */
     record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade, boolean retired,
-            long score) {
+            long score, String settledTotal, String openTotal, String cutTotal) {
     }
 
     /**
@@ -118,6 +121,8 @@ public final class Rollup {
         Map<Long, Boolean> fixed = new HashMap<>();
         Map<Long, BigDecimal> settledOf = new HashMap<>();
         Map<Long, Integer> overdueCount = new HashMap<>();
+        Map<Long, BigDecimal> settledSplit = new HashMap<>();
+        Map<Long, BigDecimal> openSplit = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
                         + ", due_by, stated, stated_na, corrects, added_seq, waived, id FROM claim "
@@ -151,8 +156,14 @@ public final class Rollup {
                     if (figure != null && "SETTLED".equals(rs.getString(6)) && rs.getString(11) == null) {
                         settledOf.merge(personId, figure, BigDecimal::add);
                     }
+                    String status = rs.getString(6);
+                    Map<Long, BigDecimal> split = "SETTLED".equals(status) ? settledSplit
+                            : "OPEN".equals(status) || "PENDING".equals(status) ? openSplit : null;
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
+                        if (split != null) {
+                            split.merge(personId, figure, BigDecimal::add);
+                        }
                         // each holder of a share takes their part from the claim's own person: frozen
                         // on a settled claim, otherwise worked out under the holder's own grade
                         for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(14), List.of())) {
@@ -166,6 +177,10 @@ public final class Rollup {
                             }
                             due.merge(h.personId(), part, BigDecimal::add);
                             due.merge(personId, part.negate(), BigDecimal::add);
+                            if (split != null) {
+                                split.merge(h.personId(), part, BigDecimal::add);
+                                split.merge(personId, part.negate(), BigDecimal::add);
+                            }
                             fixed.put(h.personId(), true);
                         }
                         // overdue: OPEN or PENDING with its due-by (plus its grade's grace) before the sheet's today
@@ -185,7 +200,7 @@ public final class Rollup {
                 }
             }
         }
-        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolController.cutTotals(c, sheet);
+        Map<Long, BigDecimal> cutTotals = PoolController.cutTotals(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO;
         List<BigDecimal> dues = new ArrayList<>();
@@ -207,7 +222,10 @@ public final class Rollup {
                     gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today), p.retired(),
                     settledOf.getOrDefault(p.id(), BigDecimal.ZERO).movePointLeft(2)
                             .subtract(BigDecimal.valueOf(5L * overdueCount.getOrDefault(p.id(), 0)))
-                            .setScale(0, RoundingMode.HALF_EVEN).longValueExact()));
+                            .setScale(0, RoundingMode.HALF_EVEN).longValueExact(),
+                    money(settledSplit.getOrDefault(p.id(), BigDecimal.ZERO)),
+                    money(openSplit.getOrDefault(p.id(), BigDecimal.ZERO)),
+                    money(cutTotals.getOrDefault(p.id(), BigDecimal.ZERO))));
         }
         Map<String, Integer> statusCounts = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(

@@ -2435,13 +2435,7 @@ public final class ClaimController {
                         throw new ConflictResponse("the claim has changed");
                     }
                 }
-                // a share the claim's new person held of it is theirs outright now
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM claim_share WHERE claim_id = ? AND person_id = ?")) {
-                    ps.setLong(1, claimId);
-                    ps.setLong(2, toId);
-                    ps.executeUpdate();
-                }
+                // the claim's shares stay as they are, one its new person holds included
                 c.commit();
             } catch (SQLException | RuntimeException e) {
                 c.rollback();

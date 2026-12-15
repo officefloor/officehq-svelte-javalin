@@ -252,12 +252,10 @@ export function personScore(p: Person): number {
   return n === 0 ? 0 : n;
 }
 
-/** The sheet's settled-total and open-total in cents: everyone's figure added up (not trimmed). */
+/** The sheet's settled-total and open-total in cents: everyone's figure added up, trimmed. */
 export function sheetSplit(): { settled: number; open: number } {
-  return people.list.map(personSplit).reduce(
-    (a, b) => ({ settled: a.settled + b.settled, open: a.open + b.open }),
-    { settled: 0, open: 0 },
-  );
+  const each = people.list.map(personSplit);
+  return { settled: trimmedSum(each.map((s) => s.settled)), open: trimmedSum(each.map((s) => s.open)) };
 }
 
 /** Per tag ever used on the sheet: the dues in cents of the claims that count which carry it, or

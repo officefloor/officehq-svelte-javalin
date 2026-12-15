@@ -1,7 +1,8 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { claims, money } from '../claims.svelte';
-  import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
+  import { gradeFigures, personDueCents, personOverdue, personSplit, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
+  import { personCutCents } from '../pools.svelte';
   import { dueText } from '../rates.svelte';
   import { people, watches } from '../people.svelte';
   import { descendants, distinctPeople } from '../consolidated.svelte';
@@ -61,6 +62,15 @@
   const consolidatedOverdue = $derived(
     trimmedSum([...people.list.map((p) => personOverdue(p).total), ...descendants.personOverdues]),
   );
+  /** The settled-, open- and cut totals: every person's figure over the tree, trimmed once over them all. */
+  const ownSplits = $derived(people.list.map(personSplit));
+  const consolidatedSettled = $derived(
+    trimmedSum([...ownSplits.map((s) => s.settled), ...descendants.personSettleds]),
+  );
+  const consolidatedOpen = $derived(trimmedSum([...ownSplits.map((s) => s.open), ...descendants.personOpens]));
+  const consolidatedCut = $derived(
+    trimmedSum([...people.list.map((p) => Number(personCutCents(p.id))), ...descendants.personCuts]),
+  );
   /** Per grade: the due-totals of the people on it (retired people left out), over the tree. */
   const consolidatedGrades = $derived(
     gradeFigures().map((g) => ({ grade: g.grade, due: g.due + (descendants.gradeDue[g.grade] ?? 0) })),
@@ -89,6 +99,9 @@
   <span>People <strong data-testid="consolidated-people-count">{consolidatedPeople}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(money(consolidatedDue))}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(money(consolidatedOverdue))}</strong></span>
+  <span>Settled <strong data-testid="consolidated-settled-total">{fig(money(consolidatedSettled))}</strong></span>
+  <span>Open <strong data-testid="consolidated-open-total">{fig(money(consolidatedOpen))}</strong></span>
+  <span>Cut <strong data-testid="consolidated-cut-total">{fig(money(consolidatedCut))}</strong></span>
   {#each consolidatedGrades as g (g.grade)}
     <span>Grade {g.grade} due <strong data-testid="consolidated-grade-{g.grade}-due-total">{fig(money(g.due))}</strong></span>
   {/each}

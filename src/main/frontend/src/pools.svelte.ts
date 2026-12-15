@@ -256,7 +256,11 @@ export function personCutTotal(personId: number): string {
   return money(personCutCents(personId));
 }
 
-/** The sheet's cut total: every person's cut total added up. */
+/** The sheet's cut total: every person's cut total added up, trimmed. */
 export function sheetCutTotal(): string {
-  return money(people.list.reduce((sum, p) => sum + personCutCents(p.id), 0n));
+  const each = people.list.map((p) => personCutCents(p.id));
+  let sum = each.reduce((a, b) => a + b, 0n);
+  // the single highest and the single lowest left out when there are three or more
+  if (each.length >= 3) sum -= each.reduce((a, b) => (b > a ? b : a)) + each.reduce((a, b) => (b < a ? b : a));
+  return money(sum);
 }

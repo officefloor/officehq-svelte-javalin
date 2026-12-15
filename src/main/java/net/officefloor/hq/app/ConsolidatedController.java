@@ -37,12 +37,12 @@ public final class ConsolidatedController {
      * The descendants' figures added up, and the sheet's own figures as it stands; and, for the trim
      * over the whole tree and the people counted once across it, each descendant person's due-total
      * (n/a left out), each one's overdue-total, and each one's name and aliases in the comparison
-     * form (as names are compared).
+     * form (as names are compared); and each one's settled-total, open-total and cut total.
      */
     record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
             List<String> personDues, List<String> personOverdues, List<List<String>> personNames,
-            int overdueCount) {
+            int overdueCount, List<String> personSettleds, List<String> personOpens, List<String> personCuts) {
     }
 
     /** A sheet's figures, with each person's name and aliases in the comparison form. */
@@ -74,6 +74,9 @@ public final class ConsolidatedController {
         List<String> personOverdues = new ArrayList<>();
         List<List<String>> personNames = new ArrayList<>();
         int overdueCount = 0;
+        List<String> personSettleds = new ArrayList<>();
+        List<String> personOpens = new ArrayList<>();
+        List<String> personCuts = new ArrayList<>();
         LocalDate asOf = AsOfView.date(ctx);
         LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
         try (Connection c = Database.live().getConnection()) {
@@ -98,6 +101,9 @@ public final class ConsolidatedController {
                         personDues.add(p.dueTotal());
                     }
                     personOverdues.add(p.overdueTotal());
+                    personSettleds.add(p.settledTotal());
+                    personOpens.add(p.openTotal());
+                    personCuts.add(p.cutTotal());
                     personNames.add(sf.names().getOrDefault(id, List.of()));
                 });
                 due = due.add(new BigDecimal(s.dueTotal()));
@@ -115,7 +121,8 @@ public final class ConsolidatedController {
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
-                gradeDueTotals, statuses, personDues, personOverdues, personNames, overdueCount));
+                gradeDueTotals, statuses, personDues, personOverdues, personNames, overdueCount,
+                personSettleds, personOpens, personCuts));
     }
 
     /** A person of the tree as the tree export lists them: their sheet, name, grade in force (blank with none) and due-total. */
