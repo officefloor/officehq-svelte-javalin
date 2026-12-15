@@ -24,7 +24,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -132,7 +131,7 @@ public final class RateController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        Valid v = validate(body.grade(), body.pct(), body.from(), body.to());
+        Valid v = validate(sheet, body.grade(), body.pct(), body.from(), body.to());
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -173,7 +172,7 @@ public final class RateController {
                 throw new BadRequestResponse("Line " + n + ": type grade,rate[,from[,to]]");
             }
             try {
-                lines.add(validate(f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+                lines.add(validate(sheet, f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
             }
@@ -200,12 +199,10 @@ public final class RateController {
         }
     }
 
-    /** Checks a rate with the form's rules: a grade A, B or C, a percent, an optional from- and to-date in order. */
-    private static Valid validate(String gradeText, String pctText, String fromText, String toText) {
+    /** Checks a rate with the form's rules: one of the sheet's grades, a percent, an optional from- and to-date in order. */
+    private static Valid validate(String sheet, String gradeText, String pctText, String fromText, String toText) throws SQLException {
         String grade = trimmed(gradeText);
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, grade);
         String text = trimmed(pctText);
         if (!PCT.matcher(text).matches()) {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
@@ -342,9 +339,7 @@ public final class RateController {
     public static void preview(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         String grade = trimmed(ctx.queryParam("grade"));
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, grade);
         String text = trimmed(ctx.queryParam("pct"));
         if (!PCT.matcher(text).matches()) {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");

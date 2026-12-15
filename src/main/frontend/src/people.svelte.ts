@@ -7,8 +7,12 @@ import { loadPeriods } from './periods.svelte';
 
 export type { Hold };
 
-export type Grade = 'A' | 'B' | 'C';
-export const GRADES: Grade[] = ['A', 'B', 'C'];
+/** A grade: A, B, C, or a code of one to three capital letters added to the sheet. */
+export type Grade = string;
+/** The grades every sheet has. */
+export const BUILT_IN_GRADES: readonly Grade[] = ['A', 'B', 'C'];
+/** The active sheet's grades in grade order (A, B, C, then those added); kept by `grades.svelte.ts`. */
+export const GRADES = $state<Grade[]>([...BUILT_IN_GRADES]);
 
 /** A grade a person was given, from a date (YYYY-MM-DD); the first one they were given has no
  *  from-date (null) and applies from the beginning of time. */

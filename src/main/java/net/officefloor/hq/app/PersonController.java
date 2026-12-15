@@ -18,10 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** The people on a sheet: each has a name (required) and a grade (A, B or C). */
+/** The people on a sheet: each has a name (required) and a grade (one of the sheet's grades). */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     private PersonController() {
     }
@@ -551,9 +550,7 @@ public final class PersonController {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
         String grade = trimmed(body.grade());
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, grade);
         String shown;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -628,9 +625,7 @@ public final class PersonController {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
         String grade = trimmed(body.grade());
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, grade);
         if (body.ids() == null || body.ids().isEmpty()) {
             throw new BadRequestResponse("Select at least one person");
         }
@@ -703,9 +698,8 @@ public final class PersonController {
         }
         String from = trimmed(body.from());
         String into = trimmed(body.into());
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, from);
+        GradeController.refuseUnknown(sheet, into);
         if (from.equals(into)) {
             throw new BadRequestResponse("A grade cannot be merged into itself");
         }
@@ -1567,7 +1561,7 @@ public final class PersonController {
     }
 
     /** The request with its sheet, user and name trimmed, refused when a required value is missing. */
-    private static SavePerson valid(SavePerson body) {
+    private static SavePerson valid(SavePerson body) throws SQLException {
         String sheet = trimmed(body.sheet());
         String user = trimmed(body.user());
         if (sheet.isEmpty() || user.isEmpty()) {
@@ -1578,9 +1572,7 @@ public final class PersonController {
             throw new BadRequestResponse("A name is required");
         }
         String grade = trimmed(body.grade());
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
-        }
+        GradeController.refuseUnknown(sheet, grade);
         String terms = trimmed(body.terms());
         if (!terms.isEmpty() && !terms.matches("\\d{1,5}")) {
             throw new BadRequestResponse("The terms must be a whole number of days, 0 or more, or blank");

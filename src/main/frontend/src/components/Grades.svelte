@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../people.svelte';
-  import { grades, isRetired, retireGrade, mergeGrade } from '../grades.svelte';
+  import { grades, isRetired, retireGrade, mergeGrade, addGrade } from '../grades.svelte';
 
   let grade = $state<Grade>('A');
   let error = $state('');
@@ -9,6 +9,32 @@
   let mergeInto = $state<Grade>('B');
   let merged = $state<number | null>(null); // how many people the last merge moved; cleared while one runs
   let merging = false;
+  let newCode = $state('');
+  let adding = false; // an add is waiting for its answer: a second one is dropped
+
+  async function add(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (adding) return;
+    error = '';
+    const code = newCode.trim();
+    if (!/^[A-Z]{1,3}$/.test(code)) {
+      error = 'A grade is one to three capital letters.';
+      return;
+    }
+    if (grades.list.some((g) => g.grade === code)) {
+      error = `Grade ${code} already exists.`;
+      return;
+    }
+    adding = true;
+    try {
+      await addGrade(code);
+      newCode = '';
+    } catch {
+      error = 'The grade could not be added.';
+    } finally {
+      adding = false;
+    }
+  }
 
   async function merge(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -61,6 +87,10 @@
       {/each}
     </tbody>
   </table>
+  <form data-testid="grade-add-form" onsubmit={add}>
+    <label>New grade <input data-testid="grade-add-code" maxlength="10" bind:value={newCode} oninput={() => (error = '')} /></label>
+    <button type="submit" data-testid="grade-add">Add grade</button>
+  </form>
   <form data-testid="grade-retire-form" onsubmit={submit}>
     <label>Grade
       <select data-testid="grade-retire-select" bind:value={grade} onchange={() => (error = '')}>

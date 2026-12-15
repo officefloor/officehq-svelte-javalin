@@ -363,7 +363,7 @@ public final class Rollup {
     record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
     }
 
-    static final List<String> GRADES = List.of("A", "B", "C");
+    static final List<String> GRADES = GradeController.BUILT_IN;
     static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /**
@@ -375,7 +375,7 @@ public final class Rollup {
         LocalDate today = DatedSettings.of(c, sheet).today();
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        for (String g : GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+        for (String g : GradeController.of(sheet)) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, grade, retired_from FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);

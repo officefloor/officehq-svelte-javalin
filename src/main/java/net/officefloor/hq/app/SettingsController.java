@@ -59,7 +59,7 @@ public final class SettingsController {
 
     /** The key prefix of a grade's proof threshold: proof-threshold-A, -B, -C (dated; blank: the sheet's threshold). */
     static final String PROOF_THRESHOLD_PREFIX = "proof-threshold-";
-    static final List<String> GRADES = List.of("A", "B", "C");
+    static final List<String> GRADES = GradeController.BUILT_IN;
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
     /** The rounding mode: half-up or half-even (dated; blank: none). A claim whose rounding date has one in force
@@ -168,6 +168,7 @@ public final class SettingsController {
                 }
             }
             DatedSettings dated = DatedSettings.of(c, sheet);
+            List<String> grades = GradeController.of(sheet);
             LocalDate today = dated.today();
             BigDecimal limit = dated.clerkLimitToday();
             BigDecimal cap = dated.capToday();
@@ -178,15 +179,15 @@ public final class SettingsController {
                     ClaimController.money(dated.floorOn(today)),
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
-                    gradeTerms(dated), gradeGrace(dated), gradeGraceDated(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
+                    gradeTerms(dated, grades), gradeGrace(dated, grades), gradeGraceDated(dated, grades), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
-                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
+                    gradeProofThreshold(dated, grades), gradeSeries(dated, grades, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
-                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, CLERK_LIMIT_PREFIX),
+                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
                     scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet)));
         }
@@ -304,10 +305,11 @@ public final class SettingsController {
             setPermission(ctx, sheet, user, key, text);
             return;
         }
-        boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
-        boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
-        boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
-        boolean gradeClerk = key.startsWith(CLERK_LIMIT_PREFIX) && GRADES.contains(key.substring(CLERK_LIMIT_PREFIX.length()));
+        List<String> grades = GradeController.of(sheet);
+        boolean gradeTerms = key.startsWith(TERMS_PREFIX) && grades.contains(key.substring(TERMS_PREFIX.length()));
+        boolean gradeGrace = key.startsWith(GRACE_PREFIX) && grades.contains(key.substring(GRACE_PREFIX.length()));
+        boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && grades.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
+        boolean gradeClerk = key.startsWith(CLERK_LIMIT_PREFIX) && grades.contains(key.substring(CLERK_LIMIT_PREFIX.length()));
         if (!gradeTerms && !gradeGrace && !gradeProof && !gradeClerk && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
                 && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !REVIEW_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
             throw new NotFoundResponse("No such setting");
@@ -376,9 +378,9 @@ public final class SettingsController {
     }
 
     /** Each grade's own terms in days in force on the sheet's today, by grade; a grade using the sheet's terms is absent. */
-    static Map<String, String> gradeTerms(DatedSettings dated) {
+    static Map<String, String> gradeTerms(DatedSettings dated, List<String> grades) {
         Map<String, String> terms = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             String v = dated.gradeTermsOn(g, dated.today());
             if (v != null) {
                 terms.put(g, v);
@@ -388,9 +390,9 @@ public final class SettingsController {
     }
 
     /** Each grade's grace days in force on the sheet's today, by grade; a grade with none is absent. */
-    static Map<String, String> gradeGrace(DatedSettings dated) {
+    static Map<String, String> gradeGrace(DatedSettings dated, List<String> grades) {
         Map<String, String> grace = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             Integer v = dated.graceOf(g, dated.today());
             if (v != null) {
                 grace.put(g, String.valueOf(v));
@@ -400,9 +402,9 @@ public final class SettingsController {
     }
 
     /** Each grade's own proof threshold in force on the sheet's today, by grade; a grade using the sheet's is absent. */
-    static Map<String, String> gradeProofThreshold(DatedSettings dated) {
+    static Map<String, String> gradeProofThreshold(DatedSettings dated, List<String> grades) {
         Map<String, String> thresholds = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             String v = dated.on(PROOF_THRESHOLD_PREFIX + g, dated.today());
             if (v != null && !v.isEmpty()) {
                 thresholds.put(g, v);
@@ -412,9 +414,9 @@ public final class SettingsController {
     }
 
     /** Each grade's own value of the setting {@code prefix}+grade in force on the sheet's today, by grade; a grade with none is absent. */
-    static Map<String, String> gradeOwn(DatedSettings dated, String prefix) {
+    static Map<String, String> gradeOwn(DatedSettings dated, List<String> grades, String prefix) {
         Map<String, String> values = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             String v = dated.on(prefix + g, dated.today());
             if (v != null && !v.isEmpty()) {
                 values.put(g, v);
@@ -424,18 +426,18 @@ public final class SettingsController {
     }
 
     /** Each grade's values of the setting {@code prefix}+grade by from-date; a blank value means none. */
-    static Map<String, List<DatedSettings.Entry>> gradeSeries(DatedSettings dated, String prefix) {
+    static Map<String, List<DatedSettings.Entry>> gradeSeries(DatedSettings dated, List<String> grades, String prefix) {
         Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             series.put(g, dated.series(prefix + g, ""));
         }
         return series;
     }
 
     /** Each grade's grace days by from-date (a claim takes those in force on its date); a blank value means none. */
-    static Map<String, List<DatedSettings.Entry>> gradeGraceDated(DatedSettings dated) {
+    static Map<String, List<DatedSettings.Entry>> gradeGraceDated(DatedSettings dated, List<String> grades) {
         Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades) {
             series.put(g, dated.series(GRACE_PREFIX + g, ""));
         }
         return series;
@@ -852,8 +854,9 @@ public final class SettingsController {
     }
 
     private static void setDefaultGrade(Context ctx, String sheet, String user, String text) throws SQLException {
-        if (!text.isEmpty() && !GRADES.contains(text)) {
-            throw new BadRequestResponse("The default grade must be one of " + String.join(", ", GRADES) + ", or blank for A");
+        List<String> grades = GradeController.of(sheet);
+        if (!text.isEmpty() && !grades.contains(text)) {
+            throw new BadRequestResponse("The default grade must be one of " + String.join(", ", grades) + ", or blank for A");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);

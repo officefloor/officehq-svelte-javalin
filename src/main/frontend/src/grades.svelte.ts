@@ -2,7 +2,7 @@
 // in an edit (the server refuses it); people already on it keep it.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { loadPeople, type Grade } from './people.svelte';
+import { loadPeople, GRADES, BUILT_IN_GRADES, type Grade } from './people.svelte';
 import { loadClaims } from './claims.svelte';
 
 export type GradeRow = { grade: Grade; retired: boolean };
@@ -17,11 +17,31 @@ export async function loadGrades(sheet: string): Promise<void> {
   if (grades.sheet !== sheet) {
     grades.sheet = sheet;
     grades.list = [];
+    showGrades([...BUILT_IN_GRADES]);
   }
   const list = await getJson<GradeRow[]>(`/api/sheets/${encodeURIComponent(sheet)}/grades`);
   if (session.sheet === sheet) {
     grades.sheet = sheet;
     grades.list = list;
+    showGrades(list.map((g) => g.grade));
+  }
+}
+
+/** Every grade select, the summary and the rates list the grades in `codes`. */
+function showGrades(codes: Grade[]): void {
+  GRADES.splice(0, GRADES.length, ...codes);
+}
+
+/** Add `grade` (trimmed) to the active sheet: one to three capital letters not yet a grade; anything
+ *  else is refused (the server checks it too). */
+export async function addGrade(grade: string): Promise<void> {
+  const sheet = session.sheet;
+  const code = grade.trim();
+  const row = await postJson<GradeRow>('/api/grades', { sheet, user: session.user, grade: code });
+  if (grades.sheet !== sheet) return;
+  if (!grades.list.some((g) => g.grade === row.grade)) {
+    grades.list.push(row);
+    showGrades(grades.list.map((g) => g.grade));
   }
 }
 
