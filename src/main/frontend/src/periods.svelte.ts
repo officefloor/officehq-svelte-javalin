@@ -2,7 +2,7 @@
 // inclusive, no two overlapping. A claim belongs to the period whose dates contain its due-by (as fixed when it was added), or to none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { claims, cents, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
+import { claims, cents, counts, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
 import { people, type Person } from './people.svelte';
 import { claimDueCents } from './rates.svelte';
 
@@ -67,6 +67,22 @@ export function personPeriodDueCents(person: Person, p: Period): number {
 /** A period's due-total in cents: the sum of every person's due-total for it. */
 export function periodDueCents(p: Period): number {
   return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
+}
+
+/** A period's classic due-total in cents: the figures (as shown now) of the claims whose due-by falls in it,
+ * each counted by its status now ({@link counts}: OPEN, PENDING and SETTLED); for a closed or soft-closed
+ * period, the figure fixed when it was closed. */
+export function classicPeriodDueCents(p: Period): number {
+  if (p.closed || p.soft) return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
+  let sum = 0;
+  for (const person of people.list) {
+    const holds = liveHolds(person);
+    for (const c of claims.list) {
+      if (c.personId !== person.id || c.dueBy < p.from || c.dueBy > p.to) continue;
+      if (counts(c, holds)) sum += claimDueCents(c, person.grades) ?? 0;
+    }
+  }
+  return sum;
 }
 
 /** The closed period whose dates contain `date`; undefined when none does. */

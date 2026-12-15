@@ -102,6 +102,11 @@ export function sheetDueCents(): number {
   return trimmedSum(people.list.map(dueTotalOf).filter((d): d is number => d !== null));
 }
 
+/** The sheet's classic due-total: everyone's due-total added up, skipping those that are n/a, not trimmed. */
+export function classicSheetDueCents(): number {
+  return people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
+}
+
 /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed as for {@link trimmedSum}). */
 export function sheetOverdue(): { count: number; cents: number } {
   const each = people.list.map(overdueFor);
