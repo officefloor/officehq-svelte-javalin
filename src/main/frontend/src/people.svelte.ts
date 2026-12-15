@@ -85,15 +85,17 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
  * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
  * date plus the terms), `latePct` (two decimals) the percent of its figure an overdue claim's due
- * gains for every full 30 days it is overdue, and `roles` the names given a role, by name.
+ * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
+ * the date before which a claim rounds half up (on or after it, half to even), and `roles` the
+ * names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '', roles: [] } as Settings,
 });
 
 /**
@@ -195,13 +197,38 @@ export function claimedCents(p: Person): number {
   return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
 }
 
-/** `amountCents` times a two-decimal percent, divided by 100, in cents rounded half to even. */
-function applyRate(amountCents: number, pct: string): number {
+/**
+ * `amountCents` times a two-decimal percent, divided by 100, in cents rounded half up (away from
+ * zero) when `halfUp`, otherwise half to even.
+ */
+function applyRate(amountCents: number, pct: string, halfUp: boolean): number {
   const product = amountCents * cents(pct);
   const whole = Math.floor(product / 10000);
   const rest = product - whole * 10000;
-  if (rest > 5000 || (rest === 5000 && whole % 2 === 1)) return whole + 1;
+  if (rest > 5000) return whole + 1;
+  if (rest === 5000) {
+    if (halfUp) return product > 0 ? whole + 1 : whole;
+    return whole % 2 !== 0 ? whole + 1 : whole;
+  }
   return whole;
+}
+
+/**
+ * Whether a claim's live figures round half up: its date (a correction's, the date of the claim it
+ * corrects) is before the sheet's policy date (blank: the sheet's today); otherwise half to even.
+ */
+function roundsHalfUp(c: Claim): boolean {
+  let date = c.date;
+  if (c.corrects != null) {
+    for (const p of people.list) {
+      const target = p.claims.find((x) => x.number === c.corrects);
+      if (target) {
+        date = target.date;
+        break;
+      }
+    }
+  }
+  return date < (people.settings.policyDate || session.today);
 }
 
 /** Whether a claim's due was fixed when it was settled. */
@@ -224,8 +251,8 @@ export function dueCents(c: Claim, p: Person): number | null {
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
-  if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct); // no floor
-  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct), cents(people.settings.floor));
+  if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct, roundsHalfUp(c)); // no floor
+  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct, roundsHalfUp(c)), cents(people.settings.floor));
 }
 
 /** Whole days from one yyyy-MM-dd date to another. */
@@ -241,7 +268,7 @@ function daysBetween(from: string, to: string): number {
 function lateCents(c: Claim, figure: number): number {
   if (!overdue(c) || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  return periods === 0 ? 0 : applyRate(figure * periods, people.settings.latePct);
+  return periods === 0 ? 0 : applyRate(figure * periods, people.settings.latePct, roundsHalfUp(c));
 }
 
 /**

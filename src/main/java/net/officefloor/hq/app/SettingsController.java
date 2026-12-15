@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
  * a claim's live due can be; 1.00 to start) and the role of each user name
  * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start: a claim's
  * due-by is its date plus the terms), and its late percent (two decimals, 0.00 to start: an overdue
- * claim's due gains it of its figure for every full 30 days overdue).
+ * claim's due gains it of its figure for every full 30 days overdue), and its policy date (blank to
+ * start, then the sheet's today: a claim dated before it rounds half up, on or after it half to even).
  */
 public final class SettingsController {
 
@@ -30,7 +31,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct"}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate"}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. Returns the settings.
@@ -43,7 +44,8 @@ public final class SettingsController {
         boolean setFloor = req != null && req.floor() != null;
         boolean setTerms = req != null && req.terms() != null;
         boolean setLate = req != null && req.latePct() != null;
-        if (!setLimit && !setFloor && !setTerms && !setLate) {
+        boolean setPolicy = req != null && req.policyDate() != null;
+        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -79,6 +81,17 @@ public final class SettingsController {
                 throw new BadRequestResponse("the late percent must be 0.00 or more with up to two decimals");
             }
             latePct = new BigDecimal(text).setScale(2);
+        }
+        java.time.LocalDate policyDate = null;
+        if (setPolicy) {
+            String text = req.policyDate().trim();
+            if (!text.isEmpty()) {
+                try {
+                    policyDate = java.time.LocalDate.parse(text);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("the policy date must be a date (yyyy-MM-dd), or blank");
+                }
+            }
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -125,6 +138,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "late-pct", "value", latePct.toPlainString()));
             }
+            if (setPolicy) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
+                    ps.setDate(1, policyDate == null ? null : java.sql.Date.valueOf(policyDate));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "policy-date", "value", policyDate == null ? "" : policyDate.toString()));
+            }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
         }
@@ -158,7 +181,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "roles": [{user, role}] by name}. */
+    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "roles": [{user, role}] by name}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -176,6 +199,8 @@ public final class SettingsController {
         out.put("floor", floor(c, sheet).toPlainString());
         out.put("terms", terms(c, sheet));
         out.put("latePct", latePct(c, sheet).toPlainString());
+        java.time.LocalDate policy = storedPolicyDate(c, sheet);
+        out.put("policyDate", policy == null ? "" : policy.toString());
         out.put("roles", roles);
         return out;
     }
@@ -223,6 +248,23 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's policy date as stored: null when it is blank. */
+    static java.time.LocalDate storedPolicyDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's policy date in force: the stored one, or the sheet's today when it is blank. */
+    static java.time.LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate stored = storedPolicyDate(c, sheet);
+        return stored == null ? SheetController.today(c, sheet) : stored;
+    }
+
     /** A user name's role on the sheet: clerk unless they were made steward. */
     static String role(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -240,7 +282,7 @@ public final class SettingsController {
     }
 
     /** Body of a settings change. */
-    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct) {
+    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
     }
 
     /** Body of a role assignment. */

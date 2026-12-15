@@ -281,7 +281,7 @@ public final class ClaimController {
     /**
      * {@code figure} plus the late charge of an overdue claim: the sheet's late percent of the figure
      * for every full 30 days past its due-by (its date plus the terms) on the sheet's today, rounded
-     * half to even to cents; the figure as it is when there is none (null stays null).
+     * to cents by the claim's rounding; the figure as it is when there is none (null stays null).
      */
     private static BigDecimal withLateCharge(Connection c, String sheet, Claim claim, BigDecimal figure)
             throws SQLException {
@@ -297,7 +297,7 @@ public final class ClaimController {
         }
         BigDecimal pct = SettingsController.latePct(c, sheet);
         BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
-                .divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+                .divide(BigDecimal.valueOf(100)).setScale(2, rounding(c, sheet, claim));
         return figure.add(charge);
     }
 
@@ -306,8 +306,8 @@ public final class ClaimController {
         if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        BigDecimal live = due(new BigDecimal(claim.amount()),
-                RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date())));
+        BigDecimal pct = RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
+        BigDecimal live = pct == null ? null : due(new BigDecimal(claim.amount()), pct, rounding(c, sheet, claim));
         if (live == null) {
             return null;
         }
@@ -319,10 +319,31 @@ public final class ClaimController {
         return live.compareTo(floor) < 0 ? floor : live;
     }
 
-    /** An amount times a percent, divided by 100, rounded half to even to cents; null with no rate. */
-    private static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return pct == null ? null
-                : amount.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+    /** An amount times a percent, divided by 100, rounded to cents by {@code mode}. */
+    private static BigDecimal due(BigDecimal amount, BigDecimal pct, java.math.RoundingMode mode) {
+        return amount.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode);
+    }
+
+    /**
+     * How a claim's live figures round: half up when its date is before the sheet's policy date,
+     * half to even on or after it. A correction rounds by the date of the claim it corrects.
+     */
+    private static java.math.RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
+        LocalDate date = LocalDate.parse(claim.date());
+        if (claim.corrects() != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT claim_date FROM claim WHERE sheet_id = ? AND claim_number = ?")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claim.corrects());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        date = rs.getDate(1).toLocalDate();
+                    }
+                }
+            }
+        }
+        return date.isBefore(SettingsController.policyDate(c, sheet))
+                ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN;
     }
 
     /** A stored amount with two decimals, or null. */

@@ -15,6 +15,8 @@
   let termsTouched = $state(false);
   let latePct = $state('');
   let lateTouched = $state(false);
+  let policyDate = $state('');
+  let policyTouched = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -25,6 +27,13 @@
 
   const base = () => `/api/sheets/${encodeURIComponent(session.sheet)}`;
 
+  /** Whether a text is a real yyyy-MM-dd date. */
+  function validDate(text: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    const d = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+  }
+
   async function saveSettings(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingSettings) return; // a second submit before the first has answered
@@ -34,8 +43,12 @@
     // With nothing typed into, the save sends both settings as they are typed.
     const days = terms.trim();
     const late = latePct.trim();
-    const both = !limitTouched && !floorTouched && !termsTouched && !lateTouched;
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
+    const policy = policyDate.trim();
+    // A policy date that differs from the one saved counts as typed into, even with no keystroke
+    // (blanking an already blank field changes it back to the sheet's today).
+    const policyChanged = policyTouched || policy !== people.settings.policyDate;
+    const both = !limitTouched && !floorTouched && !termsTouched && !lateTouched && !policyChanged;
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -64,6 +77,13 @@
       }
       body.latePct = late;
     }
+    if (policyChanged) {
+      if (policy !== '' && !validDate(policy)) {
+        settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
+        return;
+      }
+      body.policyDate = policy;
+    }
     savingSettings = true;
     try {
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
@@ -71,6 +91,7 @@
       floorTouched = false;
       termsTouched = false;
       lateTouched = false;
+      policyTouched = false;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -129,6 +150,12 @@
       Late percent (of an overdue claim's figure, for every full 30 days overdue)
       <input data-testid="setting-late-pct" bind:value={latePct}
         oninput={() => { settingsError = ''; lateTouched = true; }} />
+    </label>
+    <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
+    <label>
+      Policy date (claims dated before it round half up, on or after it half to even; blank for the sheet's today)
+      <input data-testid="setting-policy-date" bind:value={policyDate}
+        oninput={() => { settingsError = ''; policyTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
