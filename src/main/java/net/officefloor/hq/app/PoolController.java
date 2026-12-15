@@ -465,6 +465,101 @@ public final class PoolController {
         return out;
     }
 
+    /** A member's key within its pool: the person id, or pool-<name> for a pool (as the client keys it). */
+    static String memberKey(Member m) {
+        return m.memberPool() != null ? "pool-" + m.memberPool() : String.valueOf(m.personId());
+    }
+
+    /**
+     * Every pool's cuts as they stand now, by pool name, each by member key: worked out exactly as the
+     * client shows them live (see poolCuts in pools.svelte.ts) — the sheet's pot (or a parent pool's
+     * cut), the sheet's today, retired members and holds in force on today. A pool showing no cuts has
+     * an empty map.
+     */
+    static Map<String, Map<String, BigDecimal>> cuts(Connection c, String sheet) throws SQLException {
+        List<Pool> list = pools(c, sheet);
+        Map<String, Map<String, BigDecimal>> out = new LinkedHashMap<>();
+        if (list.isEmpty()) {
+            return out;
+        }
+        LocalDate today = today(c, sheet);
+        String potText = SettingController.value(c, sheet, SettingController.POT);
+        BigDecimal pot = potText == null || potText.isBlank() ? null : new BigDecimal(potText.trim()).setScale(2,
+                java.math.RoundingMode.HALF_EVEN);
+        java.util.Set<Long> held = new java.util.HashSet<>(held(c, sheet, today));
+        for (Pool pool : list) {
+            out.put(pool.name(), cutsOf(pool, list, pot, today, held, 0));
+        }
+        return out;
+    }
+
+    private static Map<String, BigDecimal> cutsOf(Pool pool, List<Pool> list, BigDecimal sheetPot, LocalDate today,
+            java.util.Set<Long> held, int depth) {
+        Map<String, BigDecimal> out = new LinkedHashMap<>();
+        Pool parent = null;
+        if (depth < 10) {
+            for (Pool p : list) {
+                if (p.members().stream().anyMatch(m -> pool.name().equals(m.memberPool()))) {
+                    parent = p;
+                    break;
+                }
+            }
+        }
+        BigDecimal pot = parent != null ? cutsOf(parent, list, sheetPot, today, held, depth + 1)
+                .get("pool-" + pool.name()) : sheetPot;
+        List<Member> present = pool.members().stream().filter(m -> m.on(today)).toList();
+        long shareTotal = present.stream().mapToLong(m -> cents(new BigDecimal(m.share()))).sum();
+        if (pot == null || shareTotal != 10000) {
+            return out;
+        }
+        if (!present.isEmpty() && present.stream().allMatch(m -> retired(m))) {
+            return out;
+        }
+        List<Member> cutting = present.stream()
+                .filter(m -> !retired(m) && !(m.memberPool() == null && held.contains(m.personId()))).toList();
+        Map<String, Long> raw = new LinkedHashMap<>();
+        for (Member m : present) {
+            raw.put(memberKey(m), 0L);
+        }
+        long potCents = cents(pot);
+        long shares = cutting.stream().mapToLong(m -> cents(new BigDecimal(m.share()))).sum();
+        long sum = 0;
+        Member smallest = null;
+        Member lastShared = null;
+        for (Member m : cutting) {
+            long share = cents(new BigDecimal(m.share()));
+            long n = potCents * share;
+            long q = n / shares; // truncating, as the client's bigint division
+            long r = n % shares;
+            if (r * 2 > shares || (r * 2 == shares && q % 2 == 1)) {
+                q += 1;
+            }
+            raw.put(memberKey(m), q);
+            sum += q;
+            if (share > 0) {
+                lastShared = m;
+            }
+            if (q != 0 && (smallest == null || q <= raw.get(memberKey(smallest)))) {
+                smallest = m;
+            }
+        }
+        Member top = smallest != null ? smallest : lastShared != null ? lastShared
+                : cutting.isEmpty() ? null : cutting.get(cutting.size() - 1);
+        if (top != null) {
+            raw.put(memberKey(top), raw.get(memberKey(top)) + (potCents - sum));
+        }
+        raw.forEach((k, v) -> out.put(k, BigDecimal.valueOf(v, 2)));
+        return out;
+    }
+
+    private static boolean retired(Member m) {
+        return m.memberPool() == null && m.retired();
+    }
+
+    private static long cents(BigDecimal amount) {
+        return amount.setScale(2, java.math.RoundingMode.DOWN).unscaledValue().longValueExact();
+    }
+
     /** Each crew's pool members by crew name, in the order the crews were added. */
     private static Map<String, List<Member>> crewPools(Connection c, String sheet) throws SQLException {
         Map<String, List<Member>> out = new LinkedHashMap<>();

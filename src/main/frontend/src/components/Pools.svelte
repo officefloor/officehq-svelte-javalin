@@ -22,13 +22,16 @@
   let adding = $state<Record<string, boolean>>({});
 
   // The periods whose to-date is on or before the sheet's today, each showing every member's cut as
-  // it stood at the end of the period.
+  // it stood at the end of the period, and the closed or soft-closed ones, each showing the cuts fixed
+  // when it was closed.
   const ended = $derived(
-    session.today === null ? [] : periods.list.filter((p) => p.to <= session.today!),
+    periods.list.filter((p) => p.closed || p.softClosed || (session.today !== null && p.to <= session.today)),
   );
-  // The past to-dates (before the sheet's today) whose pools are read as they stood then.
+  // The past to-dates (before the sheet's today) of the open ended periods, whose pools are read as
+  // they stood then.
   const pastEnds = $derived(
-    [...new Set(ended.filter((p) => p.to !== session.today).map((p) => p.to))].sort().join(','),
+    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== session.today).map((p) => p.to))]
+      .sort().join(','),
   );
 
   $effect(() => {

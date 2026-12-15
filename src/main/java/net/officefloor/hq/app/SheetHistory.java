@@ -44,6 +44,7 @@ final class SheetHistory {
             {"period", "sheet_id = ?"},
             {"opening_balance", "sheet_id = ?"},
             {"period_person_total", "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)"},
+            {"period_pool_cut", "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)"},
             {"sheet_role", "sheet_id = ?"},
             {"sheet_setting", "sheet_id = ?"},
             {"sheet_setting_dated", "sheet_id = ?"},

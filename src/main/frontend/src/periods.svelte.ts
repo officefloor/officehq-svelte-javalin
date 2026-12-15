@@ -3,7 +3,7 @@
 // to the period whose dates contain its due-by (as fixed at its creation), or to none. A closed
 // period's due-total was fixed when it was closed; no claim due by a date inside it can be added, edited, opened, settled or voided. A steward
 // can reopen a closed period, making its due-total live again. A soft-closed period's figures are
-// fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
+// fixed as for a close (its due-total, and every pool member's cut), but its claims can still be changed; it can be closed (fixed afresh) or reopened.
 // A steward can lock a period, and unlock it; a locked period cannot be reopened.
 // A period may cap how many OPEN or PENDING claims each person has in it: opening one more is refused.
 import { getJson, postJson } from './api/http';
@@ -12,10 +12,11 @@ import { loadOpenings } from './openings.svelte';
 /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
  *  added since has none, and shows 0.00); `closedCarried` each person's carried figure for it fixed then,
- *  by person id, the same way. */
+ *  by person id, the same way; `closedCuts` every pool member's cut for it fixed then, by pool name and
+ *  member key (empty while open; a pool that showed no cuts has none). */
 export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
   closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string>;
-  locked: boolean };
+  locked: boolean; closedCuts: Record<string, Record<string, string>> };
 
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
 

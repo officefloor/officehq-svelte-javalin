@@ -29,7 +29,9 @@ import java.util.Map;
  * again and its claims can be changed again. Closing also fixes each person's due-total for the
  * period (the period's due-total is their sum); a person added later has 0.00 for it. A period can
  * instead be soft-closed: its figures are fixed the same way, but its claims can still be changed; a
- * claim added while it is soft-closed is a late entry. A soft-closed period can be closed (fixing the
+ * claim added while it is soft-closed is a late entry. Closing or soft-closing also fixes every pool
+ * member's cut for the period as it stands then (period_pool_cut); reopening drops them. A
+ * soft-closed period can be closed (fixing the
  * figures afresh) or reopened.
  */
 public final class PeriodController {
@@ -48,7 +50,14 @@ public final class PeriodController {
      */
     record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
             Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
-            boolean locked) {
+            boolean locked, Map<String, Map<String, String>> closedCuts) {
+
+        Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
+                boolean locked) {
+            this(id, name, from, to, closed, closedTotal, closedTotals, softClosed, cap, closedCarried, locked,
+                    new LinkedHashMap<>());
+        }
     }
 
     /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
@@ -92,6 +101,22 @@ public final class PeriodController {
                             if (p.id() == periodId) {
                                 p.closedTotals().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
                                 p.closedCarried().put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(4)));
+                            }
+                        }
+                    }
+                }
+            }
+            try (PreparedStatement cuts = c.prepareStatement(
+                    "SELECT t.period_id, t.pool_name, t.member_key, t.cut FROM period_pool_cut t"
+                            + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?")) {
+                cuts.setString(1, sheet);
+                try (ResultSet rs = cuts.executeQuery()) {
+                    while (rs.next()) {
+                        long periodId = rs.getLong(1);
+                        for (Period p : periods) {
+                            if (p.id() == periodId) {
+                                p.closedCuts().computeIfAbsent(rs.getString(2), k -> new LinkedHashMap<>())
+                                        .put(rs.getString(3), ClaimController.money(rs.getBigDecimal(4)));
                             }
                         }
                     }
@@ -527,6 +552,7 @@ public final class PeriodController {
             ps.setLong(1, periodId);
             ps.executeUpdate();
         }
+        Map<String, Map<String, String>> shownCuts = fixCuts(c, sheet, periodId);
         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
         Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
         // with each person's opening balance for the period
@@ -560,7 +586,42 @@ public final class PeriodController {
         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
                 + " total=" + ClaimController.money(total) + (auto ? " auto=yes" : ""));
         return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft,
-                capOf(c, periodId), shownCarried, lockedOf(c, periodId));
+                capOf(c, periodId), shownCarried, lockedOf(c, periodId), shownCuts);
+    }
+
+    /**
+     * Fixes every pool member's cut for a period as the cuts stand now (PoolController.cuts), dropping
+     * any fixed before; returns them as shown, by pool name and member key. A pool showing no cuts has
+     * none. The caller holds the Audit lock.
+     */
+    private static Map<String, Map<String, String>> fixCuts(Connection c, String sheet, long periodId)
+            throws SQLException {
+        dropCuts(c, periodId);
+        Map<String, Map<String, String>> shown = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_pool_cut (period_id, pool_name, member_key, cut) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<String, Map<String, BigDecimal>> pool : PoolController.cuts(c, sheet).entrySet()) {
+                Map<String, String> cuts = new LinkedHashMap<>();
+                for (Map.Entry<String, BigDecimal> e : pool.getValue().entrySet()) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, pool.getKey());
+                    ps.setString(3, e.getKey());
+                    ps.setBigDecimal(4, e.getValue());
+                    ps.executeUpdate();
+                    cuts.put(e.getKey(), ClaimController.money(e.getValue()));
+                }
+                shown.put(pool.getKey(), cuts);
+            }
+        }
+        return shown;
+    }
+
+    /** Drops the cuts fixed for a period. */
+    private static void dropCuts(Connection c, long periodId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
+            ps.setLong(1, periodId);
+            ps.executeUpdate();
+        }
     }
 
     /**
@@ -700,6 +761,7 @@ public final class PeriodController {
                     ps.setLong(1, periodId);
                     ps.executeUpdate();
                 }
+                dropCuts(c, periodId);
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, periodId);

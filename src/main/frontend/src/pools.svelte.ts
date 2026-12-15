@@ -174,13 +174,22 @@ export async function loadPoolHistory(sheet: string, dates: string[]): Promise<v
   if (poolHistory.key === key) poolHistory.byDate = Object.fromEntries(list.map((h) => [h.on, h]));
 }
 
-/** A member's cut, by member key, at the end of each period whose to-date is on or before the
- *  sheet's today — the pool, its members, the pot and the holds as they were then, with that day as
- *  the sheet's today — by period name. A period ending on the sheet's today is worked out from the
- *  sheet as it stands; one not yet read, or a pool that did not exist then, has no cuts. */
-export function periodCuts(pool: Pool, periods: { name: string; to: string }[]): Map<string, Map<string, string>> {
+/** A member's cut, by member key, for each period, by period name. A closed or soft-closed period
+ *  shows the cuts fixed when it was closed (whenever that was; a pool that showed none, or did not
+ *  exist then, has none). Otherwise, for a period whose to-date is on or before the sheet's today:
+ *  the cuts at its end — the pool, its members, the pot and the holds as they were then, with that
+ *  day as the sheet's today. A period ending on the sheet's today is worked out from the sheet as it
+ *  stands; one not yet read, or a pool that did not exist then, has no cuts. */
+export function periodCuts(
+  pool: Pool,
+  periods: { name: string; to: string; closed: boolean; softClosed: boolean; closedCuts?: Record<string, Record<string, string>> }[],
+): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
   for (const p of periods) {
+    if (p.closed || p.softClosed) {
+      out.set(p.name, new Map(Object.entries(p.closedCuts?.[pool.name] ?? {})));
+      continue;
+    }
     if (session.today !== null && p.to === session.today) {
       out.set(p.name, poolCuts(pool));
       continue;
