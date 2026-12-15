@@ -157,6 +157,17 @@ final class DatedSettings {
         return v == null ? null : new BigDecimal(v);
     }
 
+    /** The proof threshold in force on {@code date} (a claim's date); null for none. */
+    BigDecimal proofThresholdOn(LocalDate date) {
+        String v = on(SettingsController.PROOF_THRESHOLD, date);
+        return v == null ? null : new BigDecimal(v);
+    }
+
+    /** The proof threshold in force on the sheet's today; null for none. */
+    BigDecimal proofThresholdToday() {
+        return proofThresholdOn(today);
+    }
+
     private static String text(BigDecimal d) {
         return d == null ? "" : d.setScale(2).toPlainString();
     }

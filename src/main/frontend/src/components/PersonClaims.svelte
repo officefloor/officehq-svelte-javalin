@@ -7,10 +7,12 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    addProof,
     isDeferred,
     isSelected,
     setSelected,
     money,
+    cents,
     SIGNED_AMOUNT,
     NUMBER,
     type Claim,
@@ -21,6 +23,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
+  import { proofThresholdOn } from '../settings.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -31,6 +34,13 @@
   }
 
   const list = $derived(claimsOf(personId));
+
+  /** Whether a claim has no proof while its due is above the proof threshold in force on its date. */
+  function needsProof(c: Claim): boolean {
+    const threshold = proofThresholdOn(c.date);
+    const d = claimDueCents(c, grades);
+    return c.proofs === 0 && threshold !== null && d !== null && d > cents(threshold);
+  }
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -121,7 +131,9 @@
       const refused = e instanceof HttpError && e.status === 409;
       actionError = {
         id: c.id,
-        message: refused && action === 'settle'
+        message: refused && (action === 'settle' || action === 'approve') && needsProof(c)
+          ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it has no proof.`
+          : refused && action === 'settle'
           ? 'The claim cannot be settled: it is not yours to settle.'
           : refused && (action === 'approve' || action === 'reject')
           ? `The claim cannot be ${VERB[action]}: only a steward may, and not the user who opened it.`
@@ -150,6 +162,24 @@
         message: refused ? 'The claim cannot be re-settled: only a steward may re-settle a settled claim.'
           : 'The claim could not be re-settled.',
       };
+    }
+  }
+
+  async function proof(c: Claim): Promise<void> {
+    actionError = null;
+    if (c.status === 'SETTLED' || c.status === 'VOID') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot gain a proof.` };
+      return;
+    }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    try {
+      await addProof(c.id);
+    } catch {
+      actionError = { id: c.id, message: 'The proof could not be added.' };
     }
   }
 
@@ -289,6 +319,8 @@
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
       <span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
+      <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
+      <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>

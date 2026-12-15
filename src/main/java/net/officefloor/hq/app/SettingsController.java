@@ -36,6 +36,8 @@ public final class SettingsController {
     static final String FLOOR = "floor";
     /** The cap: the most a person's due-total can be (blank: none). */
     static final String CAP = "cap";
+    /** The proof threshold: a claim whose due is above the one in force on its date needs a proof to be settled (blank: none). */
+    static final String PROOF_THRESHOLD = "proof-threshold";
     static final String TERMS = "terms";
     /** The key prefix of a grade's own terms: terms-A, terms-B, terms-C. */
     static final String TERMS_PREFIX = "terms-";
@@ -58,7 +60,8 @@ public final class SettingsController {
      * in force today, and the floor's and the late percent's values by from-date (a claim takes those in force on its date).
      */
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
-            Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated) {
+            Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
+            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -89,11 +92,13 @@ public final class SettingsController {
             LocalDate today = dated.today();
             BigDecimal limit = dated.clerkLimitToday();
             BigDecimal cap = dated.capToday();
+            BigDecimal threshold = dated.proofThresholdToday();
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
                     ClaimController.money(dated.floorOn(today)),
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
-                    gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00")));
+                    gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
+                    threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, "")));
         }
     }
 
@@ -155,7 +160,7 @@ public final class SettingsController {
         }
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
         if (!gradeTerms && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
-                && !LATE_PCT.equals(key)) {
+                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String shown;
@@ -194,7 +199,8 @@ public final class SettingsController {
             Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value=" + shown
                     + (given == null ? "" : " from=" + given));
             // The terms fix the due-by only of claims created later, so they move no figure the rollup audits.
-            if (!gradeTerms && !TERMS.equals(key)) {
+            // Nor does the proof threshold: it only decides whether a claim may be settled.
+            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key)) {
                 rollup.audit(c, sheet, user);
             }
             DatedSettings dated = DatedSettings.of(c, sheet);

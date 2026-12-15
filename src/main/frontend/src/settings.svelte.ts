@@ -38,7 +38,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, string>>;
   /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
-  floorDated: DatedValue[]; latePctDated: DatedValue[] }>({
+  floorDated: DatedValue[]; latePctDated: DatedValue[];
+  /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
+  proofThreshold: string | null; proofThresholdDated: DatedValue[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
@@ -51,6 +53,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeTerms: {},
   floorDated: [{ from: null, value: DEFAULT_FLOOR }],
   latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
+  proofThreshold: null,
+  proofThresholdDated: [],
 });
 
 /** The value of `list` in force on `date`: the one with the latest from-date on or before it, else the starting value. */
@@ -72,6 +76,12 @@ export function floorOn(date: string | null): string {
 /** The late percent in force on `date` (a claim's date). */
 export function latePctOn(date: string | null): string {
   return inForce(settings.latePctDated, date, DEFAULT_LATE_PCT);
+}
+
+/** The proof threshold in force on `date` (a claim's date); null for none. */
+export function proofThresholdOn(date: string | null): string | null {
+  const v = inForce(settings.proofThresholdDated, date, '');
+  return v === '' ? null : v;
 }
 
 /** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
@@ -98,9 +108,11 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeTerms = {};
     settings.floorDated = [{ from: null, value: DEFAULT_FLOOR }];
     settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
+    settings.proofThreshold = null;
+    settings.proofThresholdDated = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
-    floorDated: DatedValue[]; latePctDated: DatedValue[] }>(
+    floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -116,6 +128,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeTerms = s.gradeTerms ?? {};
     settings.floorDated = sortedByFrom(s.floorDated, DEFAULT_FLOOR);
     settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
+    settings.proofThreshold = s.proofThreshold ?? null;
+    settings.proofThresholdDated = sortedByFrom(s.proofThresholdDated, '');
   }
 }
 
@@ -128,7 +142,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | `terms-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | `terms-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -150,6 +164,13 @@ export async function setClerkLimit(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
   const current = await saveDated('clerk-limit', value, from);
   if (settings.sheet === sheet) settings.clerkLimit = current;
+}
+
+/** Set the proof threshold (blank: none) from `from`. */
+export async function setProofThreshold(value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated('proof-threshold', value, from);
+  if (settings.sheet === sheet) settings.proofThreshold = current;
 }
 
 /** Set the floor, the least a claim's live due can be, from `from`. */

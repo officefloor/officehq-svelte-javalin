@@ -52,6 +52,7 @@ public class Application {
             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
             config.routes.post("/api/claims/{id}/defer", ClaimController::defer);
+            config.routes.post("/api/claims/{id}/proof", ClaimController::addProof);
             config.routes.post("/api/claims/{id}/resettle", ClaimController::resettle);
             config.routes.post("/api/claims/{id}", ClaimController::update);
             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);

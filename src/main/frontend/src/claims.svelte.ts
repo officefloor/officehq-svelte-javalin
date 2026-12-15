@@ -23,7 +23,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Every status the claim has had, oldest first. */
   log: ClaimLogEntry[];
   /** The date (YYYY-MM-DD) an OPEN claim was deferred until; null when never deferred. */
-  deferredUntil: string | null };
+  deferredUntil: string | null;
+  /** How many proofs the claim has. */
+  proofs: number };
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
@@ -139,6 +141,16 @@ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
 export async function changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = c;
+  }
+}
+
+/** Ask the store to add a proof to a claim (not a SETTLED or VOID one, nor one in a closed period); a refused one rejects. */
+export async function addProof(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/proof`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;

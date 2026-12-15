@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -7,10 +7,11 @@
   let cap = $state('');
   let terms = $state('');
   let latePct = $state('');
+  let proofThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
-  let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '' });
+  let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '' });
   let gradeFrom = $state<Record<string, string>>({});
   // Each grade's own terms as typed; blank means the grade uses the sheet's terms.
   let gradeTerms = $state<Record<string, string>>({});
@@ -22,7 +23,7 @@
     }
   });
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -43,6 +44,10 @@
   $effect(() => {
     const current = settings.latePct;
     if (!edited.latePct) latePct = current;
+  });
+  $effect(() => {
+    const current = settings.proofThreshold ?? '';
+    if (!edited.proofThreshold) proofThreshold = current;
   });
   $effect(() => {
     const current = settings.policyDate;
@@ -99,6 +104,11 @@
       settingsError = 'Type a late percent of 0.00 or more, with up to two decimals.';
       return;
     }
+    const proofThresholdValue = proofThreshold.trim();
+    if (edited.proofThreshold && proofThresholdValue !== '' && !LIMIT.test(proofThresholdValue)) {
+      settingsError = 'Type a proof threshold of 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
     const policyDateValue = policyDate.trim();
     if (edited.policyDate && policyDateValue !== '' && !POLICY_DATE.test(policyDateValue)) {
       settingsError = 'Type a policy date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
@@ -109,7 +119,7 @@
       settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
       return;
     }
-    const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct'] as const;
+    const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold'] as const;
     for (const k of datedKeys) {
       const f = from[k].trim();
       if (edited[k] && f !== '' && !POLICY_DATE.test(f)) {
@@ -169,6 +179,12 @@
         edited.latePct = false;
         from.latePct = '';
         latePct = settings.latePct; // the input shows the value now in force
+      }
+      if (edited.proofThreshold) {
+        await setProofThreshold(proofThresholdValue, from.proofThreshold.trim());
+        edited.proofThreshold = false;
+        from.proofThreshold = '';
+        proofThreshold = settings.proofThreshold ?? ''; // the input shows the value now in force
       }
       if (edited.policyDate) {
         await setPolicyDate(policyDateValue);
@@ -278,6 +294,14 @@
       <input data-testid="setting-late-pct-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
     </label>
     <label>
+      Proof threshold
+      <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="blank: none" bind:value={proofThreshold} oninput={() => ((settingsError = ''), (edited.proofThreshold = true))} onkeydown={editKey('proofThreshold')} />
+    </label>
+    <label>
+      Proof threshold from
+      <input data-testid="setting-proof-threshold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.proofThreshold} oninput={() => ((settingsError = ''), (edited.proofThreshold = true))} onkeydown={editKey('proofThreshold')} />
+    </label>
+    <label>
       Policy date
       <input data-testid="setting-policy-date" placeholder="YYYY-MM-DD (blank: today)" bind:value={policyDate} oninput={() => ((settingsError = ''), (edited.policyDate = true))} onkeydown={editKey('policyDate')} />
     </label>
@@ -299,6 +323,8 @@
   <p>A claim's due-by is fixed when it is created: its date plus the terms of its person's grade on that date.</p>
   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+  <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
+  <p>A claim whose due is above the proof threshold in force on its date cannot be settled or approved until it has a proof.</p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
