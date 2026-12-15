@@ -478,8 +478,10 @@ public final class PersonController {
                 }
                 shownTerms = termsOn(c, id, body.sheet(), today);
                 // The terms are audited, as in force on the sheet's today, only when the save recorded
-                // terms; cleared terms show as the empty value.
-                boolean termsChanged = termsFrom != null || !java.util.Objects.equals(termsBefore, baseTerms);
+                // terms (a save that changes the terms the row showed while dated terms are in force records
+                // them as the base terms); cleared terms show as the empty value.
+                boolean termsChanged = termsFrom != null || !java.util.Objects.equals(termsBefore, baseTerms)
+                        || (hasDated && !java.util.Objects.equals(shownBefore, body.termsDays()));
                 // Likewise the contact: audited only when changed, a cleared contact as the empty value.
                 boolean contactChanged = !java.util.Objects.equals(contactBefore, body.contactOrNull());
                 audit("PERSON_EDITED", body, after.on(today),
