@@ -1706,12 +1706,42 @@ public final class ClaimController {
         if (from != null && !today.isBefore(from.toLocalDate())) {
             return nextInPeriod(c, sheet, dueBy);
         }
+        // The sheets of a tree share one sheet-wide sequence: the next number follows the last given on any of them.
+        for (String other : treeOf(c, sheet)) {
+            if (other.equals(sheet)) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        next = Math.max(next, rs.getInt(1) + 1);
+                    }
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
             ps.setInt(1, next);
             ps.setString(2, sheet);
             ps.executeUpdate();
         }
         return String.valueOf(next);
+    }
+
+    /**
+     * The sheets of the sheet's tree: its root (the topmost sheet up its chain of parents) and all the root's
+     * descendants, in id order; the sheet alone when it is in no tree.
+     */
+    static List<String> treeOf(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> chain = new java.util.LinkedHashSet<>(List.of(sheet));
+        String root = sheet;
+        for (String up = Rollup.parentOf(c, root); up != null && chain.add(up); up = Rollup.parentOf(c, up)) {
+            root = up;
+        }
+        java.util.TreeSet<String> tree = new java.util.TreeSet<>(Rollup.descendants(c, root));
+        tree.add(root);
+        tree.add(sheet);
+        return new ArrayList<>(tree);
     }
 
     /** The next number in the sequence of the period containing {@code date}, a claim's due-by (or of claims in no period). */
