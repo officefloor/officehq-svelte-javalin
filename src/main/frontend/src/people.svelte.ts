@@ -54,7 +54,12 @@ export type Retirement = { from: string; to: string };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
-export const view = $state({ showRetired: false });
+export const view = $state<{ showRetired: boolean; sortBy: SortKey }>({ showRetired: false, sortBy: 'added' });
+
+/** What the list is sorted by on this user's screen: list order ('added'), name, grade in force on the
+ *  sheet's today, or due-total (n/a last). Only what the screen shows; equal keys keep list order. */
+export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+export const SORT_KEYS: SortKey[] = ['added', 'name', 'grade', 'due-total'];
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
 

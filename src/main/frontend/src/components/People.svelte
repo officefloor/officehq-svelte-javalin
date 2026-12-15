@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -549,7 +549,36 @@
   }
 
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
-  const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+  // Sorted as the screen's sort select says; a stable sort, so equal keys keep list order.
+  const shownPeople = $derived(sortPeople(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null)));
+
+  function compareKeys(a: string | number, b: string | number): number {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  function sortPeople(list: Person[]): Person[] {
+    switch (view.sortBy) {
+      case 'name': {
+        const key = (p: Person) => p.name.trim().toLowerCase();
+        return [...list].sort((a, b) => compareKeys(key(a), key(b)));
+      }
+      case 'grade': {
+        const key = (p: Person) => gradeOn(p.grades, session.today);
+        return [...list].sort((a, b) => compareKeys(key(a), key(b)));
+      }
+      case 'due-total': {
+        const dues = new Map(list.map((p) => [p.id, dueTotalOf(p)]));
+        return [...list].sort((a, b) => {
+          const x = dues.get(a.id) ?? null;
+          const y = dues.get(b.id) ?? null;
+          if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+          return x - y;
+        });
+      }
+      default:
+        return list;
+    }
+  }
 
   function openEditor(p: Person): void {
     rowError = null;
@@ -808,6 +837,11 @@
   </div>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+  <label>Sort by
+    <select data-testid="sort-by" bind:value={view.sortBy}>
+      {#each SORT_KEYS as k (k)}<option value={k}>{k}</option>{/each}
+    </select>
+  </label>
 
   <table data-testid="people-list">
     <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
