@@ -91,6 +91,18 @@ export async function addPeriod(name: string, from: string, to: string): Promise
   periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
 }
 
+/** Generate one period per calendar month from `from`'s month to `to`'s month (a blank date is the
+ * sheet's today), leaving out a month whose name is taken or whose days overlap a period; resolves to
+ * how many were made. Refused (rejects) for a to-date before the from-date. */
+export async function generatePeriods(from: string, to: string): Promise<number> {
+  const sheet = session.sheet;
+  const made = await postJson<Period[]>('/api/periods/generate', { sheet, user: session.user, from, to });
+  if (periods.sheet === sheet) {
+    periods.list = [...periods.list, ...made].sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return made.length;
+}
+
 /** Close a period, fixing its due-total; refused (rejects) for a period already closed. */
 export async function closePeriod(id: number): Promise<void> {
   const sheet = session.sheet;

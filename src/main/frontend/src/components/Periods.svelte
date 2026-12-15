@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
 
@@ -35,6 +35,38 @@
       await reopenPeriod(p.id);
     } catch {
       actionError = { id: p.id, message: 'The period could not be reopened: your role may not reopen a period.' };
+    }
+  }
+
+  // The month generator: its dates, its error, and how many periods its last press made.
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  let generated = $state<number | null>(null);
+  let generating = false;
+
+  async function generate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const f = genFrom.trim();
+    const t = genTo.trim();
+    if ((f !== '' && !DATE.test(f)) || (t !== '' && !DATE.test(t))) {
+      genError = 'Type a from and a to date as YYYY-MM-DD.';
+      return;
+    }
+    if (f !== '' && t !== '' && t < f) {
+      genError = 'The to-date must be on or after the from-date.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generatePeriods(f, t);
+    } catch {
+      genError = 'The periods could not be generated: the to-date must be on or after the from-date.';
+    } finally {
+      generating = false;
     }
   }
 
@@ -88,6 +120,14 @@
     <label>To <input type="date" data-testid="period-form-to" bind:value={to} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="period-form-submit">Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-form" onsubmit={generate}>
+    <label>From <input type="date" data-testid="period-generate-from" bind:value={genFrom} oninput={() => (genError = '')} /></label>
+    <label>To <input type="date" data-testid="period-generate-to" bind:value={genTo} oninput={() => (genError = '')} /></label>
+    <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+    {#if generated !== null}<span>Made: <span data-testid="period-generated">{generated}</span></span>{/if}
+    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 
   <table data-testid="periods-list">
