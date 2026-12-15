@@ -14,7 +14,7 @@
   import { generatePlans } from '../plans.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
-  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+  import { agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -22,6 +22,7 @@
   const monthTotals = $derived(monthDueTotals());
   const overdue = $derived(sheetOverdue());
   const split = $derived(sheetSplitTotals());
+  const sheetAgedTotals = $derived(sheetAged());
 
   function shownDue(d: number | null): string {
     return d === null ? NA : money(d);
@@ -1103,6 +1104,9 @@
   <p>Cut total <strong data-testid="rollup-cut-total">{figure(cutMoney(sheetCutCents()))}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
     overdue total <strong data-testid="rollup-overdue-total">{figure(money(overdue.cents))}</strong></p>
+  <p>Aged 0–30 <strong data-testid="rollup-aged-0-30">{figure(money(sheetAgedTotals.d0to30))}</strong>,
+    31–60 <strong data-testid="rollup-aged-31-60">{figure(money(sheetAgedTotals.d31to60))}</strong>,
+    61+ <strong data-testid="rollup-aged-61">{figure(money(sheetAgedTotals.d61))}</strong></p>
   {#if tagTotals.length > 0}
     <ul data-testid="tag-totals">
       {#each tagTotals as t (t.tag)}

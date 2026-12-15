@@ -113,6 +113,18 @@ export function sheetOverdue(): { count: number; cents: number } {
   return { count: each.reduce((n, o) => n + o.count, 0), cents: trimmedSum(each.map((o) => o.cents)) };
 }
 
+/** The sheet's age buckets: everyone's age buckets ({@link agedFor}) added up (not trimmed). */
+export function sheetAged(): { d0to30: number; d31to60: number; d61: number } {
+  const aged = { d0to30: 0, d31to60: 0, d61: 0 };
+  for (const p of people.list) {
+    const a = agedFor(p);
+    aged.d0to30 += a.d0to30;
+    aged.d31to60 += a.d31to60;
+    aged.d61 += a.d61;
+  }
+  return aged;
+}
+
 /** The number of the sheet's claims in each status. */
 export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
