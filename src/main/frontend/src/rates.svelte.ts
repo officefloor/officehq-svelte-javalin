@@ -6,7 +6,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade, GradeFrom } from './people.svelte';
 import { cents, claims, counts, isOpen, type Claim } from './claims.svelte';
-import { settings } from './settings.svelte';
+import { settings, floorOn, latePctOn } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
@@ -75,7 +75,7 @@ export function roundingOf(c: Claim): Rounding {
 
 /**
  * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded to two decimals by `rounding`, raised to the sheet's floor when below it (a correction has no
+ * rounded to two decimals by `rounding`, raised to the sheet's floor in force on `date` when below it (a correction has no
  * floor); null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even'): number | null {
@@ -84,7 +84,7 @@ export function dueCents(amountCents: number, grade: Grade, date: string | null,
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
   const due = rounded(amountCents * hundredths(pct), 10000, rounding);
   // A correction (a negative amount) has no floor.
-  return amountCents < 0 ? due : Math.max(due, hundredths(settings.floor));
+  return amountCents < 0 ? due : Math.max(due, hundredths(floorOn(date)));
 }
 
 /** `num / den` (integers, `den` positive) rounded by `rounding`, symmetrically about zero. */
@@ -105,7 +105,7 @@ function overduePeriods(c: Claim, today: string | null): number {
 }
 
 /**
- * The late charge on `figure` (cents) for a claim: an OPEN claim gains the sheet's late percent of its
+ * The late charge on `figure` (cents) for a claim: an OPEN claim gains the late percent in force on its date of its
  * figure for every full 30 days it is overdue on the sheet's today, rounded by the claim's rounding. A statement
  * never binds the charge; a settled claim has it frozen into its due.
  */
@@ -113,7 +113,7 @@ export function lateCents(c: Claim, figure: number): number {
   if (!isOpen(c) || figure < 0) return 0; // a correction takes no late charge
   const periods = overduePeriods(c, session.today);
   if (periods === 0) return 0;
-  return rounded(figure * hundredths(settings.latePct) * periods, 10000, roundingOf(c));
+  return rounded(figure * hundredths(latePctOn(c.date)) * periods, 10000, roundingOf(c));
 }
 
 /**

@@ -123,20 +123,11 @@ public final class Rollup {
 
     /** Every person's figures on the sheet, in the order they were added. */
     private static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
-        LocalDate today = null;
-        BigDecimal floor = null;
-        Late late = Late.of(c, sheet);
+        DatedSettings dated = DatedSettings.of(c, sheet);
+        LocalDate today = dated.today();
+        Late late = new Late(today, dated);
         Policy policy = Policy.of(c, sheet);
-        BigDecimal cap = cap(c, sheet);
-        try (PreparedStatement ps = c.prepareStatement("SELECT today, due_floor FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    today = rs.getDate(1).toLocalDate();
-                    floor = rs.getBigDecimal(2);
-                }
-            }
-        }
+        BigDecimal cap = dated.capToday();
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
@@ -185,12 +176,12 @@ public final class Rollup {
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : boundBy(r.status(), r.stated()) ? r.statedDue()
-                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), floor, mode);
+                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), dated.floorOn(r.date()), mode);
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
                             BigDecimal shownDue = r.settledDue() != null ? figure
-                                    : late.withCharge(figure, r.status(), r.dueBy(), mode);
+                                    : late.withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
                             due = due.add(shownDue);
                             // overdue: an open claim whose due-by is before today
                             if (isOpen(r.status()) && today != null && r.dueBy().isBefore(today)) {
@@ -231,8 +222,8 @@ public final class Rollup {
                 }
             }
         }
-        BigDecimal floor = floor(c, sheet);
-        Late late = Late.of(c, sheet);
+        DatedSettings dated = DatedSettings.of(c, sheet);
+        Late late = new Late(dated.today(), dated);
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
@@ -261,9 +252,9 @@ public final class Rollup {
                     RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
-                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor, mode);
+                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), dated.floorOn(r.date()), mode);
                     if (figure != null) {
-                        due.merge(rs.getLong(7), late.withCharge(figure, r.status(), r.dueBy(), mode), BigDecimal::add);
+                        due.merge(rs.getLong(7), late.withCharge(figure, r.status(), r.dueBy(), r.date(), mode), BigDecimal::add);
                     }
                 }
             }
@@ -311,9 +302,9 @@ public final class Rollup {
                 }
             }
             String grade = Grades.of(c, r.personId(), sheet).on(r.date());
-            figure = dueOn(rates, grade, r.date(), r.amount(), floor(c, sheet), mode);
+            figure = dueOn(rates, grade, r.date(), r.amount(), floor(c, sheet, r.date()), mode);
         }
-        return r.settledDue() != null ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), mode);
+        return r.settledDue() != null ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
     }
 
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
@@ -341,14 +332,9 @@ public final class Rollup {
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
-    /** The sheet's cap: the most a person's due-total can be; null when there is none. */
+    /** The sheet's cap in force on its today: the most a person's due-total can be; null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT due_cap FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getBigDecimal(1) : null;
-            }
-        }
+        return DatedSettings.of(c, sheet).capToday();
     }
 
     /** A person's due-total held to the cap: the cap when above it; n/a (null) is not capped. */
@@ -356,39 +342,28 @@ public final class Rollup {
         return dueTotal != null && cap != null && dueTotal.compareTo(cap) > 0 ? cap.setScale(2) : dueTotal;
     }
 
-    /** The sheet's floor: the least a claim's live due can be. */
-    static BigDecimal floor(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT due_floor FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getBigDecimal(1) : null;
-            }
-        }
+    /** The sheet's floor in force on {@code date}: the least a claim of that date's live due can be. */
+    static BigDecimal floor(Connection c, String sheet, LocalDate date) throws SQLException {
+        return DatedSettings.of(c, sheet).floorOn(date);
     }
 
     /**
      * The sheet's late charge: an OPEN claim whose due-by (fixed when it was created) is before today
      * gains the late percent of its figure for every full 30 days it is overdue, rounded to two decimals
-     * by the claim's rounding (see {@link Policy}). The charge follows the sheet's today; a statement never binds it, settling freezes it.
+     * by the claim's rounding (see {@link Policy}); the late percent is the one in force on the claim's date. The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
-    record Late(LocalDate today, int terms, BigDecimal pct) {
+    record Late(LocalDate today, DatedSettings settings) {
         static Late of(Connection c, String sheet) throws SQLException {
-            try (PreparedStatement ps = c.prepareStatement("SELECT today, terms, late_pct FROM sheet WHERE id = ?")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        return new Late(null, 14, BigDecimal.ZERO);
-                    }
-                    return new Late(rs.getDate(1).toLocalDate(), rs.getInt(2), rs.getBigDecimal(3));
-                }
-            }
+            DatedSettings settings = DatedSettings.of(c, sheet);
+            return new Late(settings.today(), settings);
         }
 
         /**
          * The charge on {@code figure} for a claim of {@code status} due by {@code dueBy}; zero when not overdue,
          * and zero for a correction (a negative figure), which takes no late charge.
          */
-        BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, RoundingMode mode) {
+        BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
+            BigDecimal pct = settings.latePctOn(date);
             if (figure == null || figure.signum() < 0 || today == null || !isOpen(status) || pct.signum() == 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
@@ -399,8 +374,8 @@ public final class Rollup {
         }
 
         /** The figure with its late charge on top; null when there is no figure. */
-        BigDecimal withCharge(BigDecimal figure, String status, LocalDate dueBy, RoundingMode mode) {
-            return figure == null ? null : figure.add(charge(figure, status, dueBy, mode));
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
+            return figure == null ? null : figure.add(charge(figure, status, dueBy, date, mode));
         }
     }
 

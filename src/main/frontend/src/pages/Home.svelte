@@ -40,6 +40,8 @@
       }
       try {
         await setToday(todayInput.trim());
+        // The dated settings shown are those in force on the sheet's today, so they follow it.
+        if (session.sheet) await loadSettings(session.sheet);
       } catch {
         sheetError = 'The date could not be set.';
       }

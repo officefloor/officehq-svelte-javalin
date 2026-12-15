@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -9,6 +9,9 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
+  let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '' });
+  let gradeFrom = $state<Record<string, string>>({});
   // Each grade's own terms as typed; blank means the grade uses the sheet's terms.
   let gradeTerms = $state<Record<string, string>>({});
   const gradeEdited: Record<string, boolean> = {};
@@ -106,6 +109,21 @@
       settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
       return;
     }
+    const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct'] as const;
+    for (const k of datedKeys) {
+      const f = from[k].trim();
+      if (edited[k] && f !== '' && !POLICY_DATE.test(f)) {
+        settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+        return;
+      }
+    }
+    for (const g of GRADES) {
+      const f = (gradeFrom[g] ?? '').trim();
+      if (gradeEdited[g] && f !== '' && !POLICY_DATE.test(f)) {
+        settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+        return;
+      }
+    }
     for (const g of GRADES) {
       if (gradeEdited[g] && (gradeTerms[g] ?? '').trim() !== '' && !DAYS.test((gradeTerms[g] ?? '').trim())) {
         settingsError = `Type grade ${g}'s terms as a whole number of days, 0 or more, or leave it blank for the sheet's terms.`;
@@ -115,30 +133,42 @@
     busy.settings = true;
     try {
       if (edited.limit) {
-        await setClerkLimit(value);
+        await setClerkLimit(value, from.limit.trim());
         edited.limit = false;
+        from.limit = '';
+        limit = settings.clerkLimit ?? ''; // the input shows the value now in force
       }
       if (edited.floor) {
-        await setFloor(floorValue);
+        await setFloor(floorValue, from.floor.trim());
         edited.floor = false;
+        from.floor = '';
+        floor = settings.floor; // the input shows the value now in force
       }
       if (edited.cap) {
-        await setCap(capValue);
+        await setCap(capValue, from.cap.trim());
         edited.cap = false;
+        from.cap = '';
+        cap = settings.cap ?? ''; // the input shows the value now in force
       }
       if (edited.terms) {
-        await setTerms(termsValue);
+        await setTerms(termsValue, from.terms.trim());
         edited.terms = false;
+        from.terms = '';
+        terms = settings.terms; // the input shows the value now in force
       }
       for (const g of GRADES) {
         if (gradeEdited[g]) {
-          await setGradeTerms(g, (gradeTerms[g] ?? '').trim());
+          await setGradeTerms(g, (gradeTerms[g] ?? '').trim(), (gradeFrom[g] ?? '').trim());
           gradeEdited[g] = false;
+          gradeFrom[g] = '';
+          gradeTerms[g] = settings.gradeTerms[g] ?? '';
         }
       }
       if (edited.latePct) {
-        await setLatePct(latePctValue);
+        await setLatePct(latePctValue, from.latePct.trim());
         edited.latePct = false;
+        from.latePct = '';
+        latePct = settings.latePct; // the input shows the value now in force
       }
       if (edited.policyDate) {
         await setPolicyDate(policyDateValue);
@@ -152,6 +182,14 @@
       settingsError = 'The settings could not be saved.';
     } finally {
       busy.settings = false;
+    }
+    // The floor's and the late percent's values by from-date, which claims' figures follow, are re-read.
+    if (settings.sheet !== null) {
+      try {
+        await loadSettings(settings.sheet);
+      } catch {
+        // the values saved already show; the next load of the sheet re-reads them
+      }
     }
   }
 
@@ -190,16 +228,32 @@
       <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => ((settingsError = ''), (edited.limit = true))} onkeydown={editKey('limit')} />
     </label>
     <label>
+      Clerk limit from
+      <input data-testid="setting-clerk-limit-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.limit} oninput={() => ((settingsError = ''), (edited.limit = true))} onkeydown={editKey('limit')} />
+    </label>
+    <label>
       Floor
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} onkeydown={editKey('floor')} />
+    </label>
+    <label>
+      Floor from
+      <input data-testid="setting-floor-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.floor} oninput={() => ((settingsError = ''), (edited.floor = true))} onkeydown={editKey('floor')} />
     </label>
     <label>
       Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => ((settingsError = ''), (edited.cap = true))} onkeydown={editKey('cap')} />
     </label>
     <label>
+      Cap from
+      <input data-testid="setting-cap-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.cap} oninput={() => ((settingsError = ''), (edited.cap = true))} onkeydown={editKey('cap')} />
+    </label>
+    <label>
       Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
+    </label>
+    <label>
+      Terms from
+      <input data-testid="setting-terms-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
     </label>
     {#each GRADES as g (g)}
       <label>
@@ -208,10 +262,20 @@
           oninput={() => ((settingsError = ''), (gradeEdited[g] = true))}
           onkeydown={(event) => { if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) { settingsError = ''; gradeEdited[g] = true; } }} />
       </label>
+      <label>
+        Terms for grade {g} from
+        <input data-testid="setting-terms-{g}-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={gradeFrom[g]}
+          oninput={() => ((settingsError = ''), (gradeEdited[g] = true))}
+          onkeydown={(event) => { if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) { settingsError = ''; gradeEdited[g] = true; } }} />
+      </label>
     {/each}
     <label>
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
+    </label>
+    <label>
+      Late percent from
+      <input data-testid="setting-late-pct-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
     </label>
     <label>
       Policy date
@@ -233,6 +297,7 @@
     <p>Grade {g} terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong>{#if settings.gradeTerms[g] === undefined} (the sheet's terms){/if}</p>
   {/each}
   <p>A claim's due-by is fixed when it is created: its date plus the terms of its person's grade on that date.</p>
+  <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>

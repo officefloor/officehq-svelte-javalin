@@ -1,0 +1,163 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * A sheet's dated settings: the floor, the late percent, the terms (the sheet's and each grade's), the
+ * clerk limit and the cap, each recorded from a from-date. The value in force on a date is the one whose
+ * from-date is the latest on or before it; before every from-date, the sheet's starting value (its own
+ * columns, and {@code grade_terms}). A blank recorded value means none.
+ */
+final class DatedSettings {
+
+    private final LocalDate today;
+    private final Map<String, String> start;
+    private final Map<String, TreeMap<LocalDate, String>> recorded;
+
+    private DatedSettings(LocalDate today, Map<String, String> start, Map<String, TreeMap<LocalDate, String>> recorded) {
+        this.today = today;
+        this.start = start;
+        this.recorded = recorded;
+    }
+
+    /** The sheet's dated settings as stored now. */
+    static DatedSettings of(Connection c, String sheet) throws SQLException {
+        LocalDate today = null;
+        Map<String, String> start = new HashMap<>();
+        start.put(SettingsController.FLOOR, "1.00");
+        start.put(SettingsController.LATE_PCT, "0.00");
+        start.put(SettingsController.TERMS, "14");
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT today, due_floor, late_pct, terms, due_cap, clerk_limit FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    today = rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate();
+                    start.put(SettingsController.FLOOR, text(rs.getBigDecimal(2)));
+                    start.put(SettingsController.LATE_PCT, text(rs.getBigDecimal(3)));
+                    start.put(SettingsController.TERMS, String.valueOf(rs.getInt(4)));
+                    start.put(SettingsController.CAP, text(rs.getBigDecimal(5)));
+                    start.put(SettingsController.CLERK_LIMIT, text(rs.getBigDecimal(6)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, days FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    start.put(SettingsController.TERMS_PREFIX + rs.getString(1), String.valueOf(rs.getInt(2)));
+                }
+            }
+        }
+        Map<String, TreeMap<LocalDate, String>> recorded = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    recorded.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return new DatedSettings(today, start, recorded);
+    }
+
+    /** Record {@code value} (blank for none) for {@code key} from {@code from}, replacing a value already recorded from that date. */
+    static void record(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO setting_value (sheet_id, setting_key, from_date, setting) KEY (sheet_id, setting_key, from_date)"
+                        + " VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setString(4, value == null ? "" : value);
+            ps.executeUpdate();
+        }
+    }
+
+    /** A value of a setting from a date; {@code from} is null for the starting value (before every from-date). */
+    record Entry(String from, String value) {
+    }
+
+    /** A money setting's values as the screen gets them: its starting value, then each recorded value by from-date (two decimals). */
+    List<Entry> series(String key, String fallback) {
+        List<Entry> list = new ArrayList<>();
+        String first = start.get(key);
+        list.add(new Entry(null, first == null || first.isEmpty() ? fallback : first));
+        for (Map.Entry<LocalDate, String> e : recorded.getOrDefault(key, new TreeMap<>()).entrySet()) {
+            list.add(new Entry(e.getKey().toString(), e.getValue().isEmpty() ? fallback : e.getValue()));
+        }
+        return list;
+    }
+
+    LocalDate today() {
+        return today;
+    }
+
+    /** The value of {@code key} in force on {@code date} (the starting value when none is recorded on or before it); null for none. */
+    String on(String key, LocalDate date) {
+        TreeMap<LocalDate, String> dated = recorded.get(key);
+        String v = start.get(key);
+        if (dated != null && date != null) {
+            Map.Entry<LocalDate, String> e = dated.floorEntry(date);
+            if (e != null) {
+                v = e.getValue();
+            }
+        }
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    BigDecimal floorOn(LocalDate date) {
+        String v = on(SettingsController.FLOOR, date);
+        return v == null ? new BigDecimal("1.00") : new BigDecimal(v);
+    }
+
+    BigDecimal latePctOn(LocalDate date) {
+        String v = on(SettingsController.LATE_PCT, date);
+        return v == null ? BigDecimal.ZERO.setScale(2) : new BigDecimal(v);
+    }
+
+    int termsOn(LocalDate date) {
+        String v = on(SettingsController.TERMS, date);
+        return v == null ? 14 : Integer.parseInt(v);
+    }
+
+    /** The terms of {@code grade} on {@code date}: its own terms in force then, else the sheet's. */
+    int termsOf(String grade, LocalDate date) {
+        String v = grade == null ? null : on(SettingsController.TERMS_PREFIX + grade, date);
+        return v == null ? termsOn(date) : Integer.parseInt(v);
+    }
+
+    /** A grade's own terms in force on {@code date}; null when it uses the sheet's terms. */
+    String gradeTermsOn(String grade, LocalDate date) {
+        return on(SettingsController.TERMS_PREFIX + grade, date);
+    }
+
+    /** The cap in force on the sheet's today; null for none. */
+    BigDecimal capToday() {
+        String v = on(SettingsController.CAP, today);
+        return v == null ? null : new BigDecimal(v);
+    }
+
+    /** The clerk limit in force on the sheet's today; null for none. */
+    BigDecimal clerkLimitToday() {
+        String v = on(SettingsController.CLERK_LIMIT, today);
+        return v == null ? null : new BigDecimal(v);
+    }
+
+    private static String text(BigDecimal d) {
+        return d == null ? "" : d.setScale(2).toPlainString();
+    }
+}

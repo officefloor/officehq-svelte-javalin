@@ -6,6 +6,8 @@
 // as text; it starts at 0.00), and the policy date (YYYY-MM-DD; blank means the sheet's today): a claim
 // dated before it rounds its live figures half up, one dated on or after it half to even, and the period
 // numbering from (YYYY-MM-DD; blank means off): from it on, a claim opened is numbered within its period.
+// The settings that carry a figure are dated: each is saved from a from-date, and what is kept here is
+// the value in force on the sheet's today.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
@@ -14,6 +16,9 @@ export type Role = 'clerk' | 'steward';
 export const ROLES: Role[] = ['clerk', 'steward'];
 
 export type RoleRow = { user: string; role: Role };
+
+/** A dated setting's value from a date; `from` is null for the sheet's starting value (before every from-date). */
+export type DatedValue = { from: string | null; value: string };
 
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
@@ -31,7 +36,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The cap, the most a person's due-total can be (two decimals as text; null means none). */
   cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
-  gradeTerms: Partial<Record<Grade, string>> }>({
+  gradeTerms: Partial<Record<Grade, string>>;
+  /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
+  floorDated: DatedValue[]; latePctDated: DatedValue[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
@@ -42,10 +49,39 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   periodNumberingFrom: '',
   roles: [],
   gradeTerms: {},
+  floorDated: [{ from: null, value: DEFAULT_FLOOR }],
+  latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
 });
+
+/** The value of `list` in force on `date`: the one with the latest from-date on or before it, else the starting value. */
+function inForce(list: DatedValue[], date: string | null, fallback: string): string {
+  let value = fallback;
+  for (const d of list) {
+    if (d.from === null || (date !== null && d.from <= date)) {
+      value = d.value;
+    }
+  }
+  return value;
+}
+
+/** The floor in force on `date` (a claim's date). */
+export function floorOn(date: string | null): string {
+  return inForce(settings.floorDated, date, DEFAULT_FLOOR);
+}
+
+/** The late percent in force on `date` (a claim's date). */
+export function latePctOn(date: string | null): string {
+  return inForce(settings.latePctDated, date, DEFAULT_LATE_PCT);
+}
 
 /** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
 export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+
+/** The values starting value first, then by from-date. */
+function sortedByFrom(list: DatedValue[] | undefined, fallback: string): DatedValue[] {
+  const all = list && list.length > 0 ? [...list] : [{ from: null, value: fallback }];
+  return all.sort((a, b) => (a.from === null ? -1 : b.from === null ? 1 : a.from.localeCompare(b.from)));
+}
 
 /** Re-read the settings of `sheet` from the store; a reply for a sheet no longer active is dropped. */
 export async function loadSettings(sheet: string): Promise<void> {
@@ -60,8 +96,11 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = '';
     settings.roles = [];
     settings.gradeTerms = {};
+    settings.floorDated = [{ from: null, value: DEFAULT_FLOOR }];
+    settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>> }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+    floorDated: DatedValue[]; latePctDated: DatedValue[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -75,6 +114,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
+    settings.floorDated = sortedByFrom(s.floorDated, DEFAULT_FLOOR);
+    settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
   }
 }
 
@@ -86,55 +127,68 @@ export async function setRole(name: string, role: Role): Promise<void> {
   settings.roles = [...settings.roles.filter((x) => x.user !== r.user), r].sort((a, b) => a.user.localeCompare(b.user));
 }
 
-/** Set the clerk limit (blank: no limit). */
-export async function setClerkLimit(value: string): Promise<void> {
-  const sheet = session.sheet;
-  const r = await postJson<{ value: string | null }>('/api/settings', {
-    sheet,
+/** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | `terms-${Grade}`;
+
+/**
+ * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
+ * already recorded; then show the value now in force on the sheet's today (null: none).
+ */
+async function saveDated(key: DatedKey, value: string, from: string): Promise<string | null> {
+  const r = await postJson<{ value: string | null; current: string | null }>('/api/settings', {
+    sheet: session.sheet,
     user: session.user,
-    key: 'clerk-limit',
+    key,
     value,
+    from,
   });
-  if (settings.sheet === sheet) settings.clerkLimit = r.value;
+  return r.current ?? null;
 }
 
-/** Set the floor, the least a claim's live due can be. */
-export async function setFloor(value: string): Promise<void> {
+/** Set the clerk limit (blank: no limit) from `from`. */
+export async function setClerkLimit(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'floor', value });
-  if (settings.sheet === sheet) settings.floor = r.value;
+  const current = await saveDated('clerk-limit', value, from);
+  if (settings.sheet === sheet) settings.clerkLimit = current;
 }
 
-/** Set the cap, the most a person's due-total can be (blank: none). */
-export async function setCap(value: string): Promise<void> {
+/** Set the floor, the least a claim's live due can be, from `from`. */
+export async function setFloor(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'cap', value });
-  if (settings.sheet === sheet) settings.cap = r.value;
+  const current = await saveDated('floor', value, from);
+  if (settings.sheet === sheet) settings.floor = current ?? DEFAULT_FLOOR;
 }
 
-/** Set the terms, the number of days after its date a claim is due by. */
-export async function setTerms(value: string): Promise<void> {
+/** Set the cap, the most a person's due-total can be (blank: none), from `from`. */
+export async function setCap(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'terms', value });
-  if (settings.sheet === sheet) settings.terms = r.value;
+  const current = await saveDated('cap', value, from);
+  if (settings.sheet === sheet) settings.cap = current;
 }
 
-/** Set a grade's own terms in days (blank: the grade uses the sheet's terms). */
-export async function setGradeTerms(grade: Grade, value: string): Promise<void> {
+/** Set the terms, the number of days after its date a claim is due by, from `from`. */
+export async function setTerms(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: `terms-${grade}`, value });
+  const current = await saveDated('terms', value, from);
+  if (settings.sheet === sheet) settings.terms = current ?? DEFAULT_TERMS;
+}
+
+/** Set a grade's own terms in days (blank: the grade uses the sheet's terms) from `from`. */
+export async function setGradeTerms(grade: Grade, value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated(`terms-${grade}`, value, from);
   if (settings.sheet !== sheet) return;
   const next = { ...settings.gradeTerms };
-  if (r.value === null || r.value === '') delete next[grade];
-  else next[grade] = r.value;
+  if (current === null || current === '') delete next[grade];
+  else next[grade] = current;
   settings.gradeTerms = next;
 }
 
-/** Set the late percent, what an overdue claim gains of its figure for every full 30 days overdue. */
-export async function setLatePct(value: string): Promise<void> {
+/** Set the late percent, what an overdue claim gains of its figure for every full 30 days overdue, from `from`. */
+export async function setLatePct(value: string, from = ''): Promise<void> {
   const sheet = session.sheet;
-  const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'late-pct', value });
-  if (settings.sheet === sheet) settings.latePct = r.value;
+  const current = await saveDated('late-pct', value, from);
+  if (settings.sheet === sheet) settings.latePct = current ?? DEFAULT_LATE_PCT;
 }
 
 /** A policy date the form accepts (or blank, for the sheet's today). */

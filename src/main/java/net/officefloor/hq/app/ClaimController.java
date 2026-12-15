@@ -366,7 +366,7 @@ public final class ClaimController {
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
             String grade = Grades.of(c, claim.personId(), sheet).on(date);
             BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode);
-            due = Rollup.Late.of(c, sheet).withCharge(due, "OPEN", LocalDate.parse(claim.dueBy()), mode);
+            due = Rollup.Late.of(c, sheet).withCharge(due, "OPEN", LocalDate.parse(claim.dueBy()), date, mode);
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, due);
                 ps.setLong(2, id);
@@ -539,7 +539,7 @@ public final class ClaimController {
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {
-                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.dueBy()), mode);
+                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.dueBy()), LocalDate.parse(claim.date()), mode);
             }
             // A clerk settles a claim whose due is above the sheet's clerk limit only as far as PENDING: it
             // waits, live, for a steward to approve or reject it. A due of n/a is within any limit; a steward settles anything.
@@ -603,7 +603,7 @@ public final class ClaimController {
             }
         }
         return pct == null ? null
-                : Rollup.floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), Rollup.floor(c, sheet));
+                : Rollup.floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), Rollup.floor(c, sheet, date));
     }
 
     /**
