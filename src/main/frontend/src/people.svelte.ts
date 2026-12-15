@@ -5,7 +5,7 @@ import { session } from './session.svelte';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
-export type Person = { id: number; name: string; grade: Grade };
+export type Person = { id: number; name: string; grade: Grade; version: number };
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
 
@@ -28,9 +28,11 @@ export async function addPerson(name: string, grade: Grade): Promise<void> {
   if (people.sheet === sheet) people.list.push(p);
 }
 
-export async function updatePerson(id: number, name: string, grade: Grade): Promise<void> {
+/** Save the person as edited from `version`, the version the editor loaded; refused with a 412
+ *  HttpError when someone else has saved them since. */
+export async function updatePerson(id: number, version: number, name: string, grade: Grade): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade });
+  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version });
   if (people.sheet === sheet) {
     const i = people.list.findIndex((x) => x.id === id);
     if (i >= 0) people.list[i] = p;

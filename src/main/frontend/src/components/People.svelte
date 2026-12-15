@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, cents, counts, claimedOf, claimsOf, money } from '../claims.svelte';
   import { dueTotalCents, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -22,12 +22,15 @@
   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0));
 
   let editingId = $state<number | null>(null);
+  let editingVersion = 0; // the version of the person the editor loaded
+  let submitting = false; // a submit is waiting for its answer: a second one is dropped
   let name = $state('');
   let grade = $state<Grade>('A');
   let error = $state('');
 
   function openEditor(p: Person): void {
     editingId = p.id;
+    editingVersion = p.version;
     name = p.name;
     grade = p.grade;
     error = '';
@@ -42,19 +45,38 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     error = '';
     if (name.trim() === '') {
       error = 'A name is required.';
       return;
     }
+    submitting = true;
     try {
       if (editingId === null) await addPerson(name, grade);
-      else await updatePerson(editingId, name, grade);
+      else await updatePerson(editingId, editingVersion, name, grade);
       reset();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
+      if (e instanceof HttpError && e.status === 412) await showCurrent();
+      else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'The person could not be added.' : 'The person could not be saved.';
+    } finally {
+      submitting = false;
     }
+  }
+
+  /** Someone else saved the person being edited: re-read the sheet and show their current values. */
+  async function showCurrent(): Promise<void> {
+    const id = editingId;
+    const message = 'Someone else has saved this person since you opened it; the form now shows their current values.';
+    try {
+      if (session.sheet) await loadPeople(session.sheet);
+    } catch {
+      // the refusal still stands; the form keeps what it had
+    }
+    const current = people.list.find((p) => p.id === id);
+    if (current && editingId === id) openEditor(current);
+    error = message;
   }
 </script>
 

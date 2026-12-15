@@ -7,9 +7,11 @@
   let pct = $state('');
   let from = $state('');
   let error = $state('');
+  let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     error = '';
     if (!PCT.test(pct.trim())) {
       error = 'Type a rate of 0.00 or more, with up to two decimals.';
@@ -20,12 +22,15 @@
       error = 'Type a from-date as YYYY-MM-DD, or leave it blank.';
       return;
     }
+    submitting = true;
     try {
       await setRate(grade, pct.trim(), fromDate === '' ? null : fromDate);
       pct = '';
       from = '';
     } catch {
       error = 'The rate could not be set.';
+    } finally {
+      submitting = false;
     }
   }
 </script>

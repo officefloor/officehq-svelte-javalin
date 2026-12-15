@@ -28,6 +28,7 @@
   let date = $state('');
   let note = $state('');
   let error = $state('');
+  let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
   function openEditor(c: Claim): void {
     actionError = null;
@@ -74,18 +75,22 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     error = '';
     if (!AMOUNT.test(amount.trim())) {
       error = 'Type an amount of 0.00 or more, with up to two decimals.';
       return;
     }
     const f = { amount: amount.trim(), date: date.trim(), note };
+    submitting = true;
     try {
       if (editingId === null) await addClaim(personId, f);
       else await updateClaim(editingId, f);
       reset();
     } catch {
       error = editingId === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } finally {
+      submitting = false;
     }
   }
 </script>

@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -22,23 +24,23 @@ public final class PersonController {
     private PersonController() {
     }
 
-    record Person(long id, String name, String grade) {
+    record Person(long id, String name, String grade, int version) {
     }
 
-    record SavePerson(String sheet, String user, String name, String grade) {
+    record SavePerson(String sheet, String user, String name, String grade, Integer version) {
     }
 
-    /** GET /api/sheets/{sheet}/people -> [{id, name, grade}] in the order they were added. */
+    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version}] in the order they were added. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
                 }
             }
         }
@@ -66,14 +68,18 @@ public final class PersonController {
                 }
                 audit("PERSON_ADDED", body);
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade()));
+                ctx.json(new Person(id, body.name(), body.grade(), 0));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
         }
     }
 
-    /** POST /api/people/{id} {sheet, user, name, grade} -> {id, name, grade}. */
+    /**
+     * POST /api/people/{id} {sheet, user, name, grade, version} -> {id, name, grade, version}. The
+     * version is the one the editor loaded: when someone else has saved the person since, the save
+     * is refused with 412 and nothing is stored.
+     */
     public static void update(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
@@ -81,12 +87,18 @@ public final class PersonController {
             c.setAutoCommit(false);
             refuseNameInUse(c, body, id);
             try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, body.name());
                 ps.setString(2, body.grade());
                 ps.setLong(3, id);
                 ps.setString(4, body.sheet());
+                ps.setInt(5, body.version());
                 if (ps.executeUpdate() == 0) {
+                    if (exists(c, id, body.sheet())) {
+                        throw new HttpResponseException(HttpStatus.PRECONDITION_FAILED.getCode(),
+                                "Someone else has saved this person since it was loaded");
+                    }
                     throw new NotFoundResponse("No such person on this sheet");
                 }
                 audit("PERSON_EDITED", body);
@@ -95,7 +107,17 @@ public final class PersonController {
                 throw nameInUseOr(e);
             }
         }
-        ctx.json(new Person(id, body.name(), body.grade()));
+        ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1));
+    }
+
+    private static boolean exists(Connection c, long id, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** Record a saved person in the audit file; called just before the write is committed. */
@@ -119,7 +141,7 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        return new SavePerson(sheet, user, name, grade);
+        return new SavePerson(sheet, user, name, grade, body.version() == null ? 0 : body.version());
     }
 
     private static final String NAME_IN_USE = "That name is already in use on this sheet";

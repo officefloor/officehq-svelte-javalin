@@ -11,44 +11,63 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let todayInput = $state('');
+  // A form whose submit is waiting for its answer drops a second submit.
+  const busy = { today: false, signin: false, sheet: false };
+
+  async function once(key: keyof typeof busy, run: () => Promise<void>): Promise<void> {
+    if (busy[key]) return;
+    busy[key] = true;
+    try {
+      await run();
+    } finally {
+      busy[key] = false;
+    }
+  }
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    sheetError = '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInput.trim())) {
-      sheetError = 'Type a date as YYYY-MM-DD.';
-      return;
-    }
-    try {
-      await setToday(todayInput.trim());
-    } catch {
-      sheetError = 'The date could not be set.';
-    }
+    return once('today', async () => {
+      sheetError = '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInput.trim())) {
+        sheetError = 'Type a date as YYYY-MM-DD.';
+        return;
+      }
+      try {
+        await setToday(todayInput.trim());
+      } catch {
+        sheetError = 'The date could not be set.';
+      }
+    });
   }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    signinError = '';
-    if (name.trim() === '') {
-      signinError = 'Type a name to sign in.';
-      return;
-    }
-    try {
-      await signIn(name.trim());
-    } catch {
-      signinError = 'Sign-in failed.';
-    }
+    return once('signin', async () => {
+      signinError = '';
+      if (name.trim() === '') {
+        signinError = 'Type a name to sign in.';
+        return;
+      }
+      try {
+        await signIn(name.trim());
+      } catch {
+        signinError = 'Sign-in failed.';
+      }
+    });
   }
 
   async function submitSheet(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (busy.sheet) return;
     sheetError = '';
     if (sheetInput.trim() === '') {
       sheetError = 'Type a sheet id to load.';
       return;
     }
     try {
-      await loadSheet(sheetInput.trim());
+      // Only the load itself (which may create the sheet) holds the form; re-reading its contents
+      // does not, so the next load can follow as soon as this one has answered.
+      await once('sheet', () => loadSheet(sheetInput.trim()));
       const sheet = session.sheet!;
       await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet)]);
     } catch {
