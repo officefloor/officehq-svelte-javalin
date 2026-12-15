@@ -27,25 +27,38 @@
     else if (!on) selection.claims = selection.claims.filter((x) => x !== id);
   }
 
-  type StatusAction = 'open' | 'settle' | 'void';
-  const DONE: Record<StatusAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
+  type StatusAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+  const DONE: Record<StatusAction, string> = {
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+  };
+  /** The reason typed for rejecting a pending claim, by claim id. */
+  let rejectReasons = $state<Record<number, string>>({});
 
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
     delete claimErrors[c.id];
+    const reason = (rejectReasons[c.id] ?? '').trim();
+    if (action === 'reject' && reason === '') {
+      claimErrors[c.id] = 'Type a reason for rejecting this claim.';
+      return;
+    }
     changing = c.id;
     try {
       const saved = await postJson<Claim>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`, {});
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`,
+        action === 'reject' ? { reason } : {});
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
+      if (action === 'reject') delete rejectReasons[c.id];
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
         ? c.openedBy === session.user
-          ? 'You opened this claim, so someone else must settle it.'
-          : 'Its due is above the clerk limit, so a steward must settle it.'
+          ? `You opened this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
+          : 'Only a steward can approve or reject a pending claim.'
+        : e instanceof HttpError && e.status === 400
+        ? 'Type a reason for rejecting this claim.'
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';
@@ -168,7 +181,7 @@
     formError = '';
     delete claimErrors[c.id];
     if (c.status !== 'DRAFT') {
-      claimErrors[c.id] = c.status === 'OPEN'
+      claimErrors[c.id] = c.status === 'OPEN' || c.status === 'PENDING'
         ? 'An open claim cannot be edited: void it and add a new one.'
         : `A ${c.status} claim cannot be edited.`;
       return;
@@ -338,6 +351,14 @@
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
+        <button type="button" data-testid="claim-approve" disabled={changing === c.id} onclick={() => changeStatus(c, 'approve')}>Approve</button>
+        <input
+          data-testid="claim-reject-reason"
+          placeholder="Reason"
+          value={rejectReasons[c.id] ?? ''}
+          oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-reject" disabled={changing === c.id} onclick={() => changeStatus(c, 'reject')}>Reject</button>
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
         {#if claimErrors[c.id]}<span data-testid="claim-error">{claimErrors[c.id]}</span>{/if}
       </td>

@@ -13,8 +13,13 @@
 import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
-/** A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/**
+ * A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. A clerk settling a claim
+ * whose due is above the clerk limit makes it PENDING instead: a steward then approves it (SETTLED)
+ * or rejects it (OPEN again); it can be voided too. A PENDING claim is open (see `isOpen`), but is
+ * not bound by a statement: it shows and totals its live figure while pending.
+ */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 /**
  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
  * `number` is its number on the sheet, given when opened: the sheet-wide sequence ("3") or, with period numbering on, its period's ("P1-2", "X-1" in no period) (null for a draft, and for a claim voided while a draft; a voided claim keeps its number).
@@ -189,17 +194,22 @@ export function money(c: number): string {
   return `${c < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED ones do. */
+/** Whether a claim is open: OPEN, or PENDING a steward's approval. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether a claim counts toward claimed and the totals: only open and SETTLED ones do. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether a person's claim counts in the live totals: as `counts`, but not OPEN while they are held. */
+/** Whether a person's claim counts in the live totals: as `counts`, but not open while they are held. */
 export function countsLive(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (c.status === 'OPEN' && !p.held);
+  return c.status === 'SETTLED' || (isOpen(c) && !p.held);
 }
 
-/** The sum of a person's claims that count live (OPEN unless held, or SETTLED), in cents. */
+/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
 export function claimedCents(p: Person): number {
   return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
 }
@@ -254,9 +264,12 @@ export function dueCents(c: Claim, p: Person): number | null {
   return figure === null ? null : figure + lateCents(c, figure);
 }
 
-/** A claim's figure before any late charge: bound by its statement, otherwise its floored live due. */
+/**
+ * A claim's figure before any late charge: bound by its statement (unless PENDING), otherwise its
+ * floored live due.
+ */
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
-  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
+  if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
   if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct, roundsHalfUp(c)); // no floor
   return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct, roundsHalfUp(c)), cents(people.settings.floor));
@@ -303,9 +316,9 @@ export function dueBy(c: Claim): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Whether a claim is overdue: OPEN, with its due-by before the sheet's today. */
+/** Whether a claim is overdue: open (OPEN or PENDING), with its due-by before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return c.status === 'OPEN' && dueBy(c) < session.today;
+  return isOpen(c) && dueBy(c) < session.today;
 }
 
 /** A person's overdue claims that count live (none while they are held). */

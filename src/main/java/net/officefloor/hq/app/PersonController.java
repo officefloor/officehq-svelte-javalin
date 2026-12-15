@@ -476,9 +476,12 @@ public final class PersonController {
     public record HoldRequest(Boolean held) {
     }
 
-    /** Whether a claim counts in the live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+    /**
+     * Whether a claim counts in the live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING
+     * while its person is held.
+     */
     static boolean countsLive(ClaimController.Claim claim, boolean held) {
-        return claim.status().equals("SETTLED") || (claim.status().equals("OPEN") && !held);
+        return claim.status().equals("SETTLED") || (ClaimController.isOpen(claim) && !held);
     }
 
     /** The ids of the people on the sheet who are on hold. */

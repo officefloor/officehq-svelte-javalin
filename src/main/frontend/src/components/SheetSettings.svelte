@@ -19,6 +19,9 @@
   let policyTouched = $state(false);
   let numberingFrom = $state('');
   let numberingTouched = $state(false);
+  // The date setting last focused since the last save, even without a keystroke (blanking an
+  // already blank field types nothing): with nothing typed into, that is the one saved.
+  let lastFocused = $state<'policy' | 'numbering' | null>(null);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -54,9 +57,11 @@
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !policyTouched && numbering !== people.settings.periodNumberingFrom);
+      || (!othersTouched && !policyTouched && lastFocused !== 'policy'
+        && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !numberingTouched && policy !== people.settings.policyDate);
+      || (!othersTouched && !numberingTouched && lastFocused !== 'numbering'
+        && (lastFocused === 'policy' || policy !== people.settings.policyDate));
     const both = !othersTouched && !policyChanged && !numberingChanged;
     const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
     if (limitTouched || both) {
@@ -110,6 +115,7 @@
       lateTouched = false;
       policyTouched = false;
       numberingTouched = false;
+      lastFocused = null;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -173,12 +179,14 @@
     <label>
       Policy date (claims dated before it round half up, on or after it half to even; blank for the sheet's today)
       <input data-testid="setting-policy-date" bind:value={policyDate}
+        onfocus={() => (lastFocused = 'policy')}
         oninput={() => { settingsError = ''; policyTouched = true; }} />
     </label>
     <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{people.settings.periodNumberingFrom}</strong></p>
     <label>
       Period numbering from (claims opened on or after it are numbered within their period; blank for off)
       <input data-testid="setting-period-numbering-from" bind:value={numberingFrom}
+        onfocus={() => (lastFocused = 'numbering')}
         oninput={() => { settingsError = ''; numberingTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>

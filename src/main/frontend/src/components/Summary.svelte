@@ -3,7 +3,6 @@
   import { gradeOn, money, people, periodDueCents, personDueCents, retired, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
-  // PENDING is listed for completeness; no claim currently reaches it, so its count is 0.
   const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   // Per grade: the people not retired whose grade on the sheet's today is that grade, and their
