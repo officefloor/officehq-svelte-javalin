@@ -205,8 +205,9 @@ public final class Rollup {
     }
 
     /**
-     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count (an OPEN claim within
-     * its person's hold does not, unless bound): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
+     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that counted at the end of
+     * {@code to} by the status their log records then (an OPEN claim within its person's hold does not, unless bound;
+     * nor does a claim deferred now): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
      */
     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         return periodDueByPerson(c, sheet, from, to).values().stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
@@ -234,6 +235,7 @@ public final class Rollup {
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
+        Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -244,7 +246,7 @@ public final class Rollup {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + " FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -253,7 +255,8 @@ public final class Rollup {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
-                    if (!r.countsLive(holds.getOrDefault(rs.getLong(7), Holds.NONE))) {
+                    String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
+                    if (then == null || r.deferred() || !countsLive(then, r.stated(), r.date(), holds.getOrDefault(rs.getLong(7), Holds.NONE))) {
                         continue;
                     }
                     RoundingMode mode = policy.mode(r.roundDate());
@@ -267,6 +270,23 @@ public final class Rollup {
             }
         }
         return due;
+    }
+
+    /**
+     * The status a claim had at the end of {@code day}, as its status log (oldest first) records it; null when it
+     * was not yet added then. A claim with no log is taken at its {@code current} status.
+     */
+    static String statusAt(List<ClaimLog.Entry> log, String current, LocalDate day) {
+        if (log.isEmpty()) {
+            return current;
+        }
+        String status = null;
+        for (ClaimLog.Entry e : log) {
+            if (!LocalDate.parse(e.date()).isAfter(day)) {
+                status = e.status();
+            }
+        }
+        return status;
     }
 
     /**

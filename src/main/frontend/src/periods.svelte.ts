@@ -2,7 +2,7 @@
 // inclusive, no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { claims, counts, cents } from './claims.svelte';
+import { claims, cents, inHold, isDeferred, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
 import { people, type Person } from './people.svelte';
 import { claimDueCents } from './rates.svelte';
 
@@ -23,8 +23,28 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A person's due-total for a period in cents: the figures of their counted claims whose date falls
- * in it; for a closed period, the figure fixed when it was closed (0 for a person added later). */
+/** The status a claim had at the end of `day`, as its status log records it (the log's dates are the
+ *  sheet's today when each change was made); null when it was not yet added then. */
+export function statusAt(c: Claim, day: string): ClaimStatus | null {
+  if (c.log.length === 0) return c.status;
+  let status: ClaimStatus | null = null;
+  for (const l of c.log) if (l.date <= day) status = l.status;
+  return status;
+}
+
+/** Whether a claim counts in a period ending `day`: by the status it had then (SETTLED, or open and
+ *  either bound by a statement or outside its person's `holds`), and not deferred now. */
+export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
+  const status = statusAt(c, day);
+  if (status === 'SETTLED') return true;
+  if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
+  const bound = c.stated && status !== 'PENDING';
+  return bound || !inHold(holds, c.date);
+}
+
+/** A person's due-total for a period in cents: the figures (as shown now) of their claims whose date
+ * falls in it and that counted at the end of its last day; for a closed period, the figure fixed when
+ * it was closed (0 for a person added later). */
 export function personPeriodDueCents(person: Person, p: Period): number {
   if (p.closed) {
     const fixed = p.people?.[String(person.id)];
@@ -33,7 +53,7 @@ export function personPeriodDueCents(person: Person, p: Period): number {
   let sum = 0;
   for (const c of claims.list) {
     if (c.personId !== person.id || c.date < p.from || c.date > p.to) continue;
-    if (counts(c, person.holds)) sum += claimDueCents(c, person.grades) ?? 0;
+    if (countsAt(c, p.to, person.holds)) sum += claimDueCents(c, person.grades) ?? 0;
   }
   return sum;
 }
