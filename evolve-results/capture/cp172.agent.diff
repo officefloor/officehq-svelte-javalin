@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 35f2ff55..7b434bf4 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -2,7 +2,7 @@
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+-/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN but stays live.
++/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN and, like any claim that counts, is bound by a statement.
+  *  REVIEW: opened with a due above the review threshold, awaiting a steward's review; it has no number yet and counts nowhere.
+  *  DELETED: a deleted draft; it counts nowhere and can be restored to DRAFT on the sheet's today it was deleted. */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+@@ -97,7 +97,7 @@ export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, toda
+ export function counts(c: Claim, holds: Hold[] = []): boolean {
+   if (c.status === 'SETTLED') return true;
+   if (!isOpen(c) || isDeferred(c)) return false;
+-  const bound = c.stated && c.status !== 'PENDING';
++  const bound = c.stated;
+   return bound || !inHold(holds, c.date);
+ }
+ 
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 3b03664d..68ab7a72 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -46,7 +46,7 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
+   const status = statusAt(c, day);
+   if (status === 'SETTLED') return true;
+   if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
+-  const bound = c.stated && status !== 'PENDING';
++  const bound = c.stated;
+   // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
+   return bound || !(isOpen(c) && inHold(holds, c.date));
+ }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 107993ed..131e3440 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -167,8 +167,7 @@ export function lateCents(c: Claim, figure: number): number {
+  */
+ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
+   if (c.due !== null) return cents(c.due);
+-  // a PENDING claim is not bound by a statement: it shows its live figure
+-  const figure = c.stated && c.status !== 'PENDING' ? (c.statedDue === null ? null : cents(c.statedDue))
++  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
+     : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
+   return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 13bcb4df..e67ed97c 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1783,10 +1783,10 @@ public final class ClaimController {
+             boolean settling = t.to().equals("SETTLED");
+             // The claim rounds by the sheet's policy date, against its own date (a correction: the date of the claim it corrects).
+             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
+-            // A PENDING claim is not bound by a statement: it is approved at its live figure.
++            // A PENDING claim bound by a statement is approved at its bound figure, like any bound claim.
+             BigDecimal due = voidingSettled ? (claim.due() == null ? null : new BigDecimal(claim.due()))
+                     : !settling ? null
+-                    : claim.stated() && !approving ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
++                    : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode, claim.id());
+             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
+             if (settling && due != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index b8629937..ce6c86cb 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -159,9 +159,10 @@ public final class Rollup {
+         return status.equals("SETTLED") || (isOpen(status) && (boundBy(status, stated) || !holds.covers(date)));
+     }
+ 
+-    /** Whether a claim of {@code status} is bound by a statement that included it: a PENDING claim is not, it stays live. */
++    /** Whether a claim of {@code status} is bound by a statement that included it: any claim that counted when it
++     *  was taken, a PENDING one included. */
+     static boolean boundBy(String status, boolean stated) {
+-        return stated && !status.equals("PENDING");
++        return stated;
+     }
+ 
+     private final Map<Long, Figures> before;
+@@ -562,7 +563,7 @@ public final class Rollup {
+ 
+     /**
+      * One claim's due as the screen shows it now: the one fixed when it was settled, else the figure its
+-     * person's last statement bound it to (not for a PENDING claim), else live at the rate of its person's
++     * person's last statement bound it to, else live at the rate of its person's
+      * grade in force on its date (at least the floor) — with its late charge on top; null (n/a) when it has no figure.
+      */
+     static BigDecimal claimDue(Connection c, String sheet, long claimId) throws SQLException {
