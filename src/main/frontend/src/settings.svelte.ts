@@ -20,6 +20,8 @@
 // sheet's today when it went to REVIEW) plus the SLA is before the sheet's today is review-late.
 // score-mid, score-high: whole numbers (they may be negative), or blank for none. Not dated. While both are
 // set, each person shows a band by their score (see scoreBand).
+// score-log: on, or blank for off. Not dated. While it is on, changing the sheet's today writes a SCORE audit
+// line per person (the server does it).
 // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
 // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
 // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
@@ -62,7 +64,7 @@ import { session } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'score-log', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
   'perm-reopen'] as const;
 /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
@@ -209,6 +211,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   const t = text.trim();
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
+  if (key === 'score-log') return t === '' || t === 'on';
   if (key === 'default-grade') return t === '' || ['A', 'B', 'C'].includes(t);
   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);

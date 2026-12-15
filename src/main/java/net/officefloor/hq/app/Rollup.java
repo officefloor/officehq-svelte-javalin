@@ -32,9 +32,12 @@ public final class Rollup {
      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
      * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
      * in force on the sheet's today (null with none); and whether they are retired (have a retirement
-     * date, whatever it is).
+     * date, whatever it is); and their score: the figures of their SETTLED claims that count divided by
+     * 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
+     * (as the front end's personScore).
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade, boolean retired) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String grade, boolean retired,
+            long score) {
     }
 
     /**
@@ -113,6 +116,8 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new HashMap<>();
         Map<Long, BigDecimal> overdue = new HashMap<>();
         Map<Long, Boolean> fixed = new HashMap<>();
+        Map<Long, BigDecimal> settledOf = new HashMap<>();
+        Map<Long, Integer> overdueCount = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
                         + ", due_by, stated, stated_na, corrects, added_seq, waived FROM claim "
@@ -138,6 +143,12 @@ public final class Rollup {
                     // a figure a statement bound has its late charge in it already
                     if (!frozen && stated == null) {
                         figure = late.withCharge(rs.getString(6), rs.getBoolean(13), personId, amount, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(), figure);
+                    }
+                    if (late.overdue(rs.getString(6), personId, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate())) {
+                        overdueCount.merge(personId, 1, Integer::sum);
+                    }
+                    if (figure != null && "SETTLED".equals(rs.getString(6))) {
+                        settledOf.merge(personId, figure, BigDecimal::add);
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
@@ -175,7 +186,10 @@ public final class Rollup {
             overdues.add(personOverdue);
             figures.put(p.id(), new Figures(p.name(), money(personClaimed),
                     personDue == null ? "n/a" : money(personDue), money(personOverdue),
-                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today), p.retired()));
+                    gradeOn(gradesOf.get(p.id()), today == null ? LocalDate.now() : today), p.retired(),
+                    settledOf.getOrDefault(p.id(), BigDecimal.ZERO).movePointLeft(2)
+                            .subtract(BigDecimal.valueOf(5L * overdueCount.getOrDefault(p.id(), 0)))
+                            .setScale(0, RoundingMode.HALF_EVEN).longValueExact()));
         }
         Map<String, Integer> statusCounts = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(

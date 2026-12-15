@@ -113,6 +113,13 @@ public final class SheetController {
             synchronized (Audit.class) {
                 Rollup.Snapshot before = Rollup.snapshot(c, id);
                 if (!date.equals(was)) {
+                    // while the score log is on, each person's score as it stood on the day being left
+                    if (SettingController.ON.equals(SettingController.value(c, id, SettingController.SCORE_LOG))) {
+                        for (Rollup.Figures f : before.people().values()) {
+                            Audit.record("SCORE sheet=" + id + " by=" + user + " name=" + f.name()
+                                    + " score=" + f.score());
+                        }
+                    }
                     // each person's due-total as it stood on the day being left, in list order
                     for (Rollup.Figures f : before.people().values()) {
                         Audit.record("SNAPSHOT sheet=" + id + " by=" + user + " name=" + f.name()
