@@ -1281,6 +1281,23 @@ public final class ClaimController {
                     throw new ConflictResponse("A settled claim can be voided only within " + VOID_SETTLED_DAYS + " days of its settlement");
                 }
             }
+            // While the sheet has void reasons, a claim is voided only with one chosen from them; it keeps the reason.
+            boolean voiding = t.to().equals("VOID");
+            String voidReason = null;
+            if (voiding) {
+                List<String> reasons = VoidReasonController.of(c, sheet);
+                if (!reasons.isEmpty()) {
+                    if (reason.isEmpty()) {
+                        c.rollback();
+                        throw new BadRequestResponse("Choose a reason to void the claim");
+                    }
+                    if (!reasons.contains(reason)) {
+                        c.rollback();
+                        throw new ConflictResponse("That reason is not on the sheet's list of void reasons");
+                    }
+                    voidReason = reason;
+                }
+            }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             boolean rejecting = t.event().equals("CLAIM_REJECTED");
             // Only a steward approves or rejects a PENDING claim, and the user who opened it may not approve it.
@@ -1358,13 +1375,14 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, void_reason = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, to);
                 ps.setObject(2, stored);
                 ps.setBigDecimal(3, due);
                 ps.setString(4, openedBy);
-                ps.setLong(5, id);
-                ps.setString(6, sheet);
+                ps.setString(5, voidReason);
+                ps.setLong(6, id);
+                ps.setString(7, sheet);
                 ps.executeUpdate();
             }
             ClaimLog.write(c, sheet, id, to, user);
@@ -1372,7 +1390,8 @@ public final class ClaimController {
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
                     + (rejecting ? " reason=" + reason : "")
-                    + (voidingSettled ? " reversed=" + (due == null ? "n/a" : money(due)) : ""));
+                    + (voidingSettled ? " reversed=" + (due == null ? "n/a" : money(due)) : "")
+                    + (voidReason != null ? " reason=" + voidReason : ""));
             if (settling) {
                 Watches.notify(c, sheet, user, claim.personId(), personName, number);
             }

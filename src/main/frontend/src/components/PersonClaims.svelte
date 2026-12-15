@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { voidReasons, countVoided } from '../voidReasons.svelte';
   import {
     claims,
     claimsOf,
@@ -160,6 +161,8 @@
 
   // The reason typed for rejecting each claim, by id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim, by id.
+  let voidChoices = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
@@ -184,14 +187,23 @@
       actionError = { id: c.id, message: 'The user who opened a claim cannot approve it.' };
       return;
     }
-    const reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim() : '';
+    const reason = action === 'reject' ? (rejectReasons[c.id] ?? '').trim()
+      : action === 'void' ? (voidChoices[c.id] ?? '') : '';
     if (action === 'reject' && reason === '') {
       actionError = { id: c.id, message: 'Type a reason to reject the claim.' };
+      return;
+    }
+    if (action === 'void' && voidReasons.list.length > 0 && !voidReasons.list.some((v) => v.reason === reason)) {
+      actionError = { id: c.id, message: 'Choose a reason to void the claim.' };
       return;
     }
     try {
       await changeStatus(c.id, action, reason);
       if (action === 'reject') rejectReasons[c.id] = '';
+      if (action === 'void') {
+        if (reason !== '') countVoided(reason);
+        voidChoices[c.id] = '';
+      }
     } catch (e) {
       const refused = e instanceof HttpError && e.status === 409;
       actionError = {
@@ -549,6 +561,13 @@
         value={splitAmounts[c.id] ?? ''}
         oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+      {#if voidReasons.list.length > 0}
+        <select data-testid="claim-void-reason" aria-label="Reason to void" value={voidChoices[c.id] ?? ''}
+          onchange={(e) => { voidChoices[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
+          <option value="">Void reason…</option>
+          {#each voidReasons.list as v (v.reason)}<option value={v.reason}>{v.reason}</option>{/each}
+        </select>
+      {/if}
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
       <select data-testid="claim-reassign-to" aria-label="Move to person" value={reassignTo[c.id] ?? ''}
         onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>

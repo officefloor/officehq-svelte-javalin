@@ -96,6 +96,8 @@ public class Application {
             config.routes.post("/api/rates", RateController::set);
             config.routes.get("/api/sheets/{sheet}/holidays", HolidayController::list);
             config.routes.post("/api/holidays", HolidayController::add);
+            config.routes.get("/api/sheets/{sheet}/void-reasons", VoidReasonController::list);
+            config.routes.post("/api/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
             config.routes.post("/api/periods", PeriodController::add);
             config.routes.post("/api/periods/generate", PeriodController::generate);
