@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueCents, overdueClaims, people, personDueCents, retired, selection, view, type Claim, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -69,6 +69,34 @@
     if (!(e instanceof HttpError) || e.status !== 409) return undefined;
     const body = e.body as { conflict?: string; current?: Person } | undefined;
     return body?.conflict === 'version' ? body.current : undefined;
+  }
+
+  /** The counts of the last bulk open (null while none has run, or while one runs). */
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+  let bulkOpening = $state(false);
+
+  /** Opens every selected claim that can be opened, numbered in list order; the rest are refused. */
+  async function bulkOpen(): Promise<void> {
+    if (bulkOpening) return; // a second press before the first has answered
+    bulkResult = null;
+    bulkError = '';
+    bulkOpening = true;
+    try {
+      const res = await postJson<{ opened: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-open`, { ids: selection.claims });
+      for (const saved of res.claims) {
+        const list = people.list.find((p) => p.id === saved.personId)?.claims;
+        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
+        if (list && i >= 0) list[i] = saved;
+      }
+      selection.claims = [];
+      bulkResult = { opened: res.opened, refused: res.refused };
+    } catch {
+      bulkError = 'The selected claims could not be opened.';
+    } finally {
+      bulkOpening = false;
+    }
   }
 
   let quickName = $state('');
@@ -216,6 +244,17 @@
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
+
+  <div>
+    <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>
+      Open selected ({selection.claims.length})
+    </button>
+    {#if bulkResult}
+      Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong>,
+      refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong>
+    {/if}
+    {#if bulkError}<span data-testid="bulk-open-error">{bulkError}</span>{/if}
+  </div>
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />

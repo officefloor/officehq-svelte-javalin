@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -20,6 +20,12 @@
   /** The error of the last status change refused, by claim id. */
   let claimErrors = $state<Record<number, string>>({});
   let changing = $state<number | null>(null);
+
+  /** Adds a claim to the bulk selection, or takes it out. */
+  function toggleSelected(id: number, on: boolean): void {
+    if (on && !selection.claims.includes(id)) selection.claims.push(id);
+    else if (!on) selection.claims = selection.claims.filter((x) => x !== id);
+  }
 
   type StatusAction = 'open' | 'settle' | 'void';
   const DONE: Record<StatusAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
@@ -309,6 +315,14 @@
   </tr>
   {#each person.claims as c (c.id)}
     <tr data-testid="claim-row-{c.id}">
+      <td>
+        <input
+          type="checkbox"
+          data-testid="claim-select"
+          checked={selection.claims.includes(c.id)}
+          onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)}
+        />
+      </td>
       <td data-testid="claim-number">{c.number ?? ''}</td>
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>

@@ -154,6 +154,55 @@ public final class ClaimController {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ctx.json(changeStatus(sheet, user, claimId, to, event, from));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/bulk-open with body {"ids": [...]}: opens each selected claim
+     * that can be opened, in list order (people in the order they were added, each person's
+     * newest claim first), each in its own change with its own number and audit lines; one that
+     * cannot is refused and left as it is. Returns the counts and the claims opened.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkRequest req = ctx.bodyAsClass(BulkRequest.class);
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (ids.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        int refused = ids.size() - ordered.size(); // ids not on the sheet
+        List<Claim> opened = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                opened.add(changeStatus(sheet, user, id, "OPEN", "CLAIM_OPENED", "DRAFT"));
+            } catch (io.javalin.http.HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkOpened(opened.size(), refused, opened));
+    }
+
+    /** Body of a bulk action: the ids of the selected claims. */
+    public record BulkRequest(List<Long> ids) {
+    }
+
+    /** The result of a bulk open: how many were opened and refused, and the claims opened. */
+    public record BulkOpened(int opened, int refused, List<Claim> claims) {
+    }
+
+    private static Claim changeStatus(String sheet, String user, long claimId, String to, String event, String... from)
+            throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim = find(c, sheet, claimId);
@@ -221,8 +270,8 @@ public final class ClaimController {
                 fields[fields.length - 1] = settledDue == null ? "n/a" : settledDue.toPlainString();
             }
             Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
-            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
-                    money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
+            return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+                    money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         }
     }
 

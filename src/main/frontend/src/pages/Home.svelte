@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, type Period, type Person, type Rate, type Settings } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -27,6 +27,7 @@
     people.rates = sheet.rates;
     people.periods = sheet.periods;
     people.settings = sheet.settings;
+    selection.claims = [];
   }
 
   async function saveToday(event: SubmitEvent): Promise<void> {
