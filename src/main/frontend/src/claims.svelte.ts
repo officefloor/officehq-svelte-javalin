@@ -19,7 +19,12 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The number of the SETTLED claim a correction (a negative amount) corrects; null for an ordinary claim. */
   corrects: string | null;
   /** The day the claim is due by (YYYY-MM-DD), fixed when it was created. */
-  dueBy: string };
+  dueBy: string;
+  /** Every status the claim has had, oldest first. */
+  log: ClaimLogEntry[] };
+
+/** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
+export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';

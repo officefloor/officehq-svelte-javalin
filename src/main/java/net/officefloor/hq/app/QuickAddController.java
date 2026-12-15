@@ -101,12 +101,13 @@ public final class QuickAddController {
                         claimId = keys.getLong(1);
                     }
                 }
+                ClaimLog.Entry drafted = ClaimLog.write(c, sheet, claimId, "DRAFT", user);
                 Audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + user + " person=" + person.name()
                         + " amount=" + ClaimController.money(amount) + " date=" + date);
                 rollup.audit(c, sheet, user);
                 c.commit();
                 ctx.json(new Added(person, personAdded, new ClaimController.Claim(claimId, person.id(),
-                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString())));
+                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString(), java.util.List.of(drafted))));
             } catch (SQLException e) {
                 c.rollback();
                 if ("23505".equals(e.getSQLState())) {

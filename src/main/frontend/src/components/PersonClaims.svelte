@@ -246,6 +246,11 @@
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {/if}
       {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
+      <ol data-testid="claim-log">
+        {#each c.log as l, i (i)}
+          <li data-testid="claim-log-line">{l.status} by {l.by} on {l.date} due={l.due}</li>
+        {/each}
+      </ol>
     </li>
   {/each}
 </ul>

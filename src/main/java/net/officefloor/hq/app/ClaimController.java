@@ -40,7 +40,13 @@ public final class ClaimController {
      * the number of the claim a correction corrects; null for an ordinary claim.
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
-            String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy) {
+            String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+            List<ClaimLog.Entry> log) {
+
+        /** The claim with its status log. */
+        Claim withLog(List<ClaimLog.Entry> log) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log);
+        }
     }
 
     /** A status change asked for: who asks, on which sheet. */
@@ -73,12 +79,14 @@ public final class ClaimController {
                 PreparedStatement ps = c.prepareStatement(
                         "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
+            Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                             moneyOrNull(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                            moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString()));
+                            moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(),
+                            logs.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -123,10 +131,11 @@ public final class ClaimController {
                     keys.next();
                     id = keys.getLong(1);
                 }
+                ClaimLog.Entry drafted = ClaimLog.write(c, body.sheet(), id, "DRAFT", body.user());
                 audit("CLAIM_ADDED", body, personName, null);
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
-                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(), dueBy.toString()));
+                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(), dueBy.toString(), List.of(drafted)));
             }
         }
     }
@@ -143,6 +152,7 @@ public final class ClaimController {
         boolean stated;
         String statedDue;
         String dueBy;
+        List<ClaimLog.Entry> log;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
@@ -186,12 +196,13 @@ public final class ClaimController {
                 ps.setString(6, body.sheet());
                 ps.executeUpdate();
             }
+            log = ClaimLog.of(c, body.sheet(), id);
             audit("CLAIM_EDITED", body, personName, number);
             rollup.audit(c, body.sheet(), body.user());
             c.commit();
         }
         ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), status, number, due, openedBy, stated, statedDue,
-                body.corrects(), dueBy));
+                body.corrects(), dueBy, log));
     }
 
     /**
@@ -254,7 +265,7 @@ public final class ClaimController {
                     fromName = rs.getString(2);
                     claim = new Claim(id, toId, money(rs.getBigDecimal(3)), rs.getDate(4).toLocalDate().toString(),
                             rs.getString(5), rs.getString(6), rs.getString(7), moneyOrNull(rs.getBigDecimal(8)),
-                            rs.getString(9), false, null, rs.getString(10), rs.getDate(11).toLocalDate().toString());
+                            rs.getString(9), false, null, rs.getString(10), rs.getDate(11).toLocalDate().toString(), List.of());
                 }
             }
             String toName;
@@ -297,7 +308,7 @@ public final class ClaimController {
                     + " from=" + fromName + " to=" + toName);
             rollup.audit(c, sheet, user);
             c.commit();
-            ctx.json(claim);
+            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)));
         }
     }
 
@@ -374,7 +385,7 @@ public final class ClaimController {
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                             rs.getString(7), moneyOrNull(rs.getBigDecimal(8)), rs.getString(10),
                             rs.getBoolean(11), moneyOrNull(rs.getBigDecimal(12)), rs.getString(13),
-                            rs.getDate(15).toLocalDate().toString());
+                            rs.getDate(15).toLocalDate().toString(), List.of());
                     personName = rs.getString(6);
                     roundDate = rs.getDate(14).toLocalDate();
                 }
@@ -449,6 +460,7 @@ public final class ClaimController {
                 ps.setString(6, sheet);
                 ps.executeUpdate();
             }
+            ClaimLog.write(c, sheet, id, to, user);
             Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
@@ -456,7 +468,7 @@ public final class ClaimController {
             rollup.audit(c, sheet, user);
             c.commit();
             return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,
-                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy());
+                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id));
         }
     }
 

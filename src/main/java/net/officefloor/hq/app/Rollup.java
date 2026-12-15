@@ -227,6 +227,50 @@ public final class Rollup {
         return due;
     }
 
+    /**
+     * One claim's due as the screen shows it now: the one fixed when it was settled, else the figure its
+     * person's last statement bound it to (not for a PENDING claim), else live at the rate of its person's
+     * grade in force on its date (at least the floor) — with its late charge on top; null (n/a) when it has no figure.
+     */
+    static BigDecimal claimDue(Connection c, String sheet, long claimId) throws SQLException {
+        ClaimRow r;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
+                        + ", c.due_by FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                        rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
+            }
+        }
+        RoundingMode mode = Policy.of(c, sheet).mode(r.roundDate());
+        BigDecimal figure;
+        if (r.settledDue() != null) {
+            figure = r.settledDue();
+        } else if (boundBy(r.status(), r.stated())) {
+            figure = r.statedDue();
+        } else {
+            List<Rate> rates = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Date f = rs.getDate(3);
+                        rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate()));
+                    }
+                }
+            }
+            String grade = Grades.of(c, r.personId(), sheet).on(r.date());
+            figure = dueOn(rates, grade, r.date(), r.amount(), floor(c, sheet), mode);
+        }
+        return r.settledDue() != null ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), mode);
+    }
+
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
         BigDecimal pct = null;
         for (Rate r : rates) {
