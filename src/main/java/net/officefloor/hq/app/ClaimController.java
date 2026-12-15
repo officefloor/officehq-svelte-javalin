@@ -260,6 +260,31 @@ public final class ClaimController {
         ctx.json(claims);
     }
 
+    /**
+     * GET /api/sheets/{sheet}/duplicates -> ["&lt;name&gt; &lt;date&gt; &lt;amount&gt; x&lt;count&gt;", ...]: for each
+     * person, date and amount with two or more claims (VOID and DELETED claims left out), people in list
+     * order, then by date, then by amount. It records nothing.
+     */
+    public static void duplicates(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        List<String> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT p.name, cl.claim_date, cl.amount, COUNT(*) FROM claim cl JOIN person p ON p.id = cl.person_id"
+                                + " WHERE cl.sheet_id = ? AND cl.status NOT IN ('VOID', 'DELETED')"
+                                + " GROUP BY p.list_position, p.id, p.name, cl.claim_date, cl.amount HAVING COUNT(*) >= 2"
+                                + " ORDER BY p.list_position, p.id, cl.claim_date, cl.amount")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1) + " " + rs.getDate(2).toLocalDate() + " " + money(rs.getBigDecimal(3))
+                            + " x" + rs.getLong(4));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
     /** POST /api/people/{id}/claims {sheet, user, amount, date, note} -> the claim. */
     public static void add(Context ctx) throws SQLException {
         long personId = ctx.pathParamAsClass("id", Long.class).get();
