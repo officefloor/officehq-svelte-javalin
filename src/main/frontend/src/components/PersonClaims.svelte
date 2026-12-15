@@ -23,6 +23,7 @@
     addLine,
     linesOf,
     splitClaim,
+    settlePartClaim,
     AMOUNT,
     isDeferred,
     isSelected,
@@ -521,6 +522,46 @@
     }
   }
 
+  // The amount typed to part-settle off each claim, by claim id.
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  async function settlePart(c: Claim): Promise<void> {
+    actionError = null;
+    const part = (settlePartAmounts[c.id] ?? '').trim();
+    if (c.status !== 'OPEN') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be part-settled.` };
+      return;
+    }
+    if (isDeferred(c)) {
+      actionError = { id: c.id, message: `The claim is deferred until ${c.deferredUntil}.` };
+      return;
+    }
+    if (!AMOUNT.test(part) || cents(part) <= 0 || cents(part) >= cents(c.amount)) {
+      actionError = { id: c.id, message: 'Type an amount more than 0.00 and less than the claim\'s amount.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.dueBy);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    if (c.openedBy === session.user) {
+      actionError = { id: c.id, message: 'The user who opened a claim cannot settle part of it.' };
+      return;
+    }
+    try {
+      await settlePartClaim(c.id, part);
+      delete settlePartAmounts[c.id];
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? 'The claim cannot be part-settled: the split or the settle is not allowed.'
+          : 'The claim could not be part-settled.',
+      };
+    }
+  }
+
   // The person picked to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
 
@@ -748,6 +789,10 @@
         value={splitAmounts[c.id] ?? ''}
         oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+      <input data-testid="claim-settle-part-amount" aria-label="Amount to settle" inputmode="decimal" placeholder="Settle part"
+        value={settlePartAmounts[c.id] ?? ''}
+        oninput={(e) => { settlePartAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(c)}>Settle part</button>
       {#if voidReasons.list.length > 0}
         <select data-testid="claim-void-reason" aria-label="Reason to void" value={voidChoices[c.id] ?? ''}
           onchange={(e) => { voidChoices[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>

@@ -392,6 +392,18 @@ export async function splitClaim(id: number, amount: string): Promise<void> {
   }
 }
 
+/** Ask the store to part-settle an OPEN claim: the amount is split off as by a split, and the claim split off is settled
+ *  at once by the signed-in user (PENDING when the clerk limit says so). All or nothing: a refused one rejects. */
+export async function settlePartClaim(id: number, amount: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ claim: Claim; split: Claim }>(`/api/claims/${id}/settle-part`, { sheet, user: session.user, amount });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = kept(claims.list[i], r.claim);
+    claims.list.unshift(r.split);
+  }
+}
+
 /** Ask the store to move a claim to another person (a steward only; DRAFT, OPEN or PENDING); it comes back
  *  unbound by any statement and is listed as its new person's newest claim. A refused move rejects. */
 export async function reassignClaim(id: number, personId: number): Promise<void> {
