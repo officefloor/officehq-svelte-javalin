@@ -5,14 +5,14 @@ import { GRADES, gradeOn, isRetired, people, type Grade, type Person } from './p
 import { periodOf, type Period } from './periods.svelte';
 import { openingOf } from './openings.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
-import { session } from './session.svelte';
+import { shownToday } from './session.svelte';
 import { capCents } from './settings.svelte';
 import { descendants } from './consolidated.svelte';
 import { personCutCents } from './pools.svelte';
 
 /** The grade in force on the sheet's today. */
 export function gradeNow(p: Person): Grade {
-  return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
+  return (shownToday() === null ? null : gradeOn(p.grades, shownToday())) ?? p.grade;
 }
 
 /** How the screen shows a person's name: `<name> (<grade in force today>)`, the plain name with no grade. */
@@ -24,7 +24,7 @@ export function shownName(p: Person): string {
 /** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
  *  including the sheet's today. */
 export function isActive(p: Person): boolean {
-  const today = session.today;
+  const today = shownToday();
   if (today === null) return false;
   const from = addDays(today, -29);
   return claimsOf(p.id).some(
@@ -83,7 +83,7 @@ function personUncappedDueCents(p: Person): number | null {
   const held = heldParts(p);
   const figures = counted.map((c) => ownDueCents(c, p.grades)).filter((f): f is number => f !== null);
   const sum = figures.reduce((a, b) => a + b, 0) + held.reduce((a, h) => a + h.cents, 0);
-  const today = session.today;
+  const today = shownToday();
   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
   // a figure fixed, or worked out under a grade other than the one in force today or under a rate
   // in force on a date up to today, keeps a figure
@@ -151,7 +151,7 @@ function daysBetween(from: string, to: string): number {
  *  claim's age on the sheet's today: 0 to 30 days (a claim dated after today included), 31 to 60, and 61 or more. */
 export function personAged(p: Person): { d0to30: number; d31to60: number; d61: number } {
   const aged = { d0to30: 0, d31to60: 0, d61: 0 };
-  const today = session.today;
+  const today = shownToday();
   for (const c of claimsOf(p.id)) {
     if ((c.status !== 'OPEN' && c.status !== 'PENDING') || !counts(c)) continue;
     const due = claimDueCents(c, p.grades);

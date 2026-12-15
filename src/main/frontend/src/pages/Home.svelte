@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, showAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, showAsOf, showPreview } from '../session.svelte';
   import { loadPeriods } from '../periods.svelte';
   import { settings } from '../settings.svelte';
   import People from '../components/People.svelte';
@@ -63,6 +63,34 @@
   function submitAsOf(event: SubmitEvent): void {
     event.preventDefault();
     void changeAsOf(asOfInput.trim());
+  }
+
+  let previewInput = $state('');
+  let previewError = $state('');
+  let showingPreview = $state(false);
+
+  /** Shows this screen's figures as if the sheet's today were a date (null: clears it); other users'
+   *  screens are unaffected and every change still uses the sheet's real today. */
+  async function changePreview(date: string | null): Promise<void> {
+    if (showingPreview) return;
+    previewError = '';
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      previewError = 'Type the preview date as a date, yyyy-mm-dd.';
+      return;
+    }
+    showingPreview = true;
+    try {
+      await showPreview(date);
+    } catch {
+      previewError = 'Could not preview the sheet on that date.';
+    } finally {
+      showingPreview = false;
+    }
+  }
+
+  function submitPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    void changePreview(previewInput.trim());
   }
 
   async function archive(): Promise<void> {
@@ -206,6 +234,23 @@
           Clear as-of
         </button>
         {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
+      </form>
+      <form data-testid="preview-form" onsubmit={submitPreview}>
+        Preview <strong data-testid="sheet-preview">{session.preview ?? ''}</strong>
+        <label>
+          Preview as if today were
+          <input
+            data-testid="preview-date"
+            placeholder="yyyy-mm-dd"
+            bind:value={previewInput}
+            oninput={() => (previewError = '')}
+          />
+        </label>
+        <button type="submit" data-testid="preview-set" disabled={showingPreview}>Set preview</button>
+        <button type="button" data-testid="preview-clear" disabled={showingPreview} onclick={() => changePreview(null)}>
+          Clear preview
+        </button>
+        {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
       </form>
       <p>
         Parent sheet <strong data-testid="sheet-parent">{settings.values.parent ?? ''}</strong>

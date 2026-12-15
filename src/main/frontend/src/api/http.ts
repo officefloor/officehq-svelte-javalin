@@ -15,6 +15,14 @@ export function setAsOfHeader(date: string | null): void {
   asOf = date;
 }
 
+// The screen's preview date travels with every request as X-Preview: reads answer over the sheet's
+// current records as if its today were that date; a change still uses the sheet's real today.
+let preview: string | null = null;
+
+export function setPreviewHeader(date: string | null): void {
+  preview = date;
+}
+
 /** A non-2xx response; `status` is its HTTP status, `body` its JSON body (null when it has none). */
 export class HttpError extends Error {
   constructor(message: string, readonly status: number, readonly body: unknown = null) {
@@ -26,6 +34,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (user) headers.set('X-User', user);
   if (asOf) headers.set('X-As-Of', asOf);
+  if (preview) headers.set('X-Preview', preview);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);

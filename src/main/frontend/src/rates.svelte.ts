@@ -18,7 +18,7 @@ import { getJson, postJson, putJson } from './api/http';
 import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
 import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
 import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
-import { session } from './session.svelte';
+import { shownToday } from './session.svelte';
 
 /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time; `to` is
  *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. A rate is kept as versions:
@@ -141,9 +141,9 @@ export function addDays(date: string, days: number): string {
  * Never bound by a statement; 0 for a claim that is not overdue, or whose late charge a steward waived.
  */
 export function lateCents(c: Claim, figureCents: number): number {
-  if (c.waived || !overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
+  if (c.waived || !overdue(c) || shownToday() === null || figureCents < 0) return 0; // a correction has no late charge
   const due = lateFrom(c); // the due-by plus its grade's grace
-  const periods = Math.floor(daysBetween(due, session.today) / 30);
+  const periods = Math.floor(daysBetween(due, shownToday()) / 30);
   let total = 0;
   for (let n = 1; n <= periods; n++) {
     const pct = latePctHundredths(addDays(due, 30 * n));

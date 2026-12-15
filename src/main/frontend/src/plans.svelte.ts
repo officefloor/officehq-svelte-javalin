@@ -2,7 +2,7 @@
 // a day of the month (monthly), and end date, with how many claims it has made so far. Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 import { refreshClaims } from './claims.svelte';
-import { session } from './session.svelte';
+import { shownToday } from './session.svelte';
 
 export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null;
   /** The day of the month (1 to 31) of a monthly plan, else null. */
@@ -44,7 +44,7 @@ const utc = (s: string): Date => new Date(`${s}T00:00:00Z`);
  *  day, those before the start left out), those in a pause left out. Empty while the sheet's today
  *  is unknown. */
 export function nextDates(p: Plan, count = 5): string[] {
-  const today = session.today;
+  const today = shownToday();
   if (today === null) return [];
   const out: string[] = [];
   if (p.day !== null) {

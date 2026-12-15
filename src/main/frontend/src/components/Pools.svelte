@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, periodCuts, loadPoolHistory, type Pool } from '../pools.svelte';
   import { periods } from '../periods.svelte';
-  import { session } from '../session.svelte';
+  import { shownToday } from '../session.svelte';
   import { people } from '../people.svelte';
   import { crews } from '../crews.svelte';
   import { downloadCsv } from '../csv';
@@ -25,12 +25,12 @@
   // it stood at the end of the period, and the closed or soft-closed ones, each showing the cuts fixed
   // when it was closed.
   const ended = $derived(
-    periods.list.filter((p) => p.closed || p.softClosed || (session.today !== null && p.to <= session.today)),
+    periods.list.filter((p) => p.closed || p.softClosed || (shownToday() !== null && p.to <= shownToday())),
   );
   // The past to-dates (before the sheet's today) of the open ended periods, whose pools are read as
   // they stood then.
   const pastEnds = $derived(
-    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== session.today).map((p) => p.to))]
+    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== shownToday()).map((p) => p.to))]
       .sort().join(','),
   );
 

@@ -47,7 +47,7 @@ public final class SheetController {
         } catch (SQLIntegrityConstraintViolationException raced) {
             // Another user created the same sheet at the same moment: it exists, which is all we need.
         }
-        AsOfView.run(ctx, SheetController::show);
+        AsOfView.run(ctx, SheetController::show, false); // a preview date leaves the sheet's real today shown
     }
 
     private static void show(Context ctx) throws SQLException {

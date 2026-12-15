@@ -2,7 +2,7 @@
 import { getJson, postJson, putJson } from './api/http';
 import { people, gradeOn } from './people.svelte';
 import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
-import { session } from './session.svelte';
+import { session, shownToday } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -143,14 +143,20 @@ export function isOpen(c: Claim): boolean {
 /** Deferred: OPEN with a deferred-until date after the sheet's today. Until today reaches that date
  *  it counts in no total, is not overdue, cannot be settled and no statement binds it. */
 export function deferred(c: Claim): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && shownToday() !== null && c.deferredUntil > shownToday();
+}
+
+/** Deferred on the sheet's real today (not a preview date): what decides whether a change to the
+ *  claim is allowed, since every change uses the real today. */
+export function deferredNow(c: Claim): boolean {
   return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
 }
 
 /** Shown as deferred on its row: deferred now, or voided while deferred (VOID keeps the date it was
  *  deferred until) with that date still after the sheet's today. */
 export function shownDeferred(c: Claim): boolean {
-  return deferred(c) || (c.status === 'VOID' && c.deferredUntil !== null && session.today !== null
-    && c.deferredUntil > session.today);
+  return deferred(c) || (c.status === 'VOID' && c.deferredUntil !== null && shownToday() !== null
+    && c.deferredUntil > shownToday());
 }
 
 export function actionAllowed(c: Claim, action: ClaimAction): boolean {
@@ -171,7 +177,7 @@ export function counts(c: Claim): boolean {
 }
 /** Whether the sheet's today has reached the person's retirement date (on or after it). */
 function retiredReached(p: { retiredFrom: string | null }): boolean {
-  return p.retiredFrom !== null && session.today !== null && session.today >= p.retiredFrom;
+  return p.retiredFrom !== null && shownToday() !== null && shownToday() >= p.retiredFrom;
 }
 /** The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it: its last
  *  line made on or before that day (a line with no date counts as before it); null when the claim
@@ -215,9 +221,9 @@ export function lateFrom(c: Claim): string {
  *  (never with no SLA). */
 export function reviewLate(c: Claim): boolean {
   const sla = reviewSla();
-  if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || session.today === null) return false;
+  if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || shownToday() === null) return false;
   const until = new Date(Date.parse(`${c.reviewOn}T00:00:00Z`) + sla * 86_400_000).toISOString().slice(0, 10);
-  return until < session.today;
+  return until < shownToday();
 }
 
 /** How many of the sheet's claims are review-late. */
@@ -227,7 +233,7 @@ export function reviewLateCount(): number {
 
 /** Overdue: OPEN (not deferred) or PENDING with its due-by (plus its grade's grace) before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
+  return isOpen(c) && !deferred(c) && shownToday() !== null && lateFrom(c) < shownToday();
 }
 /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
 /** tags: comma separated text. */

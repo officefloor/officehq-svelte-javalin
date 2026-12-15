@@ -6,7 +6,7 @@
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
-  import { session } from '../session.svelte';
+  import { session, shownToday } from '../session.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { periods, periodOf } from '../periods.svelte';
   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
@@ -157,7 +157,7 @@
    *  the 90 days up to and including the sheet's today (each at its frozen figure) times the patron's
    *  share over 100, added up and rounded half to even (0 with none). */
   const backing = (p: Person): number => {
-    const today = session.today;
+    const today = shownToday();
     if (today === null) return 0;
     const from = addDays(today, -89);
     const total = patronShares(p).reduce((sum, { patron, share }) => {

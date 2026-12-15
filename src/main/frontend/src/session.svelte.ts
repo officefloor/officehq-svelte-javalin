@@ -1,7 +1,7 @@
 // Who is signed in, which sheet is active and that sheet's today. Shared reactive state for the
 // whole screen. Every date the screen uses (defaults, date-dependent decisions) is the sheet's
 // today, never the real clock.
-import { getJson, postJson, setUser, setAsOfHeader } from './api/http';
+import { getJson, postJson, setUser, setAsOfHeader, setPreviewHeader } from './api/http';
 import { loadPeople } from './people.svelte';
 import { loadClaims, releaseLocks } from './claims.svelte';
 import { loadRates } from './rates.svelte';
@@ -33,6 +33,8 @@ export const session = $state<{
   lastBatch: number | null;
   /** The date this user's screen is shown as of (null: as the sheet stands). */
   asOf: string | null;
+  /** The date this user's screen shows its figures as if it were the sheet's today (null: none). */
+  preview: string | null;
 }>({
   user: null,
   sheet: null,
@@ -40,7 +42,14 @@ export const session = $state<{
   archived: false,
   lastBatch: null,
   asOf: null,
+  preview: null,
 });
+
+/** The today the screen's figures are worked out on: the preview date while one is set, otherwise
+ *  the sheet's today. Every change, and every default a change takes, uses session.today. */
+export function shownToday(): string | null {
+  return session.preview ?? session.today;
+}
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ name: string; locale?: string }>('/api/signin', { name });
@@ -52,6 +61,8 @@ export async function signIn(name: string): Promise<void> {
   session.archived = false;
   session.lastBatch = null;
   setAsOf(null);
+  setPreviewHeader(null);
+  session.preview = null;
 }
 
 /**
@@ -65,6 +76,19 @@ export async function showAsOf(date: string | null): Promise<void> {
   } finally {
     // shown once the screen holds the sheet as of it
     session.asOf = date;
+  }
+}
+
+/**
+ * Shows this user's screen as if the sheet's today were a date (null: clears it), re-reading the
+ * active sheet. Only this screen is affected; nothing is changed.
+ */
+export async function showPreview(date: string | null): Promise<void> {
+  setPreviewHeader(date);
+  try {
+    if (session.sheet !== null) await loadSheet(session.sheet);
+  } finally {
+    session.preview = date;
   }
 }
 

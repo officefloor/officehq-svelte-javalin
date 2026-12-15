@@ -3,7 +3,7 @@
   import { GRADES, type Grade } from '../people.svelte';
   import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
   import { money } from '../claims.svelte';
-  import { session } from '../session.svelte';
+  import { shownToday } from '../session.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -70,9 +70,9 @@
 
   /** The twelve months (yyyy-mm) of the calendar year of the sheet's today; none without a today. */
   const months = $derived(
-    session.today === null
+    shownToday() === null
       ? []
-      : Array.from({ length: 12 }, (_, i) => `${session.today!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
+      : Array.from({ length: 12 }, (_, i) => `${shownToday()!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
   );
 
   /** Every rate, by grade, undated first, then by from-date. */
@@ -122,7 +122,7 @@
     </thead>
     <tbody>
       {#each GRADES as g (g)}
-        {@const rate = session.today === null ? null : rateOn(g, session.today)}
+        {@const rate = shownToday() === null ? null : rateOn(g, shownToday())}
         <tr>
           <td>{g}</td>
           <td data-testid="rate-current-{g}">{fig(rate ?? 'n/a')}</td>

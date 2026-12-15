@@ -174,20 +174,29 @@ public final class StatementController {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         boolean fixedFigure = false;
         SettingController.Late late = SettingController.late(c, sheet);
+        Map<Long, List<ClaimShares.Held>> sharesOf = ClaimShares.of(c, sheet);
+        // the person's own claims, and the claims of others they hold a share of (see Rollup)
         try (PreparedStatement read = c.prepareStatement(
                 "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
-                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived FROM claim "
-                        + "WHERE sheet_id = ? AND person_id = ?")) {
+                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived, person_id FROM claim "
+                        + "WHERE sheet_id = ? AND (person_id = ? OR id IN "
+                        + "(SELECT claim_id FROM claim_share WHERE sheet_id = ? AND person_id = ?))")) {
             read.setString(1, sheet);
             read.setLong(2, personId);
+            read.setString(3, sheet);
+            read.setLong(4, personId);
             try (ResultSet rs = read.executeQuery()) {
                 while (rs.next()) {
+                    long owner = rs.getLong(13);
+                    boolean own = owner == personId;
                     String status = rs.getString(4);
                     boolean counts = rs.getBoolean(9);
                     BigDecimal figure = null;
                     boolean na = false;
                     if (counts) {
-                        counted++;
+                        if (own) {
+                            counted++;
+                        }
                         BigDecimal settled = rs.getBigDecimal(5);
                         BigDecimal stated = rs.getBigDecimal(6);
                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
@@ -196,10 +205,22 @@ public final class StatementController {
                         figure = settled != null ? settled
                                 : stated != null ? stated
                                 : boundNa ? null
-                                : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2),
+                                : late.withCharge(status, rs.getBoolean(12), owner, rs.getBigDecimal(2),
                                         rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(),
-                                        ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
+                                        ClaimController.currentDue(c, sheet, owner, rs.getLong(1), rs.getBigDecimal(2),
                                                 rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate()));
+                        if (!own) {
+                            // a share of another's claim: the holder's part of its figure, no binding
+                            if (figure != null) {
+                                for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
+                                    if (h.personId() == personId) {
+                                        sum = sum.add(ClaimShares.part(figure, h.share()));
+                                        fixedFigure = true;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
                         // with no figure because the rate that would apply has
                         // ended, the statement binds n/a
                         na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
@@ -207,6 +228,10 @@ public final class StatementController {
                         if (figure != null) {
                             // the statement binds the figure as shown, late charge included
                             sum = sum.add(figure);
+                            // less the parts of it others hold a share of
+                            for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
+                                sum = sum.subtract(ClaimShares.part(figure, h.share()));
+                            }
                             // a figure fixed, or worked out under a grade other than
                             // the one in force today, or under a rate in force on a
                             // date up to today, keeps the due-total a figure
@@ -217,6 +242,8 @@ public final class StatementController {
                                             PersonController.gradeOn(c, personId, today))
                                     || !rs.getDate(3).toLocalDate().isAfter(today);
                         }
+                    } else if (!own) {
+                        continue;
                     }
                     bindings.put(rs.getLong(1), new Binding(counts, figure, na));
                 }

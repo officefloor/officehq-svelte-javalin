@@ -208,6 +208,36 @@ final class SheetHistory {
         return schema;
     }
 
+    /**
+     * A schema of its own holding the sheet as it stands now (its current records), the preview date
+     * standing in for its today, so that its figures are worked out as if today were that date. Drop
+     * it with {@link #drop} once read. Null when there is no such sheet.
+     */
+    static String preview(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+            }
+        }
+        String schema = "PREVIEW_" + VIEWS.incrementAndGet();
+        String literal = "'" + sheet.replace("'", "''") + "'";
+        try (Statement st = c.createStatement()) {
+            st.execute("CREATE SCHEMA " + schema);
+            for (String[] t : TABLES) {
+                st.execute("CREATE TABLE " + schema + "." + t[0] + " AS SELECT * FROM PUBLIC." + t[0]
+                        + " WHERE " + t[1].replace("?", literal));
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE " + schema + ".sheet SET today = ?")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.executeUpdate();
+        }
+        return schema;
+    }
+
     /** Drops a view made by {@link #view}. */
     static void drop(Connection c, String schema) throws SQLException {
         try (Statement st = c.createStatement()) {

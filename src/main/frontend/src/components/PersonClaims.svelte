@@ -37,6 +37,7 @@
     logText,
     overdue,
     reviewLate,
+    deferredNow,
     validAmount,
     isCorrection,
     claimSelection,
@@ -180,7 +181,7 @@
       claimErrors[c.id] = `A ${c.status} claim cannot be split.`;
       return;
     }
-    if (deferred(c)) {
+    if (deferredNow(c)) {
       claimErrors[c.id] = 'A deferred claim cannot be split.';
       return;
     }
@@ -211,7 +212,7 @@
       claimErrors[c.id] = `A ${c.status} claim cannot be part-settled.`;
       return;
     }
-    if (deferred(c)) {
+    if (deferredNow(c)) {
       claimErrors[c.id] = 'A deferred claim cannot be part-settled.';
       return;
     }
@@ -460,7 +461,7 @@
       claimErrors[c.id] = `A ${c.status} claim cannot be ${DONE[action]}.`;
       return;
     }
-    if (action === 'settle' && deferred(c)) {
+    if (action === 'settle' && deferredNow(c)) {
       claimErrors[c.id] = `A deferred claim cannot be settled before ${c.deferredUntil}.`;
       return;
     }

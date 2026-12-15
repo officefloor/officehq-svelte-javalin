@@ -78,18 +78,19 @@ public final class ConsolidatedController {
         List<List<String>> personNames = new ArrayList<>();
         int overdueCount = 0;
         LocalDate asOf = AsOfView.date(ctx);
+        LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
         try (Connection c = Database.live().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        Rollup.Snapshot s = snapshot(c, sheet, asOf).snapshot();
+                        Rollup.Snapshot s = snapshot(c, sheet, asOf, preview).snapshot();
                         own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
                     }
                 }
             }
             for (String d : descendants(c, sheet)) {
-                SheetFigures sf = snapshot(c, d, asOf);
+                SheetFigures sf = snapshot(c, d, asOf, preview);
                 Rollup.Snapshot s = sf.snapshot();
                 people += s.people().size();
                 s.people().forEach((id, p) -> {
@@ -134,6 +135,7 @@ public final class ConsolidatedController {
             throw new BadRequestResponse("sheet id is required");
         }
         LocalDate asOf = AsOfView.date(ctx);
+        LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
         try (Connection c = Database.live().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
@@ -145,7 +147,7 @@ public final class ConsolidatedController {
                     }
                 }
             }
-            for (Rollup.Figures p : snapshot(c, sheet, asOf).snapshot().people().values()) {
+            for (Rollup.Figures p : snapshot(c, sheet, asOf, preview).snapshot().people().values()) {
                 if (!p.retired() && p.grade() != null && !"n/a".equals(p.dueTotal())) {
                     gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
                 }
@@ -160,13 +162,14 @@ public final class ConsolidatedController {
      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
      */
-    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
-        if (asOf == null) {
+    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf, LocalDate preview)
+            throws SQLException {
+        if (asOf == null && preview == null) {
             return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
         }
         String schema;
         synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
-            schema = SheetHistory.view(c, sheet, asOf);
+            schema = asOf != null ? SheetHistory.view(c, sheet, asOf) : SheetHistory.preview(c, sheet, preview);
         }
         if (schema == null) {
             return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));

@@ -62,7 +62,7 @@
 // cap and the clerk limit those in force on the sheet's today. policy-date and period-numbering-from are
 // not dated.
 import { getJson, putJson } from './api/http';
-import { session } from './session.svelte';
+import { shownToday } from './session.svelte';
 import { loadInherited } from './rates.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
@@ -146,7 +146,7 @@ export function valueOn(key: DatedKey, date: string | null): string | null {
 
 /** A setting's value as it stands on the sheet's today (null when blank, or a dated key with none). */
 export function current(key: SettingKey): string | null {
-  return isDated(key) ? valueOn(key, session.today) : (settings.values[key] ?? null);
+  return isDated(key) ? valueOn(key, shownToday()) : (settings.values[key] ?? null);
 }
 
 function base(sheet: string): string {
@@ -164,7 +164,7 @@ export function floorCents(date: string): number {
 
 /** The cap in force on the sheet's today in cents; null when there is none. */
 export function capCents(): number | null {
-  const v = valueOn('cap', session.today);
+  const v = valueOn('cap', shownToday());
   if (v === null || v === undefined) return null;
   const [whole, frac = ''] = v.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
@@ -185,7 +185,7 @@ export function latePctHundredths(date: string): number {
 
 /** The sheet's policy date (yyyy-mm-dd): the policy-date setting, or the sheet's today when blank. */
 export function policyDate(): string | null {
-  return settings.values['policy-date'] ?? session.today;
+  return settings.values['policy-date'] ?? shownToday();
 }
 
 /** The rounding modes a sheet's rounding setting may be (blank: none, the policy date decides). */

@@ -2,7 +2,7 @@
 // and a share percent). Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
 import { people, heldOn } from './people.svelte';
-import { session } from './session.svelte';
+import { shownToday } from './session.svelte';
 import { current } from './settings.svelte';
 
 export type PoolMember = {
@@ -29,11 +29,11 @@ export type CutState = {
 
 /** The sheet as it stands. */
 export function liveCutState(): CutState {
-  return { list: pools.list, pot: current('pot'), today: session.today, retired, held: heldToday };
+  return { list: pools.list, pot: current('pot'), today: shownToday(), retired, held: heldToday };
 }
 
 /** Whether a membership's dates include the sheet's today (no dates: always). */
-export function inForce(m: PoolMember, today: string | null = session.today): boolean {
+export function inForce(m: PoolMember, today: string | null = shownToday()): boolean {
   if (today === null) return true;
   return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
 }
@@ -75,7 +75,7 @@ function retired(m: PoolMember): boolean {
 
 /** A pool's total share, a retired member's share counting as given and a member whose dates do not
  *  include the sheet's today left out; balanced at exactly 100.00. */
-export function poolTotal(pool: Pool, today: string | null = session.today): { total: string; balanced: boolean } {
+export function poolTotal(pool: Pool, today: string | null = shownToday()): { total: string; balanced: boolean } {
   const cents = pool.members
     .filter((m) => inForce(m, today))
     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
@@ -95,9 +95,9 @@ function money(c: bigint): string {
 
 /** Whether a member is a person with a hold in force on the sheet's today (a pool is never held). */
 function heldToday(m: PoolMember): boolean {
-  if (m.memberPool !== null || session.today === null) return false;
+  if (m.memberPool !== null || shownToday() === null) return false;
   const p = people.list.find((x) => x.id === m.personId);
-  return p !== undefined && heldOn(p, session.today);
+  return p !== undefined && heldOn(p, shownToday());
 }
 
 /** Each member's cut of the pool's pot, by member key (memberKey). A retired member is left out of the
@@ -190,7 +190,7 @@ export function periodCuts(
       out.set(p.name, new Map(Object.entries(p.closedCuts?.[pool.name] ?? {})));
       continue;
     }
-    if (session.today !== null && p.to === session.today) {
+    if (shownToday() !== null && p.to === shownToday()) {
       out.set(p.name, poolCuts(pool));
       continue;
     }

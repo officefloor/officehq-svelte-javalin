@@ -20,6 +20,13 @@ public final class AsOfView {
     /** The request header carrying the screen's as-of date (absent: the sheet as it stands). */
     static final String HEADER = "X-As-Of";
 
+    /**
+     * The request header carrying the screen's preview date (absent: none): a read is answered over
+     * the sheet's current records with that date standing in for its today ({@link SheetHistory#preview});
+     * a change is not affected and uses the sheet's real today.
+     */
+    static final String PREVIEW_HEADER = "X-Preview";
+
     /** The schema the current request reads from, or null for the live sheet. */
     private static final ThreadLocal<String> SCHEMA = new ThreadLocal<>();
     /** The as-of date of the request being handled, or null for the live sheet. */
@@ -66,10 +73,19 @@ public final class AsOfView {
         return ctx -> run(ctx, handler);
     }
 
-    /** Runs the handler on the sheet as of the request's as-of date, or on the live sheet without one. */
+    /**
+     * Runs the handler on the sheet as of the request's as-of date; otherwise, on a read, over the
+     * sheet's current records as if its today were the request's preview date; otherwise on the live sheet.
+     */
     static void run(Context ctx, Handler handler) throws Exception {
+        run(ctx, handler, true);
+    }
+
+    /** As {@link #run(Context, Handler)}, the preview date left out when previewing is false. */
+    static void run(Context ctx, Handler handler, boolean previewing) throws Exception {
         LocalDate date = date(ctx);
-        if (date == null) {
+        LocalDate preview = date == null && previewing && isRead(ctx) ? preview(ctx) : null;
+        if (date == null && preview == null) {
             handler.handle(ctx);
             return;
         }
@@ -77,7 +93,7 @@ public final class AsOfView {
         String schema;
         try (Connection c = Database.live().getConnection()) {
             synchronized (Audit.class) {
-                schema = SheetHistory.view(c, sheet, date);
+                schema = date != null ? SheetHistory.view(c, sheet, date) : SheetHistory.preview(c, sheet, preview);
             }
         }
         if (schema == null) {
@@ -85,7 +101,9 @@ public final class AsOfView {
             return;
         }
         SCHEMA.set(schema);
-        DATE.set(date);
+        if (date != null) {
+            DATE.set(date);
+        }
         try {
             handler.handle(ctx);
         } finally {
@@ -97,6 +115,23 @@ public final class AsOfView {
                 }
             }
         }
+    }
+
+    private static boolean isRead(Context ctx) {
+        return ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD;
+    }
+
+    /** The request's preview date (null: none); refused (400) when not a date. */
+    static LocalDate preview(Context ctx) {
+        String text = ctx.header(PREVIEW_HEADER);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        LocalDate date = SheetController.parseDate(text);
+        if (date == null) {
+            throw new BadRequestResponse("the preview date must be a date yyyy-mm-dd");
+        }
+        return date;
     }
 
     /** The request's as-of date (null: the sheet as it stands); refused (400) when not a date. */
