@@ -1,0 +1,129 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6703830b..eff54aa8 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+   import { csvValue, downloadCsv } from '../csv';
++  import { previewSettled } from '../preview.svelte';
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
+@@ -401,7 +402,8 @@
+ 
+   /** Download the people as CSV: everyone in list order, retired people included, with the grade
+    *  in force today, the retired-from date or nothing, and the due-total as shown. */
+-  function exportPeople(): void {
++  async function exportPeople(): Promise<void> {
++    await previewSettled();
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of people.list) {
+       lines.push([p.name, gradeOn(p.grades, shownToday()), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
+@@ -411,7 +413,8 @@
+ 
+   /** Download the claims as CSV: people in list order, retired people included, each person's
+    *  claims oldest first, with the number, due and period as the claim's row shows them. */
+-  function exportClaims(): void {
++  async function exportClaims(): Promise<void> {
++    await previewSettled();
+     const lines = ['person,number,date,amount,due,status,period'];
+     for (const p of people.list) {
+       for (const c of claimsOf(p.id).slice().reverse()) {
+@@ -428,7 +431,8 @@
+ 
+   /** Download a person's statement as CSV: their claims bound by their last statement, oldest first,
+    *  with the number, date, amount, the bound figure as the claim shows it, and the status. */
+-  function exportStatement(p: Person): void {
++  async function exportStatement(p: Person): Promise<void> {
++    await previewSettled();
+     const lines = ['number,date,amount,figure,status'];
+     for (const c of claimsOf(p.id).slice().reverse()) {
+       if (!c.stated) continue;
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 660a13bb..7303dbc7 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -4,6 +4,7 @@
+   import { people } from '../people.svelte';
+   import { session, shownToday } from '../session.svelte';
+   import { csvValue, downloadCsv } from '../csv';
++  import { previewSettled } from '../preview.svelte';
+   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
+   import { periods, type Period } from '../periods.svelte';
+   import { settings } from '../settings.svelte';
+@@ -130,7 +131,8 @@
+ 
+   /** Download the pools as CSV: pools in the order added, each pool's members in the order added,
+    *  a member pool as pool:<name>, and the cut as shown (empty when none). */
+-  function exportPools(): void {
++  async function exportPools(): Promise<void> {
++    await previewSettled();
+     const lines = ['pool,member,share,cut'];
+     for (const pool of pools.list) {
+       const poolCuts = poolCutsOf(pool.name);
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index b4827d3f..4e58c252 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -36,7 +36,7 @@
+   import Duplicates from '../components/Duplicates.svelte';
+   import SnapshotCompare from '../components/SnapshotCompare.svelte';
+   import { asOf } from '../asof.svelte';
+-  import { preview } from '../preview.svelte';
++  import { preview, changePreview } from '../preview.svelte';
+   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
+ 
+   let name = $state('');
+@@ -52,7 +52,7 @@
+   let previewInput = $state('');
+   let previewError = $state('');
+   // A form whose submit is waiting for its answer drops a second submit.
+-  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, preview: false, clone: false };
++  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
+   let cloneTo = $state('');
+   // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
+   let clonedTo = $state('');
+@@ -190,7 +190,7 @@
+ 
+   async function submitPreview(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+-    return once('preview', async () => {
++    return changePreview(async () => {
+       previewError = '';
+       const date = previewInput.trim();
+       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+@@ -209,7 +209,7 @@
+   }
+ 
+   async function clearPreview(): Promise<void> {
+-    return once('preview', async () => {
++    return changePreview(async () => {
+       previewError = '';
+       const was = preview.date;
+       preview.date = null;
+diff --git a/src/main/frontend/src/preview.svelte.ts b/src/main/frontend/src/preview.svelte.ts
+index 1501058a..0e23c482 100644
+--- a/src/main/frontend/src/preview.svelte.ts
++++ b/src/main/frontend/src/preview.svelte.ts
+@@ -4,3 +4,20 @@
+ // change still goes to the sheet at its real today. It belongs to this screen only and is kept when a sheet
+ // is loaded.
+ export const preview = $state<{ date: string | null }>({ date: null });
++
++// Setting or clearing the preview re-reads the sheet. Those re-reads run one after another (a press
++// made while one runs waits its turn rather than being lost), and anything built from the figures on
++// the screen — an export — waits for them, so it is taken on the preview's figures once they are read.
++let pending: Promise<void> = Promise.resolve();
++
++/** Run a change of the preview date (and its re-read) after any that is still running. */
++export function changePreview(run: () => Promise<void>): Promise<void> {
++  const next = pending.then(run, run);
++  pending = next.catch(() => undefined);
++  return next;
++}
++
++/** Resolves once every change of the preview date made so far has been read. */
++export function previewSettled(): Promise<void> {
++  return pending;
++}

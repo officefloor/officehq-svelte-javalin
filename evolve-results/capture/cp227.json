@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fbf69283ad1437f1b69f5daf37b7c59d5af233e4",
+  "reset_sha": "",
+  "preagent_sha": "3bb89231664711250e5e4d4bd49a457b8339b991",
+  "prev_sha": "3bb89231664711250e5e4d4bd49a457b8339b991",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5585610000000001,
+    "input_tokens": 40,
+    "output_tokens": 7462,
+    "cache_read_tokens": 675445,
+    "cache_creation_tokens": 34259,
+    "num_turns": 20,
+    "duration_ms": 480073,
+    "duration_api_ms": 91393,
+    "model": "claude-opus-5-5",
+    "session_id": "c83b1bbd-b9c2-426a-a1f1-376f0e2bcaa0",
+    "stop_reason": "success",
+    "result_text": "Exports taken while a preview date is set now use the preview figures, and `bin/e2e` passed all 4 tests on two runs in a row. The first test had failed on a freshly started server.\n\n**What was wrong.** The export CSVs are built in the browser from the figures already on the screen. When you set a preview date, the date showed up straight away, but the sheet's data was still being re-read in the background. On a freshly started server that re-read is slow, so two things went wrong:\n- An export taken during the re-read could use the old figures.\n- \"Stop preview\" did nothing if clicked while the re-read was still running, because a guard against double-clicks threw the click away. That is the step the test failed on: the preview date never cleared.\n\n**The fix** (front end only):\n- **`preview.svelte.ts`**: setting and clearing the preview now take turns. A click made while a re-read is running waits for it to finish instead of being ignored. Exports can also wait until the latest preview change has been fully read.\n- **`pages/Home.svelte`**: \"Preview\" and \"Stop preview\" go through that new queue. I removed the old double-click guard for the preview, which nothing else used.\n- **`components/People.svelte`, `components/Pools.svelte`**: all four exports (people, claims, a person's statement, pools) wait for any pending preview change before building the file. The test only covers the people and claims exports.\n\nThe server already answered reads for a preview date correctly, so nothing there changed.\n\nThere's still a smaller gap: the preview date is shown before its figures have loaded. Anything other than an export that reads the screen in that moment could see a mix of old and new figures.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5585610000000001,
+        "num_turns": 20,
+        "duration_ms": 480073,
+        "duration_api_ms": 91393,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
