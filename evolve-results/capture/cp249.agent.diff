@@ -1,0 +1,173 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 8a9b8ea4..7eb8397d 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
++  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, loadPolicyLines, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -11,6 +11,17 @@
+   let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false, 'perm-today': false });
+   let error = $state('');
+   let saving = $state(false);
++  // The policy viewer: hidden until shown, then each version as the store holds it at that press.
++  let policyLines = $state<string[] | null>(null);
++
++  async function showPolicy() {
++    const forSheet = sheet;
++    policyLines = null;
++    const lines = await loadPolicyLines(forSheet);
++    if (forSheet === sheet) {
++      policyLines = lines.map((l) => `${l.version} ${l.from ?? 'start'} ${l.key}=${l.value ?? ''} ${l.claims}`);
++    }
++  }
+ 
+   const MESSAGES: Record<SettingKey, string> = {
+     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
+@@ -140,7 +151,15 @@
+ 
+ <section data-testid="settings">
+   <h3>Settings</h3>
+-  <p>Policy version <span data-testid="policy-version">{policyVersion()}</span></p>
++  <p>Policy version <span data-testid="policy-version">{policyVersion()}</span>
++    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show versions</button></p>
++  {#if policyLines !== null}
++    <ul data-testid="policy-lines">
++      {#each policyLines as line, i (i)}
++        <li data-testid="policy-line">{line}</li>
++      {/each}
++    </ul>
++  {/if}
+   <form data-testid="settings-form" onsubmit={submit}>
+     <label>
+       Clerk limit
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index ff21617f..3dedc2a1 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -125,6 +125,15 @@ export const POLICY_KEYS = ['rounding', 'floor', 'cap', 'terms', 'late-pct', 'cl
+  *  from-date (null: it counts always). */
+ export type PolicyVersion = { version: number; key: string; from: string | null };
+ 
++/** A line of the policy viewer: a version, its from-date (null: from the start), its key and the value
++ *  it set (null: blank), and how many claims it is the policy version of. */
++export type PolicyLine = { version: number; from: string | null; key: string; value: string | null; claims: number };
++
++/** The sheet's policy versions, oldest first, as the store holds them now. */
++export async function loadPolicyLines(sheet: string): Promise<PolicyLine[]> {
++  return getJson<PolicyLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/policy`);
++}
++
+ /** values: the undated keys' values; dated: each dated key's recorded values, oldest from-date first. */
+ export const settings = $state<{
+   sheet: string | null;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ccbfef27..79cc723b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -137,6 +137,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
+             config.routes.get("/api/sheets/{id}/settings", AsOfView.wrap(SettingController::list));
+             config.routes.put("/api/sheets/{id}/settings", SettingController::set);
++            config.routes.get("/api/sheets/{id}/policy", AsOfView.wrap(SettingController::policy));
+             config.routes.get("/api/sheets/{id}/holidays", AsOfView.wrap(HolidayController::list));
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/grades", AsOfView.wrap(GradeController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 833dca8c..cec88361 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -443,12 +443,13 @@ public final class SettingController {
+                     }
+                     if (POLICY.contains(key)) {
+                         try (PreparedStatement ps = c.prepareStatement(
+-                                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) VALUES (?, "
+-                                        + "(SELECT COALESCE(MAX(version), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?)")) {
++                                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value) VALUES (?, "
++                                        + "(SELECT COALESCE(MAX(version), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?, ?)")) {
+                             ps.setString(1, sheet);
+                             ps.setString(2, sheet);
+                             ps.setString(3, key);
+                             ps.setDate(4, java.sql.Date.valueOf(from));
++                            ps.setString(5, value);
+                             ps.executeUpdate();
+                         }
+                     }
+@@ -576,6 +577,59 @@ public final class SettingController {
+         }
+     }
+ 
++    /**
++     * A line of the policy viewer: a version's number, from-date (null: from the start), key, the value
++     * it set (null: blank) and how many of the sheet's claims it is the policy version of.
++     */
++    record PolicyLine(int version, String from, String key, String value, int claims) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/policy -> the policy versions, oldest first, each with the number of claims
++     * whose policy version it is (the version in force on the claim's date; see {@link #list}).
++     */
++    public static void policy(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        List<PolicyLine> out = new java.util.ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<LocalDate> froms = new java.util.ArrayList<>();
++            List<Object[]> rows = new java.util.ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT version, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        java.sql.Date from = rs.getDate(3);
++                        froms.add(from == null ? null : from.toLocalDate());
++                        rows.add(new Object[] {rs.getInt(1), rs.getString(2), from == null ? null : from.toString(), rs.getString(4)});
++                    }
++                }
++            }
++            int[] counts = new int[rows.size() + 1];
++            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        LocalDate date = rs.getDate(1).toLocalDate();
++                        int n = 0;
++                        for (LocalDate f : froms) {
++                            if (f == null || !f.isAfter(date)) {
++                                n++;
++                            }
++                        }
++                        counts[n]++;
++                    }
++                }
++            }
++            for (Object[] r : rows) {
++                int v = (Integer) r[0];
++                out.add(new PolicyLine(v, (String) r[2], (String) r[1], (String) r[3], v < counts.length ? counts[v] : 0));
++            }
++        }
++        ctx.json(out);
++    }
++
+     /** The sheet's policy versions, in the order made. */
+     static List<PolicyVersion> versions(Connection c, String sheet) throws SQLException {
+         List<PolicyVersion> out = new java.util.ArrayList<>();
+diff --git a/src/main/resources/db/migration/V109__policy_version_value.sql b/src/main/resources/db/migration/V109__policy_version_value.sql
+new file mode 100644
+index 00000000..6a752cb8
+--- /dev/null
++++ b/src/main/resources/db/migration/V109__policy_version_value.sql
+@@ -0,0 +1,8 @@
++-- The value each policy version set its key to (NULL: blank), as saved.
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(2000);
++
++-- The versions already recorded take the value stored for their key and from-date.
++UPDATE policy_version p SET setting_value = (
++    SELECT d.setting_value FROM sheet_setting_dated d
++    WHERE d.sheet_id = p.sheet_id AND d.setting_key = p.setting_key
++      AND d.from_date = COALESCE(p.from_date, DATE '0001-01-01'));
