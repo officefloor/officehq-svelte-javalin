@@ -37,18 +37,23 @@ public final class PeriodController {
      * ({@code closed} is then false).
      */
     record Period(long id, String name, String from, String to, boolean closed, String total,
-            Map<Long, String> people, boolean soft) {
+            Map<Long, String> people, boolean soft, Integer cap) {
 
         /** A period not soft-closed. */
         Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people) {
-            this(id, name, from, to, closed, total, people, false);
+            this(id, name, from, to, closed, total, people, false, null);
+        }
+
+        Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
+                boolean soft) {
+            this(id, name, from, to, closed, total, people, soft, null);
         }
     }
 
     record ClosePeriod(String sheet, String user) {
     }
 
-    record AddPeriod(String sheet, String user, String name, String from, String to) {
+    record AddPeriod(String sheet, String user, String name, String from, String to, String cap) {
     }
 
     /** GET /api/sheets/{sheet}/periods -> [{id, name, from, to}] by from-date. */
@@ -57,13 +62,13 @@ public final class PeriodController {
         List<Period> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date, closed, closed_total, soft FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7)));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8)));
                 }
             }
             try (PreparedStatement ps2 = c.prepareStatement(
@@ -106,6 +111,7 @@ public final class PeriodController {
         if (from.isAfter(to)) {
             throw new BadRequestResponse("The from-date must be on or before the to-date");
         }
+        Integer cap = cap(body.cap());
         SheetController.today(sheet); // the sheet must exist
         long id;
         try (Connection c = Database.dataSource().getConnection()) {
@@ -130,12 +136,13 @@ public final class PeriodController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)",
                         PreparedStatement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setString(2, name);
                     ps.setDate(3, Date.valueOf(from));
                     ps.setDate(4, Date.valueOf(to));
+                    ps.setObject(5, cap);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -143,14 +150,49 @@ public final class PeriodController {
                     }
                 }
                 Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name + " from=" + from
-                        + " to=" + to);
+                        + " to=" + to + (cap == null ? "" : " cap=" + cap));
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             }
         }
-        ctx.json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
+        ctx.json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap));
+    }
+
+    /** A period's cap on open claims per person: blank for none, else a whole number of at least 1. */
+    private static Integer cap(String text) {
+        String t = trimmed(text);
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (!t.matches("\\d{1,9}") || Integer.parseInt(t) < 1) {
+            throw new BadRequestResponse("The cap must be a whole number of at least 1, or blank for none");
+        }
+        return Integer.parseInt(t);
+    }
+
+    /**
+     * Refuse (409) opening a claim of {@code personId} due by {@code dueBy} when the period containing that
+     * date has a cap and the person already has that many OPEN or PENDING claims due by a date in it; within
+     * the caller's transaction, after it has locked the sheet's row.
+     */
+    static void refuseIfCapped(Connection c, String sheet, long personId, LocalDate dueBy) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, p.claim_cap, (SELECT COUNT(*) FROM claim k WHERE k.sheet_id = p.sheet_id AND k.person_id = ? "
+                        + "AND k.status IN ('OPEN', 'PENDING') AND k.due_by >= p.from_date AND k.due_by <= p.to_date) "
+                        + "FROM period p WHERE p.sheet_id = ? AND p.claim_cap IS NOT NULL AND p.from_date <= ? AND p.to_date >= ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(dueBy));
+            ps.setDate(4, Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getLong(3) >= rs.getInt(2)) {
+                    throw new ConflictResponse("The person already has " + rs.getInt(2) + " open claims in the period "
+                            + rs.getString(1));
+                }
+            }
+        }
     }
 
     record GeneratePeriods(String sheet, String user, String from, String to) {

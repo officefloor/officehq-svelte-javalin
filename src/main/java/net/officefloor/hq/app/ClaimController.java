@@ -1606,7 +1606,15 @@ public final class ClaimController {
             // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
             String number = claim.number();
             if (opening) {
+                // nextNumber locks the sheet's row, so two opens for one person are counted one at a time.
                 number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+                // A period with a cap opens no more of a person's claims due in it once that many are OPEN or PENDING.
+                try {
+                    PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+                } catch (HttpResponseException e) {
+                    c.rollback();
+                    throw e;
+                }
             }
             String stored = number;
             // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate

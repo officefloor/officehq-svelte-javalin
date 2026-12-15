@@ -16,7 +16,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   total: string | null;
   /** Each person's due-total fixed when the period was closed (by person id, two decimals); a person
    * not in it (added later) has 0.00. Empty while the period is open. */
-  people: Record<string, string> };
+  people: Record<string, string>;
+  /** The most OPEN or PENDING claims a person may have due in the period; null for no cap. */
+  cap: number | null };
 
 /** `list` is ordered by from-date. */
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
@@ -86,10 +88,11 @@ export async function loadPeriods(sheet: string): Promise<void> {
   }
 }
 
-/** Add a period; refused (rejects) for a name already used or dates overlapping another period. */
-export async function addPeriod(name: string, from: string, to: string): Promise<void> {
+/** Add a period, with `cap` (blank for none) on the open claims a person may have in it; refused (rejects)
+ * for a name already used, dates overlapping another period or a cap not a whole number of at least 1. */
+export async function addPeriod(name: string, from: string, to: string, cap = ''): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Period>('/api/periods', { sheet, user: session.user, name, from, to });
+  const p = await postJson<Period>('/api/periods', { sheet, user: session.user, name, from, to, cap });
   if (periods.sheet !== sheet) return;
   periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
 }
