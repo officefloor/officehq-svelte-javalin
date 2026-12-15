@@ -16,14 +16,13 @@ import java.util.regex.Pattern;
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's entry date (while set, else its today) with an empty
  * note for the named person (matched as person names are: trimmed, without regard to case). A name
- * not on the sheet adds the person first, with grade A. The whole quick-add is one transaction, and
+ * not on the sheet adds the person first, with the sheet's default grade (A when none is set). The whole quick-add is one transaction, and
  * every check is made before anything is written, so a refusal stores and audits nothing.
  */
 public final class QuickAddController {
 
     private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
 
-    private static final String NEW_GRADE = "A";
 
     private QuickAddController() {
     }
@@ -59,10 +58,11 @@ public final class QuickAddController {
                 Rollup rollup = Rollup.of(c, sheet);
                 LocalDate date = SheetController.entryDate(c, sheet); // the entry date while set, else today
                 PersonController.Person person = find(c, sheet, name);
+                String newGrade = SettingsController.defaultGrade(c, sheet); // a new person's grade
                 // The claim belongs to the period of its due-by: the terms it gets in business days after its date (a new
                 // person's are those of the grade they are added at). Worked out before anything is written.
                 int terms = person != null ? SettingsController.terms(c, sheet, person.id(), date)
-                        : DatedSettings.of(c, sheet).termsOf(NEW_GRADE, DatedSettings.of(c, sheet).today());
+                        : DatedSettings.of(c, sheet).termsOf(newGrade, DatedSettings.of(c, sheet).today());
                 LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {
@@ -79,7 +79,7 @@ public final class QuickAddController {
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setString(2, name);
-                        ps.setString(3, NEW_GRADE);
+                        ps.setString(3, newGrade);
                         ps.setString(4, sheet);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -87,10 +87,10 @@ public final class QuickAddController {
                             id = keys.getLong(1);
                         }
                     }
-                    person = new PersonController.Person(id, name, NEW_GRADE, 0,
+                    person = new PersonController.Person(id, name, newGrade, 0,
                             new StatementController.Summary(0, null, null), null, Holds.NONE, java.util.List.of(),
-                            java.util.List.of(new Grades.Shown(NEW_GRADE, null)));
-                    Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
+                            java.util.List.of(new Grades.Shown(newGrade, null)));
+                    Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + newGrade);
                     rollup.audit(c, sheet, user);
                     rollup = Rollup.of(c, sheet);
                 }

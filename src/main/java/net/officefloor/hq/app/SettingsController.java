@@ -79,6 +79,7 @@ public final class SettingsController {
     /** The proof kinds: a comma separated list of the kinds a claim above the proof threshold needs a proof of each of
      *  before it can be settled or approved (blank: none; undated). */
     static final String PROOF_KINDS = "proof-kinds";
+    static final String DEFAULT_GRADE = "default-grade";
     /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
@@ -126,7 +127,8 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
-            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds) {
+            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
+            String defaultGrade) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -172,7 +174,7 @@ public final class SettingsController {
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
-                    String.join(",", proofKinds(c, sheet))));
+                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet)));
         }
     }
 
@@ -262,6 +264,10 @@ public final class SettingsController {
         }
         if (PROOF_KINDS.equals(key)) {
             setProofKinds(ctx, sheet, user, text);
+            return;
+        }
+        if (DEFAULT_GRADE.equals(key)) {
+            setDefaultGrade(ctx, sheet, user, text);
             return;
         }
         if (REVIEW_SLA.equals(key)) {
@@ -801,6 +807,43 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new Saved(sheet, user, PROOF_KINDS, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    private static void setDefaultGrade(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !GRADES.contains(text)) {
+            throw new BadRequestResponse("The default grade must be one of " + String.join(", ", GRADES) + ", or blank for A");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                ps.setString(1, text.isEmpty() ? null : text);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + DEFAULT_GRADE + " value=" + text);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, DEFAULT_GRADE, text.isEmpty() ? null : text, null, text));
+    }
+
+    /** The sheet's default grade as set: a grade, or blank when none is set (A applies). */
+    private static String defaultGradeText(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null ? "" : v;
+            }
+        }
+    }
+
+    /** The grade a new person is given when none is chosen: the sheet's default grade, A when none is set. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String v = defaultGradeText(c, sheet);
+        return v.isEmpty() ? "A" : v;
     }
 
     /** The sheet's proof kinds, in the order set; empty when there are none. */

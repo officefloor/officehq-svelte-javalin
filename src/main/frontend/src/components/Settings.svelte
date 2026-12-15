@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setReviewSla, setProofKinds, PROOF_KINDS, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setReviewSla, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -20,6 +20,7 @@
   let escalateAfter = $state('');
   let reviewSla = $state('');
   let proofKinds = $state('');
+  let defaultGrade = $state('');
   let fiscalStartMonth = $state('');
   let pot = $state('');
   let alertThreshold = $state('');
@@ -90,7 +91,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, reviewSla: false, proofKinds: false, fiscalStartMonth: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, reviewSla: false, proofKinds: false, defaultGrade: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -167,6 +168,10 @@
   $effect(() => {
     const current = settings.proofKinds;
     if (!edited.proofKinds) proofKinds = current;
+  });
+  $effect(() => {
+    const current = settings.defaultGrade;
+    if (!edited.defaultGrade) defaultGrade = current;
   });
   $effect(() => {
     const current = settings.fiscalStartMonth;
@@ -286,6 +291,11 @@
     const proofKindsValue = proofKinds.split(',').map((k) => k.trim()).filter((k, i, all) => k !== '' || all.length > 1).join(',');
     if (edited.proofKinds && proofKindsValue !== '' && !proofKindsValue.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k))) {
       settingsError = `Type the proof kinds as a comma separated list of ${PROOF_KINDS.join(' and ')}, or leave it blank for none.`;
+      return;
+    }
+    const defaultGradeValue = defaultGrade.trim();
+    if (edited.defaultGrade && defaultGradeValue !== '' && !(GRADES as string[]).includes(defaultGradeValue)) {
+      settingsError = `Type the default grade as one of ${GRADES.join(', ')}, or leave it blank for A.`;
       return;
     }
     const fiscalStartMonthValue = fiscalStartMonth.trim();
@@ -470,6 +480,11 @@
         await setProofKinds(proofKindsValue);
         edited.proofKinds = false;
         proofKinds = settings.proofKinds; // the input shows the value now set
+      }
+      if (edited.defaultGrade) {
+        await setDefaultGrade(defaultGradeValue);
+        edited.defaultGrade = false;
+        defaultGrade = settings.defaultGrade; // the input shows the value now set
       }
       if (edited.fiscalStartMonth) {
         await setFiscalStartMonth(fiscalStartMonthValue);
@@ -711,6 +726,10 @@
       <input data-testid="setting-proof-kinds" placeholder="e.g. receipt,photo (blank: none)" bind:value={proofKinds} oninput={() => ((settingsError = ''), (edited.proofKinds = true))} onkeydown={editKey('proofKinds')} />
     </label>
     <label>
+      Default grade
+      <input data-testid="setting-default-grade" placeholder="A, B or C (blank: A)" bind:value={defaultGrade} oninput={() => ((settingsError = ''), (edited.defaultGrade = true))} onkeydown={editKey('defaultGrade')} />
+    </label>
+    <label>
       Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => ((settingsError = ''), (edited.fiscalStartMonth = true))} onkeydown={editKey('fiscalStartMonth')} />
     </label>
@@ -769,6 +788,8 @@
   <p>A REVIEW claim whose review day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is late for review.</p>
   <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong>{#if settings.proofKinds === ''} (none){/if}</p>
   <p>While proof kinds are set, a claim whose due is above the proof threshold needs at least one proof of each listed kind before it can be settled or approved.</p>
+  <p>Default grade: <strong data-testid="setting-default-grade-current">{settings.defaultGrade}</strong>{#if settings.defaultGrade === ''} (A){/if}</p>
+  <p>The quick-add bar gives a new person the default grade, and an import line with a blank grade uses it. Changing it changes no one.</p>
   <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>A fiscal year is named FY and the calendar year its first day falls in.</p>
   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>

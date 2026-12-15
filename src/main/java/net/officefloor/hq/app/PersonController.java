@@ -249,7 +249,7 @@ public final class PersonController {
 
     /**
      * POST /api/people/import {sheet, user, text} -> {added, updated}. Each non-blank line is
-     * name,grade[,terms[,contact]]. Every line is checked first with the person form's rules (and a name or
+     * name,grade[,terms[,contact]]; a blank grade is the sheet's default grade. Every line is checked first with the person form's rules (and a name or
      * contact repeated within the paste, or two lines naming the same person, is refused); when any fails
      * nothing is stored. Otherwise, in order, a line whose name is (as names are compared) the name or an
      * alias of someone on the sheet updates them as a save of the person form would: the grade recorded from
@@ -264,6 +264,7 @@ public final class PersonController {
         Set<String> names = new java.util.HashSet<>();
         Set<String> contacts = new java.util.HashSet<>();
         String[] lines = text.split("\\r?\\n", -1);
+        String defaultGrade = null; // the sheet's default grade, read for the first line with a blank grade
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
             if (line.isBlank()) {
@@ -272,6 +273,14 @@ public final class PersonController {
             String[] f = line.split(",", -1);
             if (f.length < 2 || f.length > 4) {
                 throw new BadRequestResponse("Line " + (i + 1) + ": expected name,grade[,terms[,contact]]");
+            }
+            if (f[1].isBlank()) {
+                if (defaultGrade == null) {
+                    try (Connection c = Database.dataSource().getConnection()) {
+                        defaultGrade = SettingsController.defaultGrade(c, trimmed(body.sheet()));
+                    }
+                }
+                f[1] = defaultGrade;
             }
             SavePerson p;
             try {
