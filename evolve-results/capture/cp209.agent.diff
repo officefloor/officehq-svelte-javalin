@@ -1,0 +1,105 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5b29f78d..b284730c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,7 +12,7 @@
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import { refreshCrews, crewmateIds } from '../crews.svelte';
+   import { roles } from '../roles.svelte';
+-  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
++  import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, personScore, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import PlanGenerate from './PlanGenerate.svelte';
+@@ -501,11 +501,11 @@
+   }
+ 
+   /** The people this user may see on the list: everyone, or for a restricted user only their own
+-   *  person and their crews' people. Every figure still counts everyone. */
++   *  person, their crews' people and the people this screen added since the sheet was loaded. Every figure still counts everyone. */
+   const visiblePeople = $derived.by(() => {
+     if (roles.mine !== 'restricted') return people.list;
+     const ids = crewmateIds(session.user ?? '');
+-    return people.list.filter((p) => ids.has(p.id));
++    return people.list.filter((p) => ids.has(p.id) || people.addedHere.includes(p.id));
+   });
+   const listedPeople = $derived(peopleView.showRetired ? visiblePeople : visiblePeople.filter((p) => !isRetired(p)));
+ 
+@@ -677,7 +677,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Score</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -703,6 +703,7 @@
+             {#if shown('due-total')}<td data-testid="person-due-total">{fig(dueText(personDue(p)))}</td>{/if}
+             <td data-testid="person-settled-total">{fig(money(personSplit(p).settled))}</td>
+             <td data-testid="person-open-total">{fig(money(personSplit(p).open))}</td>
++            <td data-testid="person-score">{personScore(p)}</td>
+             {#each periods.list as per (per.id)}
+               <td data-testid="person-period-{per.name}-due-total">{fig(money(personPeriodDueCents(p, per)))}</td>
+               <td data-testid="person-period-{per.name}-carried">{fig(money(personPeriodCarriedCents(p, per)))}</td>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 0f183ac1..923da070 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -198,6 +198,17 @@ export function personSplit(p: Person): { settled: number; open: number } {
+   return split;
+ }
+ 
++/** A person's score: their settled figures (cents / 100) divided by 100, minus 5 for every overdue
++ *  claim of theirs that counts, rounded half to even to a whole number. */
++export function personScore(p: Person): number {
++  // In units of 1/10000: settled cents, minus 5 * 10000 per overdue claim.
++  const v = personSplit(p).settled - 50_000 * personOverdue(p).count;
++  const q = Math.floor(v / 10_000);
++  const r = v - q * 10_000;
++  const n = r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
++  return n === 0 ? 0 : n;
++}
++
+ /** The sheet's settled-total and open-total in cents: everyone's figure added up (not trimmed). */
+ export function sheetSplit(): { settled: number; open: number } {
+   return people.list.map(personSplit).reduce(
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 6c44d099..df433019 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -77,7 +77,9 @@ export function gradeOn(grades: GradeFrom[], date: string): Grade | null {
+   return found?.grade ?? null;
+ }
+ 
+-export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
++/** `addedHere`: the people this screen added since the sheet was loaded. They stay listed for a
++ *  restricted user, who may not otherwise see them, until the sheet is loaded again. */
++export const people = $state<{ sheet: string | null; list: Person[]; addedHere: number[] }>({ sheet: null, list: [], addedHere: [] });
+ 
+ /** Whether retired people are listed. Belongs to the screen: off when it is first opened, and left
+  *  as it is when a sheet is loaded. */
+@@ -113,6 +115,7 @@ export function togglePersonSelected(id: number, on: boolean): void {
+ export async function loadPeople(sheet: string): Promise<void> {
+   people.sheet = sheet;
+   people.list = [];
++  people.addedHere = [];
+   personSelection.ids = [];
+   watches.ids = [];
+   const [list, watched] = await Promise.all([getJson<Person[]>(base(sheet)),
+@@ -138,6 +141,7 @@ export async function addPerson(sheet: string, name: string, grade: Grade, terms
+   const p = await postJson<Person>(base(sheet), { name, grade, terms, termsFrom, contact, tags });
+   if (people.sheet === sheet) keepSheetTags(p.tags);
+   if (people.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
++  if (people.sheet === sheet) people.addedHere.push(p.id);
+ }
+ 
+ function replace(sheet: string, p: Person): void {
+@@ -273,6 +277,7 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
+   const r = await postJson<{ person: Person; claim: Claim; personAdded: boolean }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount });
+   if (people.sheet === sheet && !people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
++  if (people.sheet === sheet && r.personAdded) people.addedHere.push(r.person.id);
+   addLoadedClaim(sheet, r.claim);
+ }
+ 
