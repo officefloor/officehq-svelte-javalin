@@ -1,0 +1,416 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 5c90239a..ac7040d1 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -19,9 +19,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+ /** A status change a claim can be asked for. */
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+-/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do. */
+-export function counts(c: Claim): boolean {
+-  return c.status === 'OPEN' || c.status === 'SETTLED';
++/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do, and a
++ *  `held` person's OPEN claims count in no live total. */
++export function counts(c: Claim, held = false): boolean {
++  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held);
+ }
+ 
+ export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
+@@ -45,9 +46,9 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
+-/** The sum of a person's counted claims, in cents. */
+-export function claimedOf(personId: number): number {
+-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
++/** The sum of a person's counted claims, in cents; `held` when the person is on hold. */
++export function claimedOf(personId: number, held = false): number {
++  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, held) ? cents(c.amount) : 0), 0);
+ }
+ 
+ /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7452fe98..c3079721 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,17 +1,18 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claims, cents, counts, claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
++  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
++  import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
+   import { dueTotalCents, NA } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+ 
+-  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
++  // The sheet's claimed-total: everyone's claimed added up (a held person's OPEN claims count in neither).
++  const claimedTotal = $derived(people.list.reduce((sum, p) => sum + claimedOf(p.id, p.held), 0));
+ 
+   /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
+    *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
+   function dueTotalOf(p: Person): number | null {
+-    return dueTotalCents(claimsOf(p.id), p.grade, session.today);
++    return dueTotalCents(claimsOf(p.id), p.grade, session.today, p.held);
+   }
+ 
+   function shownDue(d: number | null): string {
+@@ -45,6 +46,21 @@
+     }
+   }
+ 
++  let holding = false; // a hold is waiting for its answer: a second press is dropped
++
++  async function hold(p: Person): Promise<void> {
++    if (holding) return;
++    rowError = null;
++    holding = true;
++    try {
++      await toggleHold(p.id);
++    } catch {
++      rowError = { id: p.id, message: p.held ? 'The person could not be released.' : 'The person could not be put on hold.' };
++    } finally {
++      holding = false;
++    }
++  }
++
+   // The retire date typed on each person's row; blank retires them from the sheet's today.
+   let retireDates = $state<Record<number, string>>({});
+   let retiring = false; // a retire is waiting for its answer: a second press is dropped
+@@ -187,22 +203,24 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr></thead>
++    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         <tr data-testid="person-row-{p.id}">
+           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
+           <td data-testid="person-grade">{p.grade}</td>
+-          <td data-testid="person-claimed">{money(claimedOf(p.id))}</td>
++          <td data-testid="person-claimed">{money(claimedOf(p.id, p.held))}</td>
+           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
+           <td data-testid="person-statement-count">{p.statements.count}</td>
+           <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
+           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
+           <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
+           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
++          <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+           <td>
+             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
++            <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
+             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
+               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
+             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index d6aac779..c93c9077 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -12,7 +12,9 @@ export type Statements = { count: number; dueTotal: string | null; date: string
+ /** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
+  *  with a retirement date counts as retired at once, whatever the date. */
+ export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements;
+-  retiredFrom: string | null };
++  retiredFrom: string | null;
++  /** Whether the person is on hold: their OPEN claims then count in no live total. */
++  held: boolean };
+ 
+ /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
+  *  kept when a sheet is loaded. */
+@@ -72,6 +74,15 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
+   if (claims.sheet === sheet) claims.list.unshift(r.claim);
+ }
+ 
++/** Put the person on hold, or take them off hold when they are held. */
++export async function toggleHold(id: number): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ held: boolean }>(`/api/people/${id}/hold`, { sheet, user: session.user });
++  if (people.sheet !== sheet) return;
++  const p = people.list.find((x) => x.id === id);
++  if (p) p.held = r.held;
++}
++
+ /** Retire the person from `date` (blank: the sheet's today); refused (rejects) when already retired. */
+ export async function retirePerson(id: number, date: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 73128879..994b9138 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -25,9 +25,9 @@ export function periodDueCents(p: Period): number {
+   if (p.closed && p.total !== null) return cents(p.total);
+   let sum = 0;
+   for (const c of claims.list) {
+-    if (!counts(c) || c.date < p.from || c.date > p.to) continue;
++    if (c.date < p.from || c.date > p.to) continue;
+     const person = people.list.find((x) => x.id === c.personId);
+-    if (person) sum += claimDueCents(c, person.grade) ?? 0;
++    if (person && counts(c, person.held)) sum += claimDueCents(c, person.grade) ?? 0;
+   }
+   return sum;
+ }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index cd087a99..a76ed797 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -78,8 +78,8 @@ export function claimDueCents(c: Claim, grade: Grade): number | null {
+  * n/a (null) when `grade` has no rate on `today`, unless a counted claim keeps a figure (settled or stated) —
+  * then it is the sum of the figures there are.
+  */
+-export function dueTotalCents(list: Claim[], grade: Grade, today: string | null): number | null {
+-  const counted = list.filter(counts);
++export function dueTotalCents(list: Claim[], grade: Grade, today: string | null, held = false): number | null {
++  const counted = list.filter((c) => counts(c, held));
+   if (rateOn(grade, today) === undefined && !counted.some(keepsFigure)) return null;
+   return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ceb90bdd..aa2f4f99 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -41,6 +41,7 @@ public class Application {
+             config.routes.post("/api/people", PersonController::add);
+             config.routes.post("/api/people/{id}", PersonController::update);
+             config.routes.post("/api/people/{id}/retire", PersonController::retire);
++            config.routes.post("/api/people/{id}/hold", PersonController::hold);
+             config.routes.post("/api/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
+             config.routes.post("/api/people/{id}/claims", ClaimController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 905ab86f..a03e5c56 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -27,9 +27,13 @@ public final class PersonController {
+     }
+ 
+     /** A person as the screen shows them, with a summary of their statements; {@code retiredFrom} is
+-     *  the date they are retired from, null when they are not retired. */
++     *  the date they are retired from, null when they are not retired; {@code held} whether they are on
++     *  hold (their OPEN claims then count in no live total). */
+     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
+-            String retiredFrom) {
++            String retiredFrom, boolean held) {
++    }
++
++    record Hold(String sheet, String user) {
+     }
+ 
+     record Retire(String sheet, String user, String date) {
+@@ -44,19 +48,19 @@ public final class PersonController {
+         List<Person> people = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
++                        "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     java.sql.Date retired = rs.getDate(5);
+                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
+-                            retired == null ? null : retired.toLocalDate().toString()));
++                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6)));
+                 }
+             }
+         }
+         List<Person> shown = new ArrayList<>();
+         for (Person p : people) {
+-            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()), p.retiredFrom()));
++            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()), p.retiredFrom(), p.held()));
+         }
+         ctx.json(shown);
+     }
+@@ -84,7 +88,7 @@ public final class PersonController {
+                 audit("PERSON_ADDED", body);
+                 rollup.audit(c, body.sheet(), body.user());
+                 c.commit();
+-                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null));
++                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false));
+             } catch (SQLException e) {
+                 throw nameInUseOr(e);
+             }
+@@ -126,11 +130,13 @@ public final class PersonController {
+             }
+         }
+         LocalDate retired;
++        boolean held;
+         try (Connection c = Database.dataSource().getConnection()) {
+             retired = retiredFrom(c, id, body.sheet());
++            held = held(c, id, body.sheet());
+         }
+         ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1,
+-                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString()));
++                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held));
+     }
+ 
+     /**
+@@ -187,6 +193,61 @@ public final class PersonController {
+         ctx.json(Map.of("retiredFrom", date.toString()));
+     }
+ 
++    /**
++     * POST /api/people/{id}/hold {sheet, user} -> {held}. Puts the person on hold, or takes them off
++     * hold when they are held: audited as PERSON_HELD or PERSON_RELEASED, then the figures it moved.
++     */
++    public static void hold(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        Hold body = ctx.bodyAsClass(Hold.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        boolean held;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup rollup = Rollup.of(c, sheet);
++            String name;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, id);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new NotFoundResponse("No such person on this sheet");
++                    }
++                    name = rs.getString(1);
++                    held = !rs.getBoolean(2);
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setBoolean(1, held);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++            Audit.record((held ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user + " name=" + name);
++            rollup.audit(c, sheet, user);
++            c.commit();
++        }
++        ctx.json(Map.of("held", held));
++    }
++
++    /** Whether the person is on hold. */
++    static boolean held(Connection c, long id, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT held FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
++    }
++
+     /** The date the person is retired from; null when they are not retired. */
+     static LocalDate retiredFrom(Connection c, long id, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 915e145e..d4a4b050 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -79,7 +79,7 @@ public final class QuickAddController {
+                         }
+                     }
+                     person = new PersonController.Person(id, name, NEW_GRADE, 0,
+-                            new StatementController.Summary(0, null, null), null);
++                            new StatementController.Summary(0, null, null), null, false);
+                     Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
+                     rollup.audit(c, sheet, user);
+                     rollup = Rollup.of(c, sheet);
+@@ -117,7 +117,7 @@ public final class QuickAddController {
+     /** The person on the sheet with this name, compared without regard to case; null when there is none. */
+     private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -125,7 +125,7 @@ public final class QuickAddController {
+                     return null;
+                 }
+                 return new PersonController.Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
+-                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString());
++                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), rs.getBoolean(6));
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index affebd1a..2ed083af 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -38,8 +38,9 @@ public final class Rollup {
+ 
+     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
+             boolean stated, BigDecimal statedDue) {
+-        boolean counts() {
+-            return status.equals("OPEN") || status.equals("SETTLED");
++        /** Whether the claim counts in a live total: a held person's OPEN claims do not. */
++        boolean countsLive(boolean held) {
++            return status.equals("SETTLED") || (status.equals("OPEN") && !held);
+         }
+ 
+         boolean keepsFigure() {
+@@ -133,17 +134,18 @@ public final class Rollup {
+         }
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+                     String grade = rs.getString(3);
++                    boolean held = rs.getBoolean(4);
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                     boolean kept = false;
+                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
+-                        if (!r.counts()) {
++                        if (!r.countsLive(held)) {
+                             continue;
+                         }
+                         claimed = claimed.add(r.amount());
+@@ -164,8 +166,8 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count: each
+-     * claim's figure (settled, else stated, else live at its person's grade rate on its date) added up.
++     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that count (a held
++     * person's OPEN claims do not): each claim's figure (settled, else stated, else live at its person's grade rate on its date) added up.
+      */
+     static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         List<Rate> rates = new ArrayList<>();
+@@ -181,7 +183,7 @@ public final class Rollup {
+         }
+         BigDecimal due = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade FROM claim c "
++                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade, p.held FROM claim c "
+                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(from));
+@@ -190,7 +192,7 @@ public final class Rollup {
+                 while (rs.next()) {
+                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
+                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+-                    if (!r.counts()) {
++                    if (!r.countsLive(rs.getBoolean(8))) {
+                         continue;
+                     }
+                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
+diff --git a/src/main/resources/db/migration/V17__person_held.sql b/src/main/resources/db/migration/V17__person_held.sql
+new file mode 100644
+index 00000000..221dc79e
+--- /dev/null
++++ b/src/main/resources/db/migration/V17__person_held.sql
+@@ -0,0 +1,3 @@
++-- A person can be put on hold: while held, their OPEN claims count in no live total (their own
++-- claimed and due-total, the sheet's totals, a period's total); their SETTLED claims still count.
++ALTER TABLE person ADD COLUMN held BOOLEAN NOT NULL DEFAULT FALSE;
