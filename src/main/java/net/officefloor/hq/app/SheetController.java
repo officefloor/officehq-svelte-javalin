@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -76,6 +77,94 @@ public final class SheetController {
             }
         }
         ctx.json(Map.of("id", id, "today", today.toString()));
+    }
+
+    record Archive(String id, String user) {
+    }
+
+    /** Whether the sheet is archived; a sheet that does not exist is not. */
+    public static boolean archived(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /** Whether the sheet is archived; a blank or unknown sheet is not. */
+    public static boolean archived(String sheet) throws SQLException {
+        if (sheet == null || sheet.isBlank()) {
+            return false;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            return archived(c, sheet.trim());
+        }
+    }
+
+    /**
+     * POST /api/sheets/archive {id, user} -> {id, archived}. Only a steward archives the sheet; an
+     * archived sheet refuses every change (archiving it again among them, by {@link #refuseArchived}).
+     */
+    public static void archive(Context ctx) throws SQLException {
+        Archive body = ctx.bodyAsClass(Archive.class);
+        String id = trimmed(body.id());
+        String user = trimmed(body.user());
+        if (id.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, id, user))) {
+                    throw new ConflictResponse("Only a steward may archive the sheet");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                    ps.setString(1, id);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("The sheet is archived");
+                    }
+                }
+                Audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + user);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("id", id, "archived", true));
+    }
+
+    /**
+     * Before every change: an archived sheet changes no more, so a POST on one is refused (409) before it
+     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action goes through
+     * and refuses each selected item itself.
+     */
+    public static void refuseArchived(Context ctx) throws SQLException {
+        if (!"POST".equals(ctx.method().name())) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-")) {
+            return;
+        }
+        Map<?, ?> body;
+        try {
+            body = ctx.bodyAsClass(Map.class);
+        } catch (RuntimeException e) {
+            return; // the handler refuses a malformed body itself
+        }
+        if (body == null) {
+            return;
+        }
+        Object sheet = body.get("sheet");
+        if (sheet == null) {
+            sheet = body.get("id");
+        }
+        if (sheet instanceof String s && archived(s)) {
+            throw new ConflictResponse("The sheet is archived");
+        }
     }
 
     private static String trimmed(String s) {

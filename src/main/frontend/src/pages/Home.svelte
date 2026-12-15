@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
   import { loadPeople } from '../people.svelte';
   import { loadClaims } from '../claims.svelte';
   import { loadRates } from '../rates.svelte';
@@ -18,7 +18,7 @@
   let sheetError = $state('');
   let todayInput = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { today: false, signin: false, sheet: false };
+  const busy = { today: false, signin: false, sheet: false, archive: false };
 
   async function once(key: keyof typeof busy, run: () => Promise<void>): Promise<void> {
     if (busy[key]) return;
@@ -45,6 +45,17 @@
         if (session.sheet) await Promise.all([loadSettings(session.sheet), loadPeriods(session.sheet)]);
       } catch {
         sheetError = 'The date could not be set.';
+      }
+    });
+  }
+
+  async function archive(): Promise<void> {
+    return once('archive', async () => {
+      sheetError = '';
+      try {
+        await archiveSheet();
+      } catch {
+        sheetError = 'The sheet could not be archived.';
       }
     });
   }
@@ -111,6 +122,10 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    <p>
+      Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+      <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
+    </p>
     {#key session.sheet}<Settings /><Rates /><Periods /><People /><Summary />{/key}
   {/if}
 {/if}

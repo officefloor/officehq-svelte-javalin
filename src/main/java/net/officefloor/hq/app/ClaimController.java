@@ -828,8 +828,9 @@ public final class ClaimController {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
         List<Long> selected = ids == null ? List.of() : ids.stream().distinct().toList();
-        if (SettingsController.isViewer(sheet, user)) {
-            return new Bulk(List.of(), selected.size()); // a viewer changes nothing: every item is refused
+        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
+            // a viewer, or anyone on an archived sheet, changes nothing: every item is refused
+            return new Bulk(List.of(), selected.size());
         }
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();

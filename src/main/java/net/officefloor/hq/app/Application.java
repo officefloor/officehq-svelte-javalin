@@ -35,6 +35,8 @@ public class Application {
 
             // A viewer may change nothing: every change by one is refused before its handler runs.
             config.routes.before("/api/*", SettingsController::refuseViewer);
+            // An archived sheet changes no more: every change on it is refused before its handler runs.
+            config.routes.before("/api/*", SheetController::refuseArchived);
             // Who the signed-in user acts for while a delegation holds: their audit lines carry it.
             config.routes.before("/api/*", DelegationController::noteActingFor);
             config.routes.after("/api/*", ctx -> Audit.actingFor(null, null, null));
@@ -43,6 +45,7 @@ public class Application {
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.post("/api/sheets/load", SessionController::loadSheet);
             config.routes.post("/api/sheets/today", SheetController::setToday);
+            config.routes.post("/api/sheets/archive", SheetController::archive);
             config.routes.get("/api/sheets/{sheet}/people", PersonController::list);
             config.routes.post("/api/people", PersonController::add);
             config.routes.post("/api/people/{id}", PersonController::update);
