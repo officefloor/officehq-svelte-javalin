@@ -49,8 +49,6 @@ public final class ConsolidatedController {
     private record SheetFigures(Rollup.Snapshot snapshot, Map<Long, List<String>> names) {
     }
 
-    static final List<String> GRADES = List.of("A", "B", "C");
-
     static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /**
@@ -70,7 +68,6 @@ public final class ConsolidatedController {
         BigDecimal overdue = BigDecimal.ZERO;
         Figures own = new Figures(0, "0.00", "0.00");
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
         Map<String, Integer> statuses = new LinkedHashMap<>();
         STATUSES.forEach(st -> statuses.put(st, 0));
         List<String> personDues = new ArrayList<>();
@@ -80,6 +77,8 @@ public final class ConsolidatedController {
         LocalDate asOf = AsOfView.date(ctx);
         LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
         try (Connection c = Database.live().getConnection()) {
+            // per grade: the sheet's own grades, then any other grade a descendant has
+            GradeController.gradesOf(c, sheet).forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -90,6 +89,7 @@ public final class ConsolidatedController {
                 }
             }
             for (String d : descendants(c, sheet)) {
+                GradeController.gradesOf(c, d).forEach(g -> gradeDue.putIfAbsent(g, BigDecimal.ZERO));
                 SheetFigures sf = snapshot(c, d, asOf, preview);
                 Rollup.Snapshot s = sf.snapshot();
                 people += s.people().size();
@@ -104,8 +104,7 @@ public final class ConsolidatedController {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
                 // per grade: the due-totals of the people not retired on it (n/a skipped)
                 for (Rollup.Figures p : s.people().values()) {
-                    if (!p.retired() && p.grade() != null && gradeDue.containsKey(p.grade())
-                            && !"n/a".equals(p.dueTotal())) {
+                    if (!p.retired() && p.grade() != null && !"n/a".equals(p.dueTotal())) {
                         gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
                     }
                 }

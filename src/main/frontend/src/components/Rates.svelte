@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { GRADES, type Grade } from '../people.svelte';
+  import { type Grade } from '../people.svelte';
+  import { sheetGrades } from '../grades.svelte';
   import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
   import { money } from '../claims.svelte';
   import { shownToday } from '../session.svelte';
@@ -121,7 +122,7 @@
       <tr><th>Grade</th><th>Rate % today</th></tr>
     </thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each sheetGrades() as g (g)}
         {@const rate = shownToday() === null ? null : rateOn(g, shownToday())}
         <tr>
           <td>{g}</td>
@@ -137,7 +138,7 @@
       <tr><th>Grade</th>{#each months as m (m)}<th>{m}</th>{/each}</tr>
     </thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each sheetGrades() as g (g)}
         <tr>
           <td>{g}</td>
           {#each months as m (m)}
@@ -169,7 +170,7 @@
     <label>
       Grade
       <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each sheetGrades() as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>
@@ -202,7 +203,7 @@
     <label>
       Grade
       <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each sheetGrades() as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>

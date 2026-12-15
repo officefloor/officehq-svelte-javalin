@@ -1,4 +1,4 @@
-// The active sheet's grades (A, B and C) and which are retired: a retired grade stays with the
+// The active sheet's grades (A, B and C, then those added to it in the order added) and which are retired: a retired grade stays with the
 // people already on it but cannot be chosen for a new person or in an edit (the server refuses it).
 // Re-read whenever a sheet is loaded.
 import { getJson, postJson } from './api/http';
@@ -18,6 +18,25 @@ export async function loadGrades(sheet: string): Promise<void> {
   grades.list = [];
   grades.merged = null;
   const list = await getJson<GradeState[]>(base(sheet));
+  if (grades.sheet === sheet) grades.list = list;
+}
+
+/** The grades every sheet has. */
+export const STANDING_GRADES: Grade[] = ['A', 'B', 'C'];
+
+/** A grade code a grade can be added with: one to three capital letters. */
+export function validGradeCode(code: string): boolean {
+  return /^[A-Z]{1,3}$/.test(code);
+}
+
+/** The active sheet's grades, in order (A, B and C while they are being read). */
+export function sheetGrades(): Grade[] {
+  return grades.list.length === 0 ? STANDING_GRADES : grades.list.map((g) => g.grade);
+}
+
+/** Adds a grade to the sheet; a code that is not one to three capital letters, or already a grade, is refused. */
+export async function addGrade(sheet: string, grade: Grade): Promise<void> {
+  const list = await postJson<GradeState[]>(base(sheet), { grade });
   if (grades.sheet === sheet) grades.list = list;
 }
 

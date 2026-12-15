@@ -3,7 +3,8 @@
 import { HttpError, getJson, postJson, putJson } from './api/http';
 import { addLoadedClaim, keepSheetTags, refreshClaims, replacePersonClaims, type Claim } from './claims.svelte';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: A, B, C, or one of one to three capital letters added to the sheet (see grades.svelte.ts). */
+export type Grade = string;
 /** A hold from a date to an optional to-date (null: no end), both inclusive (yyyy-mm-dd). */
 export type Hold = { from: string; to: string | null };
 /** A past retirement: from the date retired from to the sheet's today they were unretired on (yyyy-mm-dd). */
@@ -65,7 +66,6 @@ export class StaleEdit extends Error {
     super('person was saved by someone else');
   }
 }
-export const GRADES: Grade[] = ['A', 'B', 'C'];
 
 /** The grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it. */
 export function gradeOn(grades: GradeFrom[], date: string): Grade | null {

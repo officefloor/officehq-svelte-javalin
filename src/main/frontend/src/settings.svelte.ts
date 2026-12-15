@@ -48,7 +48,7 @@
 // for each person whose due-total crosses above it.
 // proof-kinds: a comma separated list of receipt and photo; blank means none. Not dated. While set, a claim
 // whose due is above the proof threshold needs a proof of each listed kind to be settled or approved (the server refuses it).
-// default-grade: one of the grades A, B or C; blank means A. Not dated. The quick-add bar gives a new person
+// default-grade: one of the sheet's grades (A, B, C or one added); blank means A. Not dated. The quick-add bar gives a new person
 // it, and an import line with a blank grade uses it (the server decides); changing it changes no one.
 // parent: the id of a parent sheet, or blank for none. Not dated. A grade with no rate in force on a date
 // takes the parent's (up to three levels up; see rates.svelte.ts). The server refuses the sheet itself, a
@@ -64,6 +64,7 @@
 import { getJson, putJson } from './api/http';
 import { shownToday } from './session.svelte';
 import { loadInherited } from './rates.svelte';
+import { sheetGrades } from './grades.svelte';
 
 export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
   'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'max-open', 'score-mid', 'score-high', 'score-log', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
@@ -141,7 +142,7 @@ export function valueOn(key: DatedKey, date: string | null): string | null {
       if (d.from <= date && (found === null || d.from > found.from)) found = d;
     }
   }
-  return found === null ? STARTING[key] : found.value;
+  return found === null ? (STARTING[key] ?? null) : found.value;
 }
 
 /** A setting's value as it stands on the sheet's today (null when blank, or a dated key with none). */
@@ -214,7 +215,7 @@ export function validSetting(key: SettingKey, text: string): boolean {
   if (isPerm(key)) return t === '' || t.split(',').every((r) => ['clerk', 'steward'].includes(r.trim()));
   if (key === 'parent') return true;
   if (key === 'score-log') return t === '' || t === 'on';
-  if (key === 'default-grade') return t === '' || ['A', 'B', 'C'].includes(t);
+  if (key === 'default-grade') return t === '' || sheetGrades().includes(t);
   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;

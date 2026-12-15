@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * The people on a sheet: each has a name (required, stored trimmed, unique on the sheet without
- * regard to case) and a grade, one of A, B or C. A person may be retired from a date
+ * regard to case) and a grade, one of the sheet's grades (see GradeController). A person may be retired from a date
  * (retiredFrom): set at all, they count as retired at once, and a claim dated after it is refused.
  * A retired person may be unretired; the retirement is then kept as a past one (retirements), and a
  * claim dated after its from-date and before its to-date is refused in the same way.
@@ -34,7 +34,6 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     private PersonController() {
     }
@@ -632,8 +631,8 @@ public final class PersonController {
             throw new BadRequestResponse("select the people to grade");
         }
         String grade = in.grade() == null ? "" : in.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String fromText = in.from() == null ? "" : in.from().trim();
         LocalDate from = null;
@@ -723,8 +722,8 @@ public final class PersonController {
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         GradeInput in = ctx.bodyAsClass(GradeInput.class);
         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         LocalDate today = SheetController.today(sheet);
         try (Connection c = Database.dataSource().getConnection()) {
@@ -1595,8 +1594,8 @@ public final class PersonController {
         if (name == null || name.isBlank()) {
             throw new BadRequestResponse("name is required");
         }
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String gradeFrom = in.gradeFrom() == null ? "" : in.gradeFrom().trim();
         if (!gradeFrom.isEmpty() && SheetController.parseDate(gradeFrom) == null) {

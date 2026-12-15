@@ -182,7 +182,6 @@ public final class SettingController {
     static final String PERM_PREFIX = "perm-";
     /** The grade a person added by the quick-add bar or an import line with a blank grade gets (not dated); blank means A. */
     static final String DEFAULT_GRADE = "default-grade";
-    static final List<String> GRADES = List.of("A", "B", "C");
     /** The parent sheet's id (not dated); blank means none. */
     static final String PARENT = "parent";
     /** The dated keys: each value is recorded from a from-date. */
@@ -380,10 +379,11 @@ public final class SettingController {
         } else if (DEFAULT_GRADE.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
-            } else if (GRADES.contains(text)) {
+            } else if (GradeController.CODE.matcher(text).matches()) {
+                GradeController.refuseIfUnknown(sheet, text);
                 value = text;
             } else {
-                throw new BadRequestResponse("default-grade must be A, B or C, or blank");
+                throw new BadRequestResponse("default-grade must be one of the sheet's grades, or blank");
             }
         } else if (PARENT.equals(key)) {
             value = text.isEmpty() ? null : text;

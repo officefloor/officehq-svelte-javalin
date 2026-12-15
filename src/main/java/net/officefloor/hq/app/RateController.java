@@ -33,7 +33,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern RATE = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -85,6 +84,7 @@ public final class RateController {
         Rate saved;
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                GradeController.refuseIfUnknown(c, sheet, r.grade());
                 store(c, sheet, user, r);
                 saved = rateOf(c, sheet, r.grade(), r.from());
             }
@@ -132,8 +132,8 @@ public final class RateController {
         String text = rateIn == null ? "" : rateIn.trim();
         String fromText = fromIn == null ? "" : fromIn.trim();
         String toText = toIn == null ? "" : toIn.trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         if (!RATE.matcher(text).matches()) {
             throw new BadRequestResponse("rate must be a percent 0.00 or more with up to two decimals");
@@ -272,6 +272,9 @@ public final class RateController {
         List<Rate> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             synchronized (Audit.class) {
+                for (Parsed r : parsed) {
+                    GradeController.refuseIfUnknown(c, sheet, r.grade());
+                }
                 for (Parsed r : parsed) {
                     store(c, sheet, user, r);
                     out.add(rateOf(c, sheet, r.grade(), r.from()));

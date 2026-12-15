@@ -2,7 +2,8 @@
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, GRADES, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { sheetGrades } from '../grades.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
   import { addDays, claimDueCents, dueText } from '../rates.svelte';
@@ -774,7 +775,7 @@
                 value={inlineGrades[p.id] ?? gradeNow(p)}
                 onchange={(e) => { delete personErrors[p.id]; inlineGrades[p.id] = e.currentTarget.value as Grade; }}
               >
-                {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+                {#each sheetGrades() as g (g)}<option value={g}>{g}</option>{/each}
               </select>
               <button type="button" data-testid="person-inline-grade-save" onclick={() => inlineGrade(p)}>Save grade</button>
               <button type="button" data-testid="person-edit-{p.id}" onclick={() => { delete personErrors[p.id]; openEditor(p); }}>Edit</button>
@@ -910,7 +911,7 @@
   </div>
   <div data-testid="bulk-people">
     <select data-testid="bulk-grade" bind:value={bulkGrade} onchange={() => (bulkGradeError = '')}>
-      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      {#each sheetGrades() as g (g)}<option value={g}>{g}</option>{/each}
     </select>
     <input data-testid="bulk-grade-from" placeholder="from yyyy-mm-dd" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
     <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={applyBulkGrade}>Grade selected people</button>
@@ -940,7 +941,7 @@
     <label>
       Grade
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each sheetGrades() as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>
