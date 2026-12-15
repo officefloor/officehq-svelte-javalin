@@ -1,0 +1,100 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 0624d6c0..81ad6042 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -75,6 +75,12 @@
+   function openEditor(c: Claim): void {
+     formError = '';
+     delete claimErrors[c.id];
++    if (c.status !== 'DRAFT') {
++      claimErrors[c.id] = c.status === 'OPEN'
++        ? 'An open claim cannot be edited: void it and add a new one.'
++        : `A ${c.status} claim cannot be edited.`;
++      return;
++    }
+     editingId = c.id;
+     amount = c.amount;
+     date = c.date;
+@@ -116,7 +122,8 @@
+       reset();
+     } catch (e) {
+       formError = e instanceof HttpError && e.status === 409
+-        ? 'The claim is dated inside a closed period.'
++        ? id === null ? 'The claim is dated inside a closed period.'
++          : 'The claim is dated inside a closed period, or is no longer a draft.'
+         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+     } finally {
+       saving = false;
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e8bbe67b..31bc2fb2 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -16,7 +16,7 @@ export type Grade = 'A' | 'B' | 'C';
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ /**
+  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
+- * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
++ * `number` is its number on the sheet, given when opened (null for a draft, and for a claim voided while a draft; a voided claim keeps its number).
+  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
+  * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
+  * (null when never opened); that user cannot settle it. `stated` is whether the person's last
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8fe54826..67f04112 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -61,7 +61,7 @@ public final class ClaimController {
+         }
+     }
+ 
+-    /** POST /api/sheets/{id}/claims/{claimId} with body {"amount", "date", "note"}: saves an edit. */
++    /** POST /api/sheets/{id}/claims/{claimId} with body {"amount", "date", "note"}: saves an edit of a DRAFT. */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         String user = Session.user(ctx);
+@@ -97,6 +97,11 @@ public final class ClaimController {
+                     refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
+                 }
+             }
++            // Only a DRAFT may be edited: an OPEN claim is changed by voiding it and adding a new one.
++            if (!status.equals("DRAFT")) {
++                c.rollback();
++                throw new ConflictResponse("a " + status + " claim cannot be edited");
++            }
+             refuseIfClosed(c, sheet, date);
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -154,12 +159,8 @@ public final class ClaimController {
+             }
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             String openedBy = to.equals("OPEN") ? user : claim.openedBy();
+-            // Opening takes the sheet's next number; voiding clears it; settling keeps it.
+-            Long number = switch (to) {
+-                case "OPEN" -> null; // assigned below, once the status change has gone through
+-                case "VOID" -> null;
+-                default -> claim.number();
+-            };
++            // Opening takes the sheet's next number; voiding and settling keep it (never reused).
++            Long number = to.equals("OPEN") ? null : claim.number(); // OPEN's is assigned below
+             // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
+             // when no rate applies.
+             // A claim bound by a statement is settled at its bound figure.
+@@ -188,9 +189,7 @@ public final class ClaimController {
+                     ps.executeUpdate();
+                 }
+             }
+-            // A VOIDED line carries the number the claim had.
+-            Long audited = to.equals("VOID") ? claim.number() : number;
+-            String[] fields = withNumber(audited,
++            String[] fields = withNumber(number,
+                     "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
+                     "date", claim.date());
+             if (to.equals("SETTLED")) {
+@@ -354,7 +353,7 @@ public final class ClaimController {
+ 
+     /**
+      * A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and
+-     * its number on the sheet (null for a draft or a voided claim), and the due fixed when it was
++     * its number on the sheet (null for a draft, and for a claim voided while a draft), and the due fixed when it was
+      * settled (null unless settled while its grade had a rate), and the user who opened it (null
+      * when never opened), and whether its person's last statement bound it (stated) with the due
+      * it was bound to (null when it had none).
