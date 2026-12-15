@@ -198,11 +198,12 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }
 
-/** Import pasted lines of name,grade[,terms[,contact]], each as the person form would add them; all or
- *  none: a refusal rejects. The sheet's people are re-read. Resolves to how many were added. */
-export async function importPeople(text: string): Promise<number> {
+/** Import pasted lines of name,grade[,terms[,contact]]: a line naming someone on the sheet (by name or
+ *  alias) updates them as the person form would, any other adds a person; all or none: a refusal
+ *  rejects. The sheet's people are re-read. Resolves to how many were added and how many updated. */
+export async function importPeople(text: string): Promise<{ added: number; updated: number }> {
   const sheet = session.sheet;
-  const r = await postJson<{ added: number }>('/api/people/import', { sheet, user: session.user, text });
+  const r = await postJson<{ added: number; updated: number }>('/api/people/import', { sheet, user: session.user, text });
   if (people.sheet === sheet && sheet) await loadPeople(sheet);
-  return r.added;
+  return { added: r.added, updated: r.updated };
 }

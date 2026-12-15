@@ -384,22 +384,22 @@
   let bulkGradeError = $state('');
   let bulkGrading = false; // a bulk grade is waiting for its answer: a second press is dropped
 
-  // The import box: pasted lines of name,grade[,terms[,contact]], all added or none, and how many the
-  // last import added; the count is cleared while one runs, so two presses with the same result are told apart.
+  // The import box: pasted lines of name,grade[,terms[,contact]], all imported or none, and how many the
+  // last import added and updated; the count is cleared while one runs, so two presses with the same result are told apart.
   let importText = $state('');
-  let importAdded = $state<number | null>(null);
+  let importResult = $state<{ added: number; updated: number } | null>(null);
   let importError = $state('');
   let importing = false; // an import is waiting for its answer: a second press is dropped
 
   async function submitImport(): Promise<void> {
     if (importing) return;
-    importAdded = null;
+    importResult = null;
     importError = '';
     importing = true;
     try {
-      importAdded = await importPeople(importText);
+      importResult = await importPeople(importText);
     } catch {
-      importError = 'Those people could not be imported: check every line (nothing was added).';
+      importError = 'Those people could not be imported: check every line (nothing was imported).';
     } finally {
       importing = false;
     }
@@ -652,7 +652,8 @@
       <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
     </label>
     <button type="button" data-testid="import-submit" onclick={submitImport}>Import</button>
-    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importResult !== null}Added <strong data-testid="import-added">{importResult.added}</strong>,
+      updated <strong data-testid="import-updated">{importResult.updated}</strong>{/if}
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </div>
 
