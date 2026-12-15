@@ -146,4 +146,69 @@ public final class AuditController {
         }
         return false;
     }
+
+    /**
+     * GET /api/sheets/{sheet}/claims/{id}/timeline -> ["line", ...] newest first: the claim's timeline, each
+     * line exactly as the file holds it. A numbered claim's lines are those carrying number=&lt;its number&gt;;
+     * a claim with no number has the lines (themselves carrying no number) that name its person, amount and
+     * date together.
+     */
+    public static void timeline(Context ctx) throws java.sql.SQLException {
+        String sheet = ctx.pathParam("sheet").trim();
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        String number;
+        String person;
+        String amount;
+        String date;
+        try (java.sql.Connection c = Database.dataSource().getConnection();
+                java.sql.PreparedStatement ps = c.prepareStatement(
+                        "SELECT c.claim_number, p.name, c.amount, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id"
+                                + " WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("No such claim on this sheet");
+                }
+                number = rs.getString(1);
+                person = rs.getString(2);
+                amount = ClaimController.money(rs.getBigDecimal(3));
+                date = rs.getDate(4).toLocalDate().toString();
+            }
+        }
+        List<String> all = Audit.lines();
+        List<String> out = new ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            String[] parts = line.split(" ");
+            if (!carries(parts, "sheet", sheet)) {
+                continue;
+            }
+            boolean ours;
+            if (number != null && !number.isEmpty()) {
+                ours = carries(parts, "number", number);
+            } else {
+                ours = valueOf(parts, "number") == null && person.trim().equals(fieldValue(parts, "person"))
+                        && carries(parts, "amount", amount) && carries(parts, "date", date);
+            }
+            if (ours) {
+                out.add(line);
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The value of the line's first {@code field}= field, run over spaces up to the next field; null when absent. */
+    private static String fieldValue(String[] parts, String field) {
+        for (int i = 1; i < parts.length; i++) {
+            if (parts[i].startsWith(field + "=")) {
+                StringBuilder v = new StringBuilder(parts[i].substring(field.length() + 1));
+                for (int j = i + 1; j < parts.length && !parts[j].matches("[A-Za-z][A-Za-z0-9_-]*=.*"); j++) {
+                    v.append(' ').append(parts[j]);
+                }
+                return v.toString().trim();
+            }
+        }
+        return null;
+    }
 }

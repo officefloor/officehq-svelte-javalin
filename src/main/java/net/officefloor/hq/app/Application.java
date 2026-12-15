@@ -86,6 +86,7 @@ public class Application {
             config.routes.post("/api/quick-add", QuickAddController::add);
             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
             config.routes.get("/api/sheets/{sheet}/tags", ClaimController::tags);
+            config.routes.get("/api/sheets/{sheet}/claims/{id}/timeline", AuditController::timeline);
             config.routes.post("/api/people/{id}/claims", ClaimController::add);
             config.routes.post("/api/people/{id}/claims/from-template", ClaimController::addFromTemplate);
             config.routes.post("/api/people/{id}/statement", StatementController::take);

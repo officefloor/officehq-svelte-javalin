@@ -39,6 +39,7 @@
   import { periodOf, closedPeriodOf } from '../periods.svelte';
   import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
+  import ClaimTimeline from './ClaimTimeline.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -748,6 +749,7 @@
           <li data-testid="claim-log-line">{l.status} by {l.by} on {l.date} due={l.due}</li>
         {/each}
       </ol>
+      <ClaimTimeline claimId={c.id} />
     </li>
   {/each}
 </ul>
