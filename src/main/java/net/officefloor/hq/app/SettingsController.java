@@ -31,7 +31,11 @@ public final class SettingsController {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** A viewer sees every screen and figure and can change nothing. */
+    public static final String VIEWER = "viewer";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** The roles the permission matrix may name: a viewer may take no action. */
+    private static final Set<String> PERM_ROLE_NAMES = Set.of(CLERK, STEWARD);
     static final String CLERK_LIMIT = "clerk-limit";
     static final String FLOOR = "floor";
     /** The cap: the most a person's due-total can be (blank: none). */
@@ -138,7 +142,7 @@ public final class SettingsController {
         }
         String role = trimmed(body.role());
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("The role must be clerk or steward");
+            throw new BadRequestResponse("The role must be clerk, steward or viewer");
         }
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
@@ -333,7 +337,7 @@ public final class SettingsController {
         if (!text.isEmpty()) {
             for (String part : text.split(",", -1)) {
                 String role = part.trim();
-                if (!ROLES.contains(role)) {
+                if (!PERM_ROLE_NAMES.contains(role)) {
                     throw new BadRequestResponse("The roles must be a comma separated list of clerk and steward, or blank");
                 }
                 if (!roles.contains(role)) {
@@ -432,6 +436,48 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getString(1) : CLERK;
             }
+        }
+    }
+
+    /** Whether {@code name} is a viewer on the sheet: one who may change nothing. */
+    static boolean isViewer(String sheet, String name) throws SQLException {
+        if (sheet == null || name == null || sheet.isBlank() || name.isBlank()) {
+            return false;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            return VIEWER.equals(roleOf(c, sheet.trim(), name.trim()));
+        }
+    }
+
+    /**
+     * Before every change: a viewer may change nothing, so a POST by a viewer is refused (409) before it
+     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action goes through
+     * and refuses each selected item itself.
+     */
+    public static void refuseViewer(io.javalin.http.Context ctx) throws SQLException {
+        if (!"POST".equals(ctx.method().name())) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-")) {
+            return;
+        }
+        Map<?, ?> body;
+        try {
+            body = ctx.bodyAsClass(Map.class);
+        } catch (RuntimeException e) {
+            return; // the handler refuses a malformed body itself
+        }
+        if (body == null) {
+            return;
+        }
+        Object sheet = body.get("sheet");
+        if (sheet == null) {
+            sheet = body.get("id");
+        }
+        Object user = body.get("user");
+        if (sheet instanceof String s && user instanceof String u && isViewer(s, u)) {
+            throw new io.javalin.http.ConflictResponse("A viewer may change nothing");
         }
     }
 

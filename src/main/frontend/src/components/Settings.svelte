@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -160,7 +160,7 @@
     for (const a of PERM_ACTIONS) {
       const v = (perms[a] ?? '').trim();
       if (permEdited[a] && v !== '' && !PERM_ROLES.test(v)) {
-        settingsError = `Type who may ${a} as a comma separated list of ${ROLES.join(' and ')}, or leave it blank for the standing rule.`;
+        settingsError = `Type who may ${a} as a comma separated list of ${PERM_ROLE_NAMES.join(' and ')}, or leave it blank for the standing rule.`;
         return;
       }
     }

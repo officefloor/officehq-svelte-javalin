@@ -12,8 +12,11 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 
-export type Role = 'clerk' | 'steward';
-export const ROLES: Role[] = ['clerk', 'steward'];
+// A viewer sees every screen and figure and can change nothing: the server refuses each change by one.
+export type Role = 'clerk' | 'steward' | 'viewer';
+export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
+/** The roles the permission matrix may name (a viewer may take no action). */
+export const PERM_ROLE_NAMES: Role[] = ['clerk', 'steward'];
 
 export type RoleRow = { user: string; role: Role };
 
