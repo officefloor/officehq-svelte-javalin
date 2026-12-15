@@ -135,11 +135,15 @@ public final class ClaimController {
     }
 
     /**
-     * The condition on claim (unaliased, in a query on claim) for an OPEN claim deferred until a date
-     * after the sheet's today: until then it counts in no total, is not overdue, cannot be settled and
-     * no statement binds it; from that day on it is an OPEN claim like any other.
+     * The condition on claim (unaliased, in a query on claim) for a claim deferred until a date after
+     * the sheet's today: until then it counts in no total, is not overdue, cannot be settled and no
+     * statement binds it; from that day on it is a claim like any other. A claim a statement binds is
+     * not deferred while bound: it stays in the totals and counts and can be settled (keeping the date
+     * it was deferred until whatever status it moves to), and the deferral takes effect once the binding
+     * ends (the statement is cancelled, or the next statement leaves it unbound).
      */
-    static final String DEFERRED = "(claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until > "
+    static final String DEFERRED = "(claim.status IN ('OPEN', 'PENDING', 'SETTLED') AND NOT claim.stated"
+            + " AND claim.deferred_until IS NOT NULL AND claim.deferred_until > "
             + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
 
     record DeferInput(String until) {
@@ -990,8 +994,9 @@ public final class ClaimController {
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, "
-                                // a voided claim keeps the date it was deferred until (VOID is final)
-                                + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END, "
+                                // a voided claim keeps the date it was deferred until (VOID is final), and so
+                                // does a bound one (its deferral takes effect once the binding ends)
+                                + "deferred_until = CASE WHEN ? = 'VOID' OR stated THEN deferred_until END, "
                                 + "void_reason = ?, "
                                 + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END, "
                                 // the sheet's today when it goes to REVIEW is its review day

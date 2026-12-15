@@ -58,14 +58,13 @@ public final class Rollup {
 
     /**
      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
-     * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
+     * PENDING and SETTLED ones, except the claims deferred (see ClaimController.DEFERRED),
      * and the OPEN and PENDING claims, unbound by a statement, of a person whose retirement date the
      * sheet's today has reached. A hold (on the claim or its person) leaves nothing out of any total:
      * it acts only on pool cuts (see PoolController).
      */
-    static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
-            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
-            + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
+    static final String COUNTS = "(NOT " + ClaimController.DEFERRED + " AND (status = 'SETTLED'"
+            + " OR (status IN ('OPEN', 'PENDING') AND (stated OR NOT " + RETIRED_REACHED + "))))";
 
     private record PersonRow(long id, String name, boolean retired) {
     }

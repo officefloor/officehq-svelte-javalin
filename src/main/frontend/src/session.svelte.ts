@@ -27,6 +27,8 @@ type Sheet = { id: string; today: string; archived: boolean; lastBatch?: number 
 export const session = $state<{
   user: string | null;
   sheet: string | null;
+  /** The sheet whose data the screen holds in full: set once every list of a load has arrived. */
+  loaded: string | null;
   today: string | null;
   archived: boolean;
   /** The number of the sheet's last settle batch (bulk settle); null when there has been none. */
@@ -38,6 +40,7 @@ export const session = $state<{
 }>({
   user: null,
   sheet: null,
+  loaded: null,
   today: null,
   archived: false,
   lastBatch: null,
@@ -57,6 +60,7 @@ export async function signIn(name: string): Promise<void> {
   useLocale(res.locale);
   session.user = res.name;
   session.sheet = null;
+  session.loaded = null;
   session.today = null;
   session.archived = false;
   session.lastBatch = null;
@@ -102,10 +106,13 @@ export async function loadSheet(id: string): Promise<void> {
   const [res, noteList] = await Promise.all([getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`), fetchNotes(id)]);
   showNotes(res.id, noteList);
   session.sheet = res.id;
+  session.loaded = null;
   session.today = res.today;
   session.archived = res.archived;
   session.lastBatch = res.lastBatch ?? null;
   await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadGrades(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
+  // shown as loaded only once the screen holds all of it (and no later load has started since)
+  if (session.sheet === res.id) session.loaded = res.id;
 }
 
 export async function setToday(today: string): Promise<void> {

@@ -142,16 +142,24 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Deferred: OPEN with a deferred-until date after the sheet's today. Until today reaches that date
- *  it counts in no total, is not overdue, cannot be settled and no statement binds it. */
+/** Whether a claim's deferral can take effect: it is OPEN, PENDING or SETTLED and no statement binds
+ *  it. A bound claim deferred stays in the totals and counts and can be settled; its deferral takes
+ *  effect once the binding ends (the statement is cancelled, or the next one leaves it unbound). */
+function deferrable(c: Claim): boolean {
+  return (c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED') && !c.stated
+    && c.deferredUntil !== null;
+}
+
+/** Deferred: unbound with a deferred-until date after the sheet's today (see deferrable). Until today
+ *  reaches that date it counts in no total, is not overdue, cannot be settled and no statement binds it. */
 export function deferred(c: Claim): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && shownToday() !== null && c.deferredUntil > shownToday();
+  return deferrable(c) && shownToday() !== null && c.deferredUntil! > shownToday()!;
 }
 
 /** Deferred on the sheet's real today (not a preview date): what decides whether a change to the
  *  claim is allowed, since every change uses the real today. */
 export function deferredNow(c: Claim): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
+  return deferrable(c) && session.today !== null && c.deferredUntil! > session.today;
 }
 
 /** Shown as deferred on its row: deferred now, or voided while deferred (VOID keeps the date it was
@@ -170,6 +178,7 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
  *  today has reached, unless a statement binds it. A hold (on the claim or its person) leaves nothing
  *  out of any total: it acts only on pool cuts. */
 export function counts(c: Claim): boolean {
+  if (deferred(c)) return false;
   if (c.status === 'SETTLED') return true;
   const p = people.list.find((x) => x.id === c.personId);
   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);

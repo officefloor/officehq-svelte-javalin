@@ -204,7 +204,7 @@
   </form>
   {#if session.sheet !== null}
     <section data-testid="sheet">
-      <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
+      <h2>Sheet <span data-testid="sheet-current-id">{session.loaded ?? ''}</span></h2>
       <form data-testid="sheet-today-form" onsubmit={submitToday}>
         Today <strong data-testid="sheet-today">{session.today}</strong>
         <label>

@@ -1324,8 +1324,9 @@ public final class PersonController {
      * the merged person's patrons are added to the other's (never the other themselves, no repeats);
      * anyone naming the merged person as patron names the other instead (no repeats, never
      * themselves); the merged person's pool memberships move to the other (shares added, at most
-     * 100.00, when the other is already a member). Their holds, watchers, grades, period
-     * figures and contact are dropped with them. Refused (409, writing nothing) for anyone but a
+     * 100.00, when the other is already a member); their fixed figures for closed or soft-closed
+     * periods (due-total and carried) add to the other's. Their holds, watchers, grades and contact
+     * are dropped with them. Refused (409, writing nothing) for anyone but a
      * steward, the same person, or either of them retired; (404) for a person not on the sheet.
      * Writes PERSON_MERGED from=<name> into=<name> and the ROLLUP/TOTALS lines that follow.
      */
@@ -1498,6 +1499,15 @@ public final class PersonController {
         update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_terms WHERE person_id = ?", fromId);
+        // the merged person's fixed figures for closed or soft-closed periods add to the other's
+        update(c, "UPDATE period_person_total t SET"
+                + " total = total + (SELECT f.total FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?),"
+                + " carried = carried + (SELECT f.carried FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)"
+                + " WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total f"
+                + " WHERE f.period_id = t.period_id AND f.person_id = ?)", fromId, fromId, intoId, fromId);
+        update(c, "UPDATE period_person_total t SET person_id = ? WHERE t.person_id = ? AND NOT EXISTS"
+                + " (SELECT 1 FROM period_person_total o WHERE o.period_id = t.period_id AND o.person_id = ?)",
+                intoId, fromId, intoId);
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
         // the merged person's opening balances add to the receiving person's
         update(c, "UPDATE opening_balance SET person_id = ? WHERE person_id = ?", intoId, fromId);
