@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b4fc5a1b..0a5e866f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { figure } from '../locale.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
++  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
+   import { voidReasons, countVoided } from '../voidReasons.svelte';
+   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
+@@ -120,6 +120,25 @@
+     }
+   }
+ 
++  // The approver typed on each person's row.
++  let approverText = $state<Record<number, string>>({});
++  let savingApprover = false; // an approver is waiting for its answer: a second press is dropped
++
++  async function saveApprover(p: Person): Promise<void> {
++    if (savingApprover) return;
++    rowError = null;
++    patronError = null;
++    savingApprover = true;
++    try {
++      await setApprover(p.id, (approverText[p.id] ?? '').trim());
++      approverText[p.id] = '';
++    } catch {
++      rowError = { id: p.id, message: 'The approver could not be set (type a single user name).' };
++    } finally {
++      savingApprover = false;
++    }
++  }
++
+   let watching = $state(false);
+ 
+   async function watch(p: Person): Promise<void> {
+@@ -995,7 +1014,7 @@
+   </fieldset>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
+@@ -1044,6 +1063,7 @@
+           </ul></td>
+           {#if shows('hold')}<td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>{/if}
+           <td data-testid="person-flag-shown">{p.flag ?? ''}</td>
++          <td data-testid="person-approver">{p.approver ?? ''}</td>
+           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
+           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
+           {#if shows('patrons')}<td data-testid="person-patrons">{patronsText(p)}</td>{/if}
+@@ -1077,6 +1097,9 @@
+             <label>until <input data-testid="person-flag-until" placeholder="YYYY-MM-DD (blank: today)" bind:value={flagUntil[p.id]}
+               oninput={() => clearRowError(p)} /></label>
+             <button type="button" data-testid="person-flag" onclick={() => flag(p)}>Flag</button>
++            <label>Approver <input data-testid="person-approver-input" placeholder="user name (blank: none)"
++              bind:value={approverText[p.id]} oninput={() => clearRowError(p)} /></label>
++            <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(p)}>Set approver</button>
+             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
+               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
+             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 432a55cb..56ef6017 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -256,7 +256,7 @@
+           : refused && action === 'settle'
+           ? 'The claim cannot be settled: you opened or last edited it, or your role may not settle.'
+           : refused && (action === 'approve' || action === 'reject')
+-          ? `The claim cannot be ${VERB[action]}: only a steward may, and not the user who opened or last edited it.`
++          ? `The claim cannot be ${VERB[action]}: only a steward or the person's approver may, and not the user who opened or last edited it.`
+           : refused && (action === 'open' || action === 'void')
+           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
+           : refused && (action === 'open' || action === 'void')
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 5d5d0a2d..7c301bf8 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -54,7 +54,18 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
+   snapshots?: string[];
+   /** The reason of the person's flag while the sheet's today (when the person was read) is on or before
+    *  its until date; '' (or absent) when no flag is in force. While one is, only a steward opens their claims. */
+-  flag?: string };
++  flag?: string;
++  /** The user who may approve or reject the person's PENDING claims as a steward may; '' (or absent) for none. */
++  approver?: string };
++
++/** Set the user who may approve or reject the person's PENDING claims (blank: none). */
++export async function setApprover(id: number, approver: string): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ approver: string }>(`/api/people/${id}/approver`, { sheet, user: session.user, approver });
++  if (people.sheet !== sheet) return;
++  const p = people.list.find((x) => x.id === id);
++  if (p) p.approver = r.approver;
++}
+ 
+ /** A past retirement: retired from `from`, unretired on `to`. */
+ export type Retirement = { from: string; to: string };
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b66f039a..42d44dc4 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -78,6 +78,7 @@ public class Application {
+             config.routes.post("/api/people/{id}/unretire", PersonController::unretire);
+             config.routes.post("/api/people/{id}/hold", PersonController::hold);
+             config.routes.post("/api/people/{id}/flag", PersonController::flag);
++            config.routes.post("/api/people/{id}/approver", PersonController::setApprover);
+             config.routes.post("/api/people/{id}/patrons", PersonController::addPatron);
+             config.routes.post("/api/people/{id}/watch", PersonController::watch);
+             config.routes.post("/api/people/{id}/move", PersonController::move);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 348a4688..23c11bbb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2132,9 +2132,11 @@ public final class ClaimController {
+             }
+             boolean approving = t.event().equals("CLAIM_APPROVED");
+             boolean rejecting = t.event().equals("CLAIM_REJECTED");
+-            // Only a steward approves or rejects a PENDING claim, and the user who opened it may not approve it.
++            // Only a steward, or the person's approver, approves or rejects a PENDING claim, and the user who
++            // opened it may not approve it.
+             if ((approving || rejecting)
+-                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)
++                    && !user.equals(PersonController.approverOf(c, claim.personId()))) {
+                 c.rollback();
+                 throw new ConflictResponse("Only a steward can approve or reject a pending claim");
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b2d0f9cf..bd0b75f3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -37,60 +37,65 @@ public final class PersonController {
+     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
+             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
+             boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin,
+-            List<Retirement> retirements, String tags, List<String> snapshots, String flag) {
++            List<Retirement> retirements, String tags, List<String> snapshots, String flag, String approver) {
+         Person(long id, String name, String grade, int version, StatementController.Summary statements,
+                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
+-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of(), "");
++            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of(), "", "");
+         }
+ 
+         /** The person with the sheet they were transferred from ({@code null}: none). */
+         Person withOrigin(String o) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person with their aliases, sorted as names are compared. */
+         Person withAliases(List<String> a) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
+         Person withClashing(boolean x) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         Person withWatched(boolean w) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person with their contact ({@code null}: none). */
+         Person withContact(String k) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person with their own terms in days ({@code null}: none). */
+         Person withTerms(Integer t) {
+             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
+-                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots, flag);
++                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person with their tags, sorted and comma separated ("" for none). */
+         Person withTags(String t) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots, flag, approver);
+         }
+ 
+         /** The person with their past retirements, oldest first. */
+         Person withRetirements(List<Retirement> r) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots, flag, approver);
+         }
+ 
+         /** The person with their snapshot lines, oldest first: the day being left and their due-total then. */
+         Person withSnapshots(List<String> l) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l, flag);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l, flag, approver);
+         }
+ 
+         /** The person with the reason of their flag in force by the sheet's today ("" for none). */
+         Person withFlag(String f) {
+-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, f == null ? "" : f);
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, f == null ? "" : f, approver);
++        }
++
++        /** The person with the user who may approve or reject their PENDING claims ("" for none). */
++        Person withApprover(String a) {
++            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, snapshots, flag, a == null ? "" : a);
+         }
+ 
+         Person(long id, String name, String grade, int version, StatementController.Summary statements,
+@@ -148,7 +153,7 @@ public final class PersonController {
+         List<Person> people = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
++                        "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -156,7 +161,7 @@ public final class PersonController {
+                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
+                             retired == null ? null : retired.toLocalDate().toString(), Holds.NONE, null, null)
+                             .withTerms(rs.getObject(6, Integer.class)).withContact(rs.getString(7)).withOrigin(rs.getString(8)).withTags(rs.getString(9))
+-                            .withFlag(flagShown(rs.getString(10), rs.getDate(11), today)));
++                            .withFlag(flagShown(rs.getString(10), rs.getDate(11), today)).withApprover(rs.getString(12)));
+                 }
+             }
+         }
+@@ -179,7 +184,7 @@ public final class PersonController {
+                                 datedTerms.get(p.id()), today))
+                         .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
+                         .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags())
+-                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())).withFlag(p.flag()));
++                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())).withFlag(p.flag()).withApprover(p.approver()));
+             }
+         }
+         ctx.json(shown);
+@@ -497,6 +502,7 @@ public final class PersonController {
+         List<Retirement> retirements;
+         List<String> snapshots;
+         String flag;
++        String approver;
+         try (Connection c = Database.dataSource().getConnection()) {
+             watched = Watches.watches(c, id, body.user());
+             aliases = aliasesOf(c, id);
+@@ -504,11 +510,12 @@ public final class PersonController {
+             retirements = retirementsOf(c, id);
+             snapshots = snapshotsOf(c, id);
+             flag = flagOf(c, id, today);
++            approver = approverOf(c, id);
+         }
+         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
+                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
+                 after.shown()).withWatched(watched).withTerms(shownTerms).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
+-                .withRetirements(retirements).withTags(tags).withSnapshots(snapshots).withFlag(flag));
++                .withRetirements(retirements).withTags(tags).withSnapshots(snapshots).withFlag(flag).withApprover(approver));
+     }
+ 
+     /** The sheet the person was transferred from; null when they were never transferred. */
+@@ -1001,6 +1008,66 @@ public final class PersonController {
+         ctx.json(Map.of("flag", shown));
+     }
+ 
++    record Approver(String sheet, String user, String approver) {
++    }
++
++    /** The user who may approve or reject the person's PENDING claims ("" for none). */
++    static String approverOf(Connection c, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT approver FROM person WHERE id = ?")) {
++            ps.setLong(1, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                String a = rs.next() ? rs.getString(1) : null;
++                return a == null ? "" : a;
++            }
++        }
++    }
++
++    /**
++     * POST /api/people/{id}/approver {sheet, user, approver} -> {approver}. Sets the user (trimmed; blank: none)
++     * who may approve or reject the person's PENDING claims as a steward may. Audited as APPROVER_SET.
++     */
++    public static void setApprover(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        Approver body = ctx.bodyAsClass(Approver.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        String approver = trimmed(body.approver());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (approver.chars().anyMatch(Character::isWhitespace)) {
++            throw new BadRequestResponse("An approver is a single user name");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                String name;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such person on this sheet");
++                        }
++                        name = rs.getString(1);
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement("UPDATE person SET approver = ? WHERE id = ?")) {
++                    ps.setString(1, approver.isEmpty() ? null : approver);
++                    ps.setLong(2, id);
++                    ps.executeUpdate();
++                }
++                Audit.record("APPROVER_SET sheet=" + sheet + " by=" + user + " name=" + name + " user=" + approver);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("approver", approver));
++    }
++
+     /** A date field: null when blank; refused (400) when not YYYY-MM-DD. */
+     private static LocalDate date(String text, String what) {
+         String t = trimmed(text);
+diff --git a/src/main/resources/db/migration/V105__person_approver.sql b/src/main/resources/db/migration/V105__person_approver.sql
+new file mode 100644
+index 00000000..26094d76
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__person_approver.sql
+@@ -0,0 +1,2 @@
++-- A person's approver: a user who may approve or reject the person's PENDING claims as a steward may.
++ALTER TABLE person ADD COLUMN approver VARCHAR(200);
