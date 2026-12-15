@@ -13,6 +13,7 @@ type Consolidated = Figures & {
   personDues: string[];
   personOverdues: string[];
   personNames: string[][];
+  overdueCount: number;
 };
 
 /** `own` is the sheet's own figures as the server works them out (as of the screen's date, when set). */
@@ -29,6 +30,8 @@ export const descendants = $state<{
   personOverdues: number[];
   /** Each descendant person's name and aliases, as names are compared (lower case). */
   personNames: string[][];
+  /** How many of the descendants' claims that count are overdue. */
+  overdueCount: number;
 }>({
   sheet: null,
   people: 0,
@@ -40,6 +43,7 @@ export const descendants = $state<{
   personDues: [],
   personOverdues: [],
   personNames: [],
+  overdueCount: 0,
 });
 
 export async function loadDescendants(sheet: string): Promise<void> {
@@ -53,6 +57,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
   descendants.personDues = [];
   descendants.personOverdues = [];
   descendants.personNames = [];
+  descendants.overdueCount = 0;
   const f = await getJson<Consolidated>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
   if (descendants.sheet !== sheet) return;
   descendants.people = f.people;
@@ -64,6 +69,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
   descendants.personDues = f.personDues.map(cents);
   descendants.personOverdues = f.personOverdues.map(cents);
   descendants.personNames = f.personNames;
+  descendants.overdueCount = f.overdueCount;
 }
 
 /** How many people there are among these, each counted once: people whose names or aliases match

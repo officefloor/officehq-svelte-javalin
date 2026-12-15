@@ -7,6 +7,7 @@ import { openingOf } from './openings.svelte';
 import { addDays, claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
 import { capCents } from './settings.svelte';
+import { descendants } from './consolidated.svelte';
 
 /** The grade in force on the sheet's today. */
 export function gradeNow(p: Person): Grade {
@@ -300,12 +301,12 @@ export function classicSheetDueCents(): number {
   return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
 }
 
-/** The steward's dashboard over the sheet: how many claims are PENDING, how many are REVIEW, and how
- *  many overdue claims count. */
+/** The steward's dashboard over the sheet and all its descendants: how many claims are PENDING, how
+ *  many are REVIEW, and how many overdue claims count. */
 export function stewardDashboard(): { pending: number; review: number; overdue: number } {
   return {
-    pending: claims.list.filter((c) => c.status === 'PENDING').length,
-    review: claims.list.filter((c) => c.status === 'REVIEW').length,
-    overdue: sheetOverdue().count,
+    pending: claims.list.filter((c) => c.status === 'PENDING').length + (descendants.statusCounts.PENDING ?? 0),
+    review: claims.list.filter((c) => c.status === 'REVIEW').length + (descendants.statusCounts.REVIEW ?? 0),
+    overdue: sheetOverdue().count + descendants.overdueCount,
   };
 }

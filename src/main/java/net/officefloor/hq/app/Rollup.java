@@ -45,7 +45,7 @@ public final class Rollup {
      * alert threshold (null when off); and per status, how many of the sheet's claims have it.
      */
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
-            BigDecimal alertThreshold, Map<String, Integer> statusCounts) {
+            BigDecimal alertThreshold, Map<String, Integer> statusCounts, int overdueCount) {
     }
 
     /**
@@ -211,7 +211,8 @@ public final class Rollup {
             }
         }
         return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
-                SettingController.alertThreshold(c, sheet), statusCounts);
+                SettingController.alertThreshold(c, sheet), statusCounts,
+                overdueCount.values().stream().mapToInt(Integer::intValue).sum());
     }
 
     /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */

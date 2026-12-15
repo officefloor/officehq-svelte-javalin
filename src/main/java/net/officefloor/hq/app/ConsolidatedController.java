@@ -41,7 +41,8 @@ public final class ConsolidatedController {
      */
     record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
-            List<String> personDues, List<String> personOverdues, List<List<String>> personNames) {
+            List<String> personDues, List<String> personOverdues, List<List<String>> personNames,
+            int overdueCount) {
     }
 
     /** A sheet's figures, with each person's name and aliases in the comparison form. */
@@ -75,6 +76,7 @@ public final class ConsolidatedController {
         List<String> personDues = new ArrayList<>();
         List<String> personOverdues = new ArrayList<>();
         List<List<String>> personNames = new ArrayList<>();
+        int overdueCount = 0;
         LocalDate asOf = AsOfView.date(ctx);
         try (Connection c = Database.live().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
@@ -107,12 +109,13 @@ public final class ConsolidatedController {
                     }
                 }
                 s.statusCounts().forEach((st, n) -> statuses.merge(st, n, Integer::sum));
+                overdueCount += s.overdueCount();
             }
         }
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
-                gradeDueTotals, statuses, personDues, personOverdues, personNames));
+                gradeDueTotals, statuses, personDues, personOverdues, personNames, overdueCount));
     }
 
     /**
