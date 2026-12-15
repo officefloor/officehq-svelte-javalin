@@ -93,29 +93,96 @@ public final class RateController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
-        String grade = trimmed(body.grade());
+        Valid v = validate(body.grade(), body.pct(), body.from(), body.to());
+        SheetController.today(sheet); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            apply(c, sheet, user, v);
+            c.commit();
+        }
+        ctx.json(v.shown());
+    }
+
+    record ImportRates(String sheet, String user, String text) {
+    }
+
+    record Imported(int set) {
+    }
+
+    /**
+     * POST /api/rates/import {sheet, user, text} -> {set}: lines of grade,rate[,from[,to]] (blank lines skipped).
+     * Every line is checked first with the rate form's rules; if any fails nothing is set. Otherwise every line is
+     * set in order exactly as {@link #set} would set it.
+     */
+    public static void importRates(Context ctx) throws SQLException {
+        ImportRates body = ctx.bodyAsClass(ImportRates.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String text = body.text() == null ? "" : body.text();
+        List<Valid> lines = new ArrayList<>();
+        int n = 0;
+        for (String line : text.split("\\r?\\n", -1)) {
+            n++;
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("Line " + n + ": type grade,rate[,from[,to]]");
+            }
+            try {
+                lines.add(validate(f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
+            }
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one rate");
+        }
+        SheetController.today(sheet); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            for (Valid v : lines) {
+                apply(c, sheet, user, v);
+            }
+            c.commit();
+        }
+        ctx.json(new Imported(lines.size()));
+    }
+
+    /** A rate that passed the form's rules. */
+    private record Valid(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+        Rate shown() {
+            return new Rate(grade, RateController.pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString());
+        }
+    }
+
+    /** Checks a rate with the form's rules: a grade A, B or C, a percent, an optional from- and to-date in order. */
+    private static Valid validate(String gradeText, String pctText, String fromText, String toText) {
+        String grade = trimmed(gradeText);
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        String text = trimmed(body.pct());
+        String text = trimmed(pctText);
         if (!PCT.matcher(text).matches()) {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
-        String fromText = trimmed(body.from());
         LocalDate from = null;
-        if (!fromText.isEmpty()) {
+        if (!trimmed(fromText).isEmpty()) {
             try {
-                from = LocalDate.parse(fromText);
+                from = LocalDate.parse(trimmed(fromText));
             } catch (DateTimeParseException e) {
                 throw new BadRequestResponse("The from-date must be a date (YYYY-MM-DD)");
             }
         }
-        String toText = trimmed(body.to());
         LocalDate to = null;
-        if (!toText.isEmpty()) {
+        if (!trimmed(toText).isEmpty()) {
             try {
-                to = LocalDate.parse(toText);
+                to = LocalDate.parse(trimmed(toText));
             } catch (DateTimeParseException e) {
                 throw new BadRequestResponse("The to-date must be a date (YYYY-MM-DD)");
             }
@@ -123,49 +190,55 @@ public final class RateController {
                 throw new BadRequestResponse("The to-date cannot be before the from-date");
             }
         }
-        SheetController.today(sheet); // the sheet must exist
-        try (Connection c = Database.dataSource().getConnection()) {
-            c.setAutoCommit(false);
-            // Locks the sheet's row, so two sets of the same grade and from-date cannot both insert.
-            Rollup rollup = Rollup.of(c, sheet);
-            int updated;
+        return new Valid(grade, pct, from, to);
+    }
+
+    /**
+     * Sets a checked rate on {@code c} (in the caller's transaction): replaces the grade's rate with the same
+     * from-date or adds it, logs it, audits RATE_SET and how the sheet's figures moved.
+     */
+    private static void apply(Connection c, String sheet, String user, Valid v) throws SQLException {
+        String grade = v.grade();
+        BigDecimal pct = v.pct();
+        LocalDate from = v.from();
+        LocalDate to = v.to();
+        // Locks the sheet's row, so two sets of the same grade and from-date cannot both insert.
+        Rollup rollup = Rollup.of(c, sheet);
+        int updated;
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setBigDecimal(1, pct);
+            ps.setObject(2, to == null ? null : Date.valueOf(to), Types.DATE);
+            ps.setString(3, sheet);
+            ps.setString(4, grade);
+            ps.setObject(5, from == null ? null : Date.valueOf(from), Types.DATE);
+            updated = ps.executeUpdate();
+        }
+        if (updated == 0) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
-                ps.setBigDecimal(1, pct);
-                ps.setObject(2, to == null ? null : Date.valueOf(to), Types.DATE);
-                ps.setString(3, sheet);
-                ps.setString(4, grade);
-                ps.setObject(5, from == null ? null : Date.valueOf(from), Types.DATE);
-                updated = ps.executeUpdate();
-            }
-            if (updated == 0) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, grade);
-                    ps.setBigDecimal(3, pct);
-                    ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
-                    ps.setObject(5, to == null ? null : Date.valueOf(to), Types.DATE);
-                    ps.executeUpdate();
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
-                            + " VALUES (?, ?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))")) {
+                    "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, grade);
                 ps.setBigDecimal(3, pct);
                 ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
                 ps.setObject(5, to == null ? null : Date.valueOf(to), Types.DATE);
-                ps.setString(6, sheet);
                 ps.executeUpdate();
             }
-            Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
-                    + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
-            rollup.audit(c, sheet, user);
-            c.commit();
         }
-        ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString()));
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
+                        + " VALUES (?, ?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setBigDecimal(3, pct);
+            ps.setObject(4, from == null ? null : Date.valueOf(from), Types.DATE);
+            ps.setObject(5, to == null ? null : Date.valueOf(to), Types.DATE);
+            ps.setString(6, sheet);
+            ps.executeUpdate();
+        }
+        Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
+                + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
+        rollup.audit(c, sheet, user);
     }
 
     record Preview(String grade, String pct, int count, String diff) {

@@ -231,3 +231,12 @@ export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
   const q = `grade=${encodeURIComponent(grade)}&pct=${encodeURIComponent(pct)}`;
   return getJson<RatePreview>(`/api/sheets/${encodeURIComponent(sheet)}/rates/preview?${q}`);
 }
+
+/** Import pasted lines of grade,rate[,from[,to]]: all are checked first, then all are set in order (or none);
+ *  the rates are re-read from the store. Resolves to how many were set. */
+export async function importRates(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ set: number }>('/api/rates/import', { sheet, user: session.user, text });
+  if (sheet !== null) await loadRates(sheet);
+  return r.set;
+}

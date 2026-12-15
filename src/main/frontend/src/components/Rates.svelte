@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../people.svelte';
-  import { rates, rateOn, setRate, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
+  import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
   import { session } from '../session.svelte';
 
   let grade = $state<Grade>('A');
@@ -36,6 +36,27 @@
       if (press === previewing) preview = result;
     } catch {
       if (press === previewing) previewError = 'The rate could not be previewed.';
+    }
+  }
+
+  // The import box: pasted lines of grade,rate[,from[,to]], all set or none, and how many the last import set;
+  // the count is cleared while one runs, so two presses with the same result are told apart.
+  let importText = $state('');
+  let importSet = $state<number | null>(null);
+  let importError = $state('');
+  let importing = false; // an import is waiting for its answer: a second press is dropped
+
+  async function submitImport(): Promise<void> {
+    if (importing) return;
+    importSet = null;
+    importError = '';
+    importing = true;
+    try {
+      importSet = await importRates(importText);
+    } catch {
+      importError = 'Those rates could not be imported: check every line (nothing was set).';
+    } finally {
+      importing = false;
     }
   }
 
@@ -108,6 +129,16 @@
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
   </form>
+
+  <div data-testid="import-rates-box">
+    <label>
+      Import rates (grade,rate,from,to per line)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="button" data-testid="import-rates-submit" onclick={submitImport}>Import rates</button>
+    {#if importSet !== null}Set <strong data-testid="import-rates-set">{importSet}</strong>{/if}
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
+  </div>
 
   <table data-testid="rates-list">
     <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr></thead>

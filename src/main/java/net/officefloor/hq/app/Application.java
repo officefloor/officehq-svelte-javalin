@@ -104,6 +104,7 @@ public class Application {
             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
             config.routes.post("/api/rates", RateController::set);
+            config.routes.post("/api/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{sheet}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{sheet}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{sheet}/holidays", HolidayController::list);
