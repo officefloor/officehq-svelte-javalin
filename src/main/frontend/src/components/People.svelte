@@ -17,7 +17,7 @@
   import { generatePlans } from '../plans.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
-  import { myRole, agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, scoreOf, bandOf, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+  import { myRole, agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, scoreOf, bandOf, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, personStatusCount, tagDueTotals, monthDueTotals } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -1150,7 +1150,7 @@
   </fieldset>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th><th>Score</th><th>Band</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Timeline</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Open claims</th><th>Settled claims</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th><th>Score</th><th>Band</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Timeline</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -1170,6 +1170,8 @@
           {#if shows('due-total')}<td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>{/if}
           <td data-testid="person-settled-total">{figure(money(own.settled))}</td>
           <td data-testid="person-open-total">{figure(money(own.open))}</td>
+          <td data-testid="person-claims-OPEN-count">{personStatusCount(p, 'OPEN')}</td>
+          <td data-testid="person-claims-SETTLED-count">{personStatusCount(p, 'SETTLED')}</td>
           {#if shows('excess')}<td data-testid="person-excess">{figure(money(excessOf(p)))}</td>{/if}
           <td data-testid="person-cut-total">{figure(cutMoney(personCutCents(p.id)))}</td>
           <td data-testid="person-score">{scoreOf(p)}</td>

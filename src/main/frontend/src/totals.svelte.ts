@@ -191,6 +191,11 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
 }
 
+/** How many of a person's claims are in `status`, as the header counts them for the sheet. */
+export function personStatusCount(p: Person, status: ClaimStatus): number {
+  return claimsOf(p.id).filter((c) => c.status === status).length;
+}
+
 /** The day (YYYY-MM-DD) a REVIEW claim went to REVIEW: the sheet's today of its latest REVIEW log entry; null otherwise. */
 export function reviewDayOf(c: Claim): string | null {
   if (c.status !== 'REVIEW') return null;
