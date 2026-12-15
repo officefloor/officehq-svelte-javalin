@@ -4,6 +4,8 @@
     addClaim,
     updateClaim,
     changeStatus,
+    isSelected,
+    setSelected,
     money,
     SIGNED_AMOUNT,
     NUMBER,
@@ -153,6 +155,8 @@
 <ul data-testid="claims-list">
   {#each list as c (c.id)}
     <li data-testid="claim-row-{c.id}">
+      <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(c.id)}
+        onchange={(e) => setSelected(c.id, e.currentTarget.checked)} />
       <span data-testid="claim-number">{c.number ?? ''}</span>
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-due">{dueOf(c)}</span>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
+  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen } from '../claims.svelte';
   import { dueTotalCents, overdueOf, gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -169,6 +169,25 @@
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  // What the last bulk open did; cleared while one runs, so two presses with the same result are told apart.
+  let bulkOpenResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkOpenError = $state('');
+  let bulkOpening = false; // a bulk open is waiting for its answer: a second press is dropped
+
+  async function openSelected(): Promise<void> {
+    if (bulkOpening) return;
+    bulkOpenResult = null;
+    bulkOpenError = '';
+    bulkOpening = true;
+    try {
+      bulkOpenResult = await bulkOpen();
+    } catch {
+      bulkOpenError = 'The selected claims could not be opened.';
+    } finally {
+      bulkOpening = false;
+    }
+  }
+
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
@@ -296,6 +315,15 @@
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+
+  <div data-testid="bulk-open-bar">
+    <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected claims</button>
+    {#if bulkOpenResult}
+      Opened <strong data-testid="bulk-opened">{bulkOpenResult.opened}</strong>,
+      refused <strong data-testid="bulk-refused">{bulkOpenResult.refused}</strong>
+    {/if}
+    {#if bulkOpenError}<p data-testid="bulk-open-error" role="alert">{bulkOpenError}</p>{/if}
+  </div>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 

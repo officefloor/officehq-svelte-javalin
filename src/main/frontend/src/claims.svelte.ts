@@ -67,6 +67,7 @@ export async function loadClaims(sheet: string): Promise<void> {
   if (claims.sheet !== sheet) {
     claims.sheet = sheet;
     claims.list = [];
+    selection.ids = [];
   }
   const list = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
   if (session.sheet === sheet) {
@@ -100,4 +101,32 @@ export async function changeStatus(id: number, action: ClaimAction): Promise<voi
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = c;
   }
+}
+
+/** The claims selected (by their checkbox) for a bulk action, by id. */
+export const selection = $state<{ ids: number[] }>({ ids: [] });
+
+export function isSelected(id: number): boolean {
+  return selection.ids.includes(id);
+}
+
+export function setSelected(id: number, on: boolean): void {
+  if (on && !isSelected(id)) selection.ids.push(id);
+  if (!on) selection.ids = selection.ids.filter((x) => x !== id);
+}
+
+/** Open the selected claims together: the store opens each that can be, in list order, and
+ *  leaves each that cannot as it is. The selection is cleared. */
+export async function bulkOpen(): Promise<{ opened: number; refused: number }> {
+  const sheet = session.sheet;
+  const ids = [...selection.ids];
+  const r = await postJson<{ opened: number; refused: number; claims: Claim[] }>('/api/claims/bulk-open', { sheet, user: session.user, ids });
+  if (claims.sheet === sheet) {
+    for (const c of r.claims) {
+      const i = claims.list.findIndex((x) => x.id === c.id);
+      if (i >= 0) claims.list[i] = c;
+    }
+  }
+  selection.ids = selection.ids.filter((x) => !ids.includes(x));
+  return { opened: r.opened, refused: r.refused };
 }

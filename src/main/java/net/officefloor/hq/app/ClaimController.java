@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -202,6 +203,61 @@ public final class ClaimController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
+        ctx.json(transition(sheet, user, id, t));
+    }
+
+    /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
+    record BulkOpen(String sheet, String user, List<Long> ids) {
+    }
+
+    /** What a bulk open did: how many it opened and refused, and the claims it opened. */
+    record BulkOpened(int opened, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/claims/bulk-open {sheet, user, ids} -> {opened, refused, claims}. Each selected claim is
+     * opened on its own, in list order (people in list order, a person's newest claim first), so each
+     * takes the sheet's next number; one the open is refused for is left as it is and counted as refused.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        BulkOpen body = ctx.bodyAsClass(BulkOpen.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        List<Long> selected = body.ids() == null ? List.of() : body.ids().stream().distinct().toList();
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (selected.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        Transition open = TRANSITIONS.get("open");
+        List<Claim> opened = new ArrayList<>();
+        int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be opened
+        for (long id : ordered) {
+            try {
+                opened.add(transition(sheet, user, id, open));
+            } catch (HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkOpened(opened.size(), refused, opened));
+    }
+
+    /**
+     * Move claim {@code id} on by {@code t} in its own transaction and return it; a change the claim does
+     * not allow is refused (an HTTP error response) and writes nothing.
+     */
+    private static Claim transition(String sheet, String user, long id, Transition t) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
@@ -284,8 +340,8 @@ public final class ClaimController {
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : ""));
             rollup.audit(c, sheet, user);
             c.commit();
-            ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
-                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
+            return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
+                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         }
     }
 
