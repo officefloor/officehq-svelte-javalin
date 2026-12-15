@@ -16,6 +16,17 @@
     return { grade: g, count: on.length, due, active: on.filter(isActive).length };
   }));
 
+  // Per period (ordered by from-date): its due-total and the change from the period before it;
+  // the earliest has no change (null).
+  const byPeriod = $derived.by(() => {
+    const sorted = [...periods.list].sort((a, b) => a.from.localeCompare(b.from));
+    return sorted.map((p, i) => {
+      const due = periodDueCents(p);
+      const change = i === 0 ? null : due - periodDueCents(sorted[i - 1]);
+      return { period: p, due, change };
+    });
+  });
+
   const byStatus = $derived(statusCounts());
 </script>
 
@@ -35,12 +46,13 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due total</th><th>Change</th></tr></thead>
     <tbody>
-      {#each periods.list as p (p.id)}
+      {#each byPeriod as { period: p, due, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p))}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{money(due)}</td>
+          <td data-testid="summary-period-{p.name}-change">{change === null ? '' : money(change)}</td>
         </tr>
       {/each}
     </tbody>
