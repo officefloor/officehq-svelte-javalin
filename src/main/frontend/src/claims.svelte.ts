@@ -103,7 +103,21 @@ export function liveHolds(p: { holds: Hold[]; retiredFrom: string | null }, toda
   return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [...p.holds, ALWAYS] : p.holds;
 }
 
-/** Whether a claim counts toward claimed and the totals: only open (OPEN, PENDING) and SETTLED claims do, and
+/** A person's retirement as it applies to claimed: from the day the sheet's `today` reaches their `retiredFrom`
+ *  date, a hold over every date; their own holds do not take a claim out of claimed. */
+export function claimedHolds(p: { retiredFrom: string | null }, today: string | null = session.today): Hold[] {
+  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today ? [ALWAYS] : [];
+}
+
+/** Whether a claim counts toward claimed: as {@link counts}, but a hold (the person's or the claim's) does not
+ *  take it out; `holds` is the person's retirement ({@link claimedHolds}). */
+export function countsClaimed(c: Claim, holds: Hold[] = []): boolean {
+  if (c.status === 'SETTLED') return true;
+  if (!isOpen(c) || isDeferred(c)) return false;
+  return c.stated || !inHold(holds, c.date);
+}
+
+/** Whether a claim counts toward the due figures: only open (OPEN, PENDING) and SETTLED claims do, and
  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
 export function counts(c: Claim, holds: Hold[] = []): boolean {
   if (c.status === 'SETTLED') return true;
@@ -193,10 +207,11 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The sum of a person's counted claims, in cents, given the person's `holds`; a correction (a claim that
+/** The sum of a person's claims that count toward claimed ({@link countsClaimed}), in cents, given the person's
+ *  retirement as `holds` ({@link claimedHolds}); a hold leaves a claim in claimed. A correction (a claim that
  *  corrects another) is left out of claimed. */
 export function claimedOf(personId: number, holds: Hold[] = []): number {
-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, holds) && !c.corrects ? cents(c.amount) : 0), 0);
+  return claimsOf(personId).reduce((sum, c) => sum + (countsClaimed(c, holds) && !c.corrects ? cents(c.amount) : 0), 0);
 }
 
 /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */

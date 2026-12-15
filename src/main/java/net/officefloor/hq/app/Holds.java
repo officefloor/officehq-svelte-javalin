@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * A person's holds: each runs from its from-date to its to-date (both inclusive; open-ended when there
- * is no to-date). A person's OPEN claims dated within one of their holds count in no live total, unless
+ * is no to-date). A person's OPEN claims dated within one of their holds count in no live due figure, unless
  * a statement binds them. From the day the sheet's today reaches a person's retirement date, their open
  * claims count in none either, as if held over every date (see {@link #live}).
  */

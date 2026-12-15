@@ -3,7 +3,7 @@
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
-  import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
+  import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
@@ -956,7 +956,7 @@
           {#if shows('aliases')}<td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>{/if}
           <td data-testid="person-origin">{p.origin ?? ''}</td>
           <td data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</td>
-          {#if shows('claimed')}<td data-testid="person-claimed">{figure(money(claimedOf(p.id, liveHolds(p))))}</td>{/if}
+          {#if shows('claimed')}<td data-testid="person-claimed">{figure(money(claimedOf(p.id, claimedHolds(p))))}</td>{/if}
           {#if shows('due-total')}<td data-testid="person-due-total">{figure(shownDue(dueTotalOf(p)))}</td>{/if}
           <td data-testid="person-settled-total">{figure(money(own.settled))}</td>
           <td data-testid="person-open-total">{figure(money(own.open))}</td>

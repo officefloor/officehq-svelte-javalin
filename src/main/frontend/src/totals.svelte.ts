@@ -1,6 +1,6 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, personTagsOf, type Person } from './people.svelte';
-import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
+import { claims, claimedOf, claimedHolds, liveHolds, cents, claimsOf, counts, isOpen, sheetTags, tagsOf, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings, type Role } from './settings.svelte';
@@ -86,9 +86,9 @@ export function isActive(p: Person): boolean {
   return claimsOf(p.id).some((c) => isOpen(c) && counts(c, liveHolds(p)) && from <= c.date && c.date <= today);
 }
 
-/** The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound). */
+/** The sheet's claimed-total: everyone's claimed added up (a held claim still counts). */
 export function sheetClaimedCents(): number {
-  return people.list.reduce((sum, p) => sum + claimedOf(p.id, liveHolds(p)), 0);
+  return people.list.reduce((sum, p) => sum + claimedOf(p.id, claimedHolds(p)), 0);
 }
 
 /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */

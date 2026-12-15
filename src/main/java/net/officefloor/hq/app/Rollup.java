@@ -363,23 +363,25 @@ public final class Rollup {
         Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
+                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
                     Holds held = holds.getOrDefault(id, Holds.NONE);
+                    // a hold leaves a claim in claimed; only the person's retirement takes it out
+                    Holds retired = Holds.NONE.live(rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), today);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     boolean kept = false;
                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
+                        if (!r.correction() && r.countsLive(retired)) {
+                            claimed = claimed.add(r.amount());
+                        }
                         if (!r.countsLive(heldClaims.contains(r.id()) ? Holds.ALL : held)) {
                             continue;
-                        }
-                        if (!r.correction()) {
-                            claimed = claimed.add(r.amount());
                         }
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
