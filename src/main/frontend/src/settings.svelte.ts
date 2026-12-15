@@ -125,6 +125,15 @@ export const POLICY_KEYS = ['rounding', 'floor', 'cap', 'terms', 'late-pct', 'cl
  *  from-date (null: it counts always). */
 export type PolicyVersion = { version: number; key: string; from: string | null };
 
+/** A line of the policy viewer: a version, its from-date (null: from the start), its key and the value
+ *  it set (null: blank), and how many claims it is the policy version of. */
+export type PolicyLine = { version: number; from: string | null; key: string; value: string | null; claims: number };
+
+/** The sheet's policy versions, oldest first, as the store holds them now. */
+export async function loadPolicyLines(sheet: string): Promise<PolicyLine[]> {
+  return getJson<PolicyLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/policy`);
+}
+
 /** values: the undated keys' values; dated: each dated key's recorded values, oldest from-date first. */
 export const settings = $state<{
   sheet: string | null;

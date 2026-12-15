@@ -443,12 +443,13 @@ public final class SettingController {
                     }
                     if (POLICY.contains(key)) {
                         try (PreparedStatement ps = c.prepareStatement(
-                                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) VALUES (?, "
-                                        + "(SELECT COALESCE(MAX(version), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?)")) {
+                                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value) VALUES (?, "
+                                        + "(SELECT COALESCE(MAX(version), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?, ?)")) {
                             ps.setString(1, sheet);
                             ps.setString(2, sheet);
                             ps.setString(3, key);
                             ps.setDate(4, java.sql.Date.valueOf(from));
+                            ps.setString(5, value);
                             ps.executeUpdate();
                         }
                     }
@@ -574,6 +575,59 @@ public final class SettingController {
             String v = grade == null ? null : on(CLERK_LIMIT + "-" + grade, date);
             return v == null ? clerkLimit(date) : new BigDecimal(v);
         }
+    }
+
+    /**
+     * A line of the policy viewer: a version's number, from-date (null: from the start), key, the value
+     * it set (null: blank) and how many of the sheet's claims it is the policy version of.
+     */
+    record PolicyLine(int version, String from, String key, String value, int claims) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/policy -> the policy versions, oldest first, each with the number of claims
+     * whose policy version it is (the version in force on the claim's date; see {@link #list}).
+     */
+    public static void policy(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<PolicyLine> out = new java.util.ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<LocalDate> froms = new java.util.ArrayList<>();
+            List<Object[]> rows = new java.util.ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        java.sql.Date from = rs.getDate(3);
+                        froms.add(from == null ? null : from.toLocalDate());
+                        rows.add(new Object[] {rs.getInt(1), rs.getString(2), from == null ? null : from.toString(), rs.getString(4)});
+                    }
+                }
+            }
+            int[] counts = new int[rows.size() + 1];
+            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        LocalDate date = rs.getDate(1).toLocalDate();
+                        int n = 0;
+                        for (LocalDate f : froms) {
+                            if (f == null || !f.isAfter(date)) {
+                                n++;
+                            }
+                        }
+                        counts[n]++;
+                    }
+                }
+            }
+            for (Object[] r : rows) {
+                int v = (Integer) r[0];
+                out.add(new PolicyLine(v, (String) r[2], (String) r[1], (String) r[3], v < counts.length ? counts[v] : 0));
+            }
+        }
+        ctx.json(out);
     }
 
     /** The sheet's policy versions, in the order made. */

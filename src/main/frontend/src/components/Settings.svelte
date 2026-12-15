@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
+  import { PERM_KEYS, STANDING_PERMS, DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, DEFAULT_FISCAL_START_MONTH, GRADE_TERMS_KEYS, GRADE_GRACE_KEYS, GRADE_PROOF_THRESHOLD_KEYS, GRADE_CLERK_LIMIT_KEYS, current, isDated, loadPolicyLines, policyVersion, saveSetting, validFrom, validSetting, type DatedKey, type SettingKey } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -11,6 +11,17 @@
   let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false, 'perm-today': false });
   let error = $state('');
   let saving = $state(false);
+  // The policy viewer: hidden until shown, then each version as the store holds it at that press.
+  let policyLines = $state<string[] | null>(null);
+
+  async function showPolicy() {
+    const forSheet = sheet;
+    policyLines = null;
+    const lines = await loadPolicyLines(forSheet);
+    if (forSheet === sheet) {
+      policyLines = lines.map((l) => `${l.version} ${l.from ?? 'start'} ${l.key}=${l.value ?? ''} ${l.claims}`);
+    }
+  }
 
   const MESSAGES: Record<SettingKey, string> = {
     'clerk-limit': 'A clerk limit is an amount 0.00 or more with up to two decimals, or blank for no limit.',
@@ -140,7 +151,15 @@
 
 <section data-testid="settings">
   <h3>Settings</h3>
-  <p>Policy version <span data-testid="policy-version">{policyVersion()}</span></p>
+  <p>Policy version <span data-testid="policy-version">{policyVersion()}</span>
+    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show versions</button></p>
+  {#if policyLines !== null}
+    <ul data-testid="policy-lines">
+      {#each policyLines as line, i (i)}
+        <li data-testid="policy-line">{line}</li>
+      {/each}
+    </ul>
+  {/if}
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit
