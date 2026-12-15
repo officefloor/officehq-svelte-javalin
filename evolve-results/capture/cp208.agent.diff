@@ -1,0 +1,88 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 59a8fa0e..7e9777c1 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1683,7 +1683,8 @@ public final class ClaimController {
+         ClaimLog.version(c, sheet, id);
+         int terms = SettingsController.terms(c, sheet, claim.personId(), date);
+         LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
+-        String number = nextNumber(c, sheet, dueBy);
++        // The split-off claim is OPEN, so it has no number until it is settled.
++        String number = null;
+         // The split-off claim is a late entry when its own due-by falls in a soft-closed period.
+         boolean late = PeriodController.softClosed(c, sheet, dueBy);
+         long newId;
+@@ -1712,7 +1713,7 @@ public final class ClaimController {
+         ClaimLog.Entry opened = ClaimLog.write(c, sheet, newId, "OPEN", user);
+         Audit.record("CLAIM_SPLIT sheet=" + sheet + " by=" + user + " person=" + personName
+                 + " amount=" + money(rest) + " date=" + claim.date() + numbered(claim.number())
+-                + " into=" + number);
++                + " into=" + (number == null ? "" : number));
+         Audit.record("CLAIM_OPENED sheet=" + sheet + " by=" + user + " person=" + personName
+                 + " amount=" + money(part) + " date=" + claim.date() + numbered(number));
+         Claim kept = new Claim(id, claim.personId(), money(rest), claim.date(), claim.note(), claim.status(), claim.number(),
+@@ -2185,12 +2186,12 @@ public final class ClaimController {
+                 }
+             }
+             String openedBy = firstOpen ? user : claim.openedBy();
+-            // Opening takes the sheet's next number; the sheet row is locked so two claims opened
+-            // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
++            // A claim is numbered when it is settled or approved (below), not when it is opened. A voided claim
++            // keeps the number it has; a number is never given out again.
+             String number = claim.number();
+             if (opening && !toReview) {
+-                // nextNumber locks the sheet's row, so two opens for one person are counted one at a time.
+-                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
++                // Lock the sheet's row, so two opens for one person are counted one at a time.
++                lockSheet(c, sheet);
+                 // A period with a cap opens no more of a person's claims due in it once that many are OPEN or PENDING.
+                 try {
+                     PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+@@ -2199,7 +2200,6 @@ public final class ClaimController {
+                     throw e;
+                 }
+             }
+-            String stored = number;
+             // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate
+             // there is no figure to keep, and the due stays live. A claim bound by a statement settles at its bound figure.
+             boolean settling = t.to().equals("SETTLED");
+@@ -2243,6 +2243,12 @@ public final class ClaimController {
+                     due = null;
+                 }
+             }
++            // Settling or approving gives a claim with no number the next number in its sequence, placed by its due-by;
++            // the sheet row is locked so two claims settled at once get consecutive numbers.
++            if (to.equals("SETTLED") && number == null) {
++                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
++            }
++            String stored = number;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, void_reason = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, to);
+@@ -2329,6 +2335,14 @@ public final class ClaimController {
+      * sheet's fiscal start month), {@code FY<yyyy>-<n>}, counting from 1 in each fiscal year, the sequence
+      * shared by the sheets of a tree.
+      */
++    /** Lock the sheet's row within the caller's transaction. */
++    private static void lockSheet(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++            ps.setString(1, sheet);
++            ps.executeQuery().close();
++        }
++    }
++
+     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+         LocalDate today;
+         Date from;
+diff --git a/src/main/resources/db/migration/V109__number_on_settle.sql b/src/main/resources/db/migration/V109__number_on_settle.sql
+new file mode 100644
+index 00000000..0b67a90e
+--- /dev/null
++++ b/src/main/resources/db/migration/V109__number_on_settle.sql
+@@ -0,0 +1,6 @@
++-- A claim is numbered when it is settled or approved, not when it is opened: an OPEN, PENDING or REVIEW
++-- claim has no number, and settlement gives it the next number in its sequence (sheet-wide by fiscal
++-- year, or per period, by the sheet's today and the claim's due-by at the time). A claim split off,
++-- moved or re-dated before settlement has none to keep; a voided settled claim keeps its number.
++-- Numbers already given stay as they are.
++COMMENT ON COLUMN claim.claim_number IS 'Given at settlement (or approval); null until then';
