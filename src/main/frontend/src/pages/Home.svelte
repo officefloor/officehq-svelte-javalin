@@ -26,6 +26,7 @@
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
+  import Compare from '../components/Compare.svelte';
   import Dashboard from '../components/Dashboard.svelte';
   import Header from '../components/Header.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
@@ -264,6 +265,6 @@
       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
     </form>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Compare /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
   {/if}
 {/if}
