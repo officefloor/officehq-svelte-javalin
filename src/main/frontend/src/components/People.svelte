@@ -7,7 +7,7 @@
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
-  import { dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
+  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
 
   const claimedTotal = $derived(sheetClaimedCents());
   const dueTotal = $derived(sheetDueCents());
@@ -492,9 +492,10 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
+        {@const aged = agedFor(p)}
         <tr data-testid="person-row-{p.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
             onchange={() => (bulkGradeError = '')} /></td>
@@ -506,6 +507,9 @@
           <td data-testid="person-excess">{money(excessOf(p))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
+          <td data-testid="person-aged-0-30">{money(aged.d0to30)}</td>
+          <td data-testid="person-aged-31-60">{money(aged.d31to60)}</td>
+          <td data-testid="person-aged-61">{money(aged.d61)}</td>
           <td>
             {#each periods.list as pd (pd.id)}
               <div>{pd.name} <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(p, pd))}</span></div>

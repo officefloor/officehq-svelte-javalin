@@ -1,7 +1,7 @@
 // The sheet's figures, computed in one place so every panel that shows one shows the same value.
 import { people, type Person } from './people.svelte';
 import { claims, claimedOf, liveHolds, cents, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
-import { dueTotalCents, overdueOf } from './rates.svelte';
+import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
 
@@ -36,6 +36,23 @@ export function excessOf(p: Person): number {
 /** A person's overdue claims that count: how many, and their due in cents. */
 export function overdueFor(p: Person): { count: number; cents: number } {
   return overdueOf(claimsOf(p.id), p.grades, session.today, liveHolds(p));
+}
+
+/** A person's due on their open (OPEN, PENDING) claims that count, split by the claim's age on the sheet's
+ *  today (days from its date): 0 to 30, 31 to 60, and 61 or more, in cents. A claim dated after today is 0 to 30. */
+export function agedFor(p: Person): { d0to30: number; d31to60: number; d61: number } {
+  const aged = { d0to30: 0, d31to60: 0, d61: 0 };
+  const today = session.today;
+  const holds = liveHolds(p);
+  for (const c of claimsOf(p.id)) {
+    if (!isOpen(c) || !counts(c, holds)) continue;
+    const due = claimDueCents(c, p.grades) ?? 0;
+    const age = today === null ? 0 : Math.round((Date.parse(today) - Date.parse(c.date)) / 86_400_000);
+    if (age <= 30) aged.d0to30 += due;
+    else if (age <= 60) aged.d31to60 += due;
+    else aged.d61 += due;
+  }
+  return aged;
 }
 
 /** The first day (YYYY-MM-DD) of the `days` days up to and including `today`. */
