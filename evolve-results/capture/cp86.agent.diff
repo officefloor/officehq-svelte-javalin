@@ -1,0 +1,60 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 8bba2c51..20375cb8 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -399,6 +399,44 @@
+     }
+   }
+ 
++  // The amount typed to change each draft's amount in its row, by claim id.
++  let inlineAmounts = $state<Record<number, string>>({});
++  let inlineSaving = false; // an inline save is waiting for its answer: a second press is dropped
++
++  /** Save a draft's amount typed in its row: the claim form's rules, its other fields kept as they are. */
++  async function saveInline(c: Claim): Promise<void> {
++    actionError = null;
++    const typed = (inlineAmounts[c.id] ?? '').trim();
++    if (!AMOUNT.test(typed)) {
++      actionError = { id: c.id, message: 'Type an amount with up to two decimals.' };
++      return;
++    }
++    if (c.status !== 'DRAFT') {
++      actionError = { id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` };
++      return;
++    }
++    const closed = closedPeriodOf(c.dueBy);
++    if (closed) {
++      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
++      return;
++    }
++    if (inlineSaving) return;
++    inlineSaving = true;
++    try {
++      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects === null ? '' : String(c.corrects) });
++      inlineAmounts[c.id] = '';
++      // The store released the claim's lock on save: an editor this user had open on it is closed.
++      if (editingId === c.id) reset();
++    } catch (e) {
++      actionError = { id: c.id, message: e instanceof HttpError && e.status === 409
++        ? (c.lockedBy && c.lockedBy !== session.user ? `The claim is being edited by ${c.lockedBy}.`
++          : 'The claim cannot be saved: it may be locked by another user, or your role may not edit it.')
++        : 'The claim could not be saved.' };
++    } finally {
++      inlineSaving = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (submitting) return;
+@@ -503,6 +541,10 @@
+         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+       </select>
+       <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
++      <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="Amount"
++        value={inlineAmounts[c.id] ?? ''}
++        oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
++      <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(c)}>Save amount</button>
+       {#if editingId === c.id}
+         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+       {:else}
