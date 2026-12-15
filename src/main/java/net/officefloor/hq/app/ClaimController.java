@@ -1076,8 +1076,9 @@ public final class ClaimController {
             Claim claim;
             String personName;
             LocalDate remindedOn;
+            boolean escalated;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs, c.reminded_on "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs, c.reminded_on, c.escalated "
                             + "FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -1092,6 +1093,7 @@ public final class ClaimController {
                             rs.getDate(13).toLocalDate().toString(), List.of(), dateOrNull(rs.getDate(14)), rs.getInt(15));
                     personName = rs.getString(6);
                     remindedOn = rs.getDate(16) == null ? null : rs.getDate(16).toLocalDate();
+                    escalated = rs.getBoolean(17);
                 }
             }
             if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
@@ -1103,14 +1105,21 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("The claim was already reminded on " + today);
             }
-            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ?")) {
+            Integer gap = SettingsController.escalateAfter(c, sheet);
+            boolean escalate = !escalated && gap != null && remindedOn != null
+                    && java.time.temporal.ChronoUnit.DAYS.between(remindedOn, today) >= gap;
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET reminded_on = ?, escalated = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setBoolean(2, escalated || escalate);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 ps.executeUpdate();
             }
-            Audit.record("REMIND sheet=" + sheet + " by=" + user + " person=" + personName
-                    + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number()));
+            String named = " person=" + personName + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number());
+            Audit.record("REMIND sheet=" + sheet + " by=" + user + named);
+            if (escalate) {
+                Audit.record("ESCALATE sheet=" + sheet + " by=" + user + named);
+            }
             c.commit();
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.due(), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),

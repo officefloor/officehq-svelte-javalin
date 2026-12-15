@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -17,6 +17,7 @@
   let periodNumberingFrom = $state('');
   let entryDate = $state('');
   let graceDays = $state('');
+  let escalateAfter = $state('');
   let fiscalStartMonth = $state('');
   let pot = $state('');
   let alertThreshold = $state('');
@@ -87,7 +88,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, fiscalStartMonth: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -152,6 +153,10 @@
   $effect(() => {
     const current = settings.graceDays;
     if (!edited.graceDays) graceDays = current;
+  });
+  $effect(() => {
+    const current = settings.escalateAfter;
+    if (!edited.escalateAfter) escalateAfter = current;
   });
   $effect(() => {
     const current = settings.fiscalStartMonth;
@@ -256,6 +261,11 @@
     const graceDaysValue = graceDays.trim();
     if (edited.graceDays && graceDaysValue !== '' && !DAYS.test(graceDaysValue)) {
       settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave it blank for off.';
+      return;
+    }
+    const escalateAfterValue = escalateAfter.trim();
+    if (edited.escalateAfter && escalateAfterValue !== '' && !DAYS.test(escalateAfterValue)) {
+      settingsError = 'Type the escalation gap as a whole number of days, 0 or more, or leave it blank for off.';
       return;
     }
     const fiscalStartMonthValue = fiscalStartMonth.trim();
@@ -425,6 +435,11 @@
         await setGraceDays(graceDaysValue);
         edited.graceDays = false;
         graceDays = settings.graceDays; // the input shows the value now set
+      }
+      if (edited.escalateAfter) {
+        await setEscalateAfter(escalateAfterValue);
+        edited.escalateAfter = false;
+        escalateAfter = settings.escalateAfter; // the input shows the value now set
       }
       if (edited.fiscalStartMonth) {
         await setFiscalStartMonth(fiscalStartMonthValue);
@@ -654,6 +669,10 @@
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
     </label>
     <label>
+      Escalate after (days)
+      <input data-testid="setting-escalate-after" inputmode="numeric" placeholder="blank: off" bind:value={escalateAfter} oninput={() => ((settingsError = ''), (edited.escalateAfter = true))} onkeydown={editKey('escalateAfter')} />
+    </label>
+    <label>
       Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => ((settingsError = ''), (edited.fiscalStartMonth = true))} onkeydown={editKey('fiscalStartMonth')} />
     </label>
@@ -706,6 +725,8 @@
   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
+  <p>Escalate after: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong>{#if settings.escalateAfter === ''} (off){/if} days</p>
+  <p>Reminding a claim whose previous reminder was at least that many days before the sheet's today escalates it, once per claim.</p>
   <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>A fiscal year is named FY and the calendar year its first day falls in.</p>
   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>

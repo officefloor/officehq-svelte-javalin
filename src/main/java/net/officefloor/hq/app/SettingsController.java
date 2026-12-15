@@ -72,6 +72,8 @@ public final class SettingsController {
     static final String PARENT = "parent";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
     static final String GRACE_DAYS = "grace-days";
+    /** The escalation gap in days: a reminder at least this long after the previous one escalates the claim (blank: off; undated). */
+    static final String ESCALATE_AFTER = "escalate-after";
     /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
@@ -119,7 +121,7 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
-            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated) {
+            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -164,7 +166,7 @@ public final class SettingsController {
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
-                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, "")));
+                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet)));
         }
     }
 
@@ -246,6 +248,10 @@ public final class SettingsController {
         }
         if (GRACE_DAYS.equals(key)) {
             setGraceDays(ctx, sheet, user, text);
+            return;
+        }
+        if (ESCALATE_AFTER.equals(key)) {
+            setEscalateAfter(ctx, sheet, user, text);
             return;
         }
         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
@@ -687,6 +693,55 @@ public final class SettingsController {
                 return rs.next() ? rs.getInt(1) : 1;
             }
         }
+    }
+
+    /**
+     * Sets the escalation gap: a whole number of days, 0 or more, or blank for off. It is not dated, and moves no
+     * figure the rollup audits.
+     */
+    private static void setEscalateAfter(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+            throw new BadRequestResponse("The escalation gap must be a whole number of days, 0 or more, or blank");
+        }
+        Integer days = text.isEmpty() ? null : Integer.parseInt(text);
+        String shown = days == null ? "" : String.valueOf(days);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET escalate_after = ? WHERE id = ?")) {
+                if (days == null) {
+                    ps.setNull(1, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(1, days);
+                }
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + ESCALATE_AFTER + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, ESCALATE_AFTER, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The sheet's escalation gap in days; null when it is off. */
+    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    private static String escalateAfterText(Connection c, String sheet) throws SQLException {
+        Integer d = escalateAfter(c, sheet);
+        return d == null ? "" : String.valueOf(d);
     }
 
     /** The sheet's grace days; null when they are off. */
