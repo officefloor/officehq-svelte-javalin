@@ -32,8 +32,9 @@ public final class StatementController {
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
             boolean stated, BigDecimal statedDue) {
-        boolean counts() {
-            return status.equals("OPEN") || status.equals("SETTLED");
+        /** Whether the claim counts in the statement: a held person's OPEN claims do not, as in every live total. */
+        boolean counts(boolean held) {
+            return status.equals("SETTLED") || (status.equals("OPEN") && !held);
         }
     }
 
@@ -51,8 +52,9 @@ public final class StatementController {
             Rollup rollup = Rollup.of(c, sheet);
             String name;
             String grade;
+            boolean held;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -61,6 +63,7 @@ public final class StatementController {
                     }
                     name = rs.getString(1);
                     grade = rs.getString(2);
+                    held = rs.getBoolean(3);
                 }
             }
             LocalDate today;
@@ -92,21 +95,24 @@ public final class StatementController {
             boolean kept = false;
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             int count = 0;
+            // The statement binds each claim's figure; its due-total shows the late charge on top as of
+            // today, but the charge itself stays live.
+            Rollup.Late late = Rollup.Late.of(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                 for (Row r : rows) {
                     BigDecimal figure = null;
-                    if (r.counts()) {
+                    if (r.counts(held)) {
                         count++;
                         figure = figureOf(c, sheet, grade, r);
                         if (r.settledDue() != null || (r.stated() && r.statedDue() != null)) {
                             kept = true;
                         }
                         if (figure != null) {
-                            total = total.add(figure);
+                            total = total.add(late.withCharge(figure, r.status(), r.date()));
                         }
                     }
-                    ps.setBoolean(1, r.counts());
+                    ps.setBoolean(1, r.counts(held));
                     ps.setBigDecimal(2, figure);
                     ps.setLong(3, r.id());
                     ps.addBatch();

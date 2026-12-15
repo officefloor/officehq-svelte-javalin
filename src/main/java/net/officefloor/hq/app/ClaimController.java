@@ -242,6 +242,10 @@ public final class ClaimController {
             BigDecimal due = !settling ? null
                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()));
+            // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
+            if (settling && due != null) {
+                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.date()));
+            }
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit; a due of n/a is
             // within any limit. A steward settles anything.
             if (settling && due != null) {

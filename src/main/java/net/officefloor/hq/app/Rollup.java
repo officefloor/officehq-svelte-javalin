@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,6 +103,7 @@ public final class Rollup {
     private static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
         LocalDate today = null;
         BigDecimal floor = null;
+        Late late = Late.of(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT today, due_floor FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -156,7 +158,7 @@ public final class Rollup {
                                 : r.stated() ? r.statedDue()
                                 : dueOn(rates, grade, r.date(), r.amount(), floor);
                         if (figure != null) {
-                            due = due.add(figure);
+                            due = due.add(late.withCharge(figure, r.status(), r.date()));
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade, today) != null;
@@ -184,6 +186,7 @@ public final class Rollup {
             }
         }
         BigDecimal floor = floor(c, sheet);
+        Late late = Late.of(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade, p.held FROM claim c "
@@ -202,7 +205,7 @@ public final class Rollup {
                             : r.stated() ? r.statedDue()
                             : dueOn(rates, rs.getString(7), r.date(), r.amount(), floor);
                     if (figure != null) {
-                        due = due.add(figure);
+                        due = due.add(late.withCharge(figure, r.status(), r.date()));
                     }
                 }
             }
@@ -237,6 +240,41 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }
+        }
+    }
+
+    /**
+     * The sheet's late charge: an OPEN claim whose due-by (its date plus the terms) is before today
+     * gains the late percent of its figure for every full 30 days it is overdue, rounded half to even to
+     * two decimals. The charge follows the sheet's today; a statement never binds it, settling freezes it.
+     */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+        static Late of(Connection c, String sheet) throws SQLException {
+            try (PreparedStatement ps = c.prepareStatement("SELECT today, terms, late_pct FROM sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return new Late(null, 14, BigDecimal.ZERO);
+                    }
+                    return new Late(rs.getDate(1).toLocalDate(), rs.getInt(2), rs.getBigDecimal(3));
+                }
+            }
+        }
+
+        /** The charge on {@code figure} for a claim of {@code status} dated {@code date}; zero when not overdue. */
+        BigDecimal charge(BigDecimal figure, String status, LocalDate date) {
+            if (figure == null || today == null || !status.equals("OPEN") || pct.signum() == 0) {
+                return BigDecimal.ZERO.setScale(2);
+            }
+            long days = ChronoUnit.DAYS.between(date.plusDays(terms), today);
+            long periods = days > 0 ? days / 30 : 0;
+            return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                    .setScale(2, RoundingMode.HALF_EVEN);
+        }
+
+        /** The figure with its late charge on top; null when there is no figure. */
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate date) {
+            return figure == null ? null : figure.add(charge(figure, status, date));
         }
     }
 }

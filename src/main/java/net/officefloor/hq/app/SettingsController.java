@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  * The sheet's settings: the role each user name holds (clerk, the default for any name, or steward)
  * the clerk limit, the largest due a clerk may settle (blank: no limit), and the floor, the least a
  * claim's live due can be (starts at 1.00), and the terms, the number of days after its date a claim is
- * due by (starts at 14).
+ * due by (starts at 14), and the late percent, the percent of its figure an overdue claim gains for
+ * every full 30 days it is overdue (starts at 0.00).
  */
 public final class SettingsController {
 
@@ -27,6 +28,7 @@ public final class SettingsController {
     static final String CLERK_LIMIT = "clerk-limit";
     static final String FLOOR = "floor";
     static final String TERMS = "terms";
+    static final String LATE_PCT = "late-pct";
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -37,7 +39,7 @@ public final class SettingsController {
     }
 
     /** The settings as the screen shows them: the clerk limit (two decimals, or null), the floor, the terms (days) and the roles set. */
-    record Settings(String clerkLimit, String floor, String terms, List<Role> roles) {
+    record Settings(String clerkLimit, String floor, String terms, String latePct, List<Role> roles) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -63,7 +65,8 @@ public final class SettingsController {
             BigDecimal limit = clerkLimit(c, sheet);
             BigDecimal floor = Rollup.floor(c, sheet);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
-                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), String.valueOf(terms(c, sheet)), roles));
+                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), String.valueOf(terms(c, sheet)),
+                    ClaimController.money(latePct(c, sheet)), roles));
         }
     }
 
@@ -111,7 +114,7 @@ public final class SettingsController {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
         String key = trimmed(body.key());
-        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !TERMS.equals(key)) {
+        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !TERMS.equals(key) && !LATE_PCT.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String text = trimmed(body.value());
@@ -125,14 +128,14 @@ public final class SettingsController {
                 throw new BadRequestResponse("The " + key + " must be 0.00 or more with up to two decimals");
             }
             value = new BigDecimal(text).setScale(2);
-        } else if (FLOOR.equals(key)) {
-            throw new BadRequestResponse("The floor must be 0.00 or more with up to two decimals");
+        } else if (FLOOR.equals(key) || LATE_PCT.equals(key)) {
+            throw new BadRequestResponse("The " + key + " must be 0.00 or more with up to two decimals");
         }
         String shown = value == null ? "" : ClaimController.money(value);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
-            String column = FLOOR.equals(key) ? "due_floor" : "clerk_limit";
+            String column = FLOOR.equals(key) ? "due_floor" : LATE_PCT.equals(key) ? "late_pct" : "clerk_limit";
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                 ps.setBigDecimal(1, value);
                 ps.setString(2, sheet);
@@ -174,6 +177,16 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : 14;
+            }
+        }
+    }
+
+    /** The sheet's late percent: 0.00 unless changed. */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : BigDecimal.ZERO.setScale(2);
             }
         }
     }

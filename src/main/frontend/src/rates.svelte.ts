@@ -59,20 +59,46 @@ export function dueCents(amountCents: number, grade: Grade, date: string | null)
   return Math.max(due, hundredths(settings.floor));
 }
 
+/** `num / den` rounded half to even (non-negative integers). */
+function roundHalfEven(num: number, den: number): number {
+  const q = Math.floor(num / den);
+  const r = num - q * den;
+  return r * 2 > den || (r * 2 === den && q % 2 === 1) ? q + 1 : q;
+}
+
+/** How many full 30 days a claim is past its due-by on `today`; 0 when it is not past it. */
+function overduePeriods(c: Claim, today: string | null): number {
+  if (today === null) return 0;
+  const days = Math.round((Date.parse(today) - Date.parse(dueBy(c))) / 86_400_000);
+  return days > 0 ? Math.floor(days / 30) : 0;
+}
+
+/**
+ * The late charge on `figure` (cents) for a claim: an OPEN claim gains the sheet's late percent of its
+ * figure for every full 30 days it is overdue on the sheet's today, rounded half to even. A statement
+ * never binds the charge; a settled claim has it frozen into its due.
+ */
+export function lateCents(c: Claim, figure: number): number {
+  if (c.status !== 'OPEN') return 0;
+  const periods = overduePeriods(c, session.today);
+  if (periods === 0) return 0;
+  return roundHalfEven(figure * hundredths(settings.latePct) * periods, 10000);
+}
+
 /** Whether a claim keeps a figure whatever the rates: fixed when settled, or bound by a statement. */
 function keepsFigure(c: Claim): boolean {
   return c.due !== null || (c.stated && c.statedDue !== null);
 }
 
 /**
- * A claim's due in cents: the one fixed when it was settled, else the one its person's last statement
- * bound it to, else live at `grade`'s rate in force on
- * the claim's date (at least the floor); null when it has neither.
+ * A claim's due in cents: the one fixed when it was settled, else its figure — the one its person's last
+ * statement bound it to, else live at `grade`'s rate in force on the claim's date (at least the floor) —
+ * with its late charge on top; null when it has no figure.
  */
 export function claimDueCents(c: Claim, grade: Grade): number | null {
   if (c.due !== null) return cents(c.due);
-  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  return dueCents(cents(c.amount), grade, c.date);
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), grade, c.date);
+  return figure === null ? null : figure + lateCents(c, figure);
 }
 
 /**

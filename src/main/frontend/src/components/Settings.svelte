@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setTerms, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
 
   let limit = $state('');
   let floor = $state('');
   let terms = $state('');
+  let latePct = $state('');
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, terms: false };
+  const edited = { limit: false, floor: false, terms: false, latePct: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -19,7 +20,22 @@
     const current = settings.terms;
     if (!edited.terms) terms = current;
   });
+  $effect(() => {
+    const current = settings.latePct;
+    if (!edited.latePct) latePct = current;
+  });
   let settingsError = $state('');
+
+  /** Marks a setting as typed into. Clearing a field that is already empty (Delete or Backspace) fires no
+   *  input event, yet it is still an edit the save must send; so a key pressed in the field counts too. */
+  function editKey(key: keyof typeof edited): (event: KeyboardEvent) => void {
+    return (event) => {
+      if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
+        settingsError = '';
+        edited[key] = true;
+      }
+    };
+  }
   let roleUser = $state('');
   let roleName = $state('');
   let roleError = $state('');
@@ -45,6 +61,11 @@
       settingsError = 'Type terms as a whole number of days, 0 or more.';
       return;
     }
+    const latePctValue = latePct.trim();
+    if (edited.latePct && !LIMIT.test(latePctValue)) {
+      settingsError = 'Type a late percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -58,6 +79,10 @@
       if (edited.terms) {
         await setTerms(termsValue);
         edited.terms = false;
+      }
+      if (edited.latePct) {
+        await setLatePct(latePctValue);
+        edited.latePct = false;
       }
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -98,15 +123,19 @@
   <form data-testid="settings-form" onsubmit={saveSettings}>
     <label>
       Clerk limit
-      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => ((settingsError = ''), (edited.limit = true))} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={limit} oninput={() => ((settingsError = ''), (edited.limit = true))} onkeydown={editKey('limit')} />
     </label>
     <label>
       Floor
-      <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} />
+      <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} onkeydown={editKey('floor')} />
     </label>
     <label>
       Terms (days)
-      <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} />
+      <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
+    </label>
+    <label>
+      Late percent
+      <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
     </label>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
@@ -114,6 +143,7 @@
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+  <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>
