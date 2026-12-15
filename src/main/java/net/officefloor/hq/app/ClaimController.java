@@ -1690,6 +1690,83 @@ public final class ClaimController {
         }
     }
 
+    record DueByInput(String dueBy) {
+    }
+
+    /** The statuses a claim's due-by may be set in. */
+    private static final List<String> DUE_BY_SETTABLE = List.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by {dueBy: yyyy-mm-dd} -> the claim. A steward sets
+     * a DRAFT, OPEN or PENDING claim's due-by directly. It stays as set: a holiday added later does
+     * not move it. Overdue, the late charge, grace and the claim's period follow it. CLAIM_DUE_BY_SET
+     * is audited (a claim line) ending old=<old due-by> new=<new due-by>. Refused (writing nothing)
+     * for a date that is not one (400), anyone but a steward, any other status, or an old or new
+     * due-by inside a closed period (409).
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        DueByInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByInput.class);
+        LocalDate newDue = SheetController.parseDate(in == null ? null : in.dueBy());
+        if (newDue == null) {
+            throw new BadRequestResponse("the due-by must be a date yyyy-mm-dd");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                LocalDate oldDue;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects, due_by "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                        oldDue = rs.getDate(8).toLocalDate();
+                    }
+                }
+                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("only a steward can set a claim's due-by");
+                }
+                if (!DUE_BY_SETTABLE.contains(status)) {
+                    throw new ConflictResponse("a " + status + " claim's due-by cannot be set");
+                }
+                PeriodController.refuseIfClosed(c, sheet, oldDue);
+                PeriodController.refuseIfClosed(c, sheet, newDue);
+                String person = personName(c, sheet, personId);
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? "
+                                + "AND status = ? AND due_by = ?")) {
+                    ps.setDate(1, Date.valueOf(newDue));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, status);
+                    ps.setDate(5, Date.valueOf(oldDue));
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the claim has changed");
+                    }
+                }
+                Audit.record(claimLine("CLAIM_DUE_BY_SET", sheet, user, person, claim, number)
+                        + " old=" + oldDue + " new=" + newDue);
+                Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
     /** Refused (409) when the claim's due-by, as fixed at its creation, falls inside a closed period. */
     private static void refuseIfDueInClosed(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT due_by FROM claim WHERE id = ? AND sheet_id = ?")) {

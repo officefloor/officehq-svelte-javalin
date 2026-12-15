@@ -12,6 +12,7 @@
     resettleClaim,
     deferClaim,
     redateClaim,
+    setClaimDueBy,
     addClaimProof,
     addClaimComment,
     commentText,
@@ -142,6 +143,29 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That deferral was refused.';
+    }
+  }
+
+  /** The new due-by typed for each claim, by claim id. */
+  let dueBys = $state<Record<number, string>>({});
+
+  async function setDueBy(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const to = (dueBys[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      claimErrors[c.id] = 'Give the new due-by of the claim, yyyy-mm-dd.';
+      return;
+    }
+    if (c.status !== 'DRAFT' && c.status !== 'OPEN' && c.status !== 'PENDING') {
+      claimErrors[c.id] = `A ${c.status} claim's due-by cannot be set.`;
+      return;
+    }
+    try {
+      await setClaimDueBy(sheet, c.id, to);
+      delete dueBys[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'Setting that due-by was refused.';
     }
   }
 
@@ -758,6 +782,14 @@
                 oninput={(e) => { redates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
               />
               <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
+              <input
+                data-testid="claim-due-by-new"
+                placeholder="due by yyyy-mm-dd"
+                aria-label="New due-by"
+                value={dueBys[c.id] ?? ''}
+                oninput={(e) => { dueBys[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-set-due-by" onclick={() => setDueBy(c)}>Set due-by</button>
               <input
                 data-testid="claim-split-amount"
                 placeholder="split off"

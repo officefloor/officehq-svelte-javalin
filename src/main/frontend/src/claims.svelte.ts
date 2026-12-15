@@ -419,6 +419,14 @@ export async function redateClaim(sheet: string, id: number, date: string): Prom
   if (i >= 0) claims.list[i] = c;
 }
 
+/** Sets a DRAFT, OPEN or PENDING claim's due-by (a steward only); the store answers with it as it is now. */
+export async function setClaimDueBy(sheet: string, id: number, dueBy: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/due-by`, { dueBy });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
 /** Reminds an OPEN or PENDING claim (once per sheet-today); the store answers with it as it is now. */
 export async function remindClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
