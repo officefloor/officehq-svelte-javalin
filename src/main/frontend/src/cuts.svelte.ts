@@ -3,12 +3,26 @@
 import { pools, type Pool, type PoolMember } from './pools.svelte';
 import { people } from './people.svelte';
 import { settings } from './settings.svelte';
+import { session } from './session.svelte';
+import { inHold } from './claims.svelte';
 
 /** Whether a member is retired: as the people list holds them now, else as the pool was read. A pool never is. */
 export function retired(m: PoolMember): boolean {
   if (m.personId === null) return false;
   const p = people.list.find((x) => x.id === m.personId);
   return p ? p.retiredFrom !== null : m.retired;
+}
+
+/** Whether a member has a hold in force on the sheet's today (a hold whose dates include it). A pool never has. */
+export function held(m: PoolMember): boolean {
+  if (m.personId === null || session.today === null) return false;
+  const p = people.list.find((x) => x.id === m.personId);
+  return p ? inHold(p.holds, session.today) : false;
+}
+
+/** Whether a member has no cut: retired, or with a hold in force today. */
+function noCut(m: PoolMember): boolean {
+  return retired(m) || held(m);
 }
 
 /** The pool's total share in cents, a retired member's share counting as 0.00. */
@@ -36,26 +50,29 @@ export function key(m: PoolMember): string {
 
 /**
  * Each member's cut of `potText` in cents (by member key), when the pool is balanced and has a pot: the pot
- * times their share divided by 100, rounded half to even to the cent; a retired member cuts 0.00. What the
- * cuts leave of the pot goes to the member with the largest share (the earliest added on a tie), so the cuts
- * add up to exactly the pot. Otherwise no member has a cut.
+ * times their share divided by the shares of the members with a cut added up, rounded half to even to the
+ * cent; a retired member, or one with a hold in force on the sheet's today, cuts 0.00. What the cuts leave of
+ * the pot goes to the member with a cut with the largest share (the earliest added on a tie), so the cuts add
+ * up to exactly the pot. When no member is left with a cut, each cuts 0.00. Otherwise no member has a cut.
  */
 function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
   const each = new Map<string, bigint>();
   if (potText === null || totalCents(pool) !== 10000) return each;
   const pot = cents(potText);
+  let total = 0n;
+  for (const m of pool.members) if (!noCut(m)) total += cents(m.share);
   let sum = 0n;
   let largest: PoolMember | null = null;
   for (const m of pool.members) {
-    if (retired(m)) {
+    if (noCut(m) || total === 0n) {
       each.set(key(m), 0n);
       continue;
     }
     const share = cents(m.share);
-    const n = pot * share; // the cut in 1/10000 of a cent
-    let q = n / 10000n;
-    const twice = (n % 10000n) * 2n;
-    if (twice > 10000n || (twice === 10000n && q % 2n === 1n)) q += 1n;
+    const n = pot * share;
+    let q = n / total;
+    const twice = (n % total) * 2n;
+    if (twice > total || (twice === total && q % 2n === 1n)) q += 1n;
     each.set(key(m), q);
     sum += q;
     if (largest === null || share > cents(largest.share)) largest = m;
