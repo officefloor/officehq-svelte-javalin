@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, rolloverYear, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, rolloverYear, undoRollover, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
   import { settings, fiscalYearOf } from '../settings.svelte';
@@ -224,6 +224,21 @@
     }
   }
 
+  // Undo the last rollover: it shares the rollover's error.
+  async function pressUndoRollover(): Promise<void> {
+    if (rollingOver) return;
+    rolloverMade = null;
+    rolloverError = '';
+    rollingOver = true;
+    try {
+      await undoRollover();
+    } catch {
+      rolloverError = 'The rollover could not be undone: only the steward who made the last rollover may, on the same day, while no claim belongs to a period it made.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   // The opening balances box: lines of name,period,amount, all added or none, and how many the last paste added.
   let openingText = $state('');
   let openingDone = $state<number | null>(null);
@@ -283,6 +298,7 @@
   <form data-testid="rollover-form" onsubmit={submitRollover}>
     <label>Roll over fiscal year <input data-testid="rollover-year" inputmode="numeric" placeholder="YYYY" bind:value={rolloverYearText} oninput={() => (rolloverError = '')} /></label>
     <button type="submit" data-testid="rollover">Roll the year over</button>
+    <button type="button" data-testid="rollover-undo" onclick={pressUndoRollover}>Undo the last rollover</button>
     {#if rolloverMade !== null}<span>Periods made: <span data-testid="rollover-made">{rolloverMade}</span></span>{/if}
     {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
   </form>

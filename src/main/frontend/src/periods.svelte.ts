@@ -241,3 +241,13 @@ export async function rolloverYear(year: string): Promise<number> {
   if (sheet && periods.sheet === sheet) await loadPeriods(sheet);
   return r.made;
 }
+
+/** Undo the sheet's last rollover (only the steward who made it, on the sheet-today it was made, and while
+ * no claim belongs to a period it generated): its periods are removed and its opening balances taken back.
+ * Resolves to the fiscal year it had rolled over; refused (rejects) otherwise. */
+export async function undoRollover(): Promise<string> {
+  const sheet = session.sheet;
+  const r = await postJson<{ fy: string }>('/api/periods/rollover/undo', { sheet, user: session.user });
+  if (sheet && periods.sheet === sheet) await loadPeriods(sheet);
+  return r.fy;
+}
