@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/components/ClaimTimeline.svelte b/src/main/frontend/src/components/ClaimTimeline.svelte
+new file mode 100644
+index 00000000..11927b95
+--- /dev/null
++++ b/src/main/frontend/src/components/ClaimTimeline.svelte
+@@ -0,0 +1,35 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { session } from '../session.svelte';
++
++  // A claim's timeline: the audit lines about it, newest first, each as the file holds it. It records nothing.
++  let { claimId }: { claimId: number } = $props();
++
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let run = 0; // only the answer to the latest press is shown
++
++  async function show(): Promise<void> {
++    const sheet = session.sheet;
++    if (!sheet) return;
++    const mine = ++run;
++    error = '';
++    lines = [];
++    try {
++      const list = await getJson<string[]>(
++        `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/timeline`,
++      );
++      if (mine === run && session.sheet === sheet) lines = list;
++    } catch {
++      if (mine === run) error = 'The timeline could not be read.';
++    }
++  }
++</script>
++
++<button type="button" data-testid="claim-timeline" onclick={show}>Timeline</button>
++{#if error}<p data-testid="claim-timeline-error" role="alert">{error}</p>{/if}
++<ol data-testid="claim-timeline-lines">
++  {#each lines as line, i (i)}
++    <li data-testid="claim-timeline-line">{line}</li>
++  {/each}
++</ol>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 78a898c1..f60f4e6c 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -39,6 +39,7 @@
+   import { periodOf, closedPeriodOf } from '../periods.svelte';
+   import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+   import { templates, claimFromTemplate } from '../templates.svelte';
++  import ClaimTimeline from './ClaimTimeline.svelte';
+ 
+   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
+ 
+@@ -748,6 +749,7 @@
+           <li data-testid="claim-log-line">{l.status} by {l.by} on {l.date} due={l.due}</li>
+         {/each}
+       </ol>
++      <ClaimTimeline claimId={c.id} />
+     </li>
+   {/each}
+ </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 93a939f4..0064e113 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -86,6 +86,7 @@ public class Application {
+             config.routes.post("/api/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
+             config.routes.get("/api/sheets/{sheet}/tags", ClaimController::tags);
++            config.routes.get("/api/sheets/{sheet}/claims/{id}/timeline", AuditController::timeline);
+             config.routes.post("/api/people/{id}/claims", ClaimController::add);
+             config.routes.post("/api/people/{id}/claims/from-template", ClaimController::addFromTemplate);
+             config.routes.post("/api/people/{id}/statement", StatementController::take);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 036b458b..949cfb41 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -146,4 +146,69 @@ public final class AuditController {
+         }
+         return false;
+     }
++
++    /**
++     * GET /api/sheets/{sheet}/claims/{id}/timeline -> ["line", ...] newest first: the claim's timeline, each
++     * line exactly as the file holds it. A numbered claim's lines are those carrying number=&lt;its number&gt;;
++     * a claim with no number has the lines (themselves carrying no number) that name its person, amount and
++     * date together.
++     */
++    public static void timeline(Context ctx) throws java.sql.SQLException {
++        String sheet = ctx.pathParam("sheet").trim();
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        String number;
++        String person;
++        String amount;
++        String date;
++        try (java.sql.Connection c = Database.dataSource().getConnection();
++                java.sql.PreparedStatement ps = c.prepareStatement(
++                        "SELECT c.claim_number, p.name, c.amount, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id"
++                                + " WHERE c.id = ? AND c.sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (java.sql.ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("No such claim on this sheet");
++                }
++                number = rs.getString(1);
++                person = rs.getString(2);
++                amount = ClaimController.money(rs.getBigDecimal(3));
++                date = rs.getDate(4).toLocalDate().toString();
++            }
++        }
++        List<String> all = Audit.lines();
++        List<String> out = new ArrayList<>();
++        for (int i = all.size() - 1; i >= 0; i--) {
++            String line = all.get(i);
++            String[] parts = line.split(" ");
++            if (!carries(parts, "sheet", sheet)) {
++                continue;
++            }
++            boolean ours;
++            if (number != null && !number.isEmpty()) {
++                ours = carries(parts, "number", number);
++            } else {
++                ours = valueOf(parts, "number") == null && person.trim().equals(fieldValue(parts, "person"))
++                        && carries(parts, "amount", amount) && carries(parts, "date", date);
++            }
++            if (ours) {
++                out.add(line);
++            }
++        }
++        ctx.json(out);
++    }
++
++    /** The value of the line's first {@code field}= field, run over spaces up to the next field; null when absent. */
++    private static String fieldValue(String[] parts, String field) {
++        for (int i = 1; i < parts.length; i++) {
++            if (parts[i].startsWith(field + "=")) {
++                StringBuilder v = new StringBuilder(parts[i].substring(field.length() + 1));
++                for (int j = i + 1; j < parts.length && !parts[j].matches("[A-Za-z][A-Za-z0-9_-]*=.*"); j++) {
++                    v.append(' ').append(parts[j]);
++                }
++                return v.toString().trim();
++            }
++        }
++        return null;
++    }
+ }
