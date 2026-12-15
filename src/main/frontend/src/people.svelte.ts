@@ -31,7 +31,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** Whether the signed-in user watches the person. */
   watched: boolean;
   /** The person's own terms in days, ahead of their grade's and the sheet's; null when they have none. */
-  terms: string | null };
+  terms: string | null;
+  /** The person's contact, trimmed and lower-cased; null when they have none. */
+  contact: string | null };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -52,19 +54,20 @@ export async function loadPeople(sheet: string): Promise<void> {
   }
 }
 
-/** Add a person with their own `terms` in days (blank: none). */
-export async function addPerson(name: string, grade: Grade, terms: string): Promise<void> {
+/** Add a person with their own `terms` in days (blank: none) and `contact` (blank: none). */
+export async function addPerson(name: string, grade: Grade, terms: string, contact: string): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>('/api/people', { sheet, user: session.user, name, grade, terms });
+  const p = await postJson<Person>('/api/people', { sheet, user: session.user, name, grade, terms, contact });
   if (people.sheet === sheet) people.list.push(p);
 }
 
 /** Save the person as edited from `version`, the version the editor loaded, recording `grade` from
  *  `gradeFrom` (blank: the sheet's today); refused with a 412 HttpError when someone else has saved
  *  them since. */
-export async function updatePerson(id: number, version: number, name: string, grade: Grade, gradeFrom: string, terms: string): Promise<void> {
+export async function updatePerson(id: number, version: number, name: string, grade: Grade, gradeFrom: string, terms: string,
+    contact: string): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version, gradeFrom, terms });
+  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version, gradeFrom, terms, contact });
   if (people.sheet === sheet) {
     const i = people.list.findIndex((x) => x.id === id);
     if (i >= 0) people.list[i] = p;
