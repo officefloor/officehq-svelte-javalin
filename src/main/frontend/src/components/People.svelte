@@ -2,36 +2,18 @@
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, money, AMOUNT, bulkOpen } from '../claims.svelte';
-  import { dueTotalCents, overdueOf, gradeOn, NA } from '../rates.svelte';
+  import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
+  import { dueTotalOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
 
-  // The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound).
-  const claimedTotal = $derived(people.list.reduce((sum, p) => sum + claimedOf(p.id, p.holds), 0));
-
-  /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
-   *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
-  function dueTotalOf(p: Person): number | null {
-    return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.holds);
-  }
+  const claimedTotal = $derived(sheetClaimedCents());
+  const dueTotal = $derived(sheetDueCents());
+  const overdue = $derived(sheetOverdue());
 
   function shownDue(d: number | null): string {
     return d === null ? NA : money(d);
   }
-
-  // The sheet's due-total: everyone's due-total added up, skipping those that are n/a.
-  const dueTotal = $derived(people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0));
-
-  /** A person's overdue claims that count: how many, and their due in cents. */
-  function overdueFor(p: Person): { count: number; cents: number } {
-    return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
-  }
-
-  // The sheet's overdue count and overdue-total: everyone's added up.
-  const overdue = $derived(people.list.reduce(
-    (sum, p) => { const o = overdueFor(p); return { count: sum.count + o.count, cents: sum.cents + o.cents }; },
-    { count: 0, cents: 0 },
-  ));
 
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded

@@ -10,6 +10,7 @@
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
+  import Header from '../components/Header.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -81,6 +82,7 @@
   }
 </script>
 
+<Header />
 {#if session.user === null}
   <form data-testid="signin-form" onsubmit={submitSignIn}>
     <label>Name <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} /></label>

@@ -1,12 +1,11 @@
 <script lang="ts">
   // The summary panel: figures drawn from the same lists and helpers the screen shows, so they agree.
   import { people, GRADES } from '../people.svelte';
-  import { claims, claimsOf, money } from '../claims.svelte';
+  import { claimsOf, money } from '../claims.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
   import { dueTotalCents, gradeOn } from '../rates.svelte';
   import { session } from '../session.svelte';
-
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+  import { statusCounts } from '../totals.svelte';
 
   // Per grade: the people (retired excluded) on it on the sheet's today, and their due-totals added
   // up, skipping those that are n/a.
@@ -16,9 +15,7 @@
     return { grade: g, count: on.length, due };
   }));
 
-  const byStatus = $derived(STATUSES.map((s) => ({
-    status: s, count: claims.list.filter((c) => (c.status as string) === s).length,
-  })));
+  const byStatus = $derived(statusCounts());
 </script>
 
 <section data-testid="summary">
