@@ -32,7 +32,7 @@ public final class Rollup {
      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
      * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
      * in force on the sheet's today (null with none); and whether they are retired (have a retirement
-     * date, whatever it is); and their score: the figures of their SETTLED claims that count divided by
+     * date, whatever it is); and their score: the figures of their SETTLED claims that count and correct nothing divided by
      * 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
      * (as the front end's personScore).
      */
@@ -147,7 +147,8 @@ public final class Rollup {
                     if (late.overdue(rs.getString(6), personId, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate())) {
                         overdueCount.merge(personId, 1, Integer::sum);
                     }
-                    if (figure != null && "SETTLED".equals(rs.getString(6))) {
+                    // the score's settled figures leave out corrections
+                    if (figure != null && "SETTLED".equals(rs.getString(6)) && rs.getString(11) == null) {
                         settledOf.merge(personId, figure, BigDecimal::add);
                     }
                     if (figure != null) {

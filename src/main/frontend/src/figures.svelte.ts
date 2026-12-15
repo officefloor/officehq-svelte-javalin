@@ -198,11 +198,17 @@ export function personSplit(p: Person): { settled: number; open: number } {
   return split;
 }
 
-/** A person's score: their settled figures (cents / 100) divided by 100, minus 5 for every overdue
- *  claim of theirs that counts, rounded half to even to a whole number. */
+/** A person's score: the figures (cents / 100) of their SETTLED claims that count and correct nothing
+ *  (corrections left out) divided by 100, minus 5 for every overdue claim of theirs that counts,
+ *  rounded half to even to a whole number. */
 export function personScore(p: Person): number {
+  let settled = 0;
+  for (const c of claimsOf(p.id)) {
+    if (!counts(c) || c.status !== 'SETTLED' || (c.corrects ?? '') !== '') continue;
+    settled += claimDueCents(c, p.grades) ?? 0;
+  }
   // In units of 1/10000: settled cents, minus 5 * 10000 per overdue claim.
-  const v = personSplit(p).settled - 50_000 * personOverdue(p).count;
+  const v = settled - 50_000 * personOverdue(p).count;
   const q = Math.floor(v / 10_000);
   const r = v - q * 10_000;
   const n = r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
