@@ -45,6 +45,12 @@ public final class SessionController {
             ps.setString(3, id);
             ps.executeUpdate();
         }
+        java.time.LocalDate asof = AsOfView.of(ctx);
+        if (asof != null) {
+            // A screen viewing the sheet as of a date sees that date as its today.
+            ctx.json(AsOfView.sheet(id, asof));
+            return;
+        }
         ctx.json(Map.of("id", id, "today", SheetController.today(id).toString(), "archived", SheetController.archived(id)));
     }
 

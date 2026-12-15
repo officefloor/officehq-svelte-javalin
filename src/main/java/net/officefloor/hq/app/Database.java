@@ -11,18 +11,39 @@ import javax.sql.DataSource;
  */
 public final class Database {
 
-    private static final HikariDataSource DATA_SOURCE = create();
+    private static final HikariDataSource DATA_SOURCE = create("officehq");
+
+    /**
+     * A second, scratch database with the same schema: it holds a sheet as it stood on an as-of date
+     * while a read of that view is answered (see {@code AsOfView}). Its referential integrity is off, as
+     * one sheet's rows are put into it on their own.
+     */
+    private static final HikariDataSource SCRATCH = create("officehq_asof");
+
+    /** Whether the request this thread handles reads the scratch database (an as-of view). */
+    private static final ThreadLocal<Boolean> USE_SCRATCH = ThreadLocal.withInitial(() -> false);
 
     private Database() {
     }
 
+    /** The store; the scratch database instead while this thread answers a read of an as-of view. */
     public static DataSource dataSource() {
-        return DATA_SOURCE;
+        return USE_SCRATCH.get() ? SCRATCH : DATA_SOURCE;
     }
 
-    private static HikariDataSource create() {
+    /** The scratch database for as-of views. */
+    static DataSource scratch() {
+        return SCRATCH;
+    }
+
+    /** Sends this thread's reads to the scratch database (true) or the store (false). */
+    static void useScratch(boolean on) {
+        USE_SCRATCH.set(on);
+    }
+
+    private static HikariDataSource create(String name) {
         HikariConfig config = new HikariConfig();
-        config.setJdbcUrl("jdbc:h2:mem:officehq;DB_CLOSE_DELAY=-1");
+        config.setJdbcUrl("jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1");
         config.setUsername("sa");
         config.setPassword("");
         // Pooled connections are never retired: when HikariCP closes one at its default 30 min

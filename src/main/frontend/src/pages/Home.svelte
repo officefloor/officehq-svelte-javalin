@@ -11,14 +11,17 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import { asOf } from '../asof.svelte';
 
   let name = $state('');
   let signinError = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
   let todayInput = $state('');
+  let asofInput = $state('');
+  let asofError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { today: false, signin: false, sheet: false, archive: false };
+  const busy = { today: false, signin: false, sheet: false, archive: false, asof: false };
 
   async function once(key: keyof typeof busy, run: () => Promise<void>): Promise<void> {
     if (busy[key]) return;
@@ -76,6 +79,47 @@
     });
   }
 
+  /** Re-read the active sheet and everything on it (as of the screen's as-of date, if set). */
+  async function reload(): Promise<void> {
+    await loadSheet(session.sheet!);
+    const sheet = session.sheet!;
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)]);
+  }
+
+  async function submitAsOf(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    return once('asof', async () => {
+      asofError = '';
+      const date = asofInput.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        asofError = 'Type a date as YYYY-MM-DD.';
+        return;
+      }
+      const was = asOf.date;
+      asOf.date = date;
+      try {
+        await reload();
+      } catch {
+        asOf.date = was;
+        asofError = 'The sheet could not be shown as of that date.';
+      }
+    });
+  }
+
+  async function clearAsOf(): Promise<void> {
+    return once('asof', async () => {
+      asofError = '';
+      const was = asOf.date;
+      asOf.date = null;
+      try {
+        await reload();
+      } catch {
+        asOf.date = was;
+        asofError = 'The sheet could not be shown as it is now.';
+      }
+    });
+  }
+
   async function submitSheet(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy.sheet) return;
@@ -122,10 +166,20 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    <form data-testid="asof-form" onsubmit={submitAsOf}>
+      <label>
+        As of
+        <input type="date" data-testid="asof-date" bind:value={asofInput} oninput={() => (asofError = '')} />
+      </label>
+      <button type="submit" data-testid="asof-set">Show as of</button>
+      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Show now</button>
+      Showing as of <strong data-testid="sheet-asof">{asOf.date ?? ''}</strong>
+      {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
+    </form>
     <p>
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
-    {#key session.sheet}<Settings /><Rates /><Periods /><People /><Summary />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Periods /><People /><Summary />{/key}
   {/if}
 {/if}

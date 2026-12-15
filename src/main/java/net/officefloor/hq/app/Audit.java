@@ -47,8 +47,19 @@ public final class Audit {
         }
     }
 
+    /** Whether this thread answers a read of an as-of view, which writes nothing to the audit file. */
+    private static final ThreadLocal<Boolean> MUTED = ThreadLocal.withInitial(() -> false);
+
+    /** Mutes (true) or unmutes the audit file for the request this thread handles. */
+    static void mute(boolean on) {
+        MUTED.set(on);
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static void record(String entry) {
+        if (MUTED.get()) {
+            return;
+        }
         write(withFor(entry));
     }
 

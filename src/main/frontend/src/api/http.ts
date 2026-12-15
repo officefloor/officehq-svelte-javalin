@@ -7,7 +7,16 @@ export class HttpError extends Error {
   }
 }
 
+import { asOf } from '../asof.svelte';
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
+  // A screen viewing an as-of date reads the sheet as of that date, and says so with every change
+  // (which the server refuses).
+  const date = asOf.date;
+  if (date !== null) {
+    if ((init?.method ?? 'GET') === 'GET') path += (path.includes('?') ? '&' : '?') + 'asof=' + encodeURIComponent(date);
+    init = { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'X-As-Of': date } };
+  }
   const res = await fetch(path, init);
   if (!res.ok) {
     throw new HttpError(res.status, `${init?.method ?? 'GET'} ${path} -> ${res.status}`);

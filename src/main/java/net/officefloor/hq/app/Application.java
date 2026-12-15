@@ -23,6 +23,18 @@ public class Application {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
+        // The scratch database an as-of view is read from has the same schema.
+        Flyway.configure()
+                .dataSource(Database.scratch())
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+        try (java.sql.Connection c = Database.scratch().getConnection();
+                java.sql.Statement st = c.createStatement()) {
+            st.execute("SET REFERENTIAL_INTEGRITY FALSE");
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
 
         Javalin.create(config -> {
             config.staticFiles.add("/static", Location.CLASSPATH);
@@ -33,6 +45,12 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // A screen viewing the sheet as of a date changes nothing; its reads come from that date.
+            config.routes.before("/api/*", AsOfView::refuseChange);
+            config.routes.before("/api/*", AsOfView::enter);
+            config.routes.after("/api/*", AsOfView::leave);
+            // A change that went through is kept as a snapshot of its sheet, for as-of views.
+            config.routes.after("/api/*", AsOfView::record);
             // A viewer may change nothing: every change by one is refused before its handler runs.
             config.routes.before("/api/*", SettingsController::refuseViewer);
             // An archived sheet changes no more: every change on it is refused before its handler runs.
