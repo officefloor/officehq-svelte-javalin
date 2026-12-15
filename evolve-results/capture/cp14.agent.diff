@@ -1,0 +1,309 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 93a2f5c4..78c09165 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -2,9 +2,12 @@
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
+ import { userHeaders } from '../session.svelte';
+ 
+-/** A non-2xx response; `status` lets a caller tell, say, a conflict (409) from other failures. */
++/**
++ * A non-2xx response; `status` lets a caller tell, say, a conflict (409) from other failures, and
++ * `body` is the response's JSON body (undefined when it had none).
++ */
+ export class HttpError extends Error {
+-  constructor(message: string, readonly status: number) {
++  constructor(message: string, readonly status: number, readonly body?: unknown) {
+     super(message);
+   }
+ }
+@@ -12,7 +15,8 @@ export class HttpError extends Error {
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, { ...init, headers: { ...userHeaders(), ...(init?.headers ?? {}) } });
+   if (!res.ok) {
+-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
++    const body: unknown = await res.json().catch(() => undefined);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5b099f98..4e9b6420 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -9,6 +9,8 @@
+   let name = $state('');
+   let grade = $state<Grade>('A');
+   let editingId = $state<number | null>(null);
++  /** The version of the person the editor loaded: a save is refused if someone saved them since. */
++  let editingVersion = 0;
+   let formError = $state('');
+   let saving = $state(false);
+ 
+@@ -16,6 +18,24 @@
+   // A person whose grade has no rate (n/a) is skipped.
+   const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
+ 
++  /** Puts a person as the store returned them into the list. */
++  function update(saved: Person): void {
++    const p = people.list.find((x) => x.id === saved.id);
++    if (p) {
++      p.name = saved.name;
++      p.grade = saved.grade;
++      p.version = saved.version;
++      p.claims = saved.claims;
++    }
++  }
++
++  /** The stored person sent back with a refused edit (someone saved them since), if it was one. */
++  function conflictOf(e: unknown): Person | undefined {
++    if (!(e instanceof HttpError) || e.status !== 409) return undefined;
++    const body = e.body as { conflict?: string; current?: Person } | undefined;
++    return body?.conflict === 'version' ? body.current : undefined;
++  }
++
+   function reset(): void {
+     name = '';
+     grade = 'A';
+@@ -25,6 +45,7 @@
+   function openEditor(p: Person): void {
+     formError = '';
+     editingId = p.id;
++    editingVersion = p.version;
+     name = p.name;
+     grade = p.grade;
+   }
+@@ -36,6 +57,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
+     formError = '';
+     if (name.trim() === '') {
+       formError = 'Type a name.';
+@@ -49,15 +71,23 @@
+         const added = await postJson<Person>(base, { name, grade });
+         people.list.push(added);
+       } else {
+-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade });
+-        const i = people.list.findIndex((p) => p.id === id);
+-        if (i >= 0) {
+-          people.list[i].name = saved.name;
+-          people.list[i].grade = saved.grade;
+-        }
++        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, version: editingVersion });
++        update(saved);
+       }
+       reset();
+     } catch (e) {
++      const conflict = conflictOf(e);
++      if (conflict && id !== null) {
++        // Someone else saved this person since the editor loaded them: show what is stored now.
++        update(conflict);
++        if (editingId === id) {
++          editingVersion = conflict.version;
++          name = conflict.name;
++          grade = conflict.grade;
++        }
++        formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
++        return;
++      }
+       formError = e instanceof HttpError && e.status === 409
+         ? 'That name is already in use.'
+         : id === null ? 'The person could not be added.' : 'The person could not be saved.';
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index ea053390..616c846b 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -19,6 +19,7 @@
+   const DONE: Record<StatusAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
+ 
+   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
++    if (changing !== null) return; // a second press before the first has answered
+     delete claimErrors[c.id];
+     changing = c.id;
+     try {
+@@ -64,6 +65,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
+     formError = '';
+     if (!AMOUNT.test(amount.trim())) {
+       formError = 'Type an amount of 0.00 or more, with up to two decimals.';
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 2615b7f1..d5bf5904 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -15,6 +15,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
+     formError = '';
+     if (!PCT.test(pct.trim())) {
+       formError = 'Type a percent of 0.00 or more, with up to two decimals.';
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 9740805f..540f6e90 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -26,6 +26,7 @@
+ 
+   async function saveToday(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (savingToday) return; // a second submit before the first has answered
+     sheetActionError = '';
+     const date = todayInput.trim();
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+@@ -55,6 +56,7 @@
+ 
+   async function loadSheet(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (loading) return; // a second submit before the first has answered
+     const id = sheetInput.trim();
+     sheetError = '';
+     if (id === '') {
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 0680a0db..2e32d979 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -31,7 +31,8 @@ export type Claim = {
+   settledDue: string | null;
+   openedBy: string | null;
+ };
+-export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
++/** A person; `version` goes up by one on every saved edit (an edit sends the one it loaded). */
++export type Person = { id: number; name: string; grade: Grade; version: number; claims: Claim[] };
+ /** A grade's rate from a from-date (null: from the beginning of time). */
+ export type Rate = { grade: Grade; from: string | null; pct: string };
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 0b89c55b..7a35a1b4 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -45,13 +45,16 @@ public final class PersonController {
+                     long id = keys.getLong(1);
+                     Audit.commit(c, Audit.line("PERSON_ADDED", sheet, user,
+                             "name", req.name(), "grade", req.grade()));
+-                    ctx.json(new Person(id, req.name(), req.grade(), List.of()));
++                    ctx.json(new Person(id, req.name(), req.grade(), 1, List.of()));
+                 }
+             }
+         }
+     }
+ 
+-    /** POST /api/sheets/{id}/people/{personId} with body {"name", "grade"}: saves a person's edit. */
++    /**
++     * POST /api/sheets/{id}/people/{personId} with body {"name", "grade", "version"}: saves a
++     * person's edit, refused (409, with the stored person) when someone saved them since.
++     */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         String user = Session.user(ctx);
+@@ -59,35 +62,66 @@ public final class PersonController {
+         PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
++            Person current = find(c, sheet, personId);
++            if (current == null) {
++                throw new NotFoundResponse("no such person");
++            }
++            if (req.version() == null || req.version() != current.version()) {
++                // Someone else saved this person since the form loaded it: refuse, send what is stored.
++                ctx.status(409).json(new EditConflict("version", current));
++                return;
++            }
+             requireNameFree(c, sheet, req.name(), personId);
++            long version = current.version() + 1;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++                    "UPDATE person SET name = ?, grade = ?, version = ? "
++                            + "WHERE id = ? AND sheet_id = ? AND version = ?")) {
+                 ps.setString(1, req.name());
+                 ps.setString(2, req.grade());
+-                ps.setLong(3, personId);
+-                ps.setString(4, sheet);
++                ps.setLong(3, version);
++                ps.setLong(4, personId);
++                ps.setString(5, sheet);
++                ps.setLong(6, current.version());
+                 if (executeUnique(ps) == 0) {
+-                    throw new NotFoundResponse("no such person");
++                    c.rollback();
++                    ctx.status(409).json(new EditConflict("version", find(c, sheet, personId)));
++                    return;
+                 }
+             }
+             Audit.commit(c, Audit.line("PERSON_EDITED", sheet, user,
+                     "name", req.name(), "grade", req.grade()));
+-            ctx.json(new Person(personId, req.name(), req.grade(),
++            ctx.json(new Person(personId, req.name(), req.grade(), version,
+                     ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of())));
+         }
+     }
+ 
++    /** One person on a sheet as the store holds them now, or null. */
++    private static Person find(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
++                        ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()));
++            }
++        }
++    }
++
+     /** Everyone on a sheet, in the order they were added. */
+     public static List<Person> list(Connection c, String sheet) throws SQLException {
+         List<Person> people = new ArrayList<>();
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+-                    people.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
++                    people.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4), claims.getOrDefault(id, List.of())));
+                 }
+             }
+         }
+@@ -132,14 +166,19 @@ public final class PersonController {
+         if (req.grade() == null || !GRADES.contains(req.grade())) {
+             throw new BadRequestResponse("grade must be A, B or C");
+         }
+-        return new PersonRequest(req.name().strip(), req.grade());
++        return new PersonRequest(req.name().strip(), req.grade(), req.version());
+     }
+ 
+-    /** Body of an add or an edit. */
+-    public record PersonRequest(String name, String grade) {
++    /** Body of an add or an edit; an edit carries the version its form loaded. */
++    public record PersonRequest(String name, String grade, Long version) {
+     }
+ 
+     /** A person as the screen shows them, with their claims newest first. */
+-    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
++    public record Person(long id, String name, String grade, long version,
++            List<ClaimController.Claim> claims) {
++    }
++
++    /** A refused edit (409): {@code conflict} is "version" and {@code current} what is stored now. */
++    public record EditConflict(String conflict, Person current) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 00000000..466b1c67
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- A person's version: 1 when added, one more on every saved edit. An edit carries the version
++-- its form loaded and is refused (409) when the person has been saved since.
++ALTER TABLE person ADD COLUMN version BIGINT DEFAULT 1 NOT NULL;

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b3aa448a11d61d670197a9827c0171b902e7fb3e",
+  "reset_sha": "",
+  "preagent_sha": "1c9aeab6023641148727a675ac69339f2fc899d9",
+  "prev_sha": "1c9aeab6023641148727a675ac69339f2fc899d9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6559866,
+    "input_tokens": 20,
+    "output_tokens": 7630,
+    "cache_read_tokens": 414333,
+    "cache_creation_tokens": 52555,
+    "num_turns": 11,
+    "duration_ms": 139833,
+    "duration_api_ms": 77312,
+    "model": "claude-opus-5-5",
+    "session_id": "872ac54e-91bd-4467-8b21-2accb7c931a2",
+    "stop_reason": "success",
+    "result_text": "The edit-conflict check and the double-submit protection are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**Edit conflict**\n- **Stored data:** people now have a version number (new migration `V12__person_version.sql`). It starts at 1 when a person is added and goes up by one each time an edit is saved.\n- **Server (`PersonController.update`):** an edit now has to send the version its form loaded. If someone has saved the person since then, the save is refused with a 409 carrying the person as stored now, and nothing goes to the store or the audit file. The update is also conditional on the version not having changed, so two saves landing at the same moment can't both go through. The existing \"name already in use\" refusal still works, and the form can tell the two apart.\n- **Front end (`People.svelte`):** the editor remembers the version it opened. On a refusal it shows `person-form-error`, stays open, and fills in the current name and grade; the person's row updates too. Opening the editor again and saving then works.\n\n**Double submit**\nEach form now ignores a second submit while the first is still waiting for an answer. Disabling the button wasn't enough, because a fast double click lands before the button is disabled. This covers the person, claim and rate forms, the load-sheet and set-today forms, and the claim status buttons. A double-clicked claim form now stores and audits one claim. This guard is in the browser only; the server doesn't detect duplicate requests.\n\n**Your call:** after a refusal the open form takes on the latest version, so pressing Save again overwrites the other person's change, and the error message says so. If you'd rather a refused form couldn't be saved until the editor is reopened, it's a small change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6559866,
+        "num_turns": 11,
+        "duration_ms": 139833,
+        "duration_api_ms": 77312,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
