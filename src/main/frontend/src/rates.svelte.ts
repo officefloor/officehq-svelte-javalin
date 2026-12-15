@@ -149,7 +149,7 @@ export function dueTotalCents(list: Claim[], grades: GradeFrom[], today: string 
   return figures.reduce<number>((sum, f) => sum + (f ?? 0), 0);
 }
 
-/** A claim's due-by (YYYY-MM-DD), fixed when it was created from the terms of its person's grade on its date. */
+/** A claim's due-by (YYYY-MM-DD), fixed when it was created from its person's own terms, else their grade's, else the sheet's, on its date. */
 export function dueBy(c: Claim): string {
   return c.dueBy;
 }

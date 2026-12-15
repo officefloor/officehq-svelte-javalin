@@ -265,10 +265,15 @@ public final class SettingsController {
     }
 
     /**
-     * The due-by of a claim created now for the person dated {@code date}: its date plus the terms of the
-     * person's grade in force on that date, as those terms stood on that date. It is fixed when the claim is created.
+     * The due-by of a claim created now for the person dated {@code date}: its date plus the first of the
+     * person's own terms, the terms of their grade in force on that date, and the sheet's terms, each as
+     * they stood on that date. It is fixed when the claim is created.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        Integer own = PersonController.termsOf(c, personId, sheet);
+        if (own != null) {
+            return date.plusDays(own);
+        }
         Grades grades = Grades.of(c, personId, sheet);
         String grade = grades == null ? null : grades.on(date);
         return date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date));

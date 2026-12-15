@@ -4,6 +4,7 @@
   import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import { periods, personPeriodDueCents } from '../periods.svelte';
   import { dueTotalOf, excessOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
@@ -22,6 +23,7 @@
   let name = $state('');
   let grade = $state<Grade>('A');
   let gradeFrom = $state(''); // an edit only: the date the grade is recorded from; blank is the sheet's today
+  let terms = $state(''); // the person's own terms in days; blank is none
   let error = $state('');
 
   // The person whose last row action (a statement) was refused, and why.
@@ -227,6 +229,7 @@
     name = p.name;
     grade = gradeOn(p.grades, session.today);
     gradeFrom = '';
+    terms = p.terms ?? '';
     error = '';
   }
 
@@ -235,6 +238,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     error = '';
   }
 
@@ -250,10 +254,16 @@
       error = 'Type the from-date as YYYY-MM-DD.';
       return;
     }
+    if (terms.trim() !== '' && !DAYS.test(terms.trim())) {
+      // Refused: nothing is saved, the editor closes and the error stays until the form is next used.
+      reset();
+      error = 'Type the terms as a whole number of days, 0 or more, or leave them blank for none.';
+      return;
+    }
     submitting = true;
     try {
-      if (editingId === null) await addPerson(name, grade);
-      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim());
+      if (editingId === null) await addPerson(name, grade, terms.trim());
+      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim(), terms.trim());
       reset();
     } catch (e) {
       if (e instanceof HttpError && e.status === 412) await showCurrent();
@@ -354,6 +364,10 @@
         <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (error = '')} />
       </label>
     {/if}
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" inputmode="numeric" placeholder="blank: none" bind:value={terms} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save person'}</button>
     {#if editingId !== null}
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
@@ -401,12 +415,13 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
+          <td data-testid="person-terms">{p.terms ?? ''}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, p.holds))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-excess">{money(excessOf(p))}</td>

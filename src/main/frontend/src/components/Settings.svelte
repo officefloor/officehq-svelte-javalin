@@ -416,7 +416,7 @@
   {#each GRADES as g (g)}
     <p>Grade {g} terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong>{#if settings.gradeTerms[g] === undefined} (the sheet's terms){/if}</p>
   {/each}
-  <p>A claim's due-by is fixed when it is created: its date plus the terms of its person's grade on that date.</p>
+  <p>A claim's due-by is fixed when it is created: its date plus the first of its person's own terms, the terms of their grade and the sheet's terms, each as in force on that date.</p>
   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>

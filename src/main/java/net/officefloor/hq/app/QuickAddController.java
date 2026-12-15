@@ -131,7 +131,8 @@ public final class QuickAddController {
                 Grades grades = Grades.of(c, rs.getLong(1), sheet);
                 return new PersonController.Person(rs.getLong(1), rs.getString(2), grades.on(today(c, sheet)), rs.getInt(4), null,
                         rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), Holds.of(c, rs.getLong(1)),
-                        PersonController.patrons(c, rs.getLong(1)), grades.shown());
+                        PersonController.patrons(c, rs.getLong(1)), grades.shown())
+                        .withTerms(PersonController.termsOf(c, rs.getLong(1), sheet));
             }
         }
     }
