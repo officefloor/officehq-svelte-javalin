@@ -24,7 +24,9 @@ export type Period = { id: number; name: string; from: string; to: string;
    * add to the person's carried figure while it is open (a close fixes them into `carried`). */
   openings?: Record<string, string>;
   /** The most OPEN or PENDING claims a person may have due in the period; null for no cap. */
-  cap: number | null };
+  cap: number | null;
+  /** Whether a steward has locked the period: a locked period cannot be reopened. */
+  locked?: boolean };
 
 /** `list` is ordered by from-date. */
 export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
@@ -171,7 +173,7 @@ export async function closePeriod(id: number): Promise<void> {
   const p = await postJson<Period>(`/api/periods/${id}/close`, { sheet, user: session.user });
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === id);
-  if (i >= 0) periods.list[i] = p;
+  if (i >= 0) periods.list[i] = { ...p, locked: periods.list[i].locked };
 }
 
 /** Soft-close a period, fixing its due-total and each person's figure while claims dated in it stay
@@ -181,7 +183,7 @@ export async function softClosePeriod(id: number): Promise<void> {
   const p = await postJson<Period>(`/api/periods/${id}/soft-close`, { sheet, user: session.user });
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === id);
-  if (i >= 0) periods.list[i] = p;
+  if (i >= 0) periods.list[i] = { ...p, locked: periods.list[i].locked };
 }
 
 /** Reopen a closed or soft-closed period, making its due-total live again; refused (rejects) for a user who is not a
@@ -191,7 +193,17 @@ export async function reopenPeriod(id: number): Promise<void> {
   const p = await postJson<Period>(`/api/periods/${id}/reopen`, { sheet, user: session.user });
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((x) => x.id === id);
-  if (i >= 0) periods.list[i] = p;
+  if (i >= 0) periods.list[i] = { ...p, locked: periods.list[i].locked };
+}
+
+/** Lock (or, with `locked` false, unlock) a period; refused (rejects) for a user who is not a steward,
+ * or a period already locked (not locked). */
+export async function setPeriodLocked(id: number, locked: boolean): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ locked: boolean }>(`/api/periods/${id}/${locked ? 'lock' : 'unlock'}`, { sheet, user: session.user });
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === id);
+  if (i >= 0) periods.list[i] = { ...periods.list[i], locked: r.locked };
 }
 
 /** Paste opening balances, lines of name,period,amount (a person by name or alias, a period on the sheet,

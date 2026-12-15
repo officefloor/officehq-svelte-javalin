@@ -148,6 +148,8 @@ public class Application {
             config.routes.post("/api/periods/{id}/close", PeriodController::close);
             config.routes.post("/api/periods/{id}/soft-close", PeriodController::softClose);
             config.routes.post("/api/periods/{id}/reopen", PeriodController::reopen);
+            config.routes.post("/api/periods/{id}/lock", PeriodController::lock);
+            config.routes.post("/api/periods/{id}/unlock", PeriodController::unlock);
             config.routes.get("/api/sheets/{sheet}/settings", SettingsController::get);
             config.routes.post("/api/roles", SettingsController::setRole);
             config.routes.post("/api/settings", SettingsController::setSetting);

@@ -35,10 +35,17 @@ public final class PeriodController {
      * (by person id; a person not in it has 0.00), empty while it is open. {@code soft} is whether it is
      * soft-closed: its figures are fixed as for a close, but claims dated in it can still be changed
      * ({@code closed} is then false). {@code carried} is each person's carried figure fixed with their
-     * due-total (by person id; a person not in it has 0.00), empty while it is open.
+     * due-total (by person id; a person not in it has 0.00), empty while it is open. {@code locked} is
+     * whether a steward has locked it: a locked period cannot be reopened.
      */
     record Period(long id, String name, String from, String to, boolean closed, String total,
-            Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings) {
+            Map<Long, String> people, boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings,
+            boolean locked) {
+
+        Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
+                boolean soft, Integer cap, Map<Long, String> carried, Map<Long, String> openings) {
+            this(id, name, from, to, closed, total, people, soft, cap, carried, openings, false);
+        }
 
         Period(long id, String name, String from, String to, boolean closed, String total, Map<Long, String> people,
                 boolean soft, Integer cap, Map<Long, String> carried) {
@@ -73,13 +80,14 @@ public final class PeriodController {
         List<Period> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), total(rs.getBigDecimal(6)),
-                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>(), new LinkedHashMap<>()));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8), new LinkedHashMap<>(), new LinkedHashMap<>(),
+                            rs.getBoolean(9)));
                 }
             }
             try (PreparedStatement ps2 = c.prepareStatement(
@@ -491,9 +499,79 @@ public final class PeriodController {
         }
     }
 
+    record LockedPeriod(long id, String name, boolean locked) {
+    }
+
+    /**
+     * POST /api/periods/{id}/lock {sheet, user} -> {id, name, locked}: the period locked, recorded as
+     * PERIOD_LOCKED; refused (403) for a user who is not a steward, and (409) for a period already locked.
+     */
+    public static void lock(Context ctx) throws SQLException {
+        setLocked(ctx, true);
+    }
+
+    /**
+     * POST /api/periods/{id}/unlock {sheet, user} -> {id, name, locked}: the period unlocked, recorded as
+     * PERIOD_UNLOCKED; refused (403) for a user who is not a steward, and (409) for a period not locked.
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        setLocked(ctx, false);
+    }
+
+    private static void setLocked(Context ctx, boolean lock) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        ClosePeriod body = ctx.bodyAsClass(ClosePeriod.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such period on this sheet");
+                        }
+                        if (rs.getBoolean(2) == lock) {
+                            throw new ConflictResponse(lock ? "The period is already locked" : "The period is not locked");
+                        }
+                        name = rs.getString(1);
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward may " + (lock ? "lock" : "unlock") + " a period");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET locked = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBoolean(1, lock);
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record((lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED") + " sheet=" + sheet + " by=" + user
+                        + " period=" + name);
+                c.commit();
+                ctx.json(new LockedPeriod(id, name, lock));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
     /**
      * POST /api/periods/{id}/reopen {sheet, user} -> the period, open again with its due-total live;
-     * refused (403) for a user whose role the permission matrix does not let reopen (by default: a steward only), and (409) for a period neither closed nor soft-closed.
+     * refused (403) for a user whose role the permission matrix does not let reopen (by default: a steward only), and (409) for a period neither closed nor soft-closed, or locked.
      */
     public static void reopen(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
@@ -514,7 +592,7 @@ public final class PeriodController {
                 LocalDate from;
                 LocalDate to;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date, closed, soft FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, from_date, to_date, closed, soft, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, id);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -523,6 +601,9 @@ public final class PeriodController {
                         }
                         if (!rs.getBoolean(4) && !rs.getBoolean(5)) {
                             throw new ConflictResponse("The period is not closed");
+                        }
+                        if (rs.getBoolean(6)) {
+                            throw new ConflictResponse("The period is locked");
                         }
                         name = rs.getString(1);
                         from = rs.getDate(2).toLocalDate();
