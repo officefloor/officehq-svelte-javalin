@@ -383,6 +383,17 @@ public final class ClaimController {
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         Valid in = valid(ctx, sheet);
         try (Connection c = Database.dataSource().getConnection()) {
+            edit(c, user, sheet, claimId, in);
+            ctx.json(find(c, sheet, claimId));
+        }
+    }
+
+    /**
+     * Edits a DRAFT claim to a valid input by every rule of the claim editor, writing CLAIM_EDITED
+     * (and the rollup); a refusal throws before anything is written.
+     */
+    static void edit(Connection c, String user, String sheet, long claimId, Valid in) throws SQLException {
+        {
             long personId;
             String status;
             String number;
@@ -456,7 +467,6 @@ public final class ClaimController {
                     Rollup.record(c, sheet, user, before);
                 }
             }
-            ctx.json(find(c, sheet, claimId));
         }
     }
 

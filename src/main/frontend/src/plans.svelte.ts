@@ -100,7 +100,9 @@ export async function setPlanPaused(sheet: string, planId: number, pause: boolea
   replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/${pause ? 'pause' : 'resume'}`, {}));
 }
 
-/** Changes the plan's amount from the sheet's today: claims generated from then on take it. */
+/** Changes the plan's amount from the sheet's today: claims generated from then on take it, and so
+ *  do its claims that are still DRAFT; resolves once the screen shows them. */
 export async function setPlanAmount(sheet: string, planId: number, amount: string): Promise<void> {
   replace(sheet, await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount }));
+  await refreshClaims(sheet);
 }

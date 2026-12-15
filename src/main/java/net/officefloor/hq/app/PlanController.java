@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
  * after the day it was paused and before the day it was resumed is skipped, not postponed. A plan's
  * amount can be changed (PLAN_CHANGED name= start= amount=), on the sheet's today, by the same rule
  * as the amount it was added with: the new amount applies to the claims generated from then on,
- * those already generated keep theirs. A plan lists its changes, oldest first. A plan may name one
+ * and the claims it already generated that are still DRAFT are edited to it as the claim editor
+ * would (CLAIM_EDITED; one the editor refuses keeps its amount); those in any other status keep theirs. A plan lists its changes, oldest first. A plan may name one
  * of the sheet's descendants (PLAN_ADDED then ends sheet=&lt;id&gt;; any other sheet is refused): its
  * claims are then made on that sheet for the person of the same name there (none when there is no
  * such person), by that sheet's rules and written in its audit, and still counted by the plan.
@@ -124,8 +125,51 @@ public final class PlanController {
                 }
                 Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + name + " start="
                         + plan.start() + " amount=" + amount.toPlainString());
+                editDrafts(c, user, planId, amount);
             }
             ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
+        }
+    }
+
+    /**
+     * Edits each claim the plan generated that is still DRAFT, in the order made, to the new amount as
+     * the claim editor would (CLAIM_EDITED, on the claim's own sheet); a claim already at that amount
+     * is left as it is, and one the editor refuses now keeps its amount.
+     */
+    private static void editDrafts(Connection c, String user, long planId, BigDecimal amount) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pc.claim_id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id"
+                        + " WHERE pc.plan_id = ? AND cl.status = 'DRAFT' ORDER BY pc.plan_date, pc.claim_id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        for (long id : ids) {
+            String claimSheet;
+            try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM claim WHERE id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        continue;
+                    }
+                    claimSheet = rs.getString(1);
+                }
+            }
+            ClaimController.Claim was = ClaimController.find(c, claimSheet, id);
+            if (!"DRAFT".equals(was.status()) || new BigDecimal(was.amount()).compareTo(amount) == 0) {
+                continue;
+            }
+            try {
+                ClaimController.edit(c, user, claimSheet, id, new ClaimController.Valid(amount,
+                        LocalDate.parse(was.date()), was.note(), was.corrects(), was.ref(),
+                        was.tags() == null ? List.of() : was.tags()));
+            } catch (HttpResponseException refused) {
+                // the claim editor refuses this draft now: it keeps its amount
+            }
         }
     }
 
