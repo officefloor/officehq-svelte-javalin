@@ -112,8 +112,14 @@ public final class PersonController {
 
     /** {@code gradeFrom} (an edit only): the date the grade is recorded from; blank is the sheet's today. */
     /** {@code contact}: trimmed and lower-cased; blank is none. */
+    /** {@code termsFrom}: the date the terms are recorded from; blank records them from the beginning of time. */
     record SavePerson(String sheet, String user, String name, String grade, Integer version, String gradeFrom, String terms,
-            String contact, String tags) {
+            String contact, String tags, String termsFrom) {
+        /** The date the terms are recorded from; null for the beginning of time. */
+        LocalDate termsFromDate() {
+            return termsFrom == null || termsFrom.isEmpty() ? null : LocalDate.parse(termsFrom);
+        }
+
         /** The person's own terms in days; null when the form left them blank. */
         Integer termsDays() {
             return terms == null || terms.isEmpty() ? null : Integer.valueOf(terms);
@@ -151,6 +157,7 @@ public final class PersonController {
         List<Person> shown = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+            Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTerms = datedTermsOfSheet(c, sheet);
             Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
             Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
             Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
@@ -162,7 +169,8 @@ public final class PersonController {
                 Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
                         p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
-                        .withWatched(watched.contains(p.id())).withTerms(p.terms() == null ? null : Integer.valueOf(p.terms()))
+                        .withWatched(watched.contains(p.id())).withTerms(termsOn(p.terms() == null ? null : Integer.valueOf(p.terms()),
+                                datedTerms.get(p.id()), today))
                         .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
                         .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags())
                         .withSnapshots(snapshots.getOrDefault(p.id(), List.of())));
@@ -188,7 +196,7 @@ public final class PersonController {
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
                 ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, Holds.NONE, List.of(),
-                        List.of(new Grades.Shown(body.grade(), null))).withTerms(body.termsDays()).withContact(body.contactOrNull()).withTags(body.tags()));
+                        List.of(new Grades.Shown(body.grade(), null))).withTerms(termsOn(c, id, body.sheet(), Rollup.Late.of(c, body.sheet()).today())).withContact(body.contactOrNull()).withTags(body.tags()));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -214,7 +222,17 @@ public final class PersonController {
                 keys.next();
                 id = keys.getLong(1);
             }
-            audit("PERSON_ADDED", body, body.grade(), (body.termsDays() == null ? "" : " terms=" + body.termsDays())
+            Integer shownTerms = body.termsDays();
+            if (body.termsFromDate() != null) {
+                // terms dated from a day are recorded from it; before it the person has none of their own
+                try (PreparedStatement up = c.prepareStatement("UPDATE person SET terms = NULL WHERE id = ?")) {
+                    up.setLong(1, id);
+                    up.executeUpdate();
+                }
+                recordTerms(c, id, body.termsFromDate(), body.termsDays());
+                shownTerms = termsOn(c, id, body.sheet(), Rollup.Late.of(c, body.sheet()).today());
+            }
+            audit("PERSON_ADDED", body, body.grade(), (shownTerms == null ? "" : " terms=" + shownTerms)
                     + (body.contactOrNull() == null ? "" : " contact=" + body.contactOrNull()));
             return id;
         }
@@ -252,7 +270,7 @@ public final class PersonController {
             SavePerson p;
             try {
                 p = valid(new SavePerson(body.sheet(), body.user(), f[0], f[1], null, null,
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null));
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null, null));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + (i + 1) + ": " + e.getMessage());
             }
@@ -379,6 +397,7 @@ public final class PersonController {
         LocalDate today;
         Grades after;
         String tags;
+        Integer shownTerms;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
@@ -397,13 +416,21 @@ public final class PersonController {
             }
             refuseContactInUse(c, body, id);
             Integer termsBefore = termsOf(c, id, body.sheet());
+            Integer shownBefore = termsOn(c, id, body.sheet(), today);
+            // Terms with a from-date are recorded from it, keeping the base terms; terms with none replace
+            // the base terms, except a save that leaves the terms as the row showed them while dated terms
+            // are in force, which records nothing.
+            LocalDate termsFrom = body.termsFromDate();
+            boolean hasDated = hasDatedTerms(c, id);
+            Integer baseTerms = termsFrom != null || (hasDated && java.util.Objects.equals(shownBefore, body.termsDays()))
+                    ? termsBefore : body.termsDays();
             String contactBefore = contactOf(c, id, body.sheet());
             tags = body.tags() != null ? body.tags() : tagsOf(c, id, body.sheet());
             try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, body.name());
-                ps.setObject(2, body.termsDays(), java.sql.Types.INTEGER);
+                ps.setObject(2, baseTerms, java.sql.Types.INTEGER);
                 ps.setString(3, body.contactOrNull());
                 ps.setString(4, tags.isEmpty() ? null : tags);
                 ps.setLong(5, id);
@@ -423,12 +450,17 @@ public final class PersonController {
                 }
                 ClaimController.useTags(c, body.sheet(), tags);
                 after = Grades.of(c, id, body.sheet());
-                // The terms are audited only when the save changed them; cleared terms show as the empty value.
-                boolean termsChanged = !java.util.Objects.equals(termsBefore, body.termsDays());
+                if (termsFrom != null) {
+                    recordTerms(c, id, termsFrom, body.termsDays());
+                }
+                shownTerms = termsOn(c, id, body.sheet(), today);
+                // The terms are audited, as in force on the sheet's today, only when the save recorded
+                // terms; cleared terms show as the empty value.
+                boolean termsChanged = termsFrom != null || !java.util.Objects.equals(termsBefore, baseTerms);
                 // Likewise the contact: audited only when changed, a cleared contact as the empty value.
                 boolean contactChanged = !java.util.Objects.equals(contactBefore, body.contactOrNull());
                 audit("PERSON_EDITED", body, after.on(today),
-                        (termsChanged ? " terms=" + (body.termsDays() == null ? "" : body.termsDays()) : "")
+                        (termsChanged ? " terms=" + (shownTerms == null ? "" : shownTerms) : "")
                                 + (contactChanged ? " contact=" + (body.contactOrNull() == null ? "" : body.contactOrNull()) : ""));
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
@@ -458,7 +490,7 @@ public final class PersonController {
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
-                after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
+                after.shown()).withWatched(watched).withTerms(shownTerms).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
                 .withRetirements(retirements).withTags(tags).withSnapshots(snapshots));
     }
 
@@ -1175,7 +1207,64 @@ public final class PersonController {
                 + " name=" + body.name() + " grade=" + grade + terms);
     }
 
-    /** The person's own terms in days; null when they have none (or there is no such person). */
+    /** The person's own terms in force on {@code date}: the dated terms with the latest from-date on or before it, else their base terms. */
+    static Integer termsOn(Connection c, long id, String sheet, LocalDate date) throws SQLException {
+        java.util.TreeMap<LocalDate, Integer> dated = new java.util.TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT from_date, days FROM person_terms WHERE person_id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    dated.put(rs.getDate(1).toLocalDate(), rs.getObject(2, Integer.class));
+                }
+            }
+        }
+        return termsOn(termsOf(c, id, sheet), dated, date);
+    }
+
+    /** The terms in force on {@code date} from the base terms and the dated ones (from-date to days, null days: none). */
+    static Integer termsOn(Integer base, java.util.TreeMap<LocalDate, Integer> dated, LocalDate date) {
+        Map.Entry<LocalDate, Integer> e = dated == null || date == null ? null : dated.floorEntry(date);
+        return e == null ? base : e.getValue();
+    }
+
+    /** Each person's dated terms on the sheet, by person id. */
+    static Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTermsOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, java.util.TreeMap<LocalDate, Integer>> all = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT t.person_id, t.from_date, t.days FROM person_terms t"
+                + " JOIN person p ON p.id = t.person_id WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    all.computeIfAbsent(rs.getLong(1), k -> new java.util.TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getObject(3, Integer.class));
+                }
+            }
+        }
+        return all;
+    }
+
+    /** Whether the person has any dated terms. */
+    private static boolean hasDatedTerms(Connection c, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person_terms WHERE person_id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Record the person's terms (null: none) from {@code from}, replacing any recorded from that date. */
+    static void recordTerms(Connection c, long id, LocalDate from, Integer days) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO person_terms (person_id, from_date, days) KEY (person_id, from_date) VALUES (?, ?, ?)")) {
+            ps.setLong(1, id);
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setObject(3, days, java.sql.Types.INTEGER);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The person's own base terms in days (from the beginning of time); null when they have none (or there is no such person). */
     static Integer termsOf(Connection c, long id, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, id);
@@ -1250,8 +1339,16 @@ public final class PersonController {
         if (tags != null && tags.length() > 1000) {
             throw new BadRequestResponse("The tags must be at most 1000 characters");
         }
+        String termsFrom = trimmed(body.termsFrom());
+        if (!termsFrom.isEmpty()) {
+            try {
+                termsFrom = LocalDate.parse(termsFrom).toString();
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The terms from-date must be YYYY-MM-DD");
+            }
+        }
         return new SavePerson(sheet, user, name, grade, body.version() == null ? 0 : body.version(), body.gradeFrom(), terms,
-                contact, tags);
+                contact, tags, termsFrom);
     }
 
     private static final String NAME_IN_USE = "That name is already in use on this sheet";
@@ -1570,6 +1667,7 @@ public final class PersonController {
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_grade WHERE person_id = ?", id);
+                update(c, "DELETE FROM person_terms WHERE person_id = ?", id);
                 update(c, "DELETE FROM grade_log WHERE person_id = ?", id);
                 update(c, "DELETE FROM person WHERE id = ?", id);
                 update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into);
@@ -1815,6 +1913,7 @@ public final class PersonController {
                 if (into != null) {
                     // the rest of the merged person goes
                     update(c, "DELETE FROM person_grade WHERE person_id = ?", id);
+                    update(c, "DELETE FROM person_terms WHERE person_id = ?", id);
                     update(c, "DELETE FROM grade_log WHERE person_id = ?", id);
                     update(c, "DELETE FROM person WHERE id = ?", id);
                     update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into);

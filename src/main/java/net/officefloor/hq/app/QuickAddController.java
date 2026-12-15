@@ -151,7 +151,7 @@ public final class QuickAddController {
                 return new PersonController.Person(rs.getLong(1), rs.getString(2), grades.on(today(c, sheet)), rs.getInt(4), null,
                         rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), Holds.of(c, rs.getLong(1)),
                         PersonController.patrons(c, rs.getLong(1)), grades.shown())
-                        .withTerms(PersonController.termsOf(c, rs.getLong(1), sheet))
+                        .withTerms(PersonController.termsOn(c, rs.getLong(1), sheet, today(c, sheet)))
                         .withContact(PersonController.contactOf(c, rs.getLong(1), sheet))
                         .withAliases(PersonController.aliasesOf(c, rs.getLong(1)))
                         .withTags(PersonController.tagsOf(c, rs.getLong(1), sheet))

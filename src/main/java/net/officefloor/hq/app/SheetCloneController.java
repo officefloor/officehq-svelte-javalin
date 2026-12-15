@@ -148,6 +148,8 @@ public final class SheetCloneController {
         String ofPeople = "person_id IN (SELECT id FROM person WHERE sheet_id = ?)";
         insertAll(c, "person_grade", rows(c, "person_grade", ofPeople, List.of(from), "person_id, from_date"), Set.of(),
                 Map.of("PERSON_ID", person), false);
+        insertAll(c, "person_terms", rows(c, "person_terms", ofPeople, List.of(from), "person_id, from_date"), Set.of(),
+                Map.of("PERSON_ID", person), false);
         insertAll(c, "grade_log", rows(c, "grade_log", ofPeople, List.of(from), "id"), Set.of("ID"), Map.of("PERSON_ID", person), false);
         insertAll(c, "person_hold", rows(c, "person_hold", ofPeople, List.of(from), "id"), Set.of("ID"), Map.of("PERSON_ID", person), false);
         insertAll(c, "person_retirement", rows(c, "person_retirement", ofPeople, List.of(from), "id"), Set.of("ID"),

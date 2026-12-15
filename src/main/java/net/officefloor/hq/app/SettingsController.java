@@ -397,7 +397,7 @@ public final class SettingsController {
      * kept with the claim, so its due-by can be worked out again when a holiday is added.
      */
     static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = PersonController.termsOf(c, personId, sheet);
+        Integer own = PersonController.termsOn(c, personId, sheet, date);
         if (own != null) {
             return own;
         }

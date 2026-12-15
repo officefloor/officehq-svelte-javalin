@@ -33,6 +33,7 @@
   let grade = $state<Grade>('A');
   let gradeFrom = $state(''); // an edit only: the date the grade is recorded from; blank is the sheet's today
   let terms = $state(''); // the person's own terms in days; blank is none
+  let termsFrom = $state(''); // the date the terms are recorded from; blank is the beginning of time
   let contact = $state(''); // the person's contact; blank is none
   let tags = $state(''); // the person's tags, comma separated; blank is none
   let error = $state('');
@@ -619,6 +620,7 @@
     grade = gradeOn(p.grades, session.today);
     gradeFrom = '';
     terms = p.terms ?? '';
+    termsFrom = '';
     contact = p.contact ?? '';
     tags = personTagsOf(p).join(', ');
     error = '';
@@ -630,6 +632,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     error = '';
@@ -647,6 +650,10 @@
       error = 'Type the from-date as YYYY-MM-DD.';
       return;
     }
+    if (termsFrom.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(termsFrom.trim())) {
+      error = 'Type the terms from-date as YYYY-MM-DD.';
+      return;
+    }
     if (terms.trim() !== '' && !DAYS.test(terms.trim())) {
       // Refused: nothing is saved, the editor closes and the error stays until the form is next used.
       reset();
@@ -655,8 +662,8 @@
     }
     submitting = true;
     try {
-      if (editingId === null) await addPerson(name, grade, terms.trim(), contact.trim(), tags);
-      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim(), terms.trim(), contact.trim(), tags);
+      if (editingId === null) await addPerson(name, grade, terms.trim(), termsFrom.trim(), contact.trim(), tags);
+      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim(), terms.trim(), termsFrom.trim(), contact.trim(), tags);
       reset();
     } catch (e) {
       if (e instanceof HttpError && e.status === 412) await showCurrent();
@@ -760,6 +767,11 @@
     <label>
       Terms (business days)
       <input data-testid="person-form-terms" inputmode="numeric" placeholder="blank: none" bind:value={terms} oninput={() => (error = '')} />
+    </label>
+    <!-- Blank records the terms from the beginning of time; a date records them from it, keeping the others. -->
+    <label>
+      Terms from
+      <input type="date" data-testid="person-form-terms-from" bind:value={termsFrom} oninput={() => (error = '')} />
     </label>
     <label>
       Contact
