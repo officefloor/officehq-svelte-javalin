@@ -71,6 +71,7 @@ public class Application {
             config.routes.post("/api/people", PersonController::add);
             config.routes.post("/api/people/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/people/bulk-retire", PersonController::bulkRetire);
+            config.routes.post("/api/people/bulk-hold", PersonController::bulkHold);
             config.routes.post("/api/people/import", PersonController::importPeople);
             config.routes.post("/api/people/{id}", PersonController::update);
             config.routes.post("/api/people/{id}/grade", PersonController::rowGrade);

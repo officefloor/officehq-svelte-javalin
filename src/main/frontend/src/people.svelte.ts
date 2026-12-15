@@ -261,6 +261,16 @@ export async function bulkRetire(ids: number[], date: string): Promise<number> {
   return r.retired;
 }
 
+/** Hold the people `ids` from `from` (blank: the sheet's today) to `to` (blank: open-ended), in list
+ *  order, each as the row's hold would; all or none: a refusal rejects. The sheet's people and claims
+ *  are re-read, since holds move the totals. Resolves to how many were held. */
+export async function bulkHold(ids: number[], from: string, to: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ held: number }>('/api/people/bulk-hold', { sheet, user: session.user, ids, from, to });
+  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+  return r.held;
+}
+
 /** Add an alias to the person; refused (rejects) when blank or equal, as names are compared, to any
  *  name or alias on the sheet. */
 export async function addAlias(id: number, alias: string): Promise<void> {

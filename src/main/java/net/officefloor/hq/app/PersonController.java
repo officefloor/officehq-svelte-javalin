@@ -826,6 +826,79 @@ public final class PersonController {
         ctx.json(Map.of("retired", retired));
     }
 
+    /** {@code ids} the selected people; {@code from} blank is the sheet's today, {@code to} blank open-ended. */
+    record BulkHold(String sheet, String user, List<Long> ids, String from, String to) {
+    }
+
+    /**
+     * POST /api/people/bulk-hold {sheet, user, ids, from, to} -> {held}. Each selected person, in list
+     * order, gets a hold from {@code from} (blank: the sheet's today) to {@code to} (blank: open-ended) as
+     * the row's hold does: PERSON_HELD, then the figures it moved. All or none: an unknown person, a
+     * malformed date or a to-date before the from-date is refused and nothing is stored; a viewer, or
+     * anyone on an archived sheet, holds nobody.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        BulkHold body = ctx.bodyAsClass(BulkHold.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        if (body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        LocalDate givenFrom = date(body.from(), "from-date");
+        LocalDate to = date(body.to(), "to-date");
+        Set<Long> selected = new java.util.HashSet<>(body.ids());
+        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
+            ctx.json(Map.of("held", 0));
+            return;
+        }
+        int held = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.of(c, sheet); // takes the sheet's lock
+                LocalDate from = givenFrom != null ? givenFrom : Rollup.Late.of(c, sheet).today();
+                if (from == null) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                if (to != null && to.isBefore(from)) {
+                    throw new BadRequestResponse("The to-date cannot be before the from-date");
+                }
+                List<Long> order = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (selected.contains(rs.getLong(1))) {
+                                order.add(rs.getLong(1));
+                                names.add(rs.getString(2));
+                            }
+                        }
+                    }
+                }
+                if (order.size() != selected.size()) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+                for (int i = 0; i < order.size(); i++) {
+                    Rollup rollup = Rollup.of(c, sheet);
+                    Holds.add(c, order.get(i), from, to);
+                    Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user + " name=" + names.get(i) + " from=" + from);
+                    rollup.audit(c, sheet, user);
+                    held++;
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("held", held));
+    }
+
     /**
      * POST /api/people/{id}/retire {sheet, user, date} -> {retiredFrom}. A blank date is the sheet's
      * today. A person already retired is refused with 409 and nothing is stored.

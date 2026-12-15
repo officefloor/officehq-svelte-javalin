@@ -3,7 +3,7 @@
   import { csvValue, downloadCsv } from '../csv';
   import { previewSettled } from '../preview.svelte';
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, bulkHold, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
@@ -710,6 +710,42 @@
     }
   }
 
+  // The bulk hold bar: a from-date (blank: the sheet's today), a to-date (blank: open-ended), and how
+  // many the last one held; the count is cleared while one runs, so two presses with the same result are told apart.
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHolding = false; // a bulk hold is waiting for its answer: a second press is dropped
+
+  async function holdSelected(): Promise<void> {
+    if (bulkHolding) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    rowError = null; // holding acts on the selected rows: an old row error goes
+    // the selected people in list order
+    const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkHoldError = 'Select at least one person.';
+      return;
+    }
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    if ((from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      bulkHoldError = 'Type the hold dates as YYYY-MM-DD.';
+      return;
+    }
+    bulkHolding = true;
+    try {
+      bulkHeld = await bulkHold(ids, from, to);
+      selectedPeople = {};
+    } catch {
+      bulkHoldError = 'The selected people could not be put on hold (check the dates).';
+    } finally {
+      bulkHolding = false;
+    }
+  }
+
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   // Sorted as the screen's sort select says; a stable sort, so equal keys keep list order.
   // A restricted user sees only their own person and the people of the crews that person leads or belongs to,
@@ -1055,6 +1091,14 @@
     {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
   </div>
 
+  <div data-testid="bulk-hold-bar">
+    <label>Hold from <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} /></label>
+    <label>to <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} /></label>
+    <button type="button" data-testid="bulk-hold" onclick={holdSelected}>Hold selected people</button>
+    {#if bulkHeld !== null}Held <strong data-testid="bulk-held">{bulkHeld}</strong>{/if}
+    {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
+  </div>
+
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
   <label>Sort by
     <select data-testid="sort-by" bind:value={view.sortBy}>
@@ -1078,7 +1122,7 @@
         {@const own = splitTotalsOf(p)}
         <tr data-testid="person-row-{p.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
-            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; bulkHoldError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{shownName(p)}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, shownToday())}</td>
           {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}

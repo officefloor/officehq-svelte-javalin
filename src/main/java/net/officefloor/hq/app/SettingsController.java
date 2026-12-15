@@ -1244,7 +1244,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/plans/generate") || path.equals("/api/periods/generate")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/people/bulk-hold") || path.equals("/api/plans/generate") || path.equals("/api/periods/generate")) {
             return;
         }
         Map<?, ?> body;
