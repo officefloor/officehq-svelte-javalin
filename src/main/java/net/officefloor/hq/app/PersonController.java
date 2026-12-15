@@ -1431,6 +1431,8 @@ public final class PersonController {
                 mergePools(c, sheet, id, into);
                 // closed periods' figures follow the claims
                 mergePeriodTotals(c, id, into);
+                // plans move with the claims they made
+                update(c, "UPDATE plan SET person_id = ? WHERE person_id = ?", into, id);
                 // the rest of the merged person goes
                 update(c, "DELETE FROM statement WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
@@ -1669,6 +1671,8 @@ public final class PersonController {
                 update(c, "DELETE FROM person_watch WHERE person_id = ?", id);
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 update(c, "DELETE FROM statement WHERE person_id = ?", id);
+                update(c, "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", id);
+                update(c, "DELETE FROM plan WHERE person_id = ?", id);
                 update(c, "DELETE FROM period_person_total WHERE person_id = ?", id);
                 if (into != null) {
                     // the rest of the merged person goes

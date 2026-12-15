@@ -1,0 +1,46 @@
+// The active sheet's plans, in the order they were added. A plan belongs to a person: an amount, a start
+// date, every N days (a whole number, at least 1) and an end date (never before the start). Generating
+// makes the DRAFT claims of every plan date due by the sheet's today that has none yet; `generated` is how
+// many claims a plan has made so far.
+import { getJson, postJson } from './api/http';
+import { session } from './session.svelte';
+import { loadClaims } from './claims.svelte';
+
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+
+export const plans = $state<{ sheet: string | null; list: Plan[] }>({ sheet: null, list: [] });
+
+/** The plans of one person, in the order they were added. */
+export function plansOf(personId: number): Plan[] {
+  return plans.list.filter((p) => p.personId === personId);
+}
+
+/** Re-read the plans of `sheet` from the store; a reply for a sheet no longer active is dropped. */
+export async function loadPlans(sheet: string): Promise<void> {
+  if (plans.sheet !== sheet) {
+    plans.sheet = sheet;
+    plans.list = [];
+  }
+  const list = await getJson<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`);
+  if (session.sheet === sheet) {
+    plans.sheet = sheet;
+    plans.list = list;
+  }
+}
+
+/** Add a plan for a person; a bad amount or interval, or an end before the start, is refused (rejects). */
+export async function addPlan(personId: number, f: { amount: string; start: string; every: string; end: string }): Promise<void> {
+  const sheet = session.sheet;
+  const p = await postJson<Plan>(`/api/people/${personId}/plans`, { sheet, user: session.user, ...f });
+  if (plans.sheet !== sheet || plans.list.some((x) => x.id === p.id)) return;
+  plans.list.push(p);
+}
+
+/** Generate the claims of every plan on the sheet; resolves to how many were made, once the claims and
+ *  plans shown are re-read. */
+export async function generatePlans(): Promise<number> {
+  const sheet = session.sheet!;
+  const res = await postJson<{ made: number }>('/api/plans/generate', { sheet, user: session.user });
+  await Promise.all([loadClaims(sheet), loadPlans(sheet)]);
+  return res.made;
+}

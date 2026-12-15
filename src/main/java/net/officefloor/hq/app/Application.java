@@ -105,6 +105,9 @@ public class Application {
             config.routes.post("/api/claims/{id}/unlock", ClaimController::unlock);
             config.routes.post("/api/claims/{id}", ClaimController::update);
             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
+            config.routes.get("/api/sheets/{sheet}/plans", PlanController::list);
+            config.routes.post("/api/people/{id}/plans", PlanController::add);
+            config.routes.post("/api/plans/generate", PlanController::generate);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
             config.routes.post("/api/rates", RateController::set);
             config.routes.post("/api/rates/import", RateController::importRates);

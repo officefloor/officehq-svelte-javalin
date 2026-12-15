@@ -246,55 +246,71 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
-            String personName;
-            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
-                ps.setLong(1, personId);
-                ps.setString(2, body.sheet());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new NotFoundResponse("No such person on this sheet");
-                    }
-                    personName = rs.getString(1);
+            Claim added = insert(c, personId, body);
+            rollup.audit(c, body.sheet(), body.user());
+            c.commit();
+            ctx.json(added);
+        }
+    }
+
+    /**
+     * Add a DRAFT claim for a plan: {@code amount} on {@code date} with an empty note, by every rule of the claim
+     * form, on {@code c} (not committed; the caller audits the roll-up and commits). Gives the new claim's id;
+     * a refusal throws, having written nothing.
+     */
+    static long addPlanned(Connection c, String sheet, String user, long personId, BigDecimal amount, LocalDate date) throws SQLException {
+        Valid body = valid(new SaveClaim(sheet, user, money(amount), date.toString(), "", "", "", ""));
+        return insert(c, personId, body).id();
+    }
+
+    /** The checked claim {@code body} added for the person by every rule of the claim form, audited; not committed. */
+    private static Claim insert(Connection c, long personId, Valid body) throws SQLException {
+        String personName;
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, body.sheet());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person on this sheet");
                 }
+                personName = rs.getString(1);
             }
-            PersonController.refuseIfRetired(c, personId, body.sheet(), body.date());
-            // The claim belongs to the period of the due-by it is fixed with: its date plus the terms it gets.
-            int terms = SettingsController.terms(c, body.sheet(), personId, body.date());
-            LocalDate dueBy = HolidayController.dueBy(c, body.sheet(), body.date(), terms);
-            PeriodController.refuseIfClosed(c, body.sheet(), dueBy);
-            refuseIfNotCorrecting(c, personId, body);
-            refuseIfRefUsed(c, body.sheet(), body.ref(), null);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                boolean late = PeriodController.softClosed(c, body.sheet(), dueBy);
-                ps.setString(1, body.sheet());
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, body.amount());
-                ps.setDate(4, Date.valueOf(body.date()));
-                ps.setString(5, body.note());
-                ps.setObject(6, body.corrects());
-                ps.setDate(7, Date.valueOf(dueBy));
-                ps.setBoolean(8, late);
-                ps.setString(9, stored(body.ref()));
-                ps.setString(10, stored(body.tags()));
-                ps.setInt(11, terms);
-                ps.executeUpdate();
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                ClaimLog.Entry drafted = ClaimLog.write(c, body.sheet(), id, "DRAFT", body.user());
-                useTags(c, body.sheet(), body.tags());
-                audit("CLAIM_ADDED", body, personName, null);
-                if (late) {
-                    audit("LATE_ENTRY", body, personName, null);
-                }
-                rollup.audit(c, body.sheet(), body.user());
-                c.commit();
-                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(), dueBy.toString(), List.of(drafted)).withLateEntry(late).withRef(body.ref()).withTags(body.tags()));
+        }
+        PersonController.refuseIfRetired(c, personId, body.sheet(), body.date());
+        // The claim belongs to the period of the due-by it is fixed with: its date plus the terms it gets.
+        int terms = SettingsController.terms(c, body.sheet(), personId, body.date());
+        LocalDate dueBy = HolidayController.dueBy(c, body.sheet(), body.date(), terms);
+        PeriodController.refuseIfClosed(c, body.sheet(), dueBy);
+        refuseIfNotCorrecting(c, personId, body);
+        refuseIfRefUsed(c, body.sheet(), body.ref(), null);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            boolean late = PeriodController.softClosed(c, body.sheet(), dueBy);
+            ps.setString(1, body.sheet());
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, body.amount());
+            ps.setDate(4, Date.valueOf(body.date()));
+            ps.setString(5, body.note());
+            ps.setObject(6, body.corrects());
+            ps.setDate(7, Date.valueOf(dueBy));
+            ps.setBoolean(8, late);
+            ps.setString(9, stored(body.ref()));
+            ps.setString(10, stored(body.tags()));
+            ps.setInt(11, terms);
+            ps.executeUpdate();
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                id = keys.getLong(1);
             }
+            ClaimLog.Entry drafted = ClaimLog.write(c, body.sheet(), id, "DRAFT", body.user());
+            useTags(c, body.sheet(), body.tags());
+            audit("CLAIM_ADDED", body, personName, null);
+            if (late) {
+                audit("LATE_ENTRY", body, personName, null);
+            }
+            return new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(), dueBy.toString(), List.of(drafted)).withLateEntry(late).withRef(body.ref()).withTags(body.tags());
         }
     }
 

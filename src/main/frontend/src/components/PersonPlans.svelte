@@ -1,0 +1,74 @@
+<script lang="ts">
+  import { plansOf, addPlan } from '../plans.svelte';
+  import { AMOUNT } from '../claims.svelte';
+  import { DATE } from '../rates.svelte';
+
+  let { personId }: { personId: number } = $props();
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  let submitting = false; // a submit is waiting for its answer: a second one is dropped
+
+  const shown = $derived(plansOf(personId));
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (submitting) return;
+    error = '';
+    const a = amount.trim();
+    const s = start.trim();
+    const n = every.trim();
+    const e = end.trim();
+    if (!AMOUNT.test(a) || Number(a) <= 0) {
+      error = 'Type an amount more than 0, with up to two decimals.';
+      return;
+    }
+    if (!/^\d+$/.test(n) || Number(n) < 1) {
+      error = 'Every must be a whole number of days, at least 1.';
+      return;
+    }
+    if (!DATE.test(s) || !DATE.test(e)) {
+      error = 'Type a start and an end date as YYYY-MM-DD.';
+      return;
+    }
+    if (e < s) {
+      error = 'The end date must be on or after the start date.';
+      return;
+    }
+    submitting = true;
+    try {
+      await addPlan(personId, { amount: a, start: s, every: n, end: e });
+      amount = '';
+      start = '';
+      every = '';
+      end = '';
+    } catch {
+      error = 'The plan could not be added.';
+    } finally {
+      submitting = false;
+    }
+  }
+</script>
+
+<div data-testid="person-plans">
+  <ul>
+    {#each shown as pl (pl.id)}
+      <li data-testid="plan-row-{pl.id}">
+        <span data-testid="plan-amount-shown">{pl.amount}</span> from <span data-testid="plan-start">{pl.start}</span>
+        every <span data-testid="plan-every">{pl.every}</span> days to <span data-testid="plan-end">{pl.end}</span>;
+        made <span data-testid="plan-generated">{pl.generated}</span>
+      </li>
+    {/each}
+  </ul>
+  <form data-testid="plan-form" onsubmit={submit}>
+    <label>Plan amount <input data-testid="plan-form-amount" bind:value={amount} oninput={() => (error = '')} /></label>
+    <label>Start <input type="date" data-testid="plan-form-start" bind:value={start} oninput={() => (error = '')} /></label>
+    <label>Every (days) <input data-testid="plan-form-every" bind:value={every} oninput={() => (error = '')} /></label>
+    <label>End <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} /></label>
+    <button type="submit" data-testid="plan-form-submit">Add plan</button>
+    {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
+  </form>
+</div>

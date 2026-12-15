@@ -6,6 +6,8 @@
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
+  import PersonPlans from './PersonPlans.svelte';
+  import { generatePlans } from '../plans.svelte';
   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
@@ -366,6 +368,26 @@
   let bulkOpenError = $state('');
   let bulkOpening = false; // a bulk open is waiting for its answer: a second press is dropped
 
+  // How many claims the last generate of the plans made; cleared while one runs, so two presses with the same
+  // result are told apart.
+  let planGenerated = $state<number | null>(null);
+  let planGenerateError = $state('');
+  let planGenerating = false; // a generate is waiting for its answer: a second press is dropped
+
+  async function generateFromPlans(): Promise<void> {
+    if (planGenerating) return;
+    planGenerated = null;
+    planGenerateError = '';
+    planGenerating = true;
+    try {
+      planGenerated = await generatePlans();
+    } catch {
+      planGenerateError = 'The plans could not be generated.';
+    } finally {
+      planGenerating = false;
+    }
+  }
+
   async function openSelected(): Promise<void> {
     if (bulkOpening) return;
     bulkOpenResult = null;
@@ -708,6 +730,12 @@
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
 
+  <div data-testid="plan-generate-bar">
+    <button type="button" data-testid="plan-generate" onclick={generateFromPlans}>Generate claims from plans</button>
+    {#if planGenerated !== null}Made <strong data-testid="plan-generated-count">{planGenerated}</strong>{/if}
+    {#if planGenerateError}<p data-testid="plan-generate-error" role="alert">{planGenerateError}</p>{/if}
+  </div>
+
   <div data-testid="bulk-open-bar">
     <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected claims</button>
     {#if bulkOpenResult}
@@ -775,7 +803,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -862,6 +890,7 @@
             {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>
+          <td><PersonPlans personId={p.id} /></td>
           <td><PersonClaims personId={p.id} grades={p.grades} /></td>
         </tr>
       {/each}

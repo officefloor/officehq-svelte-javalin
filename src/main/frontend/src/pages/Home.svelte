@@ -9,6 +9,7 @@
   import { loadVoidReasons } from '../voidReasons.svelte';
   import { loadTemplates } from '../templates.svelte';
   import { loadPools } from '../pools.svelte';
+  import { loadPlans } from '../plans.svelte';
   import { loadDescendants } from '../consolidated.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import People from '../components/People.svelte';
@@ -118,7 +119,7 @@
   async function reload(): Promise<void> {
     await loadSheet(session.sheet!);
     const sheet = session.sheet!;
-    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadDescendants(sheet)]);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadPlans(sheet), loadDescendants(sheet)]);
   }
 
   async function submitAsOf(event: SubmitEvent): Promise<void> {
@@ -170,7 +171,7 @@
       const sheet = session.sheet!;
       clonedTo = '';
       loadedSheet = null;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadDescendants(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet), loadVoidReasons(sheet), loadTemplates(sheet), loadPools(sheet), loadPlans(sheet), loadDescendants(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
