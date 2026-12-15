@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4a72b910..da0f614d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -7,7 +7,7 @@
+   import { DAYS } from '../settings.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import { periods, personPeriodDueCents } from '../periods.svelte';
+-  import { dueTotalOf, excessOf, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
++  import { dueTotalOf, excessOf, isActive, overdueFor, sheetClaimedCents, sheetDueCents, sheetOverdue } from '../totals.svelte';
+ 
+   const claimedTotal = $derived(sheetClaimedCents());
+   const dueTotal = $derived(sheetDueCents());
+@@ -415,7 +415,7 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
++    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         <tr data-testid="person-row-{p.id}">
+@@ -439,6 +439,7 @@
+           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
++          <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
+           <td data-testid="person-patrons">{patronsOf(p).map((x) => x.name).join(', ')}</td>
+           <td data-testid="person-backing">{money(backingOf(p))}</td>
+           <td>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index a6c6bd8e..70b781a1 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -5,14 +5,14 @@
+   import { periods, periodDueCents } from '../periods.svelte';
+   import { gradeOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+-  import { dueTotalOf, statusCounts } from '../totals.svelte';
++  import { dueTotalOf, isActive, statusCounts } from '../totals.svelte';
+ 
+-  // Per grade: the people (retired excluded) on it on the sheet's today, and their due-totals added
+-  // up, skipping those that are n/a.
++  // Per grade: the people (retired excluded) on it on the sheet's today, their due-totals added
++  // up, skipping those that are n/a, and how many of them are active.
+   const byGrade = $derived(GRADES.map((g) => {
+     const on = people.list.filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g);
+     const due = on.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
+-    return { grade: g, count: on.length, due };
++    return { grade: g, count: on.length, due, active: on.filter(isActive).length };
+   }));
+ 
+   const byStatus = $derived(statusCounts());
+@@ -21,13 +21,14 @@
+ <section data-testid="summary">
+   <h2>Summary</h2>
+   <table>
+-    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
++    <thead><tr><th>Grade</th><th>People</th><th>Due total</th><th>Active</th></tr></thead>
+     <tbody>
+       {#each byGrade as g (g.grade)}
+         <tr>
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
++          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 8bbc546c..ef4d18e3 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -1,6 +1,6 @@
+ // The sheet's figures, computed in one place so every panel that shows one shows the same value.
+ import { people, type Person } from './people.svelte';
+-import { claims, claimedOf, claimsOf, type ClaimStatus } from './claims.svelte';
++import { claims, claimedOf, claimsOf, counts, isOpen, type ClaimStatus } from './claims.svelte';
+ import { dueTotalCents, overdueOf } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { settings } from './settings.svelte';
+@@ -38,6 +38,22 @@ export function overdueFor(p: Person): { count: number; cents: number } {
+   return overdueOf(claimsOf(p.id), p.grades, session.today, p.holds);
+ }
+ 
++/** The first day (YYYY-MM-DD) of the 30 days up to and including `today`. */
++function activeFrom(today: string): string {
++  const d = new Date(today + 'T00:00:00Z');
++  d.setUTCDate(d.getUTCDate() - 29);
++  return d.toISOString().slice(0, 10);
++}
++
++/** Whether a person is active: they have an open (OPEN, PENDING) claim that counts, dated within the
++ *  30 days up to and including the sheet's today. */
++export function isActive(p: Person): boolean {
++  const today = session.today;
++  if (today === null) return false;
++  const from = activeFrom(today);
++  return claimsOf(p.id).some((c) => isOpen(c) && counts(c, p.holds) && from <= c.date && c.date <= today);
++}
++
+ /** The sheet's claimed-total: everyone's claimed added up (an OPEN claim within its person's hold counts in neither, unless bound). */
+ export function sheetClaimedCents(): number {
+   return people.list.reduce((sum, p) => sum + claimedOf(p.id, p.holds), 0);
