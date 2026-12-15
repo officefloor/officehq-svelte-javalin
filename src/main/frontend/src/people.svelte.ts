@@ -1,11 +1,14 @@
 // The people on the loaded sheet, in the order they were added, each with their claims newest
 // first. Replaced whenever a sheet is loaded (re-read from the store) and updated in place by the
-// person and claim forms. `rates` is the sheet's rate per grade (a percent with two decimals,
-// "12.50"); a grade with no rate is absent.
+// person and claim forms. `rates` is the sheet's rates: per grade, a percent with two decimals
+// ("12.50") from a from-date (yyyy-MM-dd), or from the beginning of time when `from` is null. A
+// grade may have several; a claim uses the one in force on its date (see `rateOn`).
 //
 //   import { people } from './people.svelte';
 //   people.list    // Person[]
-//   people.rates   // Partial<Record<Grade, string>>
+//   people.rates   // Rate[]
+
+import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 /** A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -27,8 +30,24 @@ export type Claim = {
   settledDue: string | null;
 };
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
+/** A grade's rate from a from-date (null: from the beginning of time). */
+export type Rate = { grade: Grade; from: string | null; pct: string };
 
-export const people = $state({ list: [] as Person[], rates: {} as Partial<Record<Grade, string>> });
+export const people = $state({ list: [] as Person[], rates: [] as Rate[] });
+
+/**
+ * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one
+ * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
+ * applies.
+ */
+export function rateOn(grade: Grade, date: string): string | undefined {
+  let best: Rate | undefined;
+  for (const r of people.rates) {
+    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.pct;
+}
 
 /** An amount as typed: a number with up to two decimals, 0.00 or more. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -66,17 +85,20 @@ function frozen(c: Claim): boolean {
 
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise its amount times its
- * grade's current rate; null when it is live and the grade has no rate.
+ * grade's rate in force on the claim's date; null when it is live and no rate applies (n/a).
  */
 export function dueCents(c: Claim, grade: Grade): number | null {
   if (frozen(c)) return cents(c.settledDue!);
-  const pct = people.rates[grade];
+  const pct = rateOn(grade, c.date);
   return pct === undefined ? null : applyRate(cents(c.amount), pct);
 }
 
-/** A person's due-total: their claimed times their grade's rate, in cents; null with no rate. */
+/**
+ * A person's due-total: their claimed times their grade's rate in force on the sheet's today, in
+ * cents; null when no rate is in force.
+ */
 export function personDueCents(p: Person): number | null {
-  const pct = people.rates[p.grade];
+  const pct = rateOn(p.grade, session.today);
   return pct === undefined ? null : applyRate(claimedCents(p), pct);
 }
 

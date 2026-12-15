@@ -1,13 +1,15 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { people, type Grade } from '../people.svelte';
+  import { people, rateOn, type Grade, type Rate } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   let grade = $state<Grade>('A');
   let pct = $state('');
+  let from = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -18,10 +20,15 @@
       formError = 'Type a percent of 0.00 or more, with up to two decimals.';
       return;
     }
+    const fromDate = from.trim();
+    if (fromDate !== '' && !DATE.test(fromDate)) {
+      formError = 'Type the from-date as yyyy-mm-dd, or leave it blank.';
+      return;
+    }
     saving = true;
     try {
-      people.rates = await postJson<Partial<Record<Grade, string>>>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/rates`, { grade, pct: pct.trim() });
+      people.rates = await postJson<Rate[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/rates`, { grade, pct: pct.trim(), from: fromDate });
     } catch {
       formError = 'The rate could not be set.';
     } finally {
@@ -33,22 +40,21 @@
 <section data-testid="rates">
   <h2>Rates</h2>
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>Rate (%)</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>Rate (%)</th></tr></thead>
     <tbody>
-      {#each grades as g (g)}
-        {#if people.rates[g] !== undefined}
-          <tr data-testid="rate-row-{g}-start">
-            <td>{g}</td>
-            <td data-testid="rate-pct">{people.rates[g]}</td>
-          </tr>
-        {/if}
+      {#each people.rates as r (`${r.grade}-${r.from ?? 'start'}`)}
+        <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+          <td>{r.grade}</td>
+          <td data-testid="rate-from">{r.from ?? ''}</td>
+          <td data-testid="rate-pct">{r.pct}</td>
+        </tr>
       {/each}
     </tbody>
   </table>
   <p>
-    Current:
+    In force on {session.today}:
     {#each grades as g (g)}
-      {g} <strong data-testid="rate-current-{g}">{people.rates[g] ?? 'n/a'}</strong>{' '}
+      {g} <strong data-testid="rate-current-{g}">{rateOn(g, session.today) ?? 'n/a'}</strong>{' '}
     {/each}
   </p>
 
@@ -62,6 +68,10 @@
     <label>
       Rate (%)
       <input data-testid="rate-form-pct" bind:value={pct} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      From (yyyy-mm-dd, blank for always)
+      <input data-testid="rate-form-from" bind:value={from} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}

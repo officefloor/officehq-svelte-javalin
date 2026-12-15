@@ -4,15 +4,21 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Map;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.regex.Pattern;
 
-/** The sheet's rate for each grade: a percent with two decimals. */
+/**
+ * The sheet's rates: per grade, a percent with two decimals, each from a from-date (or from the
+ * beginning of time when it has none). A claim uses the rate whose from-date is the latest one on or
+ * before the claim's date.
+ */
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -21,7 +27,11 @@ public final class RateController {
     private RateController() {
     }
 
-    /** POST /api/sheets/{id}/rates with body {"grade", "pct"}: sets a grade's rate, returns all rates. */
+    /**
+     * POST /api/sheets/{id}/rates with body {"grade", "pct", "from"}: sets a grade's rate from a
+     * from-date (blank: from the beginning of time), replacing the rate the grade already has for
+     * that from-date. Returns all rates.
+     */
     public static void set(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
@@ -34,37 +44,84 @@ public final class RateController {
             throw new BadRequestResponse("rate must be a percent 0.00 or more with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
+        LocalDate from = req.from() == null || req.from().isBlank() ? null : SheetController.parseDate(req.from());
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            // Lock the sheet's row so two sets of the same grade and from-date cannot both insert.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+                    "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, req.grade());
+                ps.setDate(3, from == null ? null : Date.valueOf(from));
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, req.grade());
                 ps.setBigDecimal(3, pct);
+                ps.setDate(4, from == null ? null : Date.valueOf(from));
                 ps.executeUpdate();
             }
-            Audit.commit(c, Audit.line("RATE_SET", sheet, user,
-                    "grade", req.grade(), "rate", pct.toPlainString()));
+            List<String> fields = new ArrayList<>(List.of("grade", req.grade(), "rate", pct.toPlainString()));
+            if (from != null) {
+                fields.add("from");
+                fields.add(from.toString());
+            }
+            Audit.commit(c, Audit.line("RATE_SET", sheet, user, fields.toArray(String[]::new)));
             ctx.json(bySheet(c, sheet));
         }
     }
 
-    /** The sheet's rates by grade, each with two decimals; a grade with no rate is absent. */
-    public static Map<String, String> bySheet(Connection c, String sheet) throws SQLException {
-        Map<String, String> out = new TreeMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct FROM rate WHERE sheet_id = ?")) {
+    /**
+     * The sheet's rates, by grade and then from-date (no from-date first), each percent with two
+     * decimals.
+     */
+    public static List<Rate> bySheet(Connection c, String sheet) throws SQLException {
+        List<Rate> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, from_date, pct FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.put(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString());
+                    Date from = rs.getDate(2);
+                    out.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+                            rs.getBigDecimal(3).setScale(2).toPlainString()));
                 }
             }
         }
         return out;
     }
 
-    /** Body of a rate change. */
-    public record RateRequest(String grade, String pct) {
+    /**
+     * The percent of the person's grade in force on {@code date}: the rate whose from-date is the
+     * latest on or before it (a rate with no from-date applies from the beginning of time); null
+     * when none applies.
+     */
+    public static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
+    /** A grade's rate from a from-date (null: from the beginning of time). */
+    public record Rate(String grade, String from, String pct) {
+    }
+
+    /** Body of a rate change; {@code from} is yyyy-MM-dd, or blank for no from-date. */
+    public record RateRequest(String grade, String pct, String from) {
     }
 }

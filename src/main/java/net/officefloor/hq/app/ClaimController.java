@@ -140,9 +140,11 @@ public final class ClaimController {
                 case "VOID" -> null;
                 default -> claim.number();
             };
-            // Settling fixes the claim's due at the rate its person's grade has now; none when no rate.
+            // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
+            // when no rate applies.
             BigDecimal settledDue = to.equals("SETTLED")
-                    ? due(new BigDecimal(claim.amount()), gradeRate(c, sheet, claim.personId()))
+                    ? due(new BigDecimal(claim.amount()),
+                            RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date())))
                     : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
@@ -201,19 +203,6 @@ public final class ClaimController {
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getLong(1);
-            }
-        }
-    }
-
-    /** The current rate (a percent) of the person's grade; null when the grade has no rate. */
-    private static BigDecimal gradeRate(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                        + " WHERE p.id = ? AND p.sheet_id = ?")) {
-            ps.setLong(1, personId);
-            ps.setString(2, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getBigDecimal(1) : null;
             }
         }
     }

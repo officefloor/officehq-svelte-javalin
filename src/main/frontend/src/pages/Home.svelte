@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, type Grade, type Person } from '../people.svelte';
+  import { people, type Person, type Rate } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
 
@@ -14,7 +14,7 @@
   let sheetActionError = $state('');
   let savingToday = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Partial<Record<Grade, string>> };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[] };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
