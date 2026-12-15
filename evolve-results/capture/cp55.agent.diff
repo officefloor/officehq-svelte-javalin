@@ -1,0 +1,414 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 360279db..a4b629ba 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
++  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+ 
+   let limit = $state('');
+@@ -10,6 +10,7 @@
+   let proofThreshold = $state('');
+   let policyDate = $state('');
+   let periodNumberingFrom = $state('');
++  let graceDays = $state('');
+   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
+   let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '' });
+   let gradeFrom = $state<Record<string, string>>({});
+@@ -40,7 +41,7 @@
+     };
+   }
+   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
+-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false };
++  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+   // Each input shows the value in force until it is typed into.
+   $effect(() => {
+     const current = settings.clerkLimit ?? '';
+@@ -74,6 +75,10 @@
+     const current = settings.periodNumberingFrom;
+     if (!edited.periodNumberingFrom) periodNumberingFrom = current;
+   });
++  $effect(() => {
++    const current = settings.graceDays;
++    if (!edited.graceDays) graceDays = current;
++  });
+   let settingsError = $state('');
+ 
+   /** Marks a setting as typed into. Clearing a field that is already empty (Delete or Backspace) fires no
+@@ -136,6 +141,11 @@
+       settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
+       return;
+     }
++    const graceDaysValue = graceDays.trim();
++    if (edited.graceDays && graceDaysValue !== '' && !DAYS.test(graceDaysValue)) {
++      settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave it blank for off.';
++      return;
++    }
+     const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold'] as const;
+     for (const k of datedKeys) {
+       const f = from[k].trim();
+@@ -218,6 +228,11 @@
+         await setPeriodNumberingFrom(periodNumberingFromValue);
+         edited.periodNumberingFrom = false;
+       }
++      if (edited.graceDays) {
++        await setGraceDays(graceDaysValue);
++        edited.graceDays = false;
++        graceDays = settings.graceDays; // the input shows the value now set
++      }
+       for (const a of PERM_ACTIONS) {
+         if (permEdited[a]) {
+           await setPermission(a, (perms[a] ?? '').trim());
+@@ -340,6 +355,10 @@
+       Period numbering from
+       <input data-testid="setting-period-numbering-from" placeholder="YYYY-MM-DD (blank: off)" bind:value={periodNumberingFrom} oninput={() => ((settingsError = ''), (edited.periodNumberingFrom = true))} onkeydown={editKey('periodNumberingFrom')} />
+     </label>
++    <label>
++      Grace days
++      <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
++    </label>
+     <fieldset>
+       <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
+       {#each PERM_ACTIONS as a (a)}
+@@ -369,6 +388,8 @@
+   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
+   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
+   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
++  <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
++  <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
+   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
+   <h3>Permissions</h3>
+   {#each PERM_ACTIONS as a (a)}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index e87ede28..27ebd6e5 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -41,7 +41,8 @@
+       try {
+         await setToday(todayInput.trim());
+         // The dated settings shown are those in force on the sheet's today, so they follow it.
+-        if (session.sheet) await loadSettings(session.sheet);
++        // A new today may close periods past their grace days, so the periods are re-read too.
++        if (session.sheet) await Promise.all([loadSettings(session.sheet), loadPeriods(session.sheet)]);
+       } catch {
+         sheetError = 'The date could not be set.';
+       }
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index bc9c3d78..a927141d 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -50,6 +50,8 @@ export const DAYS = /^\d{1,4}$/;
+ export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string;
+   /** The cap, the most a person's due-total can be (two decimals as text; null means none). */
+   cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
++  /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
++  graceDays: string;
+   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
+   gradeTerms: Partial<Record<Grade, string>>;
+   /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
+@@ -66,6 +68,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   latePct: DEFAULT_LATE_PCT,
+   policyDate: '',
+   periodNumberingFrom: '',
++  graceDays: '',
+   roles: [],
+   gradeTerms: {},
+   floorDated: [{ from: null, value: DEFAULT_FLOOR }],
+@@ -122,6 +125,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.latePct = DEFAULT_LATE_PCT;
+     settings.policyDate = '';
+     settings.periodNumberingFrom = '';
++    settings.graceDays = '';
+     settings.roles = [];
+     settings.gradeTerms = {};
+     settings.floorDated = [{ from: null, value: DEFAULT_FLOOR }];
+@@ -132,7 +136,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+   }
+   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+-    permissions: Partial<Record<PermAction, string>> }>(
++    permissions: Partial<Record<PermAction, string>>; graceDays: string | null }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
+   );
+   if (session.sheet === sheet) {
+@@ -144,6 +148,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.latePct = s.latePct;
+     settings.policyDate = s.policyDate ?? '';
+     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
++    settings.graceDays = s.graceDays ?? '';
+     settings.roles = s.roles;
+     settings.gradeTerms = s.gradeTerms ?? {};
+     settings.floorDated = sortedByFrom(s.floorDated, DEFAULT_FLOOR);
+@@ -250,6 +255,13 @@ export async function setPeriodNumberingFrom(value: string): Promise<void> {
+   if (settings.sheet === sheet) settings.periodNumberingFrom = r.value ?? '';
+ }
+ 
++/** Set the grace days (blank: off); when the sheet's today changes, each open period past its to-date plus them is closed. */
++export async function setGraceDays(value: string): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'grace-days', value });
++  if (settings.sheet === sheet) settings.graceDays = r.current ?? '';
++}
++
+ /** Set the permission matrix entry of `action`: the comma separated roles that may take it (blank: its standing rule). */
+ export async function setPermission(action: PermAction, value: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 46b14fcc..765faf57 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -187,30 +187,8 @@ public final class PeriodController {
+                 if (!SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
+                     throw new ForbiddenResponse("The user's role may not close a period");
+                 }
+-                Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+-                BigDecimal total = BigDecimal.ZERO.setScale(2);
+                 Map<Long, String> people = new LinkedHashMap<>();
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+-                    for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+-                        total = total.add(e.getValue());
+-                        people.put(e.getKey(), ClaimController.money(e.getValue()));
+-                        ps.setLong(1, id);
+-                        ps.setLong(2, e.getKey());
+-                        ps.setBigDecimal(3, e.getValue());
+-                        ps.addBatch();
+-                    }
+-                    ps.executeBatch();
+-                }
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+-                    ps.setBigDecimal(1, total);
+-                    ps.setLong(2, id);
+-                    ps.setString(3, sheet);
+-                    ps.executeUpdate();
+-                }
+-                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name + " total="
+-                        + ClaimController.money(total));
++                BigDecimal total = closeWithin(c, sheet, user, id, name, from, to, false, people);
+                 c.commit();
+                 ctx.json(new Period(id, name, from.toString(), to.toString(), true, ClaimController.money(total), people));
+             } catch (RuntimeException | SQLException e) {
+@@ -220,6 +198,75 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * Closes the open period within the caller's transaction, after it has locked the sheet's row: fixes
++     * each person's due-total and the period's total at this moment and audits PERIOD_CLOSED (with
++     * auto=yes at its end for a close made by a change of the sheet's today). Fills {@code people} with
++     * each person's fixed due-total and returns the total.
++     */
++    static BigDecimal closeWithin(Connection c, String sheet, String user, long id, String name, LocalDate from,
++            LocalDate to, boolean auto, Map<Long, String> people) throws SQLException {
++        Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
++            for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
++                total = total.add(e.getValue());
++                people.put(e.getKey(), ClaimController.money(e.getValue()));
++                ps.setLong(1, id);
++                ps.setLong(2, e.getKey());
++                ps.setBigDecimal(3, e.getValue());
++                ps.addBatch();
++            }
++            ps.executeBatch();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setBigDecimal(1, total);
++            ps.setLong(2, id);
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++        Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name + " total="
++                + ClaimController.money(total) + (auto ? " auto=yes" : ""));
++        return total;
++    }
++
++    /**
++     * After the sheet's today is set to {@code today}, within the caller's transaction (the sheet's row
++     * locked): closes, in order of their to-dates, every open period whose to-date plus the sheet's grace
++     * days is before {@code today}, each as a close by hand by {@code user} would. Grace days off: none.
++     * A period the user's role may not close is left open, as a close by hand would be refused.
++     */
++    static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
++        Integer grace = SettingsController.graceDays(c, sheet);
++        if (grace == null) {
++            return;
++        }
++        record Open(long id, String name, LocalDate from, LocalDate to) {
++        }
++        List<Open> due = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed "
++                        + "ORDER BY to_date, id FOR UPDATE")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    LocalDate to = rs.getDate(4).toLocalDate();
++                    if (to.plusDays(grace).isBefore(today)) {
++                        due.add(new Open(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), to));
++                    }
++                }
++            }
++        }
++        if (due.isEmpty() || !SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
++            return;
++        }
++        for (Open p : due) {
++            closeWithin(c, sheet, user, p.id(), p.name(), p.from(), p.to(), true, new LinkedHashMap<>());
++        }
++    }
++
+     /**
+      * POST /api/periods/{id}/reopen {sheet, user} -> the period, open again with its due-total live;
+      * refused (403) for a user whose role the permission matrix does not let reopen (by default: a steward only), and (409) for a period not closed.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 111216ea..a53fa743 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -49,6 +49,8 @@ public final class SettingsController {
+     static final String LATE_PCT = "late-pct";
+     static final String POLICY_DATE = "policy-date";
+     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
++    /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
++    static final String GRACE_DAYS = "grace-days";
+     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
+     static final String PERM_PREFIX = "perm-";
+     static final String PERM_OPEN = "open";
+@@ -86,7 +88,8 @@ public final class SettingsController {
+      */
+     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
+             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
+-            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions) {
++            String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
++            String graceDays) {
+     }
+ 
+     record SetRole(String sheet, String user, String name, String role) {
+@@ -124,7 +127,7 @@ public final class SettingsController {
+                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
+                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
+                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
+-                    permissions(c, sheet)));
++                    permissions(c, sheet), graceDaysText(c, sheet)));
+         }
+     }
+ 
+@@ -184,6 +187,10 @@ public final class SettingsController {
+             setPeriodNumberingFrom(ctx, sheet, user, text);
+             return;
+         }
++        if (GRACE_DAYS.equals(key)) {
++            setGraceDays(ctx, sheet, user, text);
++            return;
++        }
+         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
+             setPermission(ctx, sheet, user, key, text);
+             return;
+@@ -327,6 +334,54 @@ public final class SettingsController {
+         ctx.json(new SetSetting(sheet, user, PERIOD_NUMBERING_FROM, shown, null));
+     }
+ 
++    /**
++     * Sets the grace days: a whole number of days, 0 or more, or blank for off. It is not dated; it takes
++     * effect at the next change of the sheet's today, so it moves no figure the rollup audits.
++     */
++    private static void setGraceDays(Context ctx, String sheet, String user, String text) throws SQLException {
++        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
++            throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more, or blank");
++        }
++        Integer days = text.isEmpty() ? null : Integer.parseInt(text);
++        String shown = days == null ? "" : String.valueOf(days);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
++                if (days == null) {
++                    ps.setNull(1, java.sql.Types.INTEGER);
++                } else {
++                    ps.setInt(1, days);
++                }
++                ps.setString(2, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++            }
++            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + GRACE_DAYS + " value=" + shown);
++            c.commit();
++        }
++        ctx.json(new Saved(sheet, user, GRACE_DAYS, shown.isEmpty() ? null : shown, null, shown));
++    }
++
++    /** The sheet's grace days; null when they are off. */
++    static Integer graceDays(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                int v = rs.getInt(1);
++                return rs.wasNull() ? null : v;
++            }
++        }
++    }
++
++    private static String graceDaysText(Connection c, String sheet) throws SQLException {
++        Integer d = graceDays(c, sheet);
++        return d == null ? "" : String.valueOf(d);
++    }
++
+     /**
+      * Sets an entry of the permission matrix: a comma separated list of roles (clerk, steward) that may take
+      * the action, or blank for its standing rule. It is not dated, and moves no figure the rollup audits.
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 4df89e51..364ead89 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -54,17 +54,24 @@ public final class SheetController {
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+-            Rollup rollup = Rollup.of(c, id);
+-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+-                ps.setDate(1, Date.valueOf(today));
+-                ps.setString(2, id);
+-                if (ps.executeUpdate() == 0) {
+-                    throw new NotFoundResponse("No such sheet");
++            try {
++                Rollup rollup = Rollup.of(c, id);
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                    ps.setDate(1, Date.valueOf(today));
++                    ps.setString(2, id);
++                    if (ps.executeUpdate() == 0) {
++                        throw new NotFoundResponse("No such sheet");
++                    }
+                 }
++                // With grace days set, the periods now past their grace are closed, as by hand.
++                PeriodController.autoClose(c, id, user, today);
++                // Changing today has no line of its own; only the figures it moves are audited.
++                rollup.audit(c, id, user);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
+             }
+-            // Changing today has no line of its own; only the figures it moves are audited.
+-            rollup.audit(c, id, user);
+-            c.commit();
+         }
+         ctx.json(Map.of("id", id, "today", today.toString()));
+     }
+diff --git a/src/main/resources/db/migration/V40__grace_days.sql b/src/main/resources/db/migration/V40__grace_days.sql
+new file mode 100644
+index 00000000..991aace2
+--- /dev/null
++++ b/src/main/resources/db/migration/V40__grace_days.sql
+@@ -0,0 +1,3 @@
++-- A sheet's grace days (null: off; undated). When the sheet's today is changed, every open period
++-- whose to-date plus the grace days is before the new today is closed, as a close by hand would.
++ALTER TABLE sheet ADD COLUMN grace_days INT;
