@@ -1,0 +1,64 @@
+{
+  "checkpoint": 121,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp121_history-follows",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7ad5c96d6aa4248fa17c48f8075263d009415f57",
+  "reset_sha": "",
+  "preagent_sha": "92dcacbb091bf8c127aa90ab4e3daecdf878bb45",
+  "prev_sha": "92dcacbb091bf8c127aa90ab4e3daecdf878bb45",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7645016000000001,
+    "input_tokens": 42,
+    "output_tokens": 9709,
+    "cache_read_tokens": 817768,
+    "cache_creation_tokens": 50825,
+    "num_turns": 20,
+    "duration_ms": 245385,
+    "duration_api_ms": 112714,
+    "model": "claude-opus-5-5",
+    "session_id": "c613e415-b837-4be5-9743-14da211c6567",
+    "stop_reason": "success",
+    "result_text": "The change is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What you'll see**\n- **Origin column:** a transferred person's row now shows the sheet they came from (`person-origin`). It's blank for anyone who was never transferred. If someone is transferred more than once, it shows the sheet of their latest transfer.\n- **Audit viewer:** when filtered by a name on the sheet they arrived at, it lists that sheet's lines about them first, newest first. Then it lists the lines about them from the sheet they came from, also newest first and exactly as the file holds them.\n\n**How it works**\n- **Stored data:** a new migration, `V70__person_origin.sql`, adds an `origin_sheet` column to `person`. A transfer sets it to the sheet the person left.\n- **Server:** in `PersonController`, the person record now carries the origin. The people list returns it, and so does the reply to editing a person, so the column doesn't go blank after an edit. `AuditController` adds the earlier sheet's lines to the filtered view.\n- **Front end:** the new \"From sheet\" column is in `People.svelte`, and the person type in `people.svelte.ts` has the new field.\n\n**Choices I made that the request didn't spell out**\n- **Where the earlier sheet's lines stop:** only lines up to the person's transfer line are included. Later lines there under the same name would be about someone else.\n- **Several transfers:** the viewer keeps going back sheet by sheet, and stops if a sheet comes round again.\n- **Person who has since left:** the earlier history is only added while the person's latest transfer on this sheet is the one that brought them here. If they've left again, it isn't added.\n- **Matching:** the earlier lines are found by the name typed in the filter. If a person is renamed after a transfer, their lines under the old name won't be included.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7645016000000001,
+        "num_turns": 20,
+        "duration_ms": 245385,
+        "duration_api_ms": 112714,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp121.agent.jsonl",
+  "agent_diff_file": "cp121.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
