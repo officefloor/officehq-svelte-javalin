@@ -30,7 +30,7 @@ public final class ClaimController {
     }
 
     /** A claim as the screen shows it: the amount with two decimals, the date as YYYY-MM-DD. */
-    record Claim(long id, long personId, String amount, String date, String note, String status) {
+    record Claim(long id, long personId, String amount, String date, String note, String status, Integer number) {
     }
 
     /** A status change asked for: who asks, on which sheet. */
@@ -52,18 +52,18 @@ public final class ClaimController {
     private record Valid(String sheet, String user, BigDecimal amount, LocalDate date, String note) {
     }
 
-    /** GET /api/sheets/{sheet}/claims -> [{id, personId, amount, date, note, status}], newest first. */
+    /** GET /api/sheets/{sheet}/claims -> [{id, personId, amount, date, note, status, number}], newest first. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), money(rs.getBigDecimal(3)),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6)));
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Integer.class)));
                 }
             }
         }
@@ -101,9 +101,9 @@ public final class ClaimController {
                     keys.next();
                     id = keys.getLong(1);
                 }
-                audit("CLAIM_ADDED", body, personName);
+                audit("CLAIM_ADDED", body, personName, null);
                 c.commit();
-                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT"));
+                ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null));
             }
         }
     }
@@ -114,12 +114,13 @@ public final class ClaimController {
         Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
         long personId;
         String status;
+        Integer number;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status FROM claim c JOIN person p ON p.id = c.person_id "
-                            + "WHERE c.id = ? AND c.sheet_id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.claim_number FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, body.sheet());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -129,6 +130,7 @@ public final class ClaimController {
                     personId = rs.getLong(1);
                     personName = rs.getString(2);
                     status = rs.getString(3);
+                    number = rs.getObject(4, Integer.class);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -140,10 +142,10 @@ public final class ClaimController {
                 ps.setString(5, body.sheet());
                 ps.executeUpdate();
             }
-            audit("CLAIM_EDITED", body, personName);
+            audit("CLAIM_EDITED", body, personName, number);
             c.commit();
         }
-        ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), status));
+        ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), status, number));
     }
 
     /**
@@ -167,7 +169,7 @@ public final class ClaimController {
             Claim claim;
             String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name FROM claim c "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number FROM claim c "
                             + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -176,7 +178,8 @@ public final class ClaimController {
                         throw new NotFoundResponse("No such claim on this sheet");
                     }
                     claim = new Claim(id, rs.getLong(1), money(rs.getBigDecimal(2)),
-                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5));
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getObject(7, Integer.class));
                     personName = rs.getString(6);
                 }
             }
@@ -184,18 +187,47 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot become " + t.to());
             }
+            // Opening takes the sheet's next number; the sheet row is locked so two claims opened
+            // at once get consecutive numbers. Voiding clears the number; it is never given out again.
+            Integer number = claim.number();
+            if (t.to().equals("OPEN")) {
+                number = nextNumber(c, sheet);
+            }
+            Integer stored = t.to().equals("VOID") ? null : number;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET status = ?, claim_number = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, t.to());
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setObject(2, stored);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 ps.executeUpdate();
             }
             Audit.record(t.event() + " sheet=" + sheet + " by=" + user + " person=" + personName
-                    + " amount=" + claim.amount() + " date=" + claim.date());
+                    + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number));
             c.commit();
-            ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to()));
+            ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored));
         }
+    }
+
+    /** The sheet's next claim number, taken under a lock on the sheet's row (within the caller's transaction). */
+    private static int nextNumber(Connection c, String sheet) throws SQLException {
+        int next;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                next = rs.getInt(1) + 1;
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setInt(1, next);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return next;
     }
 
     /** The request checked: an amount of 0.00 or more with up to two decimals, a date (blank is the sheet's today). */
@@ -226,9 +258,14 @@ public final class ClaimController {
     }
 
     /** Record a saved claim in the audit file; called just before the write is committed. */
-    private static void audit(String event, Valid body, String personName) {
+    private static void audit(String event, Valid body, String personName, Integer number) {
         Audit.record(event + " sheet=" + body.sheet() + " by=" + body.user() + " person=" + personName
-                + " amount=" + money(body.amount()) + " date=" + body.date());
+                + " amount=" + money(body.amount()) + " date=" + body.date() + numbered(number));
+    }
+
+    /** The audit field for a claim's number, at the end of its line; nothing for a claim without one. */
+    private static String numbered(Integer number) {
+        return number == null ? "" : " number=" + number;
     }
 
     private static String money(BigDecimal amount) {
