@@ -86,6 +86,23 @@ export function dueTotalCents(list: Claim[], grade: Grade, today: string | null,
   return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
 }
 
+/** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
+export function dueBy(c: Claim): string {
+  const [y, m, d] = c.date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + Number(settings.terms))).toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's `today`. */
+export function isOverdue(c: Claim, today: string | null): boolean {
+  return c.status === 'OPEN' && today !== null && dueBy(c) < today;
+}
+
+/** A person's overdue claims that count (a `held` person's OPEN claims do not): how many, and their due in cents. */
+export function overdueOf(list: Claim[], grade: Grade, today: string | null, held = false): { count: number; cents: number } {
+  const overdue = list.filter((c) => counts(c, held) && isOverdue(c, today));
+  return { count: overdue.length, cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0) };
+}
+
 /** Re-read the rates of `sheet` from the store; a reply for a sheet no longer active is dropped. */
 export async function loadRates(sheet: string): Promise<void> {
   if (rates.sheet !== sheet) {

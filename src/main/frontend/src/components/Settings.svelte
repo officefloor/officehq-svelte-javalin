@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, ROLES, LIMIT, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setTerms, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
 
   let limit = $state('');
   let floor = $state('');
+  let terms = $state('');
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false };
+  const edited = { limit: false, floor: false, terms: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -13,6 +14,10 @@
   $effect(() => {
     const current = settings.floor;
     if (!edited.floor) floor = current;
+  });
+  $effect(() => {
+    const current = settings.terms;
+    if (!edited.terms) terms = current;
   });
   let settingsError = $state('');
   let roleUser = $state('');
@@ -35,6 +40,11 @@
       settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
       return;
     }
+    const termsValue = terms.trim();
+    if (edited.terms && !DAYS.test(termsValue)) {
+      settingsError = 'Type terms as a whole number of days, 0 or more.';
+      return;
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -44,6 +54,10 @@
       if (edited.floor) {
         await setFloor(floorValue);
         edited.floor = false;
+      }
+      if (edited.terms) {
+        await setTerms(termsValue);
+        edited.terms = false;
       }
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -90,11 +104,16 @@
       Floor
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floor} oninput={() => ((settingsError = ''), (edited.floor = true))} />
     </label>
+    <label>
+      Terms (days)
+      <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} />
+    </label>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
+  <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>

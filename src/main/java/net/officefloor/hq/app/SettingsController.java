@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: the role each user name holds (clerk, the default for any name, or steward)
  * the clerk limit, the largest due a clerk may settle (blank: no limit), and the floor, the least a
- * claim's live due can be (starts at 1.00).
+ * claim's live due can be (starts at 1.00), and the terms, the number of days after its date a claim is
+ * due by (starts at 14).
  */
 public final class SettingsController {
 
@@ -25,6 +26,8 @@ public final class SettingsController {
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     static final String CLERK_LIMIT = "clerk-limit";
     static final String FLOOR = "floor";
+    static final String TERMS = "terms";
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -33,8 +36,8 @@ public final class SettingsController {
     record Role(String user, String role) {
     }
 
-    /** The settings as the screen shows them: the clerk limit (two decimals, or null), the floor and the roles set. */
-    record Settings(String clerkLimit, String floor, List<Role> roles) {
+    /** The settings as the screen shows them: the clerk limit (two decimals, or null), the floor, the terms (days) and the roles set. */
+    record Settings(String clerkLimit, String floor, String terms, List<Role> roles) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -60,7 +63,7 @@ public final class SettingsController {
             BigDecimal limit = clerkLimit(c, sheet);
             BigDecimal floor = Rollup.floor(c, sheet);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
-                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), roles));
+                    ClaimController.money(floor == null ? new BigDecimal("1.00") : floor), String.valueOf(terms(c, sheet)), roles));
         }
     }
 
@@ -108,10 +111,14 @@ public final class SettingsController {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
         String key = trimmed(body.key());
-        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key)) {
+        if (!CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !TERMS.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String text = trimmed(body.value());
+        if (TERMS.equals(key)) {
+            setTerms(ctx, sheet, user, text);
+            return;
+        }
         BigDecimal value = null;
         if (!text.isEmpty()) {
             if (!LIMIT.matcher(text).matches()) {
@@ -138,6 +145,37 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new SetSetting(sheet, user, key, value == null ? null : shown));
+    }
+
+    /** Sets the terms: a whole number of days, 0 or more. They move no figure the rollup audits. */
+    private static void setTerms(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!DAYS.matcher(text).matches()) {
+            throw new BadRequestResponse("The terms must be a whole number of days, 0 or more");
+        }
+        int days = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
+                ps.setInt(1, days);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + TERMS + " value=" + days);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, TERMS, String.valueOf(days)));
+    }
+
+    /** The sheet's terms in days: 14 unless changed. */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 14;
+            }
+        }
     }
 
     /** The role {@code name} holds on the sheet: clerk unless set otherwise. */

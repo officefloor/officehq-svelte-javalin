@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
-  import { dueTotalCents, NA } from '../rates.svelte';
+  import { dueTotalCents, overdueOf, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
@@ -21,6 +21,17 @@
 
   // The sheet's due-total: everyone's due-total added up, skipping those that are n/a.
   const dueTotal = $derived(people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0));
+
+  /** A person's overdue claims that count: how many, and their due in cents. */
+  function overdueFor(p: Person): { count: number; cents: number } {
+    return overdueOf(claimsOf(p.id), p.grade, session.today, p.held);
+  }
+
+  // The sheet's overdue count and overdue-total: everyone's added up.
+  const overdue = $derived(people.list.reduce(
+    (sum, p) => { const o = overdueFor(p); return { count: sum.count + o.count, cents: sum.cents + o.cents }; },
+    { count: 0, cents: 0 },
+  ));
 
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -203,7 +214,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
@@ -211,6 +222,8 @@
           <td data-testid="person-grade">{p.grade}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, p.held))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
+          <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
+          <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
           <td data-testid="person-statement-count">{p.statements.count}</td>
           <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
@@ -233,4 +246,6 @@
   </table>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
+  <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
+    overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
 </section>

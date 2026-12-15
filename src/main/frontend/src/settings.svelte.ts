@@ -1,6 +1,7 @@
 // The active sheet's settings: the role each user name holds (a name with none is a clerk) and the
 // clerk limit, the largest due a clerk may settle (two decimals as text; null means no limit), and the
-// floor, the least a claim's live due can be (two decimals as text; it starts at 1.00).
+// floor, the least a claim's live due can be (two decimals as text; it starts at 1.00), and the terms,
+// the number of days after its date a claim is due by (whole days as text; they start at 14).
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -12,10 +13,17 @@ export type RoleRow = { user: string; role: Role };
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; roles: RoleRow[] }>({
+/** The terms a sheet starts with, in days. */
+export const DEFAULT_TERMS = '14';
+
+/** Terms the form accepts: a whole number of days, 0 or more. */
+export const DAYS = /^\d{1,4}$/;
+
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; roles: RoleRow[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
+  terms: DEFAULT_TERMS,
   roles: [],
 });
 
@@ -28,15 +36,17 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.sheet = sheet;
     settings.clerkLimit = null;
     settings.floor = DEFAULT_FLOOR;
+    settings.terms = DEFAULT_TERMS;
     settings.roles = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; roles: RoleRow[] }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; roles: RoleRow[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
     settings.sheet = sheet;
     settings.clerkLimit = s.clerkLimit;
     settings.floor = s.floor;
+    settings.terms = s.terms;
     settings.roles = s.roles;
   }
 }
@@ -66,4 +76,11 @@ export async function setFloor(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'floor', value });
   if (settings.sheet === sheet) settings.floor = r.value;
+}
+
+/** Set the terms, the number of days after its date a claim is due by. */
+export async function setTerms(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'terms', value });
+  if (settings.sheet === sheet) settings.terms = r.value;
 }
