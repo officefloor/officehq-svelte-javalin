@@ -751,7 +751,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire")) {
             return;
         }
         Map<?, ?> body;

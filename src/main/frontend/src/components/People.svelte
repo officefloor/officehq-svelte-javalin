@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -449,6 +449,40 @@
     }
   }
 
+  // The bulk retire bar: a date (blank: the sheet's today), and how many the last one retired;
+  // the count is cleared while one runs, so two presses with the same result are told apart.
+  let bulkRetireDate = $state('');
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+  let bulkRetiring = false; // a bulk retire is waiting for its answer: a second press is dropped
+
+  async function retireSelected(): Promise<void> {
+    if (bulkRetiring) return;
+    bulkRetired = null;
+    bulkRetireError = '';
+    rowError = null; // retiring acts on the selected rows: an old row error goes
+    // the selected people in list order
+    const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkRetireError = 'Select at least one person.';
+      return;
+    }
+    const date = bulkRetireDate.trim();
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      bulkRetireError = 'Type the retire date as YYYY-MM-DD.';
+      return;
+    }
+    bulkRetiring = true;
+    try {
+      bulkRetired = await bulkRetire(ids, date);
+      selectedPeople = {};
+    } catch {
+      bulkRetireError = 'The selected people could not be retired.';
+    } finally {
+      bulkRetiring = false;
+    }
+  }
+
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
@@ -688,6 +722,13 @@
     {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
   </div>
 
+  <div data-testid="bulk-retire-bar">
+    <label>Retire from <input type="date" data-testid="bulk-retire-date" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} /></label>
+    <button type="button" data-testid="bulk-retire" onclick={retireSelected}>Retire selected people</button>
+    {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
+    {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+  </div>
+
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
@@ -698,7 +739,7 @@
         {@const own = splitTotalsOf(p)}
         <tr data-testid="person-row-{p.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
-            onchange={() => (bulkGradeError = '')} /></td>
+            onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-terms">{p.terms ?? ''}</td>

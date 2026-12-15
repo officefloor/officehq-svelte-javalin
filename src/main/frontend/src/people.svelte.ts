@@ -177,6 +177,16 @@ export async function bulkGrade(ids: number[], grade: Grade, from: string): Prom
   return r.graded;
 }
 
+/** Retire the people `ids` from `date` (blank: the sheet's today), in list order, each as the row's
+ *  retire would; all or none: a refusal rejects. The sheet's people and claims are re-read, since
+ *  retirement moves the totals. Resolves to how many were retired. */
+export async function bulkRetire(ids: number[], date: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ retired: number }>('/api/people/bulk-retire', { sheet, user: session.user, ids, date });
+  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+  return r.retired;
+}
+
 /** Add an alias to the person; refused (rejects) when blank or equal, as names are compared, to any
  *  name or alias on the sheet. */
 export async function addAlias(id: number, alias: string): Promise<void> {

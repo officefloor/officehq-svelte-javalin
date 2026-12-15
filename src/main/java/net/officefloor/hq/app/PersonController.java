@@ -522,6 +522,78 @@ public final class PersonController {
         ctx.json(Map.of("graded", graded));
     }
 
+    /** {@code ids} the selected people; {@code date} blank is the sheet's today. */
+    record BulkRetire(String sheet, String user, List<Long> ids, String date) {
+    }
+
+    /**
+     * POST /api/people/bulk-retire {sheet, user, ids, date} -> {retired}. Each selected person, in list
+     * order, is retired from {@code date} (blank: the sheet's today) as the row's retire does:
+     * PERSON_RETIRED, then the figures it moved. A person already retired is given the new date. All or
+     * none: an unknown person or a malformed date is refused and nothing is stored; a viewer, or anyone on
+     * an archived sheet, retires nobody.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        BulkRetire body = ctx.bodyAsClass(BulkRetire.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        if (body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        LocalDate given = date(body.date(), "date");
+        Set<Long> selected = new java.util.HashSet<>(body.ids());
+        if (SettingsController.isViewer(sheet, user) || SheetController.archived(sheet)) {
+            ctx.json(Map.of("retired", 0));
+            return;
+        }
+        int retired = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.of(c, sheet); // takes the sheet's lock
+                LocalDate date = given != null ? given : SheetController.today(sheet);
+                List<Long> order = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (selected.contains(rs.getLong(1))) {
+                                order.add(rs.getLong(1));
+                                names.add(rs.getString(2));
+                            }
+                        }
+                    }
+                }
+                if (order.size() != selected.size()) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+                for (int i = 0; i < order.size(); i++) {
+                    Rollup rollup = Rollup.of(c, sheet);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = sheet_id) WHERE id = ? AND sheet_id = ?")) {
+                        ps.setDate(1, java.sql.Date.valueOf(date));
+                        ps.setLong(2, order.get(i));
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                    Audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + user + " name=" + names.get(i) + " from=" + date);
+                    rollup.audit(c, sheet, user);
+                    retired++;
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("retired", retired));
+    }
+
     /**
      * POST /api/people/{id}/retire {sheet, user, date} -> {retiredFrom}. A blank date is the sheet's
      * today. A person already retired is refused with 409 and nothing is stored.
