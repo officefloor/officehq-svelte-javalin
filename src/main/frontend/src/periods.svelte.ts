@@ -67,3 +67,13 @@ export async function closePeriod(id: number): Promise<void> {
   const i = periods.list.findIndex((x) => x.id === id);
   if (i >= 0) periods.list[i] = p;
 }
+
+/** Reopen a closed period, making its due-total live again; refused (rejects) for a user who is not a
+ * steward, or a period not closed. */
+export async function reopenPeriod(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`/api/periods/${id}/reopen`, { sheet, user: session.user });
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === id);
+  if (i >= 0) periods.list[i] = p;
+}

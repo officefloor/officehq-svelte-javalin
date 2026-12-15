@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, closePeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
 
@@ -22,6 +22,19 @@
       await closePeriod(p.id);
     } catch {
       actionError = { id: p.id, message: 'The period could not be closed.' };
+    }
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    actionError = null;
+    if (!p.closed) {
+      actionError = { id: p.id, message: 'The period is not closed.' };
+      return;
+    }
+    try {
+      await reopenPeriod(p.id);
+    } catch {
+      actionError = { id: p.id, message: 'The period could not be reopened: only a steward can reopen a period.' };
     }
   }
 
@@ -89,6 +102,7 @@
           <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
           <td>
             <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+            <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
           </td>
         </tr>
