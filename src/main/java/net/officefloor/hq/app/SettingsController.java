@@ -76,6 +76,9 @@ public final class SettingsController {
     static final String ESCALATE_AFTER = "escalate-after";
     /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
     static final String REVIEW_SLA = "review-sla";
+    /** The proof kinds: a comma separated list of the kinds a claim above the proof threshold needs a proof of each of
+     *  before it can be settled or approved (blank: none; undated). */
+    static final String PROOF_KINDS = "proof-kinds";
     /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
     static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
@@ -123,7 +126,7 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
-            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla) {
+            String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -168,7 +171,8 @@ public final class SettingsController {
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
-                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet)));
+                    reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
+                    String.join(",", proofKinds(c, sheet))));
         }
     }
 
@@ -254,6 +258,10 @@ public final class SettingsController {
         }
         if (ESCALATE_AFTER.equals(key)) {
             setEscalateAfter(ctx, sheet, user, text);
+            return;
+        }
+        if (PROOF_KINDS.equals(key)) {
+            setProofKinds(ctx, sheet, user, text);
             return;
         }
         if (REVIEW_SLA.equals(key)) {
@@ -759,6 +767,47 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new Saved(sheet, user, REVIEW_SLA, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    private static void setProofKinds(Context ctx, String sheet, String user, String text) throws SQLException {
+        List<String> kinds = new ArrayList<>();
+        if (!text.isEmpty()) {
+            for (String part : text.split(",", -1)) {
+                String k = part.trim();
+                if (!ClaimController.PROOF_KINDS.contains(k)) {
+                    throw new BadRequestResponse("The proof kinds must be a comma separated list of receipt and photo, or blank");
+                }
+                if (!kinds.contains(k)) {
+                    kinds.add(k);
+                }
+            }
+        }
+        String shown = String.join(",", kinds);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                ps.setString(1, shown.isEmpty() ? null : shown);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + PROOF_KINDS + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, PROOF_KINDS, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The sheet's proof kinds, in the order set; empty when there are none. */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+            }
+        }
     }
 
     /** The sheet's review SLA as text: whole days, or blank when there is none. */

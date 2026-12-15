@@ -46,7 +46,20 @@ public final class ClaimController {
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-            Boolean lateEntry, String remindedOn, String ref, String tags, Integer batch, Boolean waived) {
+            Boolean lateEntry, String remindedOn, String ref, String tags, Integer batch, Boolean waived, Integer photos) {
+
+        /** A claim whose photo proofs this reply does not report (the screen keeps what it had). */
+        Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+                List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                Boolean lateEntry, String remindedOn, String ref, String tags, Integer batch, Boolean waived) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, null);
+        }
+
+        /** The claim with how many of its proofs are photos (the rest are receipts). */
+        Claim withPhotos(int photos) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
+        }
 
         /** A claim whose waived late charge this reply does not report (the screen keeps what it had). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -58,7 +71,7 @@ public final class ClaimController {
 
         /** The claim with whether its late charge is waived. */
         Claim withWaived(boolean waived) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** A claim whose settle batch this reply does not report (the screen keeps what it had). */
@@ -71,12 +84,12 @@ public final class ClaimController {
 
         /** The claim with number {@code number} (null for none). */
         Claim withNumber(String number) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** The claim with the number of the bulk settle that settled it (null for none). */
         Claim withBatch(Integer batch) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** A claim whose tags this reply does not report (the screen keeps what it had). */
@@ -140,37 +153,37 @@ public final class ClaimController {
 
         /** The claim with its status log. */
         Claim withLog(List<ClaimLog.Entry> log) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** The claim with its proofs count. */
         Claim withProofs(int proofs) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** The claim with the number of the claim it was split from. */
         Claim withSplitFrom(String splitFrom) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** The claim with the date it is deferred until. */
         Claim withDeferredUntil(String deferredUntil) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
 
         /** The claim with its external reference ("" for none). */
         Claim withRef(String ref) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref == null ? "" : ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref == null ? "" : ref, tags, batch, waived, photos);
         }
 
         /** The claim with its tags, sorted and comma separated ("" for none). */
         Claim withTags(String tags) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags == null ? "" : tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags == null ? "" : tags, batch, waived, photos);
         }
 
         /** The claim with whether it is a late entry. */
         Claim withLateEntry(boolean lateEntry) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, batch, waived, photos);
         }
     }
 
@@ -214,7 +227,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, settle_batch, waived FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, settle_batch, waived, proof_photos FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -223,7 +236,7 @@ public final class ClaimController {
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                             moneyOrNull(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                             moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18), dateOrNull(rs.getDate(19)), rs.getString(20) == null ? "" : rs.getString(20), rs.getString(21) == null ? "" : rs.getString(21), (Integer) rs.getObject(22, Integer.class), rs.getBoolean(23)));
+                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18), dateOrNull(rs.getDate(19)), rs.getString(20) == null ? "" : rs.getString(20), rs.getString(21) == null ? "" : rs.getString(21), (Integer) rs.getObject(22, Integer.class), rs.getBoolean(23), rs.getInt(24)));
                 }
             }
         }
@@ -947,24 +960,38 @@ public final class ClaimController {
         }
     }
 
+    /** The kinds a proof can be: the first is the kind of a proof added with none chosen. */
+    static final List<String> PROOF_KINDS = List.of("receipt", "photo");
+
+    /** A proof asked for: who asks, on which sheet, and its kind (blank or null: none chosen, a receipt). */
+    record AddProof(String sheet, String user, String kind) {
+    }
+
     /**
-     * POST /api/claims/{id}/proof {sheet, user} -> the claim. Raises the claim's proofs count by one; refused (409),
-     * writing nothing, for a SETTLED or VOID claim and for one in a closed period.
+     * POST /api/claims/{id}/proof {sheet, user, kind} -> the claim. Raises the claim's proofs count by one, of the
+     * kind chosen (receipt or photo; a receipt when none is chosen); refused (400/409), writing nothing, for a kind
+     * that is neither, for a SETTLED or VOID claim and for one in a closed period.
      */
     public static void addProof(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
-        ChangeStatus body = ctx.bodyAsClass(ChangeStatus.class);
+        AddProof body = ctx.bodyAsClass(AddProof.class);
         String sheet = trimmed(body.sheet());
         String user = trimmed(body.user());
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
+        String chosen = trimmed(body.kind());
+        if (!chosen.isEmpty() && !PROOF_KINDS.contains(chosen)) {
+            throw new BadRequestResponse("A proof is a receipt or a photo");
+        }
+        String kind = chosen.isEmpty() ? PROOF_KINDS.get(0) : chosen;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim;
             String personName;
+            int photos;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs, c.proof_photos "
                             + "FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -978,6 +1005,7 @@ public final class ClaimController {
                             rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)), rs.getString(12),
                             rs.getDate(13).toLocalDate().toString(), List.of(), dateOrNull(rs.getDate(14)), rs.getInt(15) + 1);
                     personName = rs.getString(6);
+                    photos = rs.getInt(16) + ("photo".equals(kind) ? 1 : 0);
                 }
             }
             if (claim.status().equals("SETTLED") || claim.status().equals("VOID") || claim.status().equals("DELETED")) {
@@ -985,18 +1013,37 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + claim.status() + " claim cannot gain a proof");
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
-            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET proofs = ? WHERE id = ? AND sheet_id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET proofs = ?, proof_photos = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setInt(1, claim.proofs());
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setInt(2, photos);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 ps.executeUpdate();
             }
             Audit.record("CLAIM_PROOF_ADDED sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
-                    + " proofs=" + claim.proofs());
+                    + " proofs=" + claim.proofs() + (chosen.isEmpty() ? "" : " kind=" + chosen));
             c.commit();
-            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+            ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)).withPhotos(photos));
         }
+    }
+
+    /**
+     * Whether a claim with {@code proofs} proofs, {@code photos} of them photos, lacks a proof the sheet asks for of
+     * one above the proof threshold: with proof kinds set, at least one of each listed kind; else at least one.
+     */
+    static boolean lacksProof(Connection c, String sheet, int proofs, int photos) throws SQLException {
+        List<String> kinds = SettingsController.proofKinds(c, sheet);
+        if (kinds.isEmpty()) {
+            return proofs == 0;
+        }
+        for (String k : kinds) {
+            int n = "photo".equals(k) ? photos : proofs - photos;
+            if (n <= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A deferral asked for: who asks, on which sheet, and the date the claim is deferred until. */
@@ -1458,6 +1505,17 @@ public final class ClaimController {
         }
     }
 
+    /** How many of claim {@code id}'s proofs are photos. */
+    private static int proofPhotos(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_photos FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
     /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
     record BulkOpen(String sheet, String user, List<Long> ids) {
     }
@@ -1875,7 +1933,7 @@ public final class ClaimController {
             }
             // A claim whose due is above the proof threshold in force on its date is not settled or approved
             // while it has no proofs; this comes before the clerk limit, so such a claim never goes to PENDING.
-            if (settling && due != null && claim.proofs() == 0) {
+            if (settling && due != null && lacksProof(c, sheet, claim.proofs(), proofPhotos(c, sheet, claim.id()))) {
                 BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(grade, LocalDate.parse(claim.date()));
                 if (threshold != null && due.compareTo(threshold) > 0) {
                     c.rollback();

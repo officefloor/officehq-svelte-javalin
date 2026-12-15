@@ -67,6 +67,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   escalateAfter: string;
   /** The review SLA (whole days as text; blank means none), not dated: a REVIEW claim whose review day plus them is before the sheet's today is late. */
   reviewSla: string;
+  /** The proof kinds (a comma separated list of kinds; blank means none), not dated: a claim above the proof threshold
+   *  needs at least one proof of each before it can be settled or approved. */
+  proofKinds: string;
   /** The fiscal year start month (1 to 12, as text; 1 unless set), not dated. */
   fiscalStartMonth: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
@@ -109,6 +112,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   graceDays: '',
   escalateAfter: '',
   reviewSla: '',
+  proofKinds: '',
   fiscalStartMonth: '1',
   roles: [],
   gradeTerms: {},
@@ -201,6 +205,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = '';
     settings.escalateAfter = '';
     settings.reviewSla = '';
+    settings.proofKinds = '';
     settings.fiscalStartMonth = '1';
     settings.roles = [];
     settings.gradeTerms = {};
@@ -225,7 +230,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     rounding?: string | null; roundingDated?: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; reviewSla?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; reviewSla?: string | null; proofKinds?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
@@ -246,6 +251,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = s.graceDays ?? '';
     settings.escalateAfter = s.escalateAfter ?? '';
     settings.reviewSla = s.reviewSla ?? '';
+    settings.proofKinds = s.proofKinds ?? '';
     settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
@@ -490,6 +496,22 @@ export async function setReviewSla(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'review-sla', value });
   if (settings.sheet === sheet) settings.reviewSla = r.current ?? '';
+}
+
+/** The kinds a proof can be; a proof added with none chosen is the first. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
+
+/** The sheet's proof kinds as a list (empty for none). */
+export function proofKindList(): ProofKind[] {
+  return settings.proofKinds === '' ? [] : (settings.proofKinds.split(',') as ProofKind[]);
+}
+
+/** Set the proof kinds (a comma separated list of receipt and photo; blank: none); refused (rejects) for any other kind. */
+export async function setProofKinds(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'proof-kinds', value });
+  if (settings.sheet === sheet) settings.proofKinds = r.current ?? '';
 }
 
 /** Set the fiscal year start month (1 to 12); refused (rejects) for anything else. */

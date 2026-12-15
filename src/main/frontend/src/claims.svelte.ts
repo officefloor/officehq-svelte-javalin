@@ -28,6 +28,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   deferredUntil: string | null;
   /** How many proofs the claim has. */
   proofs: number;
+  /** How many of its proofs are photos (the rest are receipts); null (or absent) in a reply that does not report it. */
+  photos?: number | null;
   /** The number of the claim this one was split off; null for a claim not split off another. */
   splitFrom?: string | null;
   /** The user whose open editor locks the claim for everyone else; null (or absent) while unlocked. */
@@ -59,6 +61,7 @@ function kept(old: Claim, c: Claim): Claim {
     tags: c.tags ?? old.tags ?? '',
     batch: c.batch ?? old.batch ?? null,
     waived: c.waived ?? old.waived ?? false,
+    photos: c.photos ?? old.photos ?? 0,
   };
 }
 
@@ -278,10 +281,17 @@ export async function changeStatus(id: number, action: ClaimAction, reason = '')
   }
 }
 
-/** Ask the store to add a proof to a claim (not a SETTLED or VOID one, nor one in a closed period); a refused one rejects. */
-export async function addProof(id: number): Promise<void> {
+/** How many of a claim's proofs are of `kind`. */
+export function proofsOfKind(c: Claim, kind: 'receipt' | 'photo'): number {
+  const photos = c.photos ?? 0;
+  return kind === 'photo' ? photos : (c.proofs ?? 0) - photos;
+}
+
+/** Ask the store to add a proof of `kind` to a claim (blank: none chosen, a receipt; not a SETTLED or VOID one, nor one in a
+ *  closed period); a refused one rejects. */
+export async function addProof(id: number, kind = ''): Promise<void> {
   const sheet = session.sheet;
-  const c = await postJson<Claim>(`/api/claims/${id}/proof`, { sheet, user: session.user });
+  const c = await postJson<Claim>(`/api/claims/${id}/proof`, { sheet, user: session.user, kind });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = kept(claims.list[i], c);

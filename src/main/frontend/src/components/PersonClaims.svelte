@@ -16,6 +16,7 @@
     waiveClaim,
     redateClaim,
     addProof,
+    proofsOfKind,
     addComment,
     commentsOf,
     addLine,
@@ -38,7 +39,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, gradeOn, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
-  import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+  import { proofThresholdOn, noteThresholdOn, proofKindList, PROOF_KINDS } from '../settings.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
   import { isReviewLate } from '../totals.svelte';
   import ClaimTimeline from './ClaimTimeline.svelte';
@@ -53,11 +54,14 @@
 
   const list = $derived(claimsOf(personId));
 
-  /** Whether a claim has no proof while its due is above the proof threshold in force on its date. */
+  /** Whether a claim lacks a proof the sheet asks for while its due is above the proof threshold in force on its date:
+   *  with proof kinds set, one of each listed kind; else any one. */
   function needsProof(c: Claim): boolean {
     const threshold = proofThresholdOn(c.date, gradeOn(grades, c.date));
     const d = claimDueCents(c, grades);
-    return c.proofs === 0 && threshold !== null && d !== null && d > cents(threshold);
+    const kinds = proofKindList();
+    const lacking = kinds.length === 0 ? c.proofs === 0 : kinds.some((k) => proofsOfKind(c, k) === 0);
+    return lacking && threshold !== null && d !== null && d > cents(threshold);
   }
 
   /** Whether a claim has an empty note while its due is above the note threshold in force on its date. */
@@ -234,7 +238,7 @@
       actionError = {
         id: c.id,
         message: refused && (action === 'settle' || action === 'approve') && needsProof(c)
-          ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it has no proof.`
+          ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it lacks a proof${proofKindList().length > 0 ? ` of each kind: ${proofKindList().join(', ')}` : ''}.`
           : refused && action === 'open' && needsNote(c)
           ? 'The claim cannot be opened: its due is above the note threshold and its note is empty.'
           : refused && action === 'void' && c.status === 'SETTLED'
@@ -291,11 +295,15 @@
       return;
     }
     try {
-      await addProof(c.id);
+      await addProof(c.id, proofKinds[c.id] ?? '');
+      proofKinds[c.id] = ''; // the next proof is a receipt unless a kind is chosen
     } catch {
       actionError = { id: c.id, message: 'The proof could not be added.' };
     }
   }
+
+  // The kind chosen for each claim's next proof, by claim id ('': none chosen, a receipt).
+  let proofKinds = $state<Record<number, string>>({});
 
   // The comment typed on each claim, by claim id.
   let commentTexts = $state<Record<number, string>>({});
@@ -692,6 +700,14 @@
       <span data-testid="claim-deferred">{c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
+      <span title="Receipts">receipts <span data-testid="claim-proofs-receipt">{proofsOfKind(c, 'receipt')}</span></span>
+      <span title="Photos">photos <span data-testid="claim-proofs-photo">{proofsOfKind(c, 'photo')}</span></span>
+      <select data-testid="claim-proof-kind" aria-label="Kind of proof" bind:value={proofKinds[c.id]} onchange={() => (actionError = null)}>
+        <option value="">(receipt)</option>
+        {#each PROOF_KINDS as k (k)}
+          <option value={k}>{k}</option>
+        {/each}
+      </select>
       <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span>
       <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
       <span data-testid="claim-waived" title="Late charge waived">{c.waived ? 'yes' : 'no'}</span>
