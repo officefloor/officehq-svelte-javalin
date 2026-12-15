@@ -1,0 +1,53 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6f8ad028..4fb43606 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -611,7 +611,7 @@
+   <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
+   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
+   <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
+-  <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the largest share takes what rounding leaves over.</p>
++  <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the smallest non-zero cut (the latest added on a tie) takes what rounding leaves over.</p>
+   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
+   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
+   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
+diff --git a/src/main/frontend/src/cuts.svelte.ts b/src/main/frontend/src/cuts.svelte.ts
+index 45a29438..3850a345 100644
+--- a/src/main/frontend/src/cuts.svelte.ts
++++ b/src/main/frontend/src/cuts.svelte.ts
+@@ -59,8 +59,9 @@ export function key(m: PoolMember): string {
+  * Each member's cut of `potText` in cents (by member key), when the pool is balanced and has a pot: the pot
+  * times their share divided by the shares of the members with a cut added up, rounded half to even to the
+  * cent; a retired member, or one with a hold in force on the sheet's today, is left out (cuts 0.00) and their
+- * share spread over the others in proportion to theirs. What the cuts leave of the pot goes to the member with a
+- * cut with the largest share (the earliest added on a tie), so the cuts add up to exactly the pot. When every
++ * share spread over the others in proportion to theirs. What the cuts leave of the pot goes to the member with the
++ * smallest non-zero cut (the latest added on a tie), or, when no cut is non-zero, to the last member with a cut
++ * and a share, so the cuts add up to exactly the pot. When every
+  * member is retired there are no cuts; when no member is left with a cut otherwise, each cuts 0.00. Otherwise no
+  * member has a cut.
+  */
+@@ -73,7 +74,8 @@ function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
+   if (members.every(retired)) return each; // a pool whose every member is retired shows no cuts
+   for (const m of members) if (!noCut(m)) total += cents(m.share);
+   let sum = 0n;
+-  let largest: PoolMember | null = null;
++  let smallest: PoolMember | null = null; // the member with the smallest non-zero cut, the latest added on a tie
++  let lastShared: PoolMember | null = null; // the last member with a cut and a share
+   for (const m of members) {
+     if (noCut(m) || total === 0n) {
+       each.set(key(m), 0n);
+@@ -86,9 +88,11 @@ function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
+     if (twice > total || (twice === total && q % 2n === 1n)) q += 1n;
+     each.set(key(m), q);
+     sum += q;
+-    if (largest === null || share > cents(largest.share)) largest = m;
++    if (share !== 0n) lastShared = m;
++    if (q !== 0n && (smallest === null || q <= each.get(key(smallest))!)) smallest = m;
+   }
+-  if (largest !== null) each.set(key(largest), each.get(key(largest))! + pot - sum);
++  const taker = smallest ?? lastShared;
++  if (taker !== null) each.set(key(taker), each.get(key(taker))! + pot - sum);
+   return each;
+ }
+ 
