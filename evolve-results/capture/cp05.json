@@ -1,0 +1,64 @@
+{
+  "checkpoint": 5,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp05_claims",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "997ae6e2fb45af2a4a342879cd3273b455f2a93d",
+  "reset_sha": "",
+  "preagent_sha": "75b9b8121af8bcda7abae0a8d255c4a673de15a2",
+  "prev_sha": "75b9b8121af8bcda7abae0a8d255c4a673de15a2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7469098,
+    "input_tokens": 26,
+    "output_tokens": 11256,
+    "cache_read_tokens": 491949,
+    "cache_creation_tokens": 52912,
+    "num_turns": 15,
+    "duration_ms": 152698,
+    "duration_api_ms": 101547,
+    "model": "claude-opus-5-5",
+    "session_id": "12af7711-dd80-40c1-a277-b4d1dbd0a789",
+    "stop_reason": "success",
+    "result_text": "Claims are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now**\n- **Adding:** each person's row has its own claim form, with amount, date and note. The amount must be 0.00 or more with at most two decimals, so entries like `-1.00` or `1.234` are refused and the form shows `claim-form-error`. A blank date takes the sheet's today, and the note may be empty.\n- **Listing:** claims show under their person, newest first, each with its amount to two decimals, its date and its note.\n- **Editing:** a claim's Edit button loads it into that person's form and turns the button into a Cancel. Saving updates the row. A refused save leaves the editor open.\n- **Totals:** each person shows their claimed sum (`person-claimed`), and the sheet shows everyone's total (`rollup-claimed-total`), both to two decimals. The sums are worked out in whole cents, so there are no rounding errors.\n\n**What changed**\n- **Data:** a new migration, `V5__claim.sql`, adds a `claim` table. The database itself rejects negative amounts.\n- **Server:** a new `ClaimController` handles adding a claim (`POST /api/sheets/{id}/people/{personId}/claims`) and editing one (`POST /api/sheets/{id}/claims/{claimId}`). It checks the amount and date again, so the rules don't rely on the browser. Both routes are registered in `Application`, and loading a sheet now returns each person with their claims.\n- **Front end:** a new `PersonRow.svelte` holds one person's row, claim form and claims. `People.svelte` uses it and shows the sheet total. The shared money helpers are in `people.svelte.ts`.\n\nEach person's row is now its own `<tbody>` inside the people table, so their claims can sit inside it. All existing `data-testid` values are unchanged. Nothing is written to the audit file, since the spec doesn't expect any records for claims.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7469098,
+        "num_turns": 15,
+        "duration_ms": 152698,
+        "duration_api_ms": 101547,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp05.agent.jsonl",
+  "agent_diff_file": "cp05.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
