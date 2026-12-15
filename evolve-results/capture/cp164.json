@@ -1,0 +1,76 @@
+{
+  "checkpoint": 164,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp164_correction-limit",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    34,
+    35,
+    51,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year scenario 2",
+    "cp30_corrections.spec.ts::corrections",
+    "cp34_bulk-open.spec.ts::bulk open scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1"
+  ],
+  "request": {
+    "spec": "A correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "088d700dc8a62ad7e810b19d7e46138067339f16",
+  "reset_sha": "",
+  "preagent_sha": "66c77713db3f845bca87deff716886cf2bd27af1",
+  "prev_sha": "66c77713db3f845bca87deff716886cf2bd27af1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5239962,
+    "input_tokens": 28,
+    "output_tokens": 5323,
+    "cache_read_tokens": 482081,
+    "cache_creation_tokens": 40126,
+    "num_turns": 14,
+    "duration_ms": 230454,
+    "duration_api_ms": 71685,
+    "model": "claude-opus-5-5",
+    "session_id": "b76d29ae-4c85-4cf0-82f6-83d8df875a31",
+    "stop_reason": "success",
+    "result_text": "The server now refuses a correction that is larger than what's left of the claim it corrects. All 4 Playwright tests in `bin/e2e` pass.\n\n**How the limit works:** what's left of a claim is its settled amount minus the corrections already made against it. Corrections that are VOID or DELETED don't count. A correction bigger than that is refused with a 409, and nothing is written to the store or the audit file. The claim form already shows server errors, so no front-end change was needed.\n\n**Where it applies** (all in `src/main/java/net/officefloor/hq/app/ClaimController.java`):\n- **Adding a correction:** checked through the existing correction validation, `refuseIfNotCorrecting`. The new check is a helper beside it, `refuseIfOverCorrecting`.\n- **Editing a draft correction:** the correction being edited is left out of the sum, so saving it unchanged is allowed.\n- **Restoring a deleted correction:** I added this one. Otherwise you could add a new correction while one was deleted, then restore the old one and go over the limit.\n\n**Not covered:**\n- **Paste:** it never creates corrections, so nothing changes there.\n- **Claim lines and splits:** these can also change a claim's amount, and the limit isn't checked there. I don't think either is used on corrections today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5239962,
+        "num_turns": 14,
+        "duration_ms": 230454,
+        "duration_api_ms": 71685,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp164.agent.jsonl",
+  "agent_diff_file": "cp164.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
