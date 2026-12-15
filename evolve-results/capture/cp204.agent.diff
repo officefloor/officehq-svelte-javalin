@@ -1,0 +1,183 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 61b6ddfb..d17d7055 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -5,14 +5,41 @@
+   import { gradeOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { cents, money } from '../claims.svelte';
+-  import { dueTotalOf, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
++  import { dueTotalOf, nameKey, overdueFor, statusCounts, trimmedSum } from '../totals.svelte';
+   import { descendants } from '../consolidated.svelte';
+ 
+   // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
+   const below = $derived(descendants.figures);
+-  const peopleCount = $derived(people.list.length + below.people);
+-  const dueTotal = $derived(sheetDueCents() + cents(below.dueTotal));
+-  const overdueTotal = $derived(sheetOverdue().cents + cents(below.overdueTotal));
++  // Every person of the tree, the sheet's own and its descendants': their name/alias keys and figures in cents.
++  const tree = $derived([
++    ...people.list.map((p) => ({
++      keys: [p.name, ...p.aliases].map(nameKey),
++      due: dueTotalOf(p),
++      overdue: overdueFor(p).cents
++    })),
++    ...(below.persons ?? []).map((p) => ({
++      keys: p.keys,
++      due: p.dueTotal === null ? null : cents(p.dueTotal),
++      overdue: cents(p.overdueTotal)
++    }))
++  ]);
++  // Each person once across the tree: people whose names or aliases match, as names are compared, are one.
++  const peopleCount = $derived.by(() => {
++    const parent = tree.map((_, i) => i);
++    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++    const byKey = new Map<string, number>();
++    tree.forEach((p, i) => {
++      for (const k of p.keys) {
++        const j = byKey.get(k);
++        if (j === undefined) byKey.set(k, i);
++        else parent[find(i)] = find(j);
++      }
++    });
++    return new Set(tree.map((_, i) => find(i))).size;
++  });
++  // The trim rule once over the whole tree: every person's figure, leaving out the single highest and lowest.
++  const dueTotal = $derived(trimmedSum(tree.map((p) => p.due).filter((d): d is number => d !== null)));
++  const overdueTotal = $derived(trimmedSum(tree.map((p) => p.overdue)));
+ 
+   // Per grade: the sheet's own due-totals of the people on it (retired left out, as its summary shows them)
+   // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 3d446619..ae3b0e74 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -16,9 +16,15 @@ export type Descendants = {
+   gradeDueTotals: Record<string, string>;
+   /** Per status: how many of the descendants' claims are in it. */
+   statusCounts: Record<string, number>;
++  /** Each descendant person's figures, so the screen trims once over the whole tree and counts each person once. */
++  persons: PersonFigures[];
+ };
+ 
+-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
++/** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
++ *  when n/a) and overdue-total. */
++export type PersonFigures = { keys: string[]; dueTotal: string | null; overdueTotal: string };
++
++const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [] };
+ 
+ export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
+ 
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 89ab5e12..5ce6ba18 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -92,7 +92,7 @@ export function sheetClaimedCents(): number {
+ }
+ 
+ /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
+-function trimmedSum(values: number[]): number {
++export function trimmedSum(values: number[]): number {
+   const sum = values.reduce((a, b) => a + b, 0);
+   return values.length < 3 ? sum : sum - Math.max(...values) - Math.min(...values);
+ }
+@@ -208,7 +208,7 @@ export function monthDueTotals(): { month: string; cents: number }[] {
+ }
+ 
+ /** The comparison form of a name or alias, as the store compares names (trimmed, lower-cased). */
+-function nameKey(text: string): string {
++export function nameKey(text: string): string {
+   return text.trim().toLowerCase();
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 61a3f349..c424324e 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -17,7 +17,44 @@ public final class ConsolidatedController {
+ 
+     /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals. */
+     record Descendants(int sheets, int people, String dueTotal, String overdueTotal,
+-            java.util.Map<String, String> gradeDueTotals, java.util.Map<String, Integer> statusCounts) {
++            java.util.Map<String, String> gradeDueTotals, java.util.Map<String, Integer> statusCounts,
++            java.util.List<PersonFigures> persons) {
++    }
++
++    /**
++     * One descendant person's figures, for the screen to trim once over the whole tree and count each person once:
++     * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total.
++     */
++    record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal) {
++    }
++
++    /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
++    private static java.util.List<PersonFigures> persons(Connection c, String sheet) throws SQLException {
++        java.util.Map<Long, Rollup.Figures> figures = Rollup.figures(c, sheet);
++        java.util.Map<Long, java.util.List<String>> aliases = new java.util.HashMap<>();
++        try (java.sql.PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (java.sql.ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    aliases.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(key(rs.getString(2)));
++                }
++            }
++        }
++        java.util.List<PersonFigures> out = new java.util.ArrayList<>();
++        for (var e : figures.entrySet()) {
++            java.util.List<String> keys = new java.util.ArrayList<>();
++            keys.add(key(e.getValue().name()));
++            keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
++            BigDecimal due = e.getValue().dueTotal();
++            out.add(new PersonFigures(keys, due == null ? null : ClaimController.money(due),
++                    ClaimController.money(e.getValue().overdueTotal())));
++        }
++        return out;
++    }
++
++    /** The comparison form of a name or alias, as the store's {@code LOWER} makes it. */
++    private static String key(String text) {
++        return text.trim().toLowerCase(java.util.Locale.ROOT);
+     }
+ 
+     /**
+@@ -42,19 +79,27 @@ public final class ConsolidatedController {
+             for (String g : Rollup.GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+             java.util.Map<String, Integer> statusCount = new java.util.LinkedHashMap<>();
+             for (String st : Rollup.STATUSES) statusCount.put(st, 0);
++            java.util.List<PersonFigures> persons = new java.util.ArrayList<>();
+             for (String child : sheets) {
+                 Rollup.SheetTotals t;
+                 Rollup.Breakdown b;
++                java.util.List<PersonFigures> ps;
+                 if (asof == null) {
+                     try (Connection c = Database.store().getConnection()) {
+                         t = Rollup.totals(c, child);
+                         b = Rollup.breakdown(c, child);
++                        ps = persons(c, child);
+                     }
+                 } else {
+-                    Object[] both = AsOfView.read(child, asof, c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child)});
+-                    t = (Rollup.SheetTotals) both[0];
+-                    b = (Rollup.Breakdown) both[1];
++                    Object[] all = AsOfView.read(child, asof,
++                            c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child), persons(c, child)});
++                    t = (Rollup.SheetTotals) all[0];
++                    b = (Rollup.Breakdown) all[1];
++                    @SuppressWarnings("unchecked")
++                    java.util.List<PersonFigures> read = (java.util.List<PersonFigures>) all[2];
++                    ps = read;
+                 }
++                persons.addAll(ps);
+                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
+                 people += t.people();
+@@ -64,7 +109,7 @@ public final class ConsolidatedController {
+             ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue),
+                     gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
+                             e -> ClaimController.money(e.getValue()), (a, x) -> a, java.util.LinkedHashMap::new)),
+-                    statusCount));
++                    statusCount, persons));
+         } finally {
+             Database.useScratch(scratch);
+         }
