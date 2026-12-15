@@ -1,0 +1,72 @@
+{
+  "checkpoint": 120,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp120_hold-pauses-cuts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    115,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp115_nested-pools.spec.ts::nested pools",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "A person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c6476206152b70e45a64502f98750b345db6292a",
+  "reset_sha": "",
+  "preagent_sha": "8a9a3e0590038aedd5beca7b7eb1ca9079e0fc0c",
+  "prev_sha": "8a9a3e0590038aedd5beca7b7eb1ca9079e0fc0c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.36778779999999994,
+    "input_tokens": 20,
+    "output_tokens": 3113,
+    "cache_read_tokens": 309519,
+    "cache_creation_tokens": 30443,
+    "num_turns": 10,
+    "duration_ms": 142590,
+    "duration_api_ms": 39864,
+    "model": "claude-opus-5-5",
+    "session_id": "fce62c87-ce4e-4b3c-829b-786c95465022",
+    "stop_reason": "success",
+    "result_text": "A person on hold on the sheet's today now gets no cut from any pool, and their share is spread over the other members. `bin/e2e` passes all 4 tests.\n\nThe change is all in `src/main/frontend/src/cuts.svelte.ts`, because the server doesn't calculate cuts:\n\n- **Who is on hold:** a new `held()` check says whether a person has a hold whose dates include the sheet's today. A pool that is a member of another pool is never on hold.\n- **The formula:** a member on hold now cuts 0.00, the same as a retired member. Everyone else gets the pot times their share divided by the shares of the members who still get a cut, added up, rounded half to even. Whatever is left of the pot goes to the remaining member with the largest share, as before.\n- **Everyone left out:** if nobody in a pool is left with a cut, every member shows 0.00.\n- **Unchanged:** a pool's total share and its balance still count the share of a member on hold.\n\nNo stored data, server code or audit records needed to change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.36778779999999994,
+        "num_turns": 10,
+        "duration_ms": 142590,
+        "duration_api_ms": 39864,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp120.agent.jsonl",
+  "agent_diff_file": "cp120.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
