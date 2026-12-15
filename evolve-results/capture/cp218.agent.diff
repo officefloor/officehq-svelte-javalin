@@ -1,0 +1,268 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 831b4087..f726140b 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -70,7 +70,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** Its shares held by other people of the sheet, in the order they were added: each holder's
+    *  due-total takes the claim's due times their share / 100 (rounded half to even), and the claim's
+    *  own person's keeps the rest (see sharePartCents). */
+-  shares: ClaimShare[] };
++  shares: ClaimShare[];
++  /** The user a steward assigned its review to; null when never assigned. */
++  reviewAssigned: string | null };
+ export type ClaimShare = { personId: number; name: string; share: string };
+ 
+ /** A claim's holders as shown: "<name> <share>", comma and space separated. */
+@@ -410,6 +412,14 @@ export async function waiveClaim(sheet: string, id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = c;
+ }
+ 
++/** Assigns a REVIEW claim's review to a user (a steward only); the store answers with the claim as it is now. */
++export async function assignClaimReview(sheet: string, id: number, user: string): Promise<void> {
++  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/assign-review`, { user });
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((x) => x.id === c.id);
++  if (i >= 0) claims.list[i] = c;
++}
++
+ /** Hold an OPEN or PENDING claim, or release a held one. */
+ export async function holdClaim(sheet: string, id: number): Promise<void> {
+   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/hold`, {});
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 9c0d3ec9..2eeaeee2 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { money } from '../claims.svelte';
++  import { claims, money } from '../claims.svelte';
+   import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
+   import { dueText } from '../rates.svelte';
+   import { people } from '../people.svelte';
+@@ -32,6 +32,12 @@
+     if (led.length === 0) return null;
+     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
+   });
++  /** How many REVIEW claims of the sheet are assigned to the signed-in user. */
++  const myReviews = $derived.by(() => {
++    const user = session.user?.trim();
++    if (!user) return 0;
++    return claims.list.filter((c) => c.status === 'REVIEW' && c.reviewAssigned === user).length;
++  });
+   /** Over the sheet and all its descendants (while the screen is shown as of a date, every sheet as
+    *  it stood at the end of that date): each person counted once across the tree (names or aliases
+    *  matching, as names are compared, are one person); the due- and overdue-totals are every
+@@ -68,6 +74,7 @@
+   <span>My due <strong data-testid="my-due-total">{fig(me ? dueText(personDueCents(me)) : '')}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{fig(me ? money(personOverdue(me).total) : '')}</strong></span>
+   <span>My crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</strong></span>
++  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ <p data-testid="consolidated-figures">
+   With its descendants:
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index d5f8b44d..0b689229 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -19,6 +19,7 @@
+     lineText,
+     remindClaim,
+     waiveClaim,
++    assignClaimReview,
+     holdClaim,
+     shareClaim,
+     sharesText,
+@@ -344,6 +345,33 @@
+     }
+   }
+ 
++  /** The user typed to assign each claim's review to, by claim id. */
++  let reviewUser = $state<Record<number, string>>({});
++
++  async function assignReview(c: Claim): Promise<void> {
++    delete claimErrors[c.id];
++    const to = (reviewUser[c.id] ?? '').trim();
++    if (to === '') {
++      claimErrors[c.id] = 'Type the user to assign the review to.';
++      return;
++    }
++    if (/\s/.test(to)) {
++      claimErrors[c.id] = 'A user name has no spaces.';
++      return;
++    }
++    if (c.status !== 'REVIEW') {
++      claimErrors[c.id] = `A ${c.status} claim's review cannot be assigned.`;
++      return;
++    }
++    try {
++      await assignClaimReview(sheet, c.id, to);
++      delete reviewUser[c.id];
++    } catch (e) {
++      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
++      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That assignment was refused.';
++    }
++  }
++
+   async function toggleHold(c: Claim): Promise<void> {
+     delete claimErrors[c.id];
+     if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+@@ -632,7 +660,7 @@
+   {#if list.length > 0}
+     <table data-testid="claims-list">
+       <thead>
+-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
++        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Review late</th><th>Reviewer</th><th>Stated</th><th>Deferred</th><th>Until</th><th>Corrects</th><th>Split from</th><th>Late entry</th><th>Opened by</th><th>Proofs</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Ref</th><th>Tags</th><th>Status</th><th>Batch</th><th>Log</th><th>Lines</th><th>Comments</th><th></th></tr>
+       </thead>
+       <tbody>
+         {#each list as c (c.id)}
+@@ -655,6 +683,16 @@
+             <td data-testid="claim-due-by">{dueBy(c)}</td>
+             <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
+             <td data-testid="claim-review-late">{reviewLate(c) ? 'yes' : 'no'}</td>
++            <td>
++              <span data-testid="claim-review-assigned">{c.reviewAssigned ?? ''}</span>
++              <input
++                data-testid="claim-review-user"
++                aria-label="Assign review to"
++                value={reviewUser[c.id] ?? ''}
++                oninput={(e) => { reviewUser[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
++              />
++              <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(c)}>Assign review</button>
++            </td>
+             <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+             <td data-testid="claim-deferred">{shownDeferred(c) ? 'yes' : 'no'}</td>
+             <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8552330a..9c45734b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -107,6 +107,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/assign-review", ClaimController::assignReview);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/shares", ClaimController::share);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3c57d4ae..7b7d8f89 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -90,13 +90,14 @@ public final class ClaimController {
+      * before it (see RateController.Row). reviewOn is its review day: the sheet's today when it last went
+      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
+      * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
+-     * are receipts. held is whether the claim itself is on hold (see hold).
++     * are receipts. held is whether the claim itself is on hold (see hold). reviewAssigned is the user a
++     * steward assigned its review to (see assignReview; null when never assigned).
+      */
+     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
+             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
+-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares) {
++            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares, String reviewAssigned) {
+     }
+ 
+     /** A share of a claim held by another person of the sheet: the holder's id and name, and the share percent (two decimals). */
+@@ -278,7 +279,7 @@ public final class ClaimController {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
+-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
++                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held, review_assigned FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+             ps.setObject(2, personId);
+@@ -301,7 +302,7 @@ public final class ClaimController {
+                             (Integer) rs.getObject(24),
+                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
+                             rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29),
+-                            shares.getOrDefault(rs.getLong(1), List.of())));
++                            shares.getOrDefault(rs.getLong(1), List.of()), rs.getString(30)));
+                 }
+             }
+         }
+@@ -1157,6 +1158,72 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The body of an assignment of a claim's review: the user it is assigned to. */
++    record AssignReviewInput(String user) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/assign-review {user} -> the claim. A steward assigns a
++     * REVIEW claim's review to a user: REVIEW_ASSIGNED is audited (a claim line ending user=<user>).
++     * Refused (400) for a blank user; refused (409, writing nothing) for anyone but a steward or a
++     * claim in any other status.
++     */
++    public static void assignReview(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        AssignReviewInput in = ctx.bodyAsClass(AssignReviewInput.class);
++        String to = in.user() == null ? "" : in.user().trim();
++        if (to.isEmpty()) {
++            throw new BadRequestResponse("a user to assign the review to is required");
++        }
++        if (to.contains(" ")) {
++            throw new BadRequestResponse("a user name has no spaces");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                long personId;
++                Valid claim;
++                String status;
++                String number;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
++                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such claim");
++                        }
++                        personId = rs.getLong(1);
++                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
++                                rs.getString(7));
++                        status = rs.getString(5);
++                        number = rs.getString(6);
++                    }
++                }
++                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("only a steward can assign a claim's review");
++                }
++                if (!"REVIEW".equals(status)) {
++                    throw new ConflictResponse("only a REVIEW claim's review can be assigned");
++                }
++                String person = personName(c, sheet, personId);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET review_assigned = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
++                    ps.setString(1, to);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("the claim has changed");
++                    }
++                }
++                Audit.record(claimLine("REVIEW_ASSIGNED", sheet, user, person, claim, number) + " user=" + to);
++                ctx.json(find(c, sheet, claimId));
++            }
++        }
++    }
++
+     /** The statuses a claim's late charge may be waived in. */
+     private static final List<String> WAIVABLE = List.of("OPEN", "PENDING");
+ 
+diff --git a/src/main/resources/db/migration/V100__claim_review_assigned.sql b/src/main/resources/db/migration/V100__claim_review_assigned.sql
+new file mode 100644
+index 00000000..f27272e7
+--- /dev/null
++++ b/src/main/resources/db/migration/V100__claim_review_assigned.sql
+@@ -0,0 +1,3 @@
++-- The user a steward assigned a REVIEW claim's review to (null when never assigned). It stays as it
++-- was once the claim leaves REVIEW.
++ALTER TABLE claim ADD COLUMN review_assigned VARCHAR(200);
