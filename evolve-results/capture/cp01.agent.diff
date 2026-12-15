@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7ab..ab56f723 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,7 +1,9 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
++import { userHeaders } from '../session.svelte';
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++  const res = await fetch(path, { ...init, headers: { ...userHeaders(), ...(init?.headers ?? {}) } });
+   if (!res.ok) {
+     throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+   }
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c17bc8a5..b41e7ba3 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1 +1,69 @@
+-<p data-testid="home-empty">Nothing here yet.</p>
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { postJson } from '../api/http';
++
++  let name = $state('');
++  let signinError = $state('');
++  let sheetInput = $state('');
++  let sheetError = $state('');
++  let loading = $state(false);
++
++  function signIn(event: SubmitEvent): void {
++    event.preventDefault();
++    const n = name.trim();
++    if (n === '') {
++      signinError = 'Type a name to sign in.';
++      return;
++    }
++    signinError = '';
++    session.user = n;
++  }
++
++  async function loadSheet(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    const id = sheetInput.trim();
++    sheetError = '';
++    if (id === '') {
++      sheetError = 'Type a sheet id to load.';
++      return;
++    }
++    loading = true;
++    try {
++      const sheet = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++      session.sheet = sheet.id;
++    } catch {
++      sheetError = 'The sheet could not be loaded.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++{#if session.user === ''}
++  <form data-testid="signin-form" onsubmit={signIn}>
++    <label>
++      Name
++      <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} />
++    </label>
++    <button type="submit" data-testid="signin-submit">Sign in</button>
++    {#if signinError}<p data-testid="signin-error">{signinError}</p>{/if}
++  </form>
++{:else}
++  <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
++
++  <form data-testid="sheet-form" onsubmit={loadSheet}>
++    <label>
++      Sheet id
++      <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} />
++    </label>
++    <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
++    {#if sheetError}<p data-testid="sheet-load-error">{sheetError}</p>{/if}
++  </form>
++
++  {#if session.sheet !== ''}
++    <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
++    <p data-testid="home-empty">Nothing here yet.</p>
++  {:else}
++    <p data-testid="home-empty">Load a sheet to begin.</p>
++  {/if}
++{/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+new file mode 100644
+index 00000000..da827d84
+--- /dev/null
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -0,0 +1,12 @@
++// The signed-in user and the active sheet, shared across the app.
++//
++//   import { session } from './session.svelte';
++//   session.user    // '' until someone signs in
++//   session.sheet   // '' until a sheet is loaded
++
++export const session = $state({ user: '', sheet: '' });
++
++/** Headers that carry the signed-in user to the server. */
++export function userHeaders(): Record<string, string> {
++  return { 'X-User': session.user };
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42cae433..d8efc311 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,6 +34,7 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints.
++            config.routes.post("/api/sheets/{id}/load", SheetController::load);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Session.java b/src/main/java/net/officefloor/hq/app/Session.java
+new file mode 100644
+index 00000000..487fde2a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Session.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import io.javalin.http.UnauthorizedResponse;
++
++/** The signed-in user: a name with no password, sent by the client in the X-User header. */
++public final class Session {
++
++    private Session() {
++    }
++
++    public static String user(Context ctx) {
++        String user = ctx.header("X-User");
++        if (user == null || user.isBlank()) {
++            throw new UnauthorizedResponse("sign in first");
++        }
++        return user.trim();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+new file mode 100644
+index 00000000..1d4081d7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.util.Map;
++
++/** Loading a sheet by id: an id never used before starts an empty sheet. */
++public final class SheetController {
++
++    private SheetController() {
++    }
++
++    /** POST /api/sheets/{id}/load with header X-User: returns the sheet as the store holds it now. */
++    public static void load(Context ctx) throws SQLException {
++        String id = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO sheet (id, created_by) "
++                                + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++            ps.setString(1, id);
++            ps.setString(2, user);
++            ps.setString(3, id);
++            ps.executeUpdate();
++        }
++        ctx.json(Map.of("id", id));
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 00000000..15a135b5
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,7 @@
++-- A sheet: everything else in the app is kept per sheet. A row is created the first time an id
++-- is loaded, so a sheet that was never loaded before starts empty.
++CREATE TABLE sheet (
++    id         VARCHAR(200) PRIMARY KEY,
++    created_by VARCHAR(200) NOT NULL,
++    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
