@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  * The sheet's settings: its clerk limit (two decimals, or none), its floor (two decimals, the least
  * a claim's live due can be; 1.00 to start) and the role of each user name
  * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start: a claim's
- * due-by is its date plus the terms).
+ * due-by is its date plus the terms), and its late percent (two decimals, 0.00 to start: an overdue
+ * claim's due gains it of its figure for every full 30 days overdue).
  */
 public final class SettingsController {
 
@@ -29,7 +30,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms"}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct"}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. Returns the settings.
@@ -41,7 +42,8 @@ public final class SettingsController {
         boolean setLimit = req != null && req.clerkLimit() != null;
         boolean setFloor = req != null && req.floor() != null;
         boolean setTerms = req != null && req.terms() != null;
-        if (!setLimit && !setFloor && !setTerms) {
+        boolean setLate = req != null && req.latePct() != null;
+        if (!setLimit && !setFloor && !setTerms && !setLate) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -69,6 +71,14 @@ public final class SettingsController {
                 throw new BadRequestResponse("the terms must be a whole number of days, 0 or more");
             }
             terms = Integer.parseInt(text);
+        }
+        BigDecimal latePct = null;
+        if (setLate) {
+            String text = req.latePct().trim();
+            if (!LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("the late percent must be 0.00 or more with up to two decimals");
+            }
+            latePct = new BigDecimal(text).setScale(2);
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -105,6 +115,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "terms", "value", Integer.toString(terms)));
             }
+            if (setLate) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET late_pct = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, latePct);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "late-pct", "value", latePct.toPlainString()));
+            }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
         }
@@ -138,7 +158,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "roles": [{user, role}] by name}. */
+    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "roles": [{user, role}] by name}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -155,6 +175,7 @@ public final class SettingsController {
         out.put("clerkLimit", limit == null ? null : limit.toPlainString());
         out.put("floor", floor(c, sheet).toPlainString());
         out.put("terms", terms(c, sheet));
+        out.put("latePct", latePct(c, sheet).toPlainString());
         out.put("roles", roles);
         return out;
     }
@@ -191,6 +212,17 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's late percent (0.00 until it is changed). */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal v = rs.next() ? rs.getBigDecimal(1) : null;
+                return v == null ? new BigDecimal("0.00") : v.setScale(2);
+            }
+        }
+    }
+
     /** A user name's role on the sheet: clerk unless they were made steward. */
     static String role(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -208,7 +240,7 @@ public final class SettingsController {
     }
 
     /** Body of a settings change. */
-    public record SettingsRequest(String clerkLimit, String floor, String terms) {
+    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct) {
     }
 
     /** Body of a role assignment. */

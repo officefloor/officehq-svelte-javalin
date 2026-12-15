@@ -74,15 +74,16 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
  * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
- * date plus the terms), and `roles` the names given a role, by name.
+ * date plus the terms), `latePct` (two decimals) the percent of its figure an overdue claim's due
+ * gains for every full 30 days it is overdue, and `roles` the names given a role, by name.
  */
-export type Settings = { clerkLimit: string | null; floor: string; terms: number; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, floor: '1.00', terms: 14, roles: [] } as Settings,
+  settings: { clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [] } as Settings,
 });
 
 /**
@@ -185,9 +186,31 @@ function fixed(c: Claim): boolean {
  */
 export function dueCents(c: Claim, grade: Grade): number | null {
   if (frozen(c)) return cents(c.settledDue!);
+  const figure = figureCents(c, grade);
+  return figure === null ? null : figure + lateCents(c, figure);
+}
+
+/** A claim's figure before any late charge: bound by its statement, otherwise its floored live due. */
+function figureCents(c: Claim, grade: Grade): number | null {
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
   return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct), cents(people.settings.floor));
+}
+
+/** Whole days from one yyyy-MM-dd date to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
+/**
+ * An overdue claim's late charge on its figure, in cents: the sheet's late percent of the figure for
+ * every full 30 days past its due-by, rounded like a due; 0 when it is not overdue. Never bound by
+ * a statement: it follows the sheet's today until the claim is settled.
+ */
+function lateCents(c: Claim, figure: number): number {
+  if (!overdue(c)) return 0;
+  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
+  return periods === 0 ? 0 : applyRate(figure * periods, people.settings.latePct);
 }
 
 /**

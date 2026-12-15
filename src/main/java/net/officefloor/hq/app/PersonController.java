@@ -159,9 +159,11 @@ public final class PersonController {
                 }
             }
             Rollup.Snapshot before = Rollup.take(c, sheet);
+            // A held person's OPEN claims count in no live total, so a statement neither counts nor binds them.
+            boolean held = heldIds(c, sheet).contains(personId);
             List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
                     .getOrDefault(personId, List.of()).stream()
-                    .filter(x -> x.status().equals("OPEN") || x.status().equals("SETTLED")).toList();
+                    .filter(x -> countsLive(x, held)).toList();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
@@ -173,13 +175,14 @@ public final class PersonController {
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : counted) {
+                    // The total includes any late charge; the claim is bound to the figure under it.
                     BigDecimal due = ClaimController.dueNow(c, sheet, claim);
                     if (due != null) {
                         total = total.add(due);
                         fixed = fixed || claim.stated()
                                 || (claim.status().equals("SETTLED") && claim.settledDue() != null);
                     }
-                    ps.setBigDecimal(1, due);
+                    ps.setBigDecimal(1, ClaimController.figureToBind(c, sheet, claim));
                     ps.setLong(2, claim.id());
                     ps.setString(3, sheet);
                     ps.executeUpdate();

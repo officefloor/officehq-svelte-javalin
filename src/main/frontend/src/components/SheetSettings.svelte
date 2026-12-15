@@ -13,6 +13,8 @@
   let floorTouched = $state(false);
   let terms = $state('');
   let termsTouched = $state(false);
+  let latePct = $state('');
+  let lateTouched = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -31,8 +33,9 @@
     const least = floor.trim();
     // With nothing typed into, the save sends both settings as they are typed.
     const days = terms.trim();
-    const both = !limitTouched && !floorTouched && !termsTouched;
-    const body: { clerkLimit?: string; floor?: string; terms?: string } = {};
+    const late = latePct.trim();
+    const both = !limitTouched && !floorTouched && !termsTouched && !lateTouched;
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -54,12 +57,20 @@
       }
       body.terms = days;
     }
+    if (lateTouched || (both && late !== '')) {
+      if (!LIMIT.test(late)) {
+        settingsError = 'Type the late percent as 0.00 or more, with up to two decimals.';
+        return;
+      }
+      body.latePct = late;
+    }
     savingSettings = true;
     try {
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
       limitTouched = false;
       floorTouched = false;
       termsTouched = false;
+      lateTouched = false;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -112,6 +123,12 @@
       Terms (days a claim is due within)
       <input data-testid="setting-terms" bind:value={terms}
         oninput={() => { settingsError = ''; termsTouched = true; }} />
+    </label>
+    <p>Late percent <strong data-testid="setting-late-pct-current">{people.settings.latePct}</strong></p>
+    <label>
+      Late percent (of an overdue claim's figure, for every full 30 days overdue)
+      <input data-testid="setting-late-pct" bind:value={latePct}
+        oninput={() => { settingsError = ''; lateTouched = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
