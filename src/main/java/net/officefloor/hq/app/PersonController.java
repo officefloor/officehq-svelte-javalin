@@ -13,6 +13,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** The people on a sheet: adding one and editing one's name and grade. */
@@ -40,7 +41,7 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.json(new Person(keys.getLong(1), req.name(), req.grade()));
+                    ctx.json(new Person(keys.getLong(1), req.name(), req.grade(), List.of()));
                 }
             }
         }
@@ -64,19 +65,22 @@ public final class PersonController {
                     throw new NotFoundResponse("no such person");
                 }
             }
+            ctx.json(new Person(personId, req.name(), req.grade(),
+                    ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of())));
         }
-        ctx.json(new Person(personId, req.name(), req.grade()));
     }
 
     /** Everyone on a sheet, in the order they were added. */
     public static List<Person> list(Connection c, String sheet) throws SQLException {
         List<Person> people = new ArrayList<>();
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    long id = rs.getLong(1);
+                    people.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -128,7 +132,7 @@ public final class PersonController {
     public record PersonRequest(String name, String grade) {
     }
 
-    /** A person as the screen shows them. */
-    public record Person(long id, String name, String grade) {
+    /** A person as the screen shows them, with their claims newest first. */
+    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
     }
 }

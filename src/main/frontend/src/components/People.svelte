@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { people, type Grade, type Person } from '../people.svelte';
+  import { claimedCents, money, people, type Grade, type Person } from '../people.svelte';
+  import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
@@ -10,6 +11,8 @@
   let editingId = $state<number | null>(null);
   let formError = $state('');
   let saving = $state(false);
+
+  const claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
 
   function reset(): void {
     name = '';
@@ -46,7 +49,10 @@
       } else {
         const saved = await postJson<Person>(`${base}/${id}`, { name, grade });
         const i = people.list.findIndex((p) => p.id === id);
-        if (i >= 0) people.list[i] = saved;
+        if (i >= 0) {
+          people.list[i].name = saved.name;
+          people.list[i].grade = saved.grade;
+        }
       }
       reset();
     } catch (e) {
@@ -61,6 +67,7 @@
 
 <section data-testid="people">
   <h2>People</h2>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
 
   <form data-testid="person-form" onsubmit={submit}>
     <label>
@@ -86,16 +93,10 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th></th></tr></thead>
-      <tbody>
-        {#each people.list as p (p.id)}
-          <tr data-testid="person-row-{p.id}">
-            <td data-testid="person-name">{p.name}</td>
-            <td data-testid="person-grade">{p.grade}</td>
-            <td><button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button></td>
-          </tr>
-        {/each}
-      </tbody>
+      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th></tr></thead>
+      {#each people.list as p (p.id)}
+        <PersonRow person={p} onEdit={openEditor} />
+      {/each}
     </table>
   {/if}
 </section>

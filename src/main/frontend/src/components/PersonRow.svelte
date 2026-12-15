@@ -1,0 +1,120 @@
+<script lang="ts">
+  import { session } from '../session.svelte';
+  import { AMOUNT, claimedCents, money, people, type Claim, type Person } from '../people.svelte';
+  import { postJson } from '../api/http';
+
+  let { person, onEdit }: { person: Person; onEdit: (p: Person) => void } = $props();
+
+  let amount = $state('');
+  let date = $state('');
+  let note = $state('');
+  let editingId = $state<number | null>(null);
+  let formError = $state('');
+  let saving = $state(false);
+
+  const claimed = $derived(money(claimedCents(person)));
+
+  function reset(): void {
+    amount = '';
+    date = '';
+    note = '';
+    editingId = null;
+  }
+
+  function openEditor(c: Claim): void {
+    formError = '';
+    editingId = c.id;
+    amount = c.amount;
+    date = c.date;
+    note = c.note;
+  }
+
+  function cancel(): void {
+    formError = '';
+    reset();
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = '';
+    if (!AMOUNT.test(amount.trim())) {
+      formError = 'Type an amount of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      formError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const sheet = encodeURIComponent(session.sheet);
+    const body = { amount: amount.trim(), date: date.trim(), note };
+    const id = editingId;
+    saving = true;
+    try {
+      const claims = () => people.list.find((p) => p.id === person.id)?.claims;
+      if (id === null) {
+        const added = await postJson<Claim>(`/api/sheets/${sheet}/people/${person.id}/claims`, body);
+        claims()?.unshift(added);
+      } else {
+        const saved = await postJson<Claim>(`/api/sheets/${sheet}/claims/${id}`, body);
+        const list = claims();
+        const i = list?.findIndex((c) => c.id === id) ?? -1;
+        if (list && i >= 0) list[i] = saved;
+      }
+      reset();
+    } catch {
+      formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<tbody data-testid="person-row-{person.id}">
+  <tr>
+    <td data-testid="person-name">{person.name}</td>
+    <td data-testid="person-grade">{person.grade}</td>
+    <td data-testid="person-claimed">{claimed}</td>
+    <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
+  </tr>
+  <tr>
+    <td colspan="4">
+      <form data-testid="claim-form" onsubmit={submit}>
+        <label>
+          Amount
+          <input data-testid="claim-form-amount" bind:value={amount} oninput={() => (formError = '')} />
+        </label>
+        <label>
+          Date
+          <input
+            data-testid="claim-form-date"
+            placeholder={session.today}
+            bind:value={date}
+            oninput={() => (formError = '')}
+          />
+        </label>
+        <label>
+          Note
+          <input data-testid="claim-form-note" bind:value={note} oninput={() => (formError = '')} />
+        </label>
+        <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+          {editingId === null ? 'Add claim' : 'Save claim'}
+        </button>
+        {#if formError}<p data-testid="claim-form-error">{formError}</p>{/if}
+      </form>
+    </td>
+  </tr>
+  {#each person.claims as c (c.id)}
+    <tr data-testid="claim-row-{c.id}">
+      <td data-testid="claim-amount">{c.amount}</td>
+      <td data-testid="claim-date">{c.date}</td>
+      <td data-testid="claim-note">{c.note}</td>
+      <td>
+        {#if editingId === c.id}
+          <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+        {:else}
+          <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+        {/if}
+      </td>
+    </tr>
+  {/each}
+</tbody>
