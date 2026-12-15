@@ -1,7 +1,7 @@
 // The claims on the active sheet, newest first. Re-read from the store whenever a sheet is loaded.
 import { getJson, postJson, putJson } from './api/http';
 import { people, gradeOn } from './people.svelte';
-import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
+import { graceDays, pendingSla, reviewSla, type ProofKind } from './settings.svelte';
 import { session, shownToday } from './session.svelte';
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -61,6 +61,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   added: number;
   /** Its review day: the sheet's today when it last went to REVIEW (yyyy-mm-dd); null when it never did. */
   reviewOn: string | null;
+  /** The sheet's today when it last went to PENDING; null when it never did. */
+  pendingOn: string | null;
   /** Whether a steward waived its late charge: it bears none from then on, whatever its overdue state. */
   waived: boolean;
   /** How many of its proofs are photos; the rest are receipts. */
@@ -224,6 +226,21 @@ export function reviewLate(c: Claim): boolean {
   if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || shownToday() === null) return false;
   const until = new Date(Date.parse(`${c.reviewOn}T00:00:00Z`) + sla * 86_400_000).toISOString().slice(0, 10);
   return until < shownToday();
+}
+
+/** Pending-late: PENDING with its pending day plus the sheet's pending SLA days before the sheet's today
+ *  (never with no SLA). */
+export function pendingLate(c: Claim): boolean {
+  const sla = pendingSla();
+  const today = shownToday();
+  if (c.status !== 'PENDING' || sla === null || c.pendingOn === null || today === null) return false;
+  const until = new Date(Date.parse(`${c.pendingOn}T00:00:00Z`) + sla * 86_400_000).toISOString().slice(0, 10);
+  return until < today;
+}
+
+/** How many of the sheet's claims are pending-late. */
+export function pendingLateCount(): number {
+  return claims.list.filter(pendingLate).length;
 }
 
 /** How many of the sheet's claims are review-late. */

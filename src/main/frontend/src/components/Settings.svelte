@@ -6,9 +6,9 @@
 
   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'max-open': '', 'score-mid': '', 'score-high': '', 'score-log': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'pending-sla': '', 'max-open': '', 'score-mid': '', 'score-high': '', 'score-log': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
   let error = $state('');
   let saving = $state(false);
 
@@ -29,6 +29,7 @@
     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
     'escalate-after': 'An escalation gap is a whole number of days, 0 or more, or blank for off.',
     'review-sla': 'A review SLA is a whole number of days, 0 or more, or blank for none.',
+    'pending-sla': 'A pending SLA is a whole number of days, 0 or more, or blank for none.',
     'max-open': 'A maximum of open claims is a whole number, 0 or more, or blank for none.',
     'score-mid': 'A mid score threshold is a whole number, or blank for none.',
     'score-high': 'A high score threshold is a whole number, or blank for none.',
@@ -63,7 +64,7 @@
     'period-numbering-from': '',
     'entry-date': '',
     'grace-days': '',
-    'escalate-after': '', 'review-sla': '', 'max-open': '',
+    'escalate-after': '', 'review-sla': '', 'pending-sla': '', 'max-open': '',
     'score-mid': '', 'score-high': '', 'score-log': '',
     'fiscal-start-month': DEFAULT_FISCAL_START_MONTH,
     cap: '',
@@ -92,7 +93,7 @@
     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
     inputs = next;
     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'pending-sla': false, 'max-open': false, 'score-mid': false, 'score-high': false, 'score-log': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
   });
 
   function typed(key: SettingKey): void {
@@ -243,6 +244,12 @@
       <span data-testid="setting-review-sla-current">{fig(current('review-sla') ?? '')}</span>
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={inputs['review-sla']}
         oninput={() => typed('review-sla')} onkeydown={(e) => erasing(e, 'review-sla')} />
+    </label>
+    <label>
+      Pending SLA (a PENDING claim is late once its pending day plus these days is before the sheet's today)
+      <span data-testid="setting-pending-sla-current">{fig(current('pending-sla') ?? '')}</span>
+      <input data-testid="setting-pending-sla" inputmode="numeric" placeholder="blank: none" bind:value={inputs['pending-sla']}
+        oninput={() => typed('pending-sla')} onkeydown={(e) => erasing(e, 'pending-sla')} />
     </label>
     <label>
       Maximum open claims per person (opening a claim is refused once its person has this many OPEN or PENDING)

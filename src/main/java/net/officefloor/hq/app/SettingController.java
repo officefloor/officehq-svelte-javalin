@@ -67,6 +67,8 @@ import java.util.regex.Pattern;
  * after the REMIND line, once per claim ever (see ClaimController.remind).
  * review-sla (not dated): a whole number of days 0 or more; blank means none. A REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is review-late.
+ * pending-sla (not dated): likewise for a PENDING claim and its pending day (the sheet's today when it last
+ * went to PENDING): one past it is pending-late (the front end works it out).
  * max-open (not dated): a whole number 0 or more; blank means none. Opening a claim (alone, by the bulk
  * button or a paste) is refused while its person already has that many OPEN or PENDING claims.
  * score-mid, score-high (not dated): a whole number (it may be negative); blank means none. While both are
@@ -144,6 +146,8 @@ public final class SettingController {
     static final String ESCALATE_AFTER = "escalate-after";
     /** The review SLA, in days, after a claim's review day (not dated); blank means none. */
     static final String REVIEW_SLA = "review-sla";
+    /** The pending SLA, in days, after a claim's pending day (not dated); blank means none. */
+    static final String PENDING_SLA = "pending-sla";
     /** The most OPEN or PENDING claims a person may have (not dated); blank means none. */
     static final String MAX_OPEN = "max-open";
     /** The score thresholds (not dated): whole numbers, blank means none; both set shows each person's band. */
@@ -225,6 +229,7 @@ public final class SettingController {
             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
             values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
             values.put(REVIEW_SLA, value(c, sheet, REVIEW_SLA));
+            values.put(PENDING_SLA, value(c, sheet, PENDING_SLA));
             values.put(MAX_OPEN, value(c, sheet, MAX_OPEN));
             values.put(SCORE_MID, value(c, sheet, SCORE_MID));
             values.put(SCORE_HIGH, value(c, sheet, SCORE_HIGH));
@@ -278,7 +283,7 @@ public final class SettingController {
             } else {
                 throw new BadRequestResponse("terms must be a whole number of days, 0 or more");
             }
-        } else if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key)) {
+        } else if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key) || PENDING_SLA.equals(key)) {
             if (text.isEmpty()) {
                 value = null;
             } else if (DAYS.matcher(text).matches()) {

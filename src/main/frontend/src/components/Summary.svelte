@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { claims, money, reviewLateCount } from '../claims.svelte';
+  import { claims, money, pendingLateCount, reviewLateCount } from '../claims.svelte';
   import { gradeFigures, isActive, periodDueCents, monthDueTotals, statusCounts, tagDueTotals, voidReasonCounts } from '../figures.svelte';
   import { people } from '../people.svelte';
   import { periods } from '../periods.svelte';
@@ -25,6 +25,8 @@
 
   /** How many REVIEW claims are past the sheet's review SLA. */
   const reviewLate = $derived(reviewLateCount());
+  /** How many PENDING claims are past the sheet's pending SLA. */
+  const pendingLate = $derived(pendingLateCount());
 
   /** Per tag ever used on the sheet: the due-total of the claims that count which carry it. */
   const tags = $derived(tagDueTotals());
@@ -75,6 +77,10 @@
       <tr>
         <td>Review late</td>
         <td data-testid="summary-review-late-count">{reviewLate}</td>
+      </tr>
+      <tr>
+        <td>Pending late</td>
+        <td data-testid="summary-pending-late-count">{pendingLate}</td>
       </tr>
     </tbody>
   </table>

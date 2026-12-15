@@ -91,13 +91,14 @@ public final class ClaimController {
      * to REVIEW (yyyy-mm-dd; null when it never did). waived is whether a steward waived its late charge
      * (see waive): it bears none from then on. proofPhotos is how many of its proofs are photos; the rest
      * are receipts. held is whether the claim itself is on hold (see hold). reviewAssigned is the user a
-     * steward assigned its review to (see assignReview; null when never assigned).
+     * steward assigned its review to (see assignReview; null when never assigned). pendingOn is its
+     * pending day: the sheet's today when it last went to PENDING (yyyy-mm-dd; null when it never did).
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares, String reviewAssigned) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares, String reviewAssigned, String pendingOn) {
     }
 
     /** A share of a claim held by another person of the sheet: the holder's id and name, and the share percent (two decimals). */
@@ -279,7 +280,7 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
-                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held, review_assigned FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
+                        + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held, review_assigned, pending_on FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
                         + "AND (? IS NULL OR id = ?) ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             ps.setObject(2, personId);
@@ -302,7 +303,8 @@ public final class ClaimController {
                             (Integer) rs.getObject(24),
                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
                             rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29),
-                            shares.getOrDefault(rs.getLong(1), List.of()), rs.getString(30)));
+                            shares.getOrDefault(rs.getLong(1), List.of()), rs.getString(30),
+                            rs.getDate(31) == null ? null : rs.getDate(31).toLocalDate().toString()));
                 }
             }
         }
@@ -993,7 +995,9 @@ public final class ClaimController {
                                 + "void_reason = ?, "
                                 + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END, "
                                 // the sheet's today when it goes to REVIEW is its review day
-                                + "review_on = CASE WHEN ? = 'REVIEW' THEN (SELECT today FROM sheet WHERE id = ?) ELSE review_on END "
+                                + "review_on = CASE WHEN ? = 'REVIEW' THEN (SELECT today FROM sheet WHERE id = ?) ELSE review_on END, "
+                                // the sheet's today when it goes to PENDING is its pending day (the latest time)
+                                + "pending_on = CASE WHEN ? = 'PENDING' THEN (SELECT today FROM sheet WHERE id = ?) ELSE pending_on END "
                                 + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                     ps.setString(1, t.to());
                     ps.setString(2, newNumber);
@@ -1004,9 +1008,11 @@ public final class ClaimController {
                     ps.setBoolean(7, settling);
                     ps.setString(8, t.to());
                     ps.setString(9, sheet);
-                    ps.setLong(10, claimId);
+                    ps.setString(10, t.to());
                     ps.setString(11, sheet);
-                    ps.setString(12, status);
+                    ps.setLong(12, claimId);
+                    ps.setString(13, sheet);
+                    ps.setString(14, status);
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim's status has changed");
                     }
