@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  * the end and the sheet's today that has none yet, dated that day with an empty note, by the claim form's rules:
  * a date the form refuses is skipped, and tried again by the next generate. A plan can be paused and resumed
  * (on the sheet's today): a plan date on or after the day it was paused and before the day it was resumed is
- * skipped, never made.
+ * skipped, never made. A plan's amount can be changed (on the sheet's today, by the add form's amount rules): the
+ * claims generated from then on take the new amount, those already made keep theirs; the plan lists its changes,
+ * oldest first.
  */
 public final class PlanController {
 
@@ -57,9 +59,17 @@ public final class PlanController {
     record Pause(String from, String to) {
     }
 
+    record AmountBody(String sheet, String user, String amount) {
+    }
+
+    /** One change of a plan's amount: the day it was made and the new amount. */
+    record Change(String date, String amount) {
+    }
+
     /** A plan as the screen shows it; {@code generated} is how many claims it has made so far. */
     record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, boolean paused, List<Pause> pauses) {
+            int generated, boolean paused, List<Pause> pauses,
+            List<Change> changes) {
     }
 
     /** GET /api/sheets/{sheet}/plans -> [Plan], in the order they were added. */
@@ -77,14 +87,15 @@ public final class PlanController {
                     plans.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
                             rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8),
-                            false, List.of()));
+                            false, List.of(), List.of()));
                 }
             }
             for (int i = 0; i < plans.size(); i++) {
                 Plan p = plans.get(i);
                 List<Pause> pauses = pauses(c, p.id());
                 plans.set(i, new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
-                        p.generated(), !pauses.isEmpty() && pauses.get(pauses.size() - 1).to() == null, pauses));
+                        p.generated(), !pauses.isEmpty() && pauses.get(pauses.size() - 1).to() == null, pauses,
+                        changes(c, p.id())));
             }
         }
         ctx.json(plans);
@@ -163,7 +174,7 @@ public final class PlanController {
                     + (every != null ? " every=" + every : " day=" + day) + " end=" + end);
             c.commit();
             ctx.json(new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day, end.toString(),
-                    0, false, List.of()));
+                    0, false, List.of(), List.of()));
         }
     }
 
@@ -326,6 +337,80 @@ public final class PlanController {
             }
         }
         ctx.json(Map.of("ok", true));
+    }
+
+    /** POST /api/plans/{id}/amount {sheet, user, amount}: change a plan's amount from the sheet's today. */
+    public static void changeAmount(Context ctx) throws SQLException {
+        long planId = ctx.pathParamAsClass("id", Long.class).get();
+        AmountBody body = ctx.bodyAsClass(AmountBody.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String amountText = trimmed(body.amount());
+        if (!AMOUNT.matcher(amountText).matches() || new BigDecimal(amountText).signum() <= 0) {
+            throw new BadRequestResponse("The amount must be more than 0, with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        LocalDate today = SheetController.today(sheet);
+        synchronized (GENERATING) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    String personName;
+                    LocalDate start;
+                    try (PreparedStatement ps = c.prepareStatement("SELECT pe.name, p.start_date FROM plan p"
+                            + " JOIN person pe ON pe.id = p.person_id WHERE p.id = ? AND p.sheet_id = ? FOR UPDATE")) {
+                        ps.setLong(1, planId);
+                        ps.setString(2, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                throw new NotFoundResponse("No such plan on this sheet");
+                            }
+                            personName = rs.getString(1);
+                            start = rs.getDate(2).toLocalDate();
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ?")) {
+                        ps.setBigDecimal(1, amount);
+                        ps.setLong(2, planId);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, planId);
+                        ps.setDate(3, Date.valueOf(today));
+                        ps.setBigDecimal(4, amount);
+                        ps.executeUpdate();
+                    }
+                    Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + personName + " start="
+                            + start + " amount=" + ClaimController.money(amount));
+                    c.commit();
+                } catch (SQLException | RuntimeException e) {
+                    c.rollback();
+                    throw e;
+                }
+            }
+        }
+        ctx.json(Map.of("ok", true));
+    }
+
+    /** A plan's amount changes, oldest first. */
+    static List<Change> changes(Connection c, long planId) throws SQLException {
+        List<Change> changes = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    changes.add(new Change(rs.getDate(1).toLocalDate().toString(),
+                            ClaimController.money(rs.getBigDecimal(2))));
+                }
+            }
+        }
+        return changes;
     }
 
     /** Whether the plan date {@code d} falls in one of the pauses: on or after its start, before its resume. */

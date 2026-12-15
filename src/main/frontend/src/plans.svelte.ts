@@ -8,7 +8,10 @@ import { session } from './session.svelte';
 import { loadClaims } from './claims.svelte';
 
 export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
-  paused: boolean; pauses: Pause[] };
+  paused: boolean; pauses: Pause[]; changes: Change[] };
+
+/** A change of a plan's amount: the day it was made and the new amount. */
+export type Change = { date: string; amount: string };
 
 /** A pause of a plan: from the day it was paused to the day it was resumed (null while still paused). */
 export type Pause = { from: string; to: string | null };
@@ -55,6 +58,14 @@ export async function generatePlans(): Promise<number> {
 export async function pausePlan(planId: number, on: boolean): Promise<void> {
   const sheet = session.sheet!;
   await postJson(`/api/plans/${planId}/${on ? 'pause' : 'resume'}`, { sheet, user: session.user });
+  await loadPlans(sheet);
+}
+
+/** Change a plan's amount from the sheet's today: the claims generated from then on take it. A bad amount is
+ *  refused (rejects). Resolves once the plans shown are re-read. */
+export async function changePlanAmount(planId: number, amount: string): Promise<void> {
+  const sheet = session.sheet!;
+  await postJson(`/api/plans/${planId}/amount`, { sheet, user: session.user, amount });
   await loadPlans(sheet);
 }
 

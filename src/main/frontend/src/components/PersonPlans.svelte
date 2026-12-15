@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { plansOf, addPlan, nextDates, pausePlan } from '../plans.svelte';
+  import { plansOf, addPlan, nextDates, pausePlan, changePlanAmount } from '../plans.svelte';
   import { session } from '../session.svelte';
   import { AMOUNT } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
@@ -31,6 +31,29 @@
       rowErrors[planId] = on ? 'The plan could not be paused.' : 'The plan could not be resumed.';
     } finally {
       pausing.delete(planId);
+    }
+  }
+
+  // Each plan row's new-amount entry.
+  let newAmounts = $state<Record<number, string>>({});
+  let changing = new Set<number>(); // an amount change waiting for its answer: a second one is dropped
+
+  async function saveAmount(planId: number): Promise<void> {
+    if (changing.has(planId)) return;
+    rowErrors[planId] = '';
+    const a = (newAmounts[planId] ?? '').trim();
+    if (!AMOUNT.test(a) || Number(a) <= 0) {
+      rowErrors[planId] = 'Type an amount more than 0, with up to two decimals.';
+      return;
+    }
+    changing.add(planId);
+    try {
+      await changePlanAmount(planId, a);
+      newAmounts[planId] = '';
+    } catch {
+      rowErrors[planId] = 'The amount could not be changed.';
+    } finally {
+      changing.delete(planId);
     }
   }
 
@@ -99,6 +122,14 @@
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" onclick={() => togglePause(pl.id, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" onclick={() => togglePause(pl.id, false)}>Resume</button>
+        <label>New amount <input data-testid="plan-amount" bind:value={newAmounts[pl.id]}
+          oninput={() => (rowErrors[pl.id] = '')} /></label>
+        <button type="button" data-testid="plan-amount-save" onclick={() => saveAmount(pl.id)}>Save amount</button>
+        <ul data-testid="plan-changes">
+          {#each pl.changes as ch, i (i)}
+            <li data-testid="plan-change-line">{ch.date} amount={ch.amount}</li>
+          {/each}
+        </ul>
         {#if rowErrors[pl.id]}<p data-testid="plan-error" role="alert">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}

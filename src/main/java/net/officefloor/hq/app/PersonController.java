@@ -2099,6 +2099,8 @@ public final class PersonController {
         // their statements go with them (to the person they merge into, if any)
         StatementController.carry(c, id, into == null ? id : into, to);
         update(c, "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", id);
+        update(c, "DELETE FROM plan_pause WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", id);
+        update(c, "DELETE FROM plan_change WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", id);
         update(c, "DELETE FROM plan WHERE person_id = ?", id);
         update(c, "DELETE FROM period_person_total WHERE person_id = ?", id);
         update(c, "DELETE FROM opening_balance WHERE person_id = ?", id);
