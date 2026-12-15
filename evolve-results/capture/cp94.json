@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9d15869da899867b5e5b310bae99d2e1b0dacbf1",
+  "reset_sha": "",
+  "preagent_sha": "49c9540d0bb2e95784aeb8cd385492b8fd668c47",
+  "prev_sha": "49c9540d0bb2e95784aeb8cd385492b8fd668c47",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6990846,
+    "input_tokens": 28,
+    "output_tokens": 9056,
+    "cache_read_tokens": 526183,
+    "cache_creation_tokens": 51577,
+    "num_turns": 15,
+    "duration_ms": 201145,
+    "duration_api_ms": 93988,
+    "model": "claude-opus-5-5",
+    "session_id": "3038c286-ab3c-44a2-8fc4-3121ad6adb56",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own proof threshold. All 4 tests in `bin/e2e` pass, the new per-grade test and the three existing scenarios.\n\n**How it works:** a claim takes its person's grade's threshold, as it stands on the claim's date (using the grade the person held on that date), if one is set. Otherwise it takes the sheet's threshold. Blank means \"none set for this grade\", so the sheet's applies. I built it the same way as the existing per-grade grace days.\n\n**Server**\n- `SettingsController` now accepts the keys `proof-threshold-A`, `-B` and `-C`. They are dated like the floor and validated as money or blank. Saving one writes `SETTING_CHANGED \u2026 key=proof-threshold-<grade> value=<amount>`, plus `from=<date>` when a date is given.\n- Like the sheet's threshold, changing it doesn't write a `ROLLUP` record, because it only decides whether a claim can be settled.\n- The settings response now also includes each grade's threshold for today and its dated history.\n- `DatedSettings.proofThresholdOf(grade, date)` does the lookup. The settle/approve check in `ClaimController` now calls it in place of the sheet-only lookup.\n\n**Front end**\n- `settings.svelte.ts` stores the per-grade values and adds `setGradeProofThreshold`. `proofThresholdOn` takes an optional grade and falls back to the sheet's threshold when there isn't one.\n- `PersonClaims.svelte` passes the grade the person held on the claim's date, so the screen's \"needs a proof\" marker agrees with the server.\n- `Settings.svelte` gets an input and a from-date input for each grade (`setting-proof-threshold-<g>`, `setting-proof-threshold-<g>-from`), each grade's value in force (`setting-proof-threshold-<g>-current`), and the same checks on what's typed as the other dated settings.\n\nNo database migration was needed: the new keys are stored alongside the other dated settings.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6990846,
+        "num_turns": 15,
+        "duration_ms": 201145,
+        "duration_api_ms": 93988,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
