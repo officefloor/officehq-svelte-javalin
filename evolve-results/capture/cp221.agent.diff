@@ -1,0 +1,23 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index b137ab67..22cb48a4 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -25,6 +25,10 @@
+     const led = crews.list.filter((k) => k.leadId === me.id);
+     return led.length === 0 ? '' : money(led.reduce((sum, k) => sum + crewDueCents(k), 0));
+   });
++  // The due-totals of the people the signed-in user watches, added up (an n/a one skipped); 0.00 when none.
++  const watchedDue = $derived(
++    money(people.list.filter((p) => p.watched).reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0))
++  );
+   // The REVIEW claims assigned to the signed-in user.
+   const myReviews = $derived(reviewsAssignedTo(session.user));
+ </script>
+@@ -39,6 +43,7 @@
+   <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
+   <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
+   <span>My crew due total <strong data-testid="my-crew-due-total">{figure(myCrewDue)}</strong></span>
++  <span>Watched due total <strong data-testid="watched-due-total">{figure(watchedDue)}</strong></span>
+   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ 
