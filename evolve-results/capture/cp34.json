@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "deb975236cf0cc0c274cc5b4bc48355eb0d510d4",
+  "reset_sha": "",
+  "preagent_sha": "a53e2a0b70484b170d9ed68bd5cf4ba9bcb8551b",
+  "prev_sha": "a53e2a0b70484b170d9ed68bd5cf4ba9bcb8551b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5643018,
+    "input_tokens": 28,
+    "output_tokens": 6777,
+    "cache_read_tokens": 466529,
+    "cache_creation_tokens": 41918,
+    "num_turns": 15,
+    "duration_ms": 133030,
+    "duration_api_ms": 72147,
+    "model": "claude-opus-5-5",
+    "session_id": "e92c7f96-4e2f-4647-8754-9b5e9495839d",
+    "stop_reason": "success",
+    "result_text": "Bulk open is in, and `bin/e2e` passes all 4 tests: the bulk-open test and the three regression scenarios.\n\n**How it works**\n- **Selecting:** each claim row has a checkbox (`claim-select`). Selections are kept in one shared list for the page and are cleared when you load a different sheet.\n- **Opening:** \"Open selected claims\" (`bulk-open`) sends the selected ids to a new endpoint, `POST /api/claims/bulk-open`. The server puts them in list order (people in their listed order, newest claim first within each person) and opens them one at a time. Each open is its own transaction, so each claim gets the sheet's next number and its own audit lines (`CLAIM_OPENED`, `ROLLUP`, `TOTALS`), exactly like opening it from its row.\n- **Refusals:** a claim that can't be opened (already open, in a closed period, not on this sheet) is left unchanged and counted as refused. Nothing is written for it.\n- **Result:** the screen shows \"Opened N, refused M\" (`bulk-opened` / `bulk-refused`). The old counts disappear as soon as the button is pressed again. Opened claims are updated on screen and drop out of the selection.\n\n**Changes**\n- `ClaimController.java`: I moved the body of `changeStatus` into a private `transition(...)` method so the single-claim action and bulk open run the same checks. `changeStatus` itself behaves as before.\n- `Application.java`: I registered the new route before `/api/claims/{id}` so it isn't matched as a claim id.\n- `claims.svelte.ts`: the shared selection and the `bulkOpen()` call.\n- `PersonClaims.svelte`: the checkbox.\n- `People.svelte`: the button, the counts, and a `bulk-open-error` message if the request itself fails. The test doesn't use that message; I added it to follow the app's error-element pattern.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5643018,
+        "num_turns": 15,
+        "duration_ms": 133030,
+        "duration_api_ms": 72147,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

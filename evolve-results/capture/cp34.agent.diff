@@ -1,0 +1,218 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index dd0a63be..bd8db68c 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -67,6 +67,7 @@ export async function loadClaims(sheet: string): Promise<void> {
+   if (claims.sheet !== sheet) {
+     claims.sheet = sheet;
+     claims.list = [];
++    selection.ids = [];
+   }
+   const list = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
+   if (session.sheet === sheet) {
+@@ -101,3 +102,31 @@ export async function changeStatus(id: number, action: ClaimAction): Promise<voi
+     if (i >= 0) claims.list[i] = c;
+   }
+ }
++
++/** The claims selected (by their checkbox) for a bulk action, by id. */
++export const selection = $state<{ ids: number[] }>({ ids: [] });
++
++export function isSelected(id: number): boolean {
++  return selection.ids.includes(id);
++}
++
++export function setSelected(id: number, on: boolean): void {
++  if (on && !isSelected(id)) selection.ids.push(id);
++  if (!on) selection.ids = selection.ids.filter((x) => x !== id);
++}
++
++/** Open the selected claims together: the store opens each that can be, in list order, and
++ *  leaves each that cannot as it is. The selection is cleared. */
++export async function bulkOpen(): Promise<{ opened: number; refused: number }> {
++  const sheet = session.sheet;
++  const ids = [...selection.ids];
++  const r = await postJson<{ opened: number; refused: number; claims: Claim[] }>('/api/claims/bulk-open', { sheet, user: session.user, ids });
++  if (claims.sheet === sheet) {
++    for (const c of r.claims) {
++      const i = claims.list.findIndex((x) => x.id === c.id);
++      if (i >= 0) claims.list[i] = c;
++    }
++  }
++  selection.ids = selection.ids.filter((x) => !ids.includes(x));
++  return { opened: r.opened, refused: r.refused };
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b4dcc275..e946bfa5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
++  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen } from '../claims.svelte';
+   import { dueTotalCents, overdueOf, gradeOn, NA } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -169,6 +169,25 @@
+     setTimeout(() => URL.revokeObjectURL(url), 0);
+   }
+ 
++  // What the last bulk open did; cleared while one runs, so two presses with the same result are told apart.
++  let bulkOpenResult = $state<{ opened: number; refused: number } | null>(null);
++  let bulkOpenError = $state('');
++  let bulkOpening = false; // a bulk open is waiting for its answer: a second press is dropped
++
++  async function openSelected(): Promise<void> {
++    if (bulkOpening) return;
++    bulkOpenResult = null;
++    bulkOpenError = '';
++    bulkOpening = true;
++    try {
++      bulkOpenResult = await bulkOpen();
++    } catch {
++      bulkOpenError = 'The selected claims could not be opened.';
++    } finally {
++      bulkOpening = false;
++    }
++  }
++
+   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+ 
+@@ -297,6 +316,15 @@
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
++  <div data-testid="bulk-open-bar">
++    <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected claims</button>
++    {#if bulkOpenResult}
++      Opened <strong data-testid="bulk-opened">{bulkOpenResult.opened}</strong>,
++      refused <strong data-testid="bulk-refused">{bulkOpenResult.refused}</strong>
++    {/if}
++    {#if bulkOpenError}<p data-testid="bulk-open-error" role="alert">{bulkOpenError}</p>{/if}
++  </div>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index f8cf1f6c..bd2e864d 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -4,6 +4,8 @@
+     addClaim,
+     updateClaim,
+     changeStatus,
++    isSelected,
++    setSelected,
+     money,
+     SIGNED_AMOUNT,
+     NUMBER,
+@@ -153,6 +155,8 @@
+ <ul data-testid="claims-list">
+   {#each list as c (c.id)}
+     <li data-testid="claim-row-{c.id}">
++      <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(c.id)}
++        onchange={(e) => setSelected(c.id, e.currentTarget.checked)} />
+       <span data-testid="claim-number">{c.number ?? ''}</span>
+       <span data-testid="claim-amount">{c.amount}</span>
+       <span data-testid="claim-due">{dueOf(c)}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1224e55b..58cd9ebf 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -47,6 +47,7 @@ public class Application {
+             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
+             config.routes.post("/api/people/{id}/claims", ClaimController::add);
+             config.routes.post("/api/people/{id}/statement", StatementController::take);
++            config.routes.post("/api/claims/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/claims/{id}", ClaimController::update);
+             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cd156252..5394f8e3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+@@ -202,6 +203,61 @@ public final class ClaimController {
+         if (sheet.isEmpty() || user.isEmpty()) {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
++        ctx.json(transition(sheet, user, id, t));
++    }
++
++    /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
++    record BulkOpen(String sheet, String user, List<Long> ids) {
++    }
++
++    /** What a bulk open did: how many it opened and refused, and the claims it opened. */
++    record BulkOpened(int opened, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/claims/bulk-open {sheet, user, ids} -> {opened, refused, claims}. Each selected claim is
++     * opened on its own, in list order (people in list order, a person's newest claim first), so each
++     * takes the sheet's next number; one the open is refused for is left as it is and counted as refused.
++     */
++    public static void bulkOpen(Context ctx) throws SQLException {
++        BulkOpen body = ctx.bodyAsClass(BulkOpen.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        List<Long> selected = body.ids() == null ? List.of() : body.ids().stream().distinct().toList();
++        List<Long> ordered = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (selected.contains(rs.getLong(1))) {
++                        ordered.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        Transition open = TRANSITIONS.get("open");
++        List<Claim> opened = new ArrayList<>();
++        int refused = selected.size() - ordered.size(); // a claim not on this sheet cannot be opened
++        for (long id : ordered) {
++            try {
++                opened.add(transition(sheet, user, id, open));
++            } catch (HttpResponseException e) {
++                refused++;
++            }
++        }
++        ctx.json(new BulkOpened(opened.size(), refused, opened));
++    }
++
++    /**
++     * Move claim {@code id} on by {@code t} in its own transaction and return it; a change the claim does
++     * not allow is refused (an HTTP error response) and writes nothing.
++     */
++    private static Claim transition(String sheet, String user, long id, Transition t) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup rollup = Rollup.of(c, sheet);
+@@ -284,8 +340,8 @@ public final class ClaimController {
+                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : ""));
+             rollup.audit(c, sheet, user);
+             c.commit();
+-            ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
+-                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
++            return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
++                    moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
+         }
+     }
+ 
