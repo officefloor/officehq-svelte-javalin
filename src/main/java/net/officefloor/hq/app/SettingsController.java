@@ -339,13 +339,22 @@ public final class SettingsController {
      * they stood on that date. It is fixed when the claim is created.
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return HolidayController.dueBy(c, sheet, date, terms(c, sheet, personId, date));
+    }
+
+    /**
+     * The terms (business days) a claim created now for the person dated {@code date} is fixed with: the first
+     * of the person's own terms, the terms of their grade in force on that date, and the sheet's terms. They are
+     * kept with the claim, so its due-by can be worked out again when a holiday is added.
+     */
+    static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.termsOf(c, personId, sheet);
         if (own != null) {
-            return HolidayController.dueBy(c, sheet, date, own);
+            return own;
         }
         Grades grades = Grades.of(c, personId, sheet);
         String grade = grades == null ? null : grades.on(date);
-        return HolidayController.dueBy(c, sheet, date, DatedSettings.of(c, sheet).termsOf(grade, date));
+        return DatedSettings.of(c, sheet).termsOf(grade, date);
     }
 
     /**

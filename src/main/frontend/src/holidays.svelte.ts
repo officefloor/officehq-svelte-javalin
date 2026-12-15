@@ -1,7 +1,9 @@
-// The active sheet's holidays (YYYY-MM-DD), in date order. A claim's due-by fixed at creation that
-// falls on one is moved to the next day that is not a holiday (the server works it out).
+// The active sheet's holidays (YYYY-MM-DD), in date order. A claim's due-by counts business days, which
+// skip them (the server works it out); adding one re-fixes the due-by of the claims still running past it.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import { loadPeople } from './people.svelte';
+import { loadClaims } from './claims.svelte';
 
 export const holidays = $state<{ sheet: string | null; list: string[] }>({
   sheet: null,
@@ -21,10 +23,12 @@ export async function loadHolidays(sheet: string): Promise<void> {
   }
 }
 
-/** Add `date` to the sheet's holidays; a date already on the list is refused. */
+/** Add `date` to the sheet's holidays; a date already on the list is refused. The sheet's people and claims
+ *  are re-read, since due-bys, overdue states and figures move with the holidays. */
 export async function addHoliday(date: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ date: string }>('/api/holidays', { sheet, user: session.user, date });
   if (holidays.sheet !== sheet) return;
   holidays.list = [...holidays.list.filter((d) => d !== r.date), r.date].sort();
+  if (sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
 }

@@ -61,8 +61,9 @@ public final class QuickAddController {
                 PersonController.Person person = find(c, sheet, name);
                 // The claim belongs to the period of its due-by: the terms it gets in business days after its date (a new
                 // person's are those of the grade they are added at). Worked out before anything is written.
-                LocalDate dueBy = person != null ? SettingsController.dueBy(c, sheet, person.id(), date)
-                        : HolidayController.dueBy(c, sheet, date, DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date));
+                int terms = person != null ? SettingsController.terms(c, sheet, person.id(), date)
+                        : DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date);
+                LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {
                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
@@ -93,7 +94,7 @@ public final class QuickAddController {
                 long claimId;
                 boolean late = PeriodController.softClosed(c, sheet, dueBy);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, terms) VALUES (?, ?, ?, ?, '', ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, person.id());
@@ -101,6 +102,7 @@ public final class QuickAddController {
                     ps.setDate(4, Date.valueOf(date));
                     ps.setDate(5, Date.valueOf(dueBy));
                     ps.setBoolean(6, late);
+                    ps.setInt(7, terms);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();

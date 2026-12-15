@@ -19,7 +19,9 @@ import java.util.Set;
 /**
  * The sheet's holidays. A claim's due-by, when it is fixed at creation, counts business days: it is the
  * terms-th day after the claim's date that is neither a Saturday, a Sunday nor one of the sheet's
- * holidays. A holiday added later leaves the due-by dates already fixed as they are.
+ * holidays. A claim keeps the terms it was fixed with; adding a holiday works the due-by out again, with those
+ * terms over the holidays now on the sheet, for every claim that is not SETTLED or VOID and whose due-by is on or
+ * after the new holiday.
  */
 public final class HolidayController {
 
@@ -59,7 +61,7 @@ public final class HolidayController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                Rollup.of(c, sheet); // locks the sheet's row, so two adds of one date cannot both insert
+                Rollup rollup = Rollup.of(c, sheet); // locks the sheet's row, so two adds of one date cannot both insert
                 if (of(c, sheet).contains(date)) {
                     throw new ConflictResponse("That date is already a holiday");
                 }
@@ -68,7 +70,9 @@ public final class HolidayController {
                     ps.setDate(2, Date.valueOf(date));
                     ps.executeUpdate();
                 }
+                refix(c, sheet, date);
                 Audit.record("HOLIDAY_ADDED sheet=" + sheet + " by=" + user + " date=" + date);
+                rollup.audit(c, sheet, user);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -76,6 +80,42 @@ public final class HolidayController {
             }
         }
         ctx.json(Map.of("date", date.toString()));
+    }
+
+    private record Fixed(long id, LocalDate date, int terms, LocalDate dueBy) {
+    }
+
+    /**
+     * Works the due-by out again, with the terms it was fixed with over the sheet's holidays as they are now,
+     * for every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after {@code holiday};
+     * a claim whose due-by moves gets a new version, so the as-of views follow.
+     */
+    private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        List<Fixed> claims = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? ORDER BY id FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(new Fixed(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3), rs.getDate(4).toLocalDate()));
+                }
+            }
+        }
+        Set<LocalDate> holidays = of(c, sheet);
+        for (Fixed f : claims) {
+            LocalDate dueBy = businessDaysAfter(f.date(), f.terms(), holidays);
+            if (dueBy.equals(f.dueBy())) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(dueBy));
+                ps.setLong(2, f.id());
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            ClaimLog.version(c, sheet, f.id());
+        }
     }
 
     /** The sheet's holidays. */
