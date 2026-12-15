@@ -57,6 +57,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   entryDate: string;
   /** The pot (two decimals as text; null means none), not dated: a balanced pool's members each take a cut of it. */
   pot: string | null;
+  /** The alert threshold (two decimals as text; null means off), not dated: a due-total crossing above it is alerted. */
+  alertThreshold: string | null;
   /** The parent sheet's id (null means none), not dated: a grade with no rate in force on a date takes its parent's. */
   parent: string | null;
   /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
@@ -93,6 +95,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   periodNumberingFrom: '',
   entryDate: '',
   pot: null,
+  alertThreshold: null,
   parent: null,
   graceDays: '',
   fiscalStartMonth: '1',
@@ -178,6 +181,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = '';
     settings.entryDate = '';
     settings.pot = null;
+    settings.alertThreshold = null;
     settings.parent = null;
     settings.graceDays = '';
     settings.fiscalStartMonth = '1';
@@ -196,7 +200,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.permissions = {};
     settings.delegations = [];
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+  const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; alertThreshold?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
@@ -215,6 +219,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
     settings.entryDate = s.entryDate ?? '';
     settings.pot = s.pot ?? null;
+    settings.alertThreshold = s.alertThreshold ?? null;
     settings.parent = s.parent ?? null;
     settings.graceDays = s.graceDays ?? '';
     settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
@@ -394,6 +399,13 @@ export async function setPot(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'pot', value });
   if (settings.sheet === sheet) settings.pot = r.value ? r.value : null;
+}
+
+/** Set the alert threshold (blank: off); it is not dated. */
+export async function setAlertThreshold(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: 'alert-threshold', value });
+  if (settings.sheet === sheet) settings.alertThreshold = r.value ? r.value : null;
 }
 
 /** Set the parent sheet (blank: none); it is not dated. */

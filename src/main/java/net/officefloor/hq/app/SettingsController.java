@@ -60,6 +60,8 @@ public final class SettingsController {
     /** The entry date: while set, the default date of a new claim instead of the sheet's today (blank: off; undated). */
     static final String ENTRY_DATE = "entry-date";
     static final String POT = "pot";
+    /** The alert threshold: a person whose due-total crosses above it is audited with an ALERT (blank: off; undated). */
+    static final String ALERT_THRESHOLD = "alert-threshold";
     /** The parent sheet: whose rates a grade takes when the sheet has none in force (blank: none; undated). */
     static final String PARENT = "parent";
     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
@@ -109,7 +111,7 @@ public final class SettingsController {
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
-            String pot, String parent, String fiscalStartMonth) {
+            String pot, String parent, String fiscalStartMonth, String alertThreshold) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -151,7 +153,7 @@ public final class SettingsController {
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
-                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet))));
+                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet)));
         }
     }
 
@@ -213,6 +215,10 @@ public final class SettingsController {
         }
         if (ENTRY_DATE.equals(key)) {
             setEntryDate(ctx, sheet, user, text);
+            return;
+        }
+        if (ALERT_THRESHOLD.equals(key)) {
+            setAlertThreshold(ctx, sheet, user, text);
             return;
         }
         if (POT.equals(key)) {
@@ -543,6 +549,40 @@ public final class SettingsController {
         try (Connection store = Database.store().getConnection()) {
             return Rollup.parentOf(store, sheet);
         }
+    }
+
+    /**
+     * Sets the alert threshold: an amount of at most two decimals, or blank for off. It is not dated and moves no
+     * figure the rollup audits; it only decides which later crossings write an ALERT.
+     */
+    private static void setAlertThreshold(Context ctx, String sheet, String user, String text) throws SQLException {
+        BigDecimal threshold = null;
+        if (!text.isEmpty()) {
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new BadRequestResponse("The alert threshold must be an amount of at most two decimals, or blank");
+            }
+            threshold = new BigDecimal(text).setScale(2);
+        }
+        String shown = threshold == null ? "" : ClaimController.money(threshold);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, threshold);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + ALERT_THRESHOLD + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new SetSetting(sheet, user, ALERT_THRESHOLD, shown, null));
+    }
+
+    /** The sheet's alert threshold (two decimals); null when it is off. */
+    static String alertThreshold(Connection c, String sheet) throws SQLException {
+        BigDecimal d = Rollup.alertThreshold(c, sheet);
+        return d == null ? null : ClaimController.money(d);
     }
 
     /** The sheet's pot (two decimals); null when there is none. */

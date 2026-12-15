@@ -187,6 +187,38 @@ public final class Rollup {
             Audit.record("TOTALS" + prefix + " claimed-total=" + ClaimController.money(claimedAfter)
                     + " due-total=" + ClaimController.money(dueAfter) + " overdue-total=" + ClaimController.money(overdueAfter));
         }
+        alerts(c, sheet, prefix, before, after);
+    }
+
+    /**
+     * Audit one {@code ALERT} line (in list order) for each person whose due-total went from at or below the sheet's
+     * alert threshold (or none) to above it; nothing when the threshold is off.
+     */
+    private static void alerts(Connection c, String sheet, String prefix, Map<Long, Figures> before, Map<Long, Figures> after)
+            throws SQLException {
+        BigDecimal threshold = alertThreshold(c, sheet);
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.get(e.getKey());
+            boolean above = now.dueTotal() != null && now.dueTotal().compareTo(threshold) > 0;
+            boolean wasAbove = was != null && was.dueTotal() != null && was.dueTotal().compareTo(threshold) > 0;
+            if (above && !wasAbove) {
+                Audit.record("ALERT" + prefix + " name=" + now.name() + " due-total=" + shown(now.dueTotal()));
+            }
+        }
+    }
+
+    /** The sheet's alert threshold (two decimals); null when it is off. */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
     }
 
     /** Audit one {@code ROLLUP} line for every person on the sheet (in the order they were added), then its {@code TOTALS}. */
@@ -199,6 +231,7 @@ public final class Rollup {
         }
         Audit.record("TOTALS" + prefix + " claimed-total=" + ClaimController.money(claimedTotal(all))
                 + " due-total=" + ClaimController.money(dueTotal(all)) + " overdue-total=" + ClaimController.money(overdueTotal(all)));
+        alerts(c, sheet, prefix, Map.of(), all);
     }
 
     private static BigDecimal claimedTotal(Map<Long, Figures> figures) {

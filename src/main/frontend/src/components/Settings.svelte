@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -16,6 +16,7 @@
   let graceDays = $state('');
   let fiscalStartMonth = $state('');
   let pot = $state('');
+  let alertThreshold = $state('');
   let parent = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
   let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '', noteThreshold: '' });
@@ -83,7 +84,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false, fiscalStartMonth: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -128,6 +129,10 @@
   $effect(() => {
     const current = settings.pot ?? '';
     if (!edited.pot) pot = current;
+  });
+  $effect(() => {
+    const current = settings.alertThreshold ?? '';
+    if (!edited.alertThreshold) alertThreshold = current;
   });
   $effect(() => {
     const current = settings.parent ?? '';
@@ -220,6 +225,11 @@
     const potValue = pot.trim();
     if (edited.pot && potValue !== '' && !LIMIT.test(potValue)) {
       settingsError = 'Type a pot of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    const alertThresholdValue = alertThreshold.trim();
+    if (edited.alertThreshold && alertThresholdValue !== '' && !LIMIT.test(alertThresholdValue)) {
+      settingsError = 'Type an alert threshold of 0.00 or more, with up to two decimals, or leave it blank for off.';
       return;
     }
     const graceDaysValue = graceDays.trim();
@@ -366,6 +376,11 @@
         await setPot(potValue);
         edited.pot = false;
         pot = settings.pot ?? ''; // the input shows the value now set
+      }
+      if (edited.alertThreshold) {
+        await setAlertThreshold(alertThresholdValue);
+        edited.alertThreshold = false;
+        alertThreshold = settings.alertThreshold ?? ''; // the input shows the value now set
       }
       if (edited.parent) {
         await setParent(parent.trim());
@@ -578,6 +593,10 @@
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => ((settingsError = ''), (edited.pot = true))} onkeydown={editKey('pot')} />
     </label>
     <label>
+      Alert threshold
+      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={alertThreshold} oninput={() => ((settingsError = ''), (edited.alertThreshold = true))} onkeydown={editKey('alertThreshold')} />
+    </label>
+    <label>
       Parent sheet
       <input data-testid="setting-parent" placeholder="sheet id (blank: none)" bind:value={parent} oninput={() => ((settingsError = ''), (edited.parent = true))} onkeydown={editKey('parent')} />
     </label>
@@ -630,6 +649,7 @@
   <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
   <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
+  <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold ?? ''}</strong>{#if settings.alertThreshold === null} (off){/if}</p>
   <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the smallest non-zero cut (the latest added on a tie) takes what rounding leaves over.</p>
   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
