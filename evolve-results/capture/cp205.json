@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1ee2672efba5f157a05b0b22e7a4e5d2e46f362e",
+  "reset_sha": "",
+  "preagent_sha": "a4c0217e70283eb4109ba3d729ee147de28fdede",
+  "prev_sha": "a4c0217e70283eb4109ba3d729ee147de28fdede",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5254046000000001,
+    "input_tokens": 24,
+    "output_tokens": 6866,
+    "cache_read_tokens": 402343,
+    "cache_creation_tokens": 38440,
+    "num_turns": 13,
+    "duration_ms": 211746,
+    "duration_api_ms": 66524,
+    "model": "claude-opus-5-5",
+    "session_id": "364cc5a3-3313-492b-951c-ae1e0118ea10",
+    "stop_reason": "success",
+    "result_text": "A plan's amount can now be changed, and all 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**How it works**\n- Each plan row has an amount entry (`plan-amount`) and a save button (`plan-amount-save`). A bad amount (zero, or more than two decimals such as `1.005`) shows an error in that row and writes nothing. The browser checks this first, and the server checks it again.\n- A successful save stores the new amount on the plan and records the change with the sheet's today as its date. It also writes `PLAN_CHANGED sheet=\u2026 by=\u2026 name=<person> start=<plan start> amount=<new amount>` to the audit file.\n- Generating claims uses the plan's current amount. Claims already made aren't touched, so they keep the amount they were made with.\n- Each plan lists its changes, oldest first, as `<date> amount=<amount>` (`plan-change-line`).\n\n**What changed**\n- **Stored data:** a new migration `V107__plan_change.sql` adds a `plan_change` table.\n- **Server:** a new endpoint `POST /api/plans/{id}/amount` in `PlanController` (registered in `Application`). The plan list now includes each plan's `changes`.\n- **Front end:** `changePlanAmount` added to `plans.svelte.ts`, and the entry, button and change list added to `PersonPlans.svelte`.\n\n**Two things you might not expect**\n- When a person is deleted or merged, `PersonController` now also deletes that person's plans' change rows. It wasn't deleting their pause rows (`plan_pause`) either, which looked like an existing gap, so I added that too. No test covers that path.\n- Changing an amount doesn't block viewers, which matches how pause and resume work today. Generating claims is the only plan action that checks for viewers.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5254046000000001,
+        "num_turns": 13,
+        "duration_ms": 211746,
+        "duration_api_ms": 66524,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
