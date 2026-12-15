@@ -1,0 +1,206 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6d0768f2..6e744b95 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -11,6 +11,7 @@
+   import { crews } from '../crews.svelte';
+   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
+   import { DAYS } from '../settings.svelte';
++  import { treePeople } from '../consolidated.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import { generatePlans } from '../plans.svelte';
+@@ -411,6 +412,24 @@
+     downloadCsv(`people-${session.sheet ?? 'sheet'}.csv`, lines);
+   }
+ 
++  /** Download the people of the whole tree as CSV: this sheet's people first in list order (as the
++   *  people export shows them), then those of the tree's other sheets, sheet by sheet in id order, each in list order. */
++  async function exportTree(): Promise<void> {
++    await previewSettled();
++    const sheet = session.sheet;
++    if (sheet === null) return;
++    const others = await treePeople(sheet);
++    if (session.sheet !== sheet) return;
++    const lines = ['sheet,name,grade,due-total'];
++    for (const p of people.list) {
++      lines.push([sheet, p.name, gradeOn(p.grades, shownToday()), shownDue(dueTotalOf(p))].map(csvValue).join(','));
++    }
++    for (const p of others) {
++      lines.push([p.sheet, p.name, p.grade, p.dueTotal ?? NA].map(csvValue).join(','));
++    }
++    downloadCsv(`tree-${sheet}.csv`, lines);
++  }
++
+   /** Download the claims as CSV: people in list order, retired people included, each person's
+    *  claims oldest first, with the number, due and period as the claim's row shows them. */
+   async function exportClaims(): Promise<void> {
+@@ -937,6 +956,7 @@
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
+ 
+   <div data-testid="plan-generate-bar">
+     <button type="button" data-testid="plan-generate" onclick={generateFromPlans}>Generate claims from plans</button>
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index bd0be556..392f00c3 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -23,8 +23,16 @@ export type Descendants = {
+ };
+ 
+ /** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
+- *  when n/a) and overdue-total. */
+-export type PersonFigures = { keys: string[]; dueTotal: string | null; overdueTotal: string };
++ *  when n/a) and overdue-total; and their sheet, plain name and grade in force on that sheet's today. Each
++ *  sheet's people come in list order. */
++export type PersonFigures = {
++  keys: string[];
++  dueTotal: string | null;
++  overdueTotal: string;
++  sheet: string;
++  name: string;
++  grade: string;
++};
+ 
+ const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [], overdueCount: 0 };
+ 
+@@ -42,3 +50,9 @@ export async function loadDescendants(sheet: string): Promise<void> {
+     descendants.figures = figures;
+   }
+ }
++
++/** The people of every other sheet of `sheet`'s whole tree (from its root down), sheet by sheet in id order,
++ *  each sheet's people in list order, read from the store now. */
++export function treePeople(sheet: string): Promise<PersonFigures[]> {
++  return getJson<PersonFigures[]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f8e453f6..a7cc1d87 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -148,6 +148,7 @@ public class Application {
+             config.routes.post("/api/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{sheet}/pools", PoolController::list);
+             config.routes.get("/api/sheets/{sheet}/descendants", ConsolidatedController::descendants);
++            config.routes.get("/api/sheets/{sheet}/tree-people", ConsolidatedController::treePeople);
+             config.routes.get("/api/sheets/{sheet}/compare", CompareController::compare);
+             config.routes.get("/api/sheets/{sheet}/search", SearchController::search);
+             config.routes.post("/api/pools", PoolController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index f044902d..1501894e 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -23,9 +23,11 @@ public final class ConsolidatedController {
+ 
+     /**
+      * One descendant person's figures, for the screen to trim once over the whole tree and count each person once:
+-     * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total.
++     * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total; and, for the
++     * tree export, their sheet, name and grade in force on that sheet's today. Each sheet's people come in list order.
+      */
+-    record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal) {
++    record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal, String sheet, String name,
++            String grade) {
+     }
+ 
+     /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
+@@ -48,7 +50,7 @@ public final class ConsolidatedController {
+             keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
+             BigDecimal due = e.getValue().dueTotal();
+             out.add(new PersonFigures(keys, due == null ? null : ClaimController.money(due),
+-                    ClaimController.money(e.getValue().overdueTotal())));
++                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade()));
+         }
+         return out;
+     }
+@@ -118,4 +120,48 @@ public final class ConsolidatedController {
+             Database.useScratch(scratch);
+         }
+     }
++
++    /**
++     * GET /api/sheets/{sheet}/tree-people -> PersonFigures[]: the people of every other sheet of the sheet's whole
++     * tree (its root, found by following parents, and all the root's descendants), sheet by sheet in id order, each
++     * sheet's people in list order. With an as-of date (or a preview), each sheet as it stood then, as
++     * {@link #descendants} takes them.
++     */
++    public static void treePeople(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("sheet");
++        LocalDate asof = AsOfView.of(ctx);
++        LocalDate preview = AsOfView.previewOf(ctx);
++        boolean scratch = Database.usingScratch();
++        Database.useScratch(false);
++        try {
++            java.util.List<String> sheets = new java.util.ArrayList<>();
++            try (Connection c = Database.store().getConnection()) {
++                // the root: follow parents until a sheet names none (or the chain comes round again)
++                String root = sheet;
++                java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheet));
++                for (String p = Rollup.parentOf(c, root); p != null && seen.add(p); p = Rollup.parentOf(c, p)) {
++                    root = p;
++                }
++                java.util.Set<String> tree = new java.util.TreeSet<>(Rollup.descendants(c, root));
++                tree.add(root);
++                tree.remove(sheet);
++                sheets.addAll(tree);
++            }
++            int[] overdueCount = {0};
++            java.util.List<PersonFigures> persons = new java.util.ArrayList<>();
++            for (String other : sheets) {
++                if (asof == null && preview == null) {
++                    try (Connection c = Database.store().getConnection()) {
++                        persons.addAll(persons(c, other, overdueCount));
++                    }
++                } else {
++                    AsOfView.Read<java.util.List<PersonFigures>> read = c -> persons(c, other, overdueCount);
++                    persons.addAll(asof != null ? AsOfView.read(other, asof, read) : AsOfView.readPreview(other, preview, read));
++                }
++            }
++            ctx.json(persons);
++        } finally {
++            Database.useScratch(scratch);
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5c58afc4..d1a391f2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -30,7 +30,7 @@ public final class Rollup {
+ 
+     /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
+     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
+-            int overdueCount) {
++            int overdueCount, String grade) {
+         /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
+          *  nothing) divided by 100, minus 5 for every
+          *  overdue claim that counts, rounded half to even to a whole number. */
+@@ -473,7 +473,7 @@ public final class Rollup {
+         Map<Long, Map<Long, BigDecimal>> shares = ClaimShareController.ofSheet(c, sheet);
+         // each person's figures before the cap, then the parts of shared claims they hold
+         record Raw(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled, int overdueCount,
+-                boolean shown) {
++                boolean shown, String grade) {
+         }
+         Map<Long, Raw> raw = new LinkedHashMap<>();
+         Map<Long, BigDecimal> heldParts = new HashMap<>();
+@@ -532,7 +532,7 @@ public final class Rollup {
+                         }
+                     }
+                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
+-                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept));
++                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today)));
+                 }
+             }
+         }
+@@ -543,7 +543,7 @@ public final class Rollup {
+             BigDecimal part = heldParts.get(e.getKey());
+             BigDecimal due = part == null ? f.due() : f.due().add(part);
+             figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
+-                    f.overdue(), f.settled(), f.overdueCount()));
++                    f.overdue(), f.settled(), f.overdueCount(), f.grade()));
+         }
+         return figures;
+     }

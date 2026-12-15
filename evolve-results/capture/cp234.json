@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b7537908e5f575e90fedb223931f3361f2cd5060",
+  "reset_sha": "",
+  "preagent_sha": "0693f6e688a6c92f7f9208e499f149dffb94ddfa",
+  "prev_sha": "0693f6e688a6c92f7f9208e499f149dffb94ddfa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7379220000000001,
+    "input_tokens": 42,
+    "output_tokens": 9192,
+    "cache_read_tokens": 886850,
+    "cache_creation_tokens": 47068,
+    "num_turns": 22,
+    "duration_ms": 343572,
+    "duration_api_ms": 104555,
+    "model": "claude-opus-5-5",
+    "session_id": "7d411db4-511c-4006-953b-a9a1c6a83feb",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export tree CSV\" button (`data-testid=\"export-tree\"`). `bin/e2e` now passes all 4 tree-export tests. The first run failed on one test, which showed that \"the whole tree\" has to start from the root sheet. So exporting from a child sheet also lists its parent's people.\n\n**What the file contains:**\n- A header line `sheet,name,grade,due-total`.\n- The current sheet's people first, in list order. Their grade and due-total match the existing people export (`n/a` when there's no figure).\n- Then the people of every other sheet in the tree, sheet by sheet in id order, each sheet's people in list order. The tree is found by following parents up to the root and taking the root and everything under it.\n\n**Changes:**\n- **Server:** a new endpoint, `GET /api/sheets/{sheet}/tree-people`, in `ConsolidatedController.java`, registered in `Application.java`. It handles as-of and preview dates the same way the existing consolidated figures do, and stops if a chain of parents loops back on itself.\n- **Data passed back:** the per-person data now also carries each person's grade on that sheet's today (in `Rollup.java`), plus their sheet and name. The new fields are added at the end, so the consolidated figures that already use this data are unaffected.\n- **Front end:** the button and its export function are in `components/People.svelte`, and the call to the new endpoint is in `consolidated.svelte.ts`.\n\nThere are no database migrations and no audit records; the request didn't call for any.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7379220000000001,
+        "num_turns": 22,
+        "duration_ms": 343572,
+        "duration_api_ms": 104555,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
