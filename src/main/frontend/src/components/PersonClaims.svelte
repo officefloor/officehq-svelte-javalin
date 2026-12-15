@@ -20,6 +20,8 @@
     remindClaim,
     waiveClaim,
     holdClaim,
+    shareClaim,
+    sharesText,
     claimTimeline,
     splitClaim,
     settlePartClaim,
@@ -353,6 +355,48 @@
     } catch (e) {
       const title = e instanceof HttpError && e.status === 409 ? (e.body as { title?: unknown } | null)?.title : null;
       claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That hold was refused.';
+    }
+  }
+
+  /** The person picked and the share typed to share each claim with, by claim id. */
+  let shareWith = $state<Record<number, string>>({});
+  let sharePct = $state<Record<number, string>>({});
+
+  async function share(c: Claim): Promise<void> {
+    delete claimErrors[c.id];
+    const to = Number(shareWith[c.id] ?? '');
+    const pct = (sharePct[c.id] ?? '').trim();
+    if (!to) {
+      claimErrors[c.id] = 'Pick the person to share the claim with.';
+      return;
+    }
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || cents(pct) <= 0) {
+      claimErrors[c.id] = 'The share must be a number with up to two decimals, more than 0.00.';
+      return;
+    }
+    if (c.status === 'SETTLED' || c.status === 'VOID' || c.status === 'DELETED') {
+      claimErrors[c.id] = `A ${c.status} claim cannot be shared.`;
+      return;
+    }
+    if (to === c.personId) {
+      claimErrors[c.id] = "A claim cannot be shared with its own person.";
+      return;
+    }
+    if (c.shares.some((s) => s.personId === to)) {
+      claimErrors[c.id] = 'That person already holds a share of the claim.';
+      return;
+    }
+    if (c.shares.reduce((sum, s) => sum + cents(s.share), cents(pct)) > 10_000) {
+      claimErrors[c.id] = "The claim's shares would total more than 100.00.";
+      return;
+    }
+    try {
+      await shareClaim(sheet, c.id, to, pct);
+      delete shareWith[c.id];
+      delete sharePct[c.id];
+    } catch (e) {
+      const title = e instanceof HttpError && (e.status === 409 || e.status === 400) ? (e.body as { title?: unknown } | null)?.title : null;
+      claimErrors[c.id] = typeof title === 'string' && title !== '' ? `Refused: ${title}.` : 'That share was refused.';
     }
   }
 
@@ -721,6 +765,24 @@
                 {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
               </select>
               <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
+              <span data-testid="claim-shares">{sharesText(c)}</span>
+              <select
+                data-testid="claim-share-select"
+                aria-label="Share with"
+                value={shareWith[c.id] ?? ''}
+                onchange={(e) => { shareWith[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              >
+                <option value="">share with…</option>
+                {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+              </select>
+              <input
+                data-testid="claim-share-pct"
+                aria-label="Share percent"
+                inputmode="decimal"
+                value={sharePct[c.id] ?? ''}
+                oninput={(e) => { sharePct[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+              />
+              <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button>
               {#if claimErrors[c.id]}<p data-testid="claim-error" role="alert">{claimErrors[c.id]}</p>{/if}
             </td>
             <td data-testid="claim-batch">{c.batch ?? ''}</td>

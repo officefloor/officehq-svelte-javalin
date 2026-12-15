@@ -66,7 +66,35 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** How many of its proofs are photos; the rest are receipts. */
   proofPhotos: number;
   /** Whether the claim itself is on hold. A held claim still counts in every total. */
-  held: boolean };
+  held: boolean;
+  /** Its shares held by other people of the sheet, in the order they were added: each holder's
+   *  due-total takes the claim's due times their share / 100 (rounded half to even), and the claim's
+   *  own person's keeps the rest (see sharePartCents). */
+  shares: ClaimShare[] };
+export type ClaimShare = { personId: number; name: string; share: string };
+
+/** A claim's holders as shown: "<name> <share>", comma and space separated. */
+export function sharesText(c: Claim): string {
+  return c.shares.map((s) => `${s.name} ${s.share}`).join(', ');
+}
+
+/** A holder's part of a due in cents: the due times the share (two decimals) / 100, rounded half to even. */
+export function sharePartCents(dueCents: number, share: string): number {
+  const v = dueCents * cents(share); // in units of 1/10000 cent
+  const q = Math.floor(v / 10_000);
+  const r = v - q * 10_000;
+  return r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
+}
+
+/**
+ * A claim's due in cents split among its own person and its holders: who takes how much of it. The
+ * own person takes the due less the holders' parts.
+ */
+export function sharedParts(c: Claim, dueCents: number): { personId: number; cents: number }[] {
+  const holders = c.shares.map((s) => ({ personId: s.personId, cents: sharePartCents(dueCents, s.share) }));
+  const own = dueCents - holders.reduce((a, h) => a + h.cents, 0);
+  return [{ personId: c.personId, cents: own }, ...holders];
+}
 export type ClaimLine = { label: string; qty: number; unit: string };
 
 /** A line as shown: "<label> <qty> x <unit>". */
@@ -385,6 +413,14 @@ export async function waiveClaim(sheet: string, id: number): Promise<void> {
 /** Hold an OPEN or PENDING claim, or release a held one. */
 export async function holdClaim(sheet: string, id: number): Promise<void> {
   const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/hold`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((x) => x.id === c.id);
+  if (i >= 0) claims.list[i] = c;
+}
+
+/** Shares a claim with another person of the sheet; the store answers with the claim as it is now. */
+export async function shareClaim(sheet: string, id: number, personId: number, share: string): Promise<void> {
+  const c = await postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/shares`, { personId: String(personId), share });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((x) => x.id === c.id);
   if (i >= 0) claims.list[i] = c;

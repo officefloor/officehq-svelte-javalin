@@ -37,6 +37,7 @@ final class SheetHistory {
             {"claim_log", "sheet_id = ?"},
             {"claim_comment", "sheet_id = ?"},
             {"claim_line", "sheet_id = ?"},
+            {"claim_share", "sheet_id = ?"},
             {"claim_sequence", "sheet_id = ?"},
             {"rate", "sheet_id = ?"},
             {"rate_version", "sheet_id = ?"},

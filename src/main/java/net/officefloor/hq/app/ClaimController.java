@@ -96,8 +96,21 @@ public final class ClaimController {
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<LogLine> log, boolean statedNa, String deferredUntil, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags, String voidReason,
-            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held) {
+            List<Comment> comments, Integer batch, List<Line> lines, long added, String reviewOn, boolean waived, int proofPhotos, boolean held, List<Share> shares) {
     }
+
+    /** A share of a claim held by another person of the sheet: the holder's id and name, and the share percent (two decimals). */
+    record Share(long personId, String name, String share) {
+    }
+
+    record ShareInput(String personId, String share) {
+    }
+
+    /** A share percent: up to three whole digits and up to two decimals. */
+    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+
+    /** The statuses a claim cannot be shared in. */
+    private static final List<String> UNSHARABLE = List.of("SETTLED", "VOID", "DELETED");
 
     /** A line of a DRAFT claim: its label, quantity (at least 1) and unit amount (two decimals). */
     record Line(String label, int qty, String unit) {
@@ -249,6 +262,20 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<Share>> shares = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id"
+                        + " WHERE s.sheet_id = ? AND (? IS NULL OR s.claim_id = ?) ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, claimId);
+            ps.setObject(3, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    shares.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Share(rs.getLong(2),
+                            rs.getString(3), money(rs.getBigDecimal(4))));
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, "
                         + "stated, stated_due, corrects, due_by, stated_na, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, settle_batch, added_seq, review_on, waived, proof_photos, held FROM claim WHERE sheet_id = ? AND (? IS NULL OR person_id = ?) "
@@ -273,7 +300,8 @@ public final class ClaimController {
                             comments.getOrDefault(rs.getLong(1), List.of()),
                             (Integer) rs.getObject(24),
                             lines.getOrDefault(rs.getLong(1), List.of()), rs.getLong(25),
-                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29)));
+                            rs.getDate(26) == null ? null : rs.getDate(26).toLocalDate().toString(), rs.getBoolean(27), rs.getInt(28), rs.getBoolean(29),
+                            shares.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -1188,6 +1216,107 @@ public final class ClaimController {
                     }
                 }
                 Audit.record(claimLine("CLAIM_WAIVED", sheet, user, person, claim, number));
+                Rollup.record(c, sheet, user, before);
+                ctx.json(find(c, sheet, claimId));
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/shares {personId, share} -> the claim. Shares the claim with
+     * another person of the sheet: CLAIM_SHARED (a claim line ending with=<holder> share=<share>), then
+     * any ROLLUP/TOTALS lines for what moved. Refused (400) for a share that is not a number with up to
+     * two decimals above 0.00; refused (409, writing nothing) for the claim's own person, a person who
+     * already holds a share of it, shares that would total more than 100.00, or a SETTLED, VOID or
+     * DELETED claim.
+     */
+    public static void share(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ShareInput in = ctx.bodyAsClass(ShareInput.class);
+        String text = in.share() == null ? "" : in.share().trim();
+        if (!SHARE.matcher(text).matches()) {
+            throw new BadRequestResponse("share must be a number with up to two decimals");
+        }
+        BigDecimal share = new BigDecimal(text).setScale(2);
+        if (share.signum() <= 0) {
+            throw new BadRequestResponse("share must be more than 0.00");
+        }
+        long holderId;
+        try {
+            holderId = Long.parseLong(in.personId() == null ? "" : in.personId().trim());
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("a person to share with is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            synchronized (Audit.class) {
+                long personId;
+                Valid claim;
+                String status;
+                String number;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, amount, claim_date, note, status, claim_number, corrects "
+                                + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        personId = rs.getLong(1);
+                        claim = new Valid(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
+                                rs.getString(7));
+                        status = rs.getString(5);
+                        number = rs.getString(6);
+                    }
+                }
+                if (UNSHARABLE.contains(status)) {
+                    throw new ConflictResponse("a SETTLED, VOID or DELETED claim cannot be shared");
+                }
+                if (holderId == personId) {
+                    throw new ConflictResponse("a claim cannot be shared with its own person");
+                }
+                String holder;
+                try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, holderId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such person");
+                        }
+                        holder = rs.getString(1);
+                    }
+                }
+                BigDecimal total = BigDecimal.ZERO;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, share FROM claim_share WHERE claim_id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (rs.getLong(1) == holderId) {
+                                throw new ConflictResponse("the person already holds a share of the claim");
+                            }
+                            total = total.add(rs.getBigDecimal(2));
+                        }
+                    }
+                }
+                if (total.add(share).compareTo(BigDecimal.valueOf(100)) > 0) {
+                    throw new ConflictResponse("the claim's shares would total more than 100.00");
+                }
+                String person = personName(c, sheet, personId);
+                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setLong(3, holderId);
+                    ps.setBigDecimal(4, share);
+                    ps.executeUpdate();
+                }
+                Audit.record(claimLine("CLAIM_SHARED", sheet, user, person, claim, number)
+                        + " with=" + holder + " share=" + money(share));
                 Rollup.record(c, sheet, user, before);
                 ctx.json(find(c, sheet, claimId));
             }
@@ -2140,6 +2269,13 @@ public final class ClaimController {
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the claim has changed");
                     }
+                }
+                // a share the claim's new person held of it is theirs outright now
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM claim_share WHERE claim_id = ? AND person_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setLong(2, toId);
+                    ps.executeUpdate();
                 }
                 c.commit();
             } catch (SQLException | RuntimeException e) {

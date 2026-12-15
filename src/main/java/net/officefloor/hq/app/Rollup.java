@@ -112,6 +112,7 @@ public final class Rollup {
                 }
             }
         }
+        Map<Long, List<ClaimShares.Held>> sharesOf = ClaimShares.of(c, sheet);
         Map<Long, BigDecimal> claimed = new HashMap<>();
         Map<Long, BigDecimal> due = new HashMap<>();
         Map<Long, BigDecimal> overdue = new HashMap<>();
@@ -120,7 +121,7 @@ public final class Rollup {
         Map<Long, Integer> overdueCount = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, amount, claim_date, settled_due, stated_due, status, " + SettingController.ROUND_DATE
-                        + ", due_by, stated, stated_na, corrects, added_seq, waived FROM claim "
+                        + ", due_by, stated, stated_na, corrects, added_seq, waived, id FROM claim "
                         + "WHERE sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -153,6 +154,13 @@ public final class Rollup {
                     }
                     if (figure != null) {
                         due.merge(personId, figure, BigDecimal::add);
+                        // each holder of a share takes their part of the figure from the claim's own person
+                        for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(14), List.of())) {
+                            BigDecimal part = ClaimShares.part(figure, h.share());
+                            due.merge(h.personId(), part, BigDecimal::add);
+                            due.merge(personId, part.negate(), BigDecimal::add);
+                            fixed.put(h.personId(), true);
+                        }
                         // overdue: OPEN or PENDING with its due-by (plus its grade's grace) before the sheet's today
                         if (late.overdue(rs.getString(6), personId, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate())) {
                             overdue.merge(personId, figure, BigDecimal::add);

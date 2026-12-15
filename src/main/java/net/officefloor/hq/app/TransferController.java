@@ -350,6 +350,9 @@ public final class TransferController {
             ps.setLong(3, personId);
             ps.executeUpdate();
         }
+        // shares do not travel: the claim's holders, and the person's own shares, stay behind and go
+        update(c, "DELETE FROM claim_share WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)"
+                + " OR person_id = ?", personId, personId);
         for (String table : List.of("claim_log", "claim_comment", "claim_line")) {
             try (PreparedStatement ps = c.prepareStatement("UPDATE " + table + " SET sheet_id = ?"
                     + " WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {

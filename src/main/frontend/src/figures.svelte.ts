@@ -1,6 +1,6 @@
 // The figures the screen shows, worked out in one place so the people list, the periods list and
 // the summary panel always agree.
-import { claims, claimsOf, cents, counts, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
+import { claims, claimsOf, cents, counts, sharedParts, type Claim, countsAt, overdue, sheetTags, statusAt } from './claims.svelte';
 import { GRADES, gradeOn, isRetired, people, type Grade, type Person } from './people.svelte';
 import { periodOf, type Period } from './periods.svelte';
 import { openingOf } from './openings.svelte';
@@ -44,6 +44,27 @@ export function personExcessCents(p: Person): number {
   return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
 }
 
+/** A claim's figure in cents for its own person: its due less its holders' parts (null: n/a). */
+function ownDueCents(c: Claim, grades: Person['grades']): number | null {
+  const due = claimDueCents(c, grades);
+  return due === null || c.shares.length === 0 ? due : sharedParts(c, due)[0].cents;
+}
+
+/** The claims that count of which a person holds a share, each with its status and the person's
+ *  part of its due in cents (claims with no figure left out). */
+function heldParts(p: Person): { claim: Claim; cents: number }[] {
+  const held: { claim: Claim; cents: number }[] = [];
+  for (const c of claims.list) {
+    if (c.shares.length === 0 || !c.shares.some((s) => s.personId === p.id) || !counts(c)) continue;
+    const owner = people.list.find((x) => x.id === c.personId);
+    const due = owner === undefined ? null : claimDueCents(c, owner.grades);
+    if (due === null) continue;
+    const part = sharedParts(c, due).find((x, i) => i > 0 && x.personId === p.id);
+    if (part !== undefined) held.push({ claim: c, cents: part.cents });
+  }
+  return held;
+}
+
 /**
  * The sum of the already-rounded figures of their claims that count
  * (0 with none). null (n/a) when their grade in force on the sheet's today has no rate in force
@@ -52,8 +73,9 @@ export function personExcessCents(p: Person): number {
  */
 function personUncappedDueCents(p: Person): number | null {
   const counted = claimsOf(p.id).filter(counts);
-  const figures = counted.map((c) => claimDueCents(c, p.grades)).filter((f): f is number => f !== null);
-  const sum = figures.reduce((a, b) => a + b, 0);
+  const held = heldParts(p);
+  const figures = counted.map((c) => ownDueCents(c, p.grades)).filter((f): f is number => f !== null);
+  const sum = figures.reduce((a, b) => a + b, 0) + held.reduce((a, h) => a + h.cents, 0);
   const today = session.today;
   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
   // a figure fixed, or worked out under a grade other than the one in force today or under a rate
@@ -62,7 +84,8 @@ function personUncappedDueCents(p: Person): number | null {
     (c.status === 'SETTLED' && c.settledDue !== null) || c.statedDue !== null
     || (today !== null && claimDueCents(c, p.grades) !== null
       && (gradeOn(p.grades, c.date) !== gradeOn(p.grades, today) || c.date <= today));
-  if (noRateToday && !counted.some(keeps)) return null;
+  // a part of a claim held keeps a figure too
+  if (noRateToday && held.length === 0 && !counted.some(keeps)) return null;
   return sum;
 }
 
@@ -186,14 +209,20 @@ export function voidReasonCounts(reasons: string[]): { reason: string; count: nu
 
 /** A person's settled-total and open-total in cents: the figures of their SETTLED claims that count
  *  (frozen, corrections included), and of their OPEN and PENDING claims that count (n/a skipped).
+ *  (each their own part when the claim is shared, and the parts they hold of others' claims).
  *  Together they make the person's due-total before the cap. */
 export function personSplit(p: Person): { settled: number; open: number } {
   const split = { settled: 0, open: 0 };
   for (const c of claimsOf(p.id)) {
     if (!counts(c)) continue;
-    const due = claimDueCents(c, p.grades) ?? 0;
+    const due = ownDueCents(c, p.grades) ?? 0;
     if (c.status === 'SETTLED') split.settled += due;
     else if (c.status === 'OPEN' || c.status === 'PENDING') split.open += due;
+  }
+  // the parts of claims they hold a share of count the same way
+  for (const h of heldParts(p)) {
+    if (h.claim.status === 'SETTLED') split.settled += h.cents;
+    else if (h.claim.status === 'OPEN' || h.claim.status === 'PENDING') split.open += h.cents;
   }
   return split;
 }

@@ -1382,6 +1382,15 @@ public final class PersonController {
             ps.setLong(4, fromId);
             ps.executeUpdate();
         }
+        // claim shares: the merged person's go to the other (added to one the other already holds on
+        // the same claim); a share the other would hold on a claim of their own is dropped
+        update(c, "UPDATE claim_share s SET share = s.share + (SELECT f.share FROM claim_share f"
+                + " WHERE f.claim_id = s.claim_id AND f.person_id = ?) WHERE s.person_id = ? AND EXISTS"
+                + " (SELECT 1 FROM claim_share f WHERE f.claim_id = s.claim_id AND f.person_id = ?)", fromId, intoId, fromId);
+        update(c, "DELETE FROM claim_share s WHERE s.person_id = ? AND EXISTS (SELECT 1 FROM claim_share o"
+                + " WHERE o.claim_id = s.claim_id AND o.person_id = ?)", fromId, intoId);
+        update(c, "UPDATE claim_share SET person_id = ? WHERE person_id = ?", intoId, fromId);
+        update(c, "DELETE FROM claim_share s WHERE s.person_id = (SELECT k.person_id FROM claim k WHERE k.id = s.claim_id)");
         // dropped with the merged person
         update(c, "DELETE FROM person_hold WHERE person_id = ?", fromId);
         update(c, "DELETE FROM person_retirement WHERE person_id = ?", fromId);
