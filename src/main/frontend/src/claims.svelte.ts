@@ -435,6 +435,18 @@ export async function redateClaim(id: number, date: string): Promise<void> {
   }
 }
 
+/** Ask the store to set a DRAFT, OPEN or PENDING claim's due-by directly (a steward only; neither from nor into a
+ *  closed period). A due-by set this way stays as set; its overdue, late charge and period follow it.
+ *  A refused setting rejects. */
+export async function setClaimDueBy(id: number, date: string): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/due-by`, { sheet, user: session.user, date });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+  }
+}
+
 /** Ask the store to split an amount (more than 0.00, less than the claim's) off an OPEN claim: the claim keeps
  *  the rest, unbound by any statement, and a new OPEN claim with the amount is listed as its person's newest. A refused split rejects. */
 export async function splitClaim(id: number, amount: string): Promise<void> {

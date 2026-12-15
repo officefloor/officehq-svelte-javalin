@@ -112,6 +112,7 @@ public class Application {
             config.routes.post("/api/claims/{id}/split", ClaimController::split);
             config.routes.post("/api/claims/{id}/settle-part", ClaimController::settlePart);
             config.routes.post("/api/claims/{id}/redate", ClaimController::redate);
+            config.routes.post("/api/claims/{id}/due-by", ClaimController::setDueBy);
             config.routes.get("/api/sheets/{sheet}/comments", CommentController::list);
             config.routes.post("/api/claims/{id}/comments", CommentController::add);
             config.routes.get("/api/sheets/{sheet}/claim-lines", ClaimLineController::list);

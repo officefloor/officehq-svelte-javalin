@@ -87,13 +87,13 @@ public final class HolidayController {
 
     /**
      * Works the due-by out again, with the terms it was fixed with over the sheet's holidays as they are now,
-     * for every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after {@code holiday};
+     * for every claim on the sheet that is not SETTLED or VOID, whose due-by a steward did not set directly and whose due-by is on or after {@code holiday};
      * a claim whose due-by moves gets a new version, so the as-of views follow.
      */
     private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
         List<Fixed> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ? ORDER BY id FOR UPDATE")) {
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND NOT due_by_set AND due_by >= ? ORDER BY id FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {

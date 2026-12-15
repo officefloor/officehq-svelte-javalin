@@ -16,6 +16,7 @@
     holdClaim,
     waiveClaim,
     redateClaim,
+    setClaimDueBy,
     addProof,
     proofsOfKind,
     addComment,
@@ -468,6 +469,38 @@
     }
   }
 
+  // The new due-by typed to set on each claim, by claim id.
+  let dueByDates = $state<Record<number, string>>({});
+
+  async function setDueBy(c: Claim): Promise<void> {
+    actionError = null;
+    const to = (dueByDates[c.id] ?? '').trim();
+    if (c.status !== 'DRAFT' && c.status !== 'OPEN' && c.status !== 'PENDING') {
+      actionError = { id: c.id, message: `A ${c.status} claim's due-by cannot be set.` };
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      actionError = { id: c.id, message: 'Pick the new due-by for the claim.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.dueBy) ?? closedPeriodOf(to);
+    if (closed) {
+      actionError = { id: c.id, message: `The closed period ${closed.name} cannot be changed.` };
+      return;
+    }
+    try {
+      await setClaimDueBy(c.id, to);
+      delete dueByDates[c.id];
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? "The claim's due-by cannot be set: only a steward may, and not from or into a closed period."
+          : "The claim's due-by could not be set.",
+      };
+    }
+  }
+
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
 
@@ -872,6 +905,9 @@
       <input type="date" data-testid="claim-defer-date" aria-label="Defer until" value={deferDates[c.id] ?? ''}
         oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+      <input type="date" data-testid="claim-due-by-new" aria-label="New due-by" value={dueByDates[c.id] ?? ''}
+        oninput={(e) => { dueByDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-set-due-by" onclick={() => setDueBy(c)}>Set due-by</button>
       <input type="date" data-testid="claim-date-new" aria-label="New date" value={redateDates[c.id] ?? ''}
         oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
