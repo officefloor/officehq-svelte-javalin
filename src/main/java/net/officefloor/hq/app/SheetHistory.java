@@ -53,6 +53,7 @@ final class SheetHistory {
             {"holiday", "sheet_id = ?"},
             {"sheet_tag", "sheet_id = ?"},
             {"void_reason", "sheet_id = ?"},
+            {"grade_retired", "sheet_id = ?"},
             {"claim_template", "sheet_id = ?"},
             {"pool", "sheet_id = ?"},
             {"pool_member", "sheet_id = ?"},

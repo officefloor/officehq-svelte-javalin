@@ -309,6 +309,7 @@ public final class PersonController {
         try (Connection c = Database.dataSource().getConnection()) {
             long id;
             synchronized (Audit.class) {
+                GradeController.refuseIfRetired(c, sheet, in.grade());
                 refuseIfAlias(c, sheet, in.name());
                 refuseIfUsedInTree(sheet, in.name());
                 id = insert(c, sheet, user, in);
@@ -430,6 +431,14 @@ public final class PersonController {
                         throw new ConflictResponse(at + "the name " + in.name() + " is given on another line");
                     }
                     Person target = match == null ? null : find(c, sheet, match);
+                    // a retired grade is not chosen by a line leaving its person's grade as it is
+                    if (target == null || !in.grade().equals(target.grade())) {
+                        try {
+                            GradeController.refuseIfRetired(c, sheet, in.grade());
+                        } catch (ConflictResponse e) {
+                            throw new ConflictResponse(at + e.getMessage());
+                        }
+                    }
                     try {
                         if (target == null) {
                             refuseIfUsedInTree(sheet, in.name());
@@ -555,6 +564,10 @@ public final class PersonController {
                 // the row showed them (in force on the sheet's today) records nothing
                 boolean baseTerms = termsFrom == null && !java.util.Objects.equals(termsValue(in), was.terms());
                 ps.setObject(2, baseTerms ? termsValue(in) : terms(c, personId), java.sql.Types.INTEGER);
+                // a save leaving the grade as it was, with no from-date, does not choose it
+                if (from != null || !in.grade().equals(was.grade())) {
+                    GradeController.refuseIfRetired(c, sheet, in.grade());
+                }
                 refuseIfAlias(c, sheet, in.name());
                 // a person clashing with the tree may only be saved renamed to a name that does not
                 refuseIfUsedInTree(sheet, in.name());
@@ -651,6 +664,9 @@ public final class PersonController {
                         throw new NotFoundResponse("no such person");
                     }
                     was.add(p);
+                    if (from != null || !grade.equals(p.grade())) {
+                        GradeController.refuseIfRetired(c, sheet, grade);
+                    }
                 }
                 for (Person p : was) {
                     changed.add(regrade(c, sheet, user, p, grade, from == null ? today : from, from != null));
@@ -716,6 +732,9 @@ public final class PersonController {
                 Person was = find(c, sheet, personId);
                 if (was == null) {
                     throw new NotFoundResponse("no such person");
+                }
+                if (!grade.equals(was.grade())) {
+                    GradeController.refuseIfRetired(c, sheet, grade);
                 }
                 ctx.json(regrade(c, sheet, user, was, grade, today, false));
             }

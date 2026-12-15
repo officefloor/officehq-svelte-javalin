@@ -134,6 +134,8 @@ public class Application {
             config.routes.put("/api/sheets/{id}/settings", SettingController::set);
             config.routes.get("/api/sheets/{id}/holidays", AsOfView.wrap(HolidayController::list));
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+            config.routes.get("/api/sheets/{id}/grades", AsOfView.wrap(GradeController::list));
+            config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.get("/api/sheets/{id}/void-reasons", AsOfView.wrap(VoidReasonController::list));
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{id}/notes", NoteController::list);

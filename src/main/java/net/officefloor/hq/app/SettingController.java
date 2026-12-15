@@ -587,10 +587,11 @@ public final class SettingController {
         return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
     }
 
-    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else A. */
+    /** The grade a new person gets from the quick-add bar or a blank import grade: the sheet's default grade, else (none, or retired) A. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String v = value(c, sheet, DEFAULT_GRADE);
-        return v == null || v.isEmpty() ? "A" : v;
+        // a retired default grade cannot be chosen: the default falls back to A
+        return v == null || v.isEmpty() || GradeController.retired(c, sheet).contains(v) ? "A" : v;
     }
 
     static String value(Connection c, String sheet, String key) throws SQLException {

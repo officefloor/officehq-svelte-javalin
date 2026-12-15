@@ -12,6 +12,7 @@ import { loadDelegations } from './delegations.svelte';
 import { loadHolidays } from './holidays.svelte';
 import { loadSettings } from './settings.svelte';
 import { loadVoidReasons } from './voidReasons.svelte';
+import { loadGrades } from './grades.svelte';
 import { fetchNotes, showNotes } from './notes.svelte';
 import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
@@ -80,7 +81,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.today = res.today;
   session.archived = res.archived;
   session.lastBatch = res.lastBatch ?? null;
-  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
+  await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadGrades(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
 }
 
 export async function setToday(today: string): Promise<void> {

@@ -637,6 +637,9 @@
       } else if (e instanceof HttpError && e.status === 409
         && String((e.body as { title?: string } | null)?.title ?? '').includes('contact')) {
         error = 'That contact is already in use on this sheet.';
+      } else if (e instanceof HttpError && e.status === 409
+        && String((e.body as { title?: string } | null)?.title ?? '').includes('retired')) {
+        error = 'That grade is retired: it cannot be chosen.';
       } else if (e instanceof HttpError && e.status === 409) error = 'That name is already in use on this sheet.';
       else error = editingId === null ? 'Could not add that person.' : 'Could not save that person.';
     } finally {
