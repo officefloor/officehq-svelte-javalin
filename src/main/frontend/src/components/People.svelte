@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -149,6 +149,31 @@
       patronError = { id: p.id, message: 'The patron could not be added.' };
     } finally {
       patroning = false;
+    }
+  }
+
+  // The alias typed on each person's row.
+  let aliasText = $state<Record<number, string>>({});
+  let aliasing = false; // an alias add is waiting for its answer: a second press is dropped
+
+  async function addAliasTo(p: Person): Promise<void> {
+    if (aliasing) return;
+    rowError = null;
+    patronError = null;
+    const alias = (aliasText[p.id] ?? '').trim();
+    if (alias === '') {
+      rowError = { id: p.id, message: 'Type an alias.' };
+      return;
+    }
+    aliasing = true;
+    try {
+      await addAlias(p.id, alias);
+      aliasText[p.id] = '';
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 409
+        ? 'That alias is already a name or alias on this sheet.' : 'The alias could not be added.' };
+    } finally {
+      aliasing = false;
     }
   }
 
@@ -543,7 +568,7 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -555,6 +580,7 @@
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-terms">{p.terms ?? ''}</td>
           <td data-testid="person-contact">{p.contact ?? ''}</td>
+          <td data-testid="person-aliases">{(p.aliases ?? []).join(', ')}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, liveHolds(p)))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-settled-total">{money(own.settled)}</td>
@@ -598,6 +624,9 @@
             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+            <label>Alias <input data-testid="person-alias-input" bind:value={aliasText[p.id]}
+              oninput={() => clearRowError(p)} /></label>
+            <button type="button" data-testid="person-alias-add" onclick={() => addAliasTo(p)}>Add alias</button>
             <label>Patron
               <select data-testid="person-patron-select" bind:value={patronChoice[p.id]}
                 onchange={() => { if (patronError?.id === p.id) patronError = null; }}>

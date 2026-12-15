@@ -33,7 +33,9 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   /** The person's own terms in days, ahead of their grade's and the sheet's; null when they have none. */
   terms: string | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
-  contact: string | null };
+  contact: string | null;
+  /** The person's aliases, sorted as names are compared: other names they are found by. */
+  aliases: string[] };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -158,4 +160,14 @@ export async function bulkGrade(ids: number[], grade: Grade, from: string): Prom
   const r = await postJson<{ graded: number }>('/api/people/bulk-grade', { sheet, user: session.user, ids, grade, from });
   if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
   return r.graded;
+}
+
+/** Add an alias to the person; refused (rejects) when blank or equal, as names are compared, to any
+ *  name or alias on the sheet. */
+export async function addAlias(id: number, alias: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ aliases: string[] }>(`/api/people/${id}/aliases`, { sheet, user: session.user, alias });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.aliases = r.aliases;
 }

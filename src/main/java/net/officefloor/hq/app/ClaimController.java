@@ -325,10 +325,11 @@ public final class ClaimController {
                     refuseIfRefUsed(c, sheet, claim.ref(), null);
                     long personId;
                     String personName;
+                    Long found = PersonController.findByNameOrAlias(c, sheet, f[0].trim());
                     try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                            "SELECT id, name FROM person WHERE sheet_id = ? AND id = ?")) {
                         ps.setString(1, sheet);
-                        ps.setString(2, f[0].trim());
+                        ps.setLong(2, found == null ? -1 : found);
                         try (ResultSet rs = ps.executeQuery()) {
                             if (!rs.next()) {
                                 throw new ConflictResponse("No person named " + f[0].trim() + " on this sheet");

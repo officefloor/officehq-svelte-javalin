@@ -130,12 +130,16 @@ public final class QuickAddController {
         }
     }
 
-    /** The person on the sheet with this name, compared without regard to case; null when there is none. */
+    /** The person on the sheet with this name or alias, compared without regard to case; null when there is none. */
     private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
+        Long found = PersonController.findByNameOrAlias(c, sheet, name);
+        if (found == null) {
+            return null;
+        }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
-            ps.setString(1, sheet);
-            ps.setString(2, name);
+                "SELECT id, name, grade, version, retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, found);
+            ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -145,7 +149,8 @@ public final class QuickAddController {
                         rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString(), Holds.of(c, rs.getLong(1)),
                         PersonController.patrons(c, rs.getLong(1)), grades.shown())
                         .withTerms(PersonController.termsOf(c, rs.getLong(1), sheet))
-                        .withContact(PersonController.contactOf(c, rs.getLong(1), sheet));
+                        .withContact(PersonController.contactOf(c, rs.getLong(1), sheet))
+                        .withAliases(PersonController.aliasesOf(c, rs.getLong(1)));
             }
         }
     }

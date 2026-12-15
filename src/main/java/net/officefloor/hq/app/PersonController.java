@@ -32,25 +32,30 @@ public final class PersonController {
      *  count in no live total, unless a statement binds them). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
-            boolean watched, String terms, String contact) {
+            boolean watched, String terms, String contact, List<String> aliases) {
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null);
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of());
+        }
+
+        /** The person with their aliases, sorted as names are compared. */
+        Person withAliases(List<String> a) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a);
         }
 
         Person withWatched(boolean w) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases);
         }
 
         /** The person with their contact ({@code null}: none). */
         Person withContact(String k) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases);
         }
 
         /** The person with their own terms in days ({@code null}: none). */
         Person withTerms(Integer t) {
             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
-                    t == null ? null : String.valueOf(t), contact);
+                    t == null ? null : String.valueOf(t), contact, aliases);
         }
 
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
@@ -115,12 +120,13 @@ public final class PersonController {
             Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
             Map<Long, Holds> holds = Holds.ofSheet(c, sheet);
             Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
+            Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
             for (Person p : people) {
                 Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
                 shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
                         p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
                         .withWatched(watched.contains(p.id())).withTerms(p.terms() == null ? null : Integer.valueOf(p.terms()))
-                        .withContact(p.contact()));
+                        .withContact(p.contact()).withAliases(aliases.getOrDefault(p.id(), List.of())));
             }
         }
         ctx.json(shown);
@@ -239,12 +245,14 @@ public final class PersonController {
             patrons = patrons(c, id);
         }
         boolean watched;
+        List<String> aliases;
         try (Connection c = Database.dataSource().getConnection()) {
             watched = Watches.watches(c, id, body.user());
+            aliases = aliasesOf(c, id);
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
-                after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()));
+                after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()).withAliases(aliases));
     }
 
     /** {@code ids} the selected people; {@code from} blank is the sheet's today. */
@@ -691,6 +699,120 @@ public final class PersonController {
                 if (rs.next()) {
                     throw new ConflictResponse(NAME_IN_USE);
                 }
+            }
+        }
+        if (aliasInUse(c, body.sheet(), body.name())) {
+            throw new ConflictResponse(NAME_IN_USE);
+        }
+    }
+
+    /** Whether {@code text} equals, as names are compared, an alias of anyone on the sheet. */
+    private static boolean aliasInUse(Connection c, String sheet, String text) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, text);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** The id of the person on the sheet whose name or alias is {@code text} (compared as names are); null when none. */
+    static Long findByNameOrAlias(Connection c, String sheet, String text) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
+                        + " UNION SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, text);
+            ps.setString(3, sheet);
+            ps.setString(4, text);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** The person's aliases, sorted as names are compared. */
+    static List<String> aliasesOf(Connection c, long id) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT alias FROM person_alias WHERE person_id = ? ORDER BY alias_key, alias")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The aliases of everyone on the sheet by person id, each sorted as names are compared. */
+    private static Map<Long, List<String>> aliasesOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, alias")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    record AddAlias(String sheet, String user, String alias) {
+    }
+
+    /**
+     * POST /api/people/{id}/aliases {sheet, user, alias} -> {aliases}. Adds an alias (trimmed) to the person,
+     * audited PERSON_ALIAS_ADDED. A blank alias is refused (400); one equal, as names are compared, to any
+     * name or alias on the sheet is refused (409); nothing is stored.
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        AddAlias body = ctx.bodyAsClass(AddAlias.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String alias = trimmed(body.alias());
+        if (alias.isEmpty()) {
+            throw new BadRequestResponse("An alias is required");
+        }
+        SheetController.today(sheet); // the sheet must exist
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String name = nameOf(c, id, sheet);
+                if (name == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+                if (findByNameOrAlias(c, sheet, alias) != null) {
+                    c.rollback();
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, id);
+                    ps.setString(3, alias);
+                    ps.executeUpdate();
+                }
+                List<String> aliases = aliasesOf(c, id);
+                Audit.record("PERSON_ALIAS_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " alias=" + alias);
+                c.commit();
+                ctx.json(Map.of("aliases", aliases));
+            } catch (SQLException e) {
+                c.rollback();
+                if ("23505".equals(e.getSQLState())) {
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+                throw e;
             }
         }
     }

@@ -558,7 +558,7 @@
       <span data-testid="claim-batch" title="Settle batch">{c.batch ?? ''}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
-      <span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-deferred">{c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
       <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span>
