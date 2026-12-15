@@ -10,7 +10,7 @@
   let to = $state('');
   let formError = $state('');
   let saving = $state(false);
-  /** The error of the last close refused, by period name. */
+  /** The error of the last close or reopen refused, by period name. */
   let periodErrors = $state<Record<string, string>>({});
   let closing = $state<string | null>(null);
 
@@ -25,6 +25,24 @@
       periodErrors[p.name] = e instanceof HttpError && e.status === 409
         ? 'This period is already closed.'
         : 'The period could not be closed.';
+    } finally {
+      closing = null;
+    }
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    if (closing !== null) return; // a second press before the first has answered
+    delete periodErrors[p.name];
+    closing = p.name;
+    try {
+      people.periods = await postJson<Period[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/reopen`, {});
+    } catch (e) {
+      periodErrors[p.name] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can reopen a period.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This period is not closed.'
+        : 'The period could not be reopened.';
     } finally {
       closing = null;
     }
@@ -84,6 +102,7 @@
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing !== null} onclick={() => close(p)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-reopen" disabled={closing !== null} onclick={() => reopen(p)}>Reopen</button>
             {#if periodErrors[p.name]}<span data-testid="period-error">{periodErrors[p.name]}</span>{/if}
           </td>
         </tr>
