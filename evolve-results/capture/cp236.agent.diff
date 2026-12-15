@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 34143ce8..e3b6ca7a 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -80,10 +80,11 @@ export function isOpen(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'PENDING';
+ }
+ 
+-/** Whether a claim is deferred on `today`: OPEN, deferred until a date `today` has not reached. A deferred
+- *  claim counts in no total, is not overdue and cannot be settled; from that date on it is OPEN like any other. */
++/** Whether a claim is deferred on `today`: deferred until a date `today` has not reached, and not bound by a
++ *  statement. A deferred claim counts in no total, is not overdue and cannot be settled; from that date on it is
++ *  OPEN like any other. While a statement binds it the deferral waits, taking effect once the binding ends. */
+ export function isDeferred(c: Claim, today: string | null = shownToday()): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
++  return !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+ }
+ 
+ /** A hold on a person, from a date to a date (both YYYY-MM-DD and inclusive); `to` null is open-ended. */
+@@ -113,16 +114,18 @@ export function claimedHolds(p: { retiredFrom: string | null }, today: string |
+ /** Whether a claim counts toward claimed: as {@link counts}, but a hold (the person's or the claim's) does not
+  *  take it out; `holds` is the person's retirement ({@link claimedHolds}). */
+ export function countsClaimed(c: Claim, holds: Hold[] = []): boolean {
++  if (isDeferred(c)) return false;
+   if (c.status === 'SETTLED') return true;
+-  if (!isOpen(c) || isDeferred(c)) return false;
++  if (!isOpen(c)) return false;
+   return c.stated || !inHold(holds, c.date);
+ }
+ 
+ /** Whether a claim counts toward the due figures: only open (OPEN, PENDING) and SETTLED claims do, and
+  *  an open claim dated within one of its person's `holds` counts in no live total, unless a statement binds it. */
+ export function counts(c: Claim, holds: Hold[] = []): boolean {
++  if (isDeferred(c)) return false;
+   if (c.status === 'SETTLED') return true;
+-  if (!isOpen(c) || isDeferred(c)) return false;
++  if (!isOpen(c)) return false;
+   const bound = c.stated;
+   return bound || !inHold(holds, c.date);
+ }
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 1fc4970b..9730c0fa 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -873,7 +873,7 @@
+       <span data-testid="claim-batch" title="Settle batch">{c.batch ?? ''}</span>
+       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
+       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
+-      <span data-testid="claim-deferred">{c.deferredUntil !== null && shownToday() !== null && shownToday()! < c.deferredUntil ? 'yes' : 'no'}</span>
++      <span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
+       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
+       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
+       <span title="Receipts">receipts <span data-testid="claim-proofs-receipt">{proofsOfKind(c, 'receipt')}</span></span>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index e76981d6..2a796d6b 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -52,8 +52,9 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+  *  either bound by a statement or, while still open now, outside its person's `holds`), and not deferred now. */
+ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
+   const status = statusAt(c, day);
++  if (isDeferred(c)) return false;
+   if (status === 'SETTLED') return true;
+-  if ((status !== 'OPEN' && status !== 'PENDING') || isDeferred(c)) return false;
++  if (status !== 'OPEN' && status !== 'PENDING') return false;
+   const bound = c.stated;
+   // A retirement keeps out only a claim still open now: one since settled or voided counts by its status then.
+   return bound || !(isOpen(c) && inHold(holds, c.date));
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 938b4d62..eafaf1f6 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -30,9 +30,9 @@ final class AsOf {
+     /** A claim as it stood at the end of the day. */
+     record Claim(long id, long personId, BigDecimal amount, LocalDate date, LocalDate dueBy, LocalDate deferredUntil,
+             boolean stated, BigDecimal statedDue, String status, BigDecimal settledDue) {
+-        /** Whether it was deferred then: OPEN with a deferred-until date the day had not reached. */
++        /** Whether it was deferred then: unbound, with a deferred-until date the day had not reached. */
+         boolean deferred(LocalDate day) {
+-            return status.equals("OPEN") && deferredUntil != null && deferredUntil.isAfter(day);
++            return !stated && deferredUntil != null && deferredUntil.isAfter(day);
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d1a391f2..4cdeb6aa 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -190,10 +190,12 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * The SQL column (over claim {@code c}) of whether a claim is deferred now: OPEN, with a deferred-until date
+-     * the sheet's today has not reached. A deferred claim counts in no total, is not overdue and cannot be settled.
++     * The SQL column (over claim {@code c}) of whether a claim is deferred now: deferred until a date the sheet's
++     * today has not reached, and not bound by a statement. A deferred claim counts in no total, is not overdue and
++     * cannot be settled. While a statement binds the claim its deferral waits: it stays in the totals and counts and
++     * can be settled; the deferral takes effect once the binding ends (even on a claim settled while bound).
+      */
+-    static final String DEFERRED = "(c.status = 'OPEN' AND c.deferred_until IS NOT NULL"
++    static final String DEFERRED = "(NOT c.stated AND c.deferred_until IS NOT NULL"
+             + " AND c.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = c.sheet_id))";
+ 
+     /** Whether a status counts as open: OPEN, or PENDING (settled by a clerk above the limit, awaiting a steward). */
