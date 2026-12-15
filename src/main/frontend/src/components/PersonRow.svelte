@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, personDueCents, type Claim, type Person } from '../people.svelte';
-  import { postJson } from '../api/http';
+  import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit }: { person: Person; onEdit: (p: Person) => void } = $props();
 
@@ -11,6 +11,30 @@
   let editingId = $state<number | null>(null);
   let formError = $state('');
   let saving = $state(false);
+  /** The error of the last status change refused, by claim id. */
+  let claimErrors = $state<Record<number, string>>({});
+  let changing = $state<number | null>(null);
+
+  type StatusAction = 'open' | 'settle' | 'void';
+  const DONE: Record<StatusAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
+
+  async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
+    delete claimErrors[c.id];
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`, {});
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 409
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, or was changed by someone else).`
+        : 'The status could not be changed.';
+    } finally {
+      changing = null;
+    }
+  }
 
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
@@ -24,6 +48,7 @@
 
   function openEditor(c: Claim): void {
     formError = '';
+    delete claimErrors[c.id];
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -79,7 +104,7 @@
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
   </tr>
   <tr>
-    <td colspan="5">
+    <td colspan="7">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -111,6 +136,13 @@
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-due">{moneyOrNa(dueCents(c.amount, person.grade))}</td>
+      <td data-testid="claim-status">{c.status}</td>
+      <td>
+        <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
+        <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
+        <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
+        {#if claimErrors[c.id]}<span data-testid="claim-error">{claimErrors[c.id]}</span>{/if}
+      </td>
       <td>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

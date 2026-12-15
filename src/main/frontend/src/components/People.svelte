@@ -96,7 +96,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th></th><th></th></tr></thead>
       {#each people.list as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} />
       {/each}

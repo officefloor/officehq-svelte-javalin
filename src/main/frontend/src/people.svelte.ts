@@ -8,8 +8,10 @@
 //   people.rates   // Partial<Record<Grade, string>>
 
 export type Grade = 'A' | 'B' | 'C';
+/** A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 /** A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd. */
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 
 export const people = $state({ list: [] as Person[], rates: {} as Partial<Record<Grade, string>> });
@@ -28,9 +30,14 @@ export function money(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
 
-/** The sum of a person's claims, in cents. */
+/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED ones do. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
+
+/** The sum of a person's counted claims (OPEN or SETTLED), in cents. */
 export function claimedCents(p: Person): number {
-  return p.claims.reduce((sum, c) => sum + cents(c.amount), 0);
+  return p.claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
 
 /** `amountCents` times a two-decimal percent, divided by 100, in cents rounded half up. */

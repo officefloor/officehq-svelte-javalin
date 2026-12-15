@@ -41,6 +41,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/open", ClaimController::open);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/settle", ClaimController::settle);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/void", ClaimController::voidClaim);
         }).start(port);
     }
 
