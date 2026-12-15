@@ -1,0 +1,359 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+new file mode 100644
+index 00000000..6952ebe9
+--- /dev/null
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -0,0 +1,77 @@
++<script lang="ts">
++  import { periods, addPeriod, periodDueCents } from '../periods.svelte';
++  import { money } from '../claims.svelte';
++  import { DATE } from '../rates.svelte';
++
++  let name = $state('');
++  let from = $state('');
++  let to = $state('');
++  let error = $state('');
++  let submitting = false; // a submit is waiting for its answer: a second one is dropped
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (submitting) return;
++    error = '';
++    const n = name.trim();
++    const f = from.trim();
++    const t = to.trim();
++    if (n === '') {
++      error = 'Type a name for the period.';
++      return;
++    }
++    if (!DATE.test(f) || !DATE.test(t)) {
++      error = 'Type a from and a to date as YYYY-MM-DD.';
++      return;
++    }
++    if (f > t) {
++      error = 'The from-date must be on or before the to-date.';
++      return;
++    }
++    const key = n.toLowerCase();
++    if (periods.list.some((p) => p.name.toLowerCase() === key)) {
++      error = 'A period with that name is already on the sheet.';
++      return;
++    }
++    if (periods.list.some((p) => p.from <= t && f <= p.to)) {
++      error = 'The dates overlap another period.';
++      return;
++    }
++    submitting = true;
++    try {
++      await addPeriod(n, f, t);
++      name = '';
++      from = '';
++      to = '';
++    } catch {
++      error = 'The period could not be added.';
++    } finally {
++      submitting = false;
++    }
++  }
++</script>
++
++<section data-testid="periods">
++  <h2>Periods</h2>
++  <form data-testid="period-form" onsubmit={submit}>
++    <label>Name <input data-testid="period-form-name" bind:value={name} oninput={() => (error = '')} /></label>
++    <label>From <input type="date" data-testid="period-form-from" bind:value={from} oninput={() => (error = '')} /></label>
++    <label>To <input type="date" data-testid="period-form-to" bind:value={to} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="period-form-submit">Add period</button>
++    {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
++  </form>
++
++  <table data-testid="periods-list">
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due-total</th></tr></thead>
++    <tbody>
++      {#each periods.list as p (p.id)}
++        <tr data-testid="period-row-{p.name}">
++          <td data-testid="period-name">{p.name}</td>
++          <td data-testid="period-from">{p.from}</td>
++          <td data-testid="period-to">{p.to}</td>
++          <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++</section>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index afcea64d..9d75c689 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -12,6 +12,7 @@
+   import type { Grade } from '../people.svelte';
+   import { session } from '../session.svelte';
+   import { claimDueCents, NA } from '../rates.svelte';
++  import { periodOf } from '../periods.svelte';
+ 
+   let { personId, grade }: { personId: number; grade: Grade } = $props();
+ 
+@@ -110,6 +111,7 @@
+       <span data-testid="claim-amount">{c.amount}</span>
+       <span data-testid="claim-due">{dueOf(c)}</span>
+       <span data-testid="claim-date">{c.date}</span>
++      <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span>
+       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
+       <span data-testid="claim-status">{c.status}</span>
+       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 5b873a8c..1b3c491c 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -3,8 +3,10 @@
+   import { loadPeople } from '../people.svelte';
+   import { loadClaims } from '../claims.svelte';
+   import { loadRates } from '../rates.svelte';
++  import { loadPeriods } from '../periods.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
++  import Periods from '../components/Periods.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -69,7 +71,7 @@
+       // does not, so the next load can follow as soon as this one has answered.
+       await once('sheet', () => loadSheet(sheetInput.trim()));
+       const sheet = session.sheet!;
+-      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet)]);
++      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet), loadPeriods(sheet)]);
+     } catch {
+       sheetError = 'The sheet could not be loaded.';
+     }
+@@ -101,6 +103,6 @@
+       </label>
+       <button type="submit" data-testid="sheet-today-save">Set today</button>
+     </form>
+-    {#key session.sheet}<Rates /><People />{/key}
++    {#key session.sheet}<Rates /><Periods /><People />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+new file mode 100644
+index 00000000..f7095cf7
+--- /dev/null
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -0,0 +1,49 @@
++// The active sheet's periods: a name (unique on the sheet) and a from and to date (YYYY-MM-DD),
++// inclusive, no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
++import { getJson, postJson } from './api/http';
++import { session } from './session.svelte';
++import { claims, counts } from './claims.svelte';
++import { people } from './people.svelte';
++import { claimDueCents } from './rates.svelte';
++
++export type Period = { id: number; name: string; from: string; to: string };
++
++/** `list` is ordered by from-date. */
++export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
++
++/** The period whose dates contain `date`; undefined when none does. */
++export function periodOf(date: string): Period | undefined {
++  return periods.list.find((p) => p.from <= date && date <= p.to);
++}
++
++/** A period's due-total in cents: the figures of the counted claims whose date falls in it. */
++export function periodDueCents(p: Period): number {
++  let sum = 0;
++  for (const c of claims.list) {
++    if (!counts(c) || c.date < p.from || c.date > p.to) continue;
++    const person = people.list.find((x) => x.id === c.personId);
++    if (person) sum += claimDueCents(c, person.grade) ?? 0;
++  }
++  return sum;
++}
++
++/** Re-read the periods of `sheet` from the store; a reply for a sheet no longer active is dropped. */
++export async function loadPeriods(sheet: string): Promise<void> {
++  if (periods.sheet !== sheet) {
++    periods.sheet = sheet;
++    periods.list = [];
++  }
++  const list = await getJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`);
++  if (session.sheet === sheet) {
++    periods.sheet = sheet;
++    periods.list = list;
++  }
++}
++
++/** Add a period; refused (rejects) for a name already used or dates overlapping another period. */
++export async function addPeriod(name: string, from: string, to: string): Promise<void> {
++  const sheet = session.sheet;
++  const p = await postJson<Period>('/api/periods', { sheet, user: session.user, name, from, to });
++  if (periods.sheet !== sheet) return;
++  periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 0243b59f..220442c0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -47,6 +47,8 @@ public class Application {
+             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+             config.routes.post("/api/rates", RateController::set);
++            config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
++            config.routes.post("/api/periods", PeriodController::add);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+new file mode 100644
+index 00000000..0c1606d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -0,0 +1,130 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The sheet's periods: a name unique on the sheet (without regard to case) and a from and to date,
++ * inclusive, with no two periods overlapping. A claim belongs to the period whose dates contain its
++ * date, or to none.
++ */
++public final class PeriodController {
++
++    private PeriodController() {
++    }
++
++    /** A period as the screen shows it: dates as YYYY-MM-DD. */
++    record Period(long id, String name, String from, String to) {
++    }
++
++    record AddPeriod(String sheet, String user, String name, String from, String to) {
++    }
++
++    /** GET /api/sheets/{sheet}/periods -> [{id, name, from, to}] by from-date. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("sheet");
++        List<Period> periods = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    periods.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
++                            rs.getDate(4).toLocalDate().toString()));
++                }
++            }
++        }
++        ctx.json(periods);
++    }
++
++    /**
++     * POST /api/periods {sheet, user, name, from, to} -> {id, name, from, to}; refused (400) for a blank
++     * name or a bad date or a from after its to, and (409) for a name already on the sheet or dates
++     * that overlap another period.
++     */
++    public static void add(Context ctx) throws SQLException {
++        AddPeriod body = ctx.bodyAsClass(AddPeriod.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String name = trimmed(body.name());
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("A period needs a name");
++        }
++        LocalDate from = date(body.from(), "from");
++        LocalDate to = date(body.to(), "to");
++        if (from.isAfter(to)) {
++            throw new BadRequestResponse("The from-date must be on or before the to-date");
++        }
++        SheetController.today(sheet); // the sheet must exist
++        long id;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                // Lock the sheet's row, so two adds on one sheet are checked one at a time.
++                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    ps.executeQuery().close();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setDate(3, Date.valueOf(to));
++                    ps.setDate(4, Date.valueOf(from));
++                    try (ResultSet rs = ps.executeQuery()) {
++                        rs.next();
++                        if (rs.getInt(1) > 0) {
++                            throw new ConflictResponse("The name is taken, or the dates overlap another period");
++                        }
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
++                        PreparedStatement.RETURN_GENERATED_KEYS)) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setDate(3, Date.valueOf(from));
++                    ps.setDate(4, Date.valueOf(to));
++                    ps.executeUpdate();
++                    try (ResultSet keys = ps.getGeneratedKeys()) {
++                        keys.next();
++                        id = keys.getLong(1);
++                    }
++                }
++                Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name + " from=" + from
++                        + " to=" + to);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(new Period(id, name, from.toString(), to.toString()));
++    }
++
++    private static LocalDate date(String text, String which) {
++        try {
++            return LocalDate.parse(trimmed(text));
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The " + which + "-date must be a date (YYYY-MM-DD)");
++        }
++    }
++
++    private static String trimmed(String s) {
++        return s == null ? "" : s.trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V14__period.sql b/src/main/resources/db/migration/V14__period.sql
+new file mode 100644
+index 00000000..6bb60b28
+--- /dev/null
++++ b/src/main/resources/db/migration/V14__period.sql
+@@ -0,0 +1,14 @@
++-- The sheet's periods: a name, unique on the sheet without regard to case, and a from and to date,
++-- both inclusive (from on or before to). No two periods on a sheet overlap; the store checks that
++-- when a period is added. A claim belongs to the period whose dates contain its date, or to none.
++CREATE TABLE period (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name      VARCHAR(500) NOT NULL,
++    name_key  VARCHAR(500) GENERATED ALWAYS AS (LOWER(name)),
++    from_date DATE         NOT NULL,
++    to_date   DATE         NOT NULL,
++    CHECK (from_date <= to_date)
++);
++CREATE UNIQUE INDEX period_sheet_name ON period (sheet_id, name_key);
++CREATE INDEX period_sheet_from ON period (sheet_id, from_date);
