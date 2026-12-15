@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/components/Compare.svelte b/src/main/frontend/src/components/Compare.svelte
+new file mode 100644
+index 00000000..32ba648d
+--- /dev/null
++++ b/src/main/frontend/src/components/Compare.svelte
+@@ -0,0 +1,45 @@
++<script lang="ts">
++  // Compare this sheet with another: per grade of this sheet, its summary due-total and the other sheet's
++  // (0.00 for a grade the other has no one on); a sheet that does not exist gives no lines.
++  import { getJson } from '../api/http';
++  import { people, GRADES } from '../people.svelte';
++  import { money, cents } from '../claims.svelte';
++  import { gradeOn } from '../rates.svelte';
++  import { session } from '../session.svelte';
++  import { dueTotalOf } from '../totals.svelte';
++
++  type Other = { exists: boolean; gradeDueTotals: Record<string, string> };
++
++  let otherId = $state('');
++  let lines = $state<string[]>([]);
++
++  // This sheet's figures as its summary shows them: the people (retired left out) on each grade on its today.
++  function ownDue(g: string): number {
++    return people.list
++      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g)
++      .reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
++  }
++
++  async function compare(e: SubmitEvent) {
++    e.preventDefault();
++    lines = [];
++    const sheet = session.sheet;
++    if (!sheet) return;
++    const other = await getJson<Other>(
++      `/api/sheets/${encodeURIComponent(sheet)}/compare?other=${encodeURIComponent(otherId.trim())}`
++    );
++    if (!other.exists) return;
++    lines = GRADES.map((g) => `${g} ${money(ownDue(g))} ${money(cents(other.gradeDueTotals[g] ?? '0.00'))}`);
++  }
++</script>
++
++<section data-testid="compare-section">
++  <h2>Compare with another sheet</h2>
++  <form onsubmit={compare}>
++    <label>Other sheet id <input data-testid="compare-sheet" bind:value={otherId} oninput={() => (lines = [])} /></label>
++    <button type="submit" data-testid="compare">Compare</button>
++  </form>
++  <ul>
++    {#each lines as line, i (i)}<li data-testid="compare-line">{line}</li>{/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index b089e65d..a4f5adf8 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -26,6 +26,7 @@
+   import Periods from '../components/Periods.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Compare from '../components/Compare.svelte';
+   import Dashboard from '../components/Dashboard.svelte';
+   import Header from '../components/Header.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+@@ -264,6 +265,6 @@
+       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+     </form>
+-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
++    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Compare /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ce88a5ca..3c9dc52a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -139,6 +139,7 @@ public class Application {
+             config.routes.post("/api/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{sheet}/pools", PoolController::list);
+             config.routes.get("/api/sheets/{sheet}/descendants", ConsolidatedController::descendants);
++            config.routes.get("/api/sheets/{sheet}/compare", CompareController::compare);
+             config.routes.get("/api/sheets/{sheet}/search", SearchController::search);
+             config.routes.post("/api/pools", PoolController::add);
+             config.routes.post("/api/pool-members", PoolController::addMember);
+diff --git a/src/main/java/net/officefloor/hq/app/CompareController.java b/src/main/java/net/officefloor/hq/app/CompareController.java
+new file mode 100644
+index 00000000..c4f5af9d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/CompareController.java
+@@ -0,0 +1,54 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * Another sheet's figures for comparing with the active one: per grade, its summary due-total (the due-totals of
++ * the people on the grade on that sheet's today, retired left out, n/a skipped).
++ */
++public final class CompareController {
++
++    private CompareController() {
++    }
++
++    /** The other sheet's per-grade due-totals; {@code exists} is false (and the map empty) for a sheet never used. */
++    record Other(boolean exists, Map<String, String> gradeDueTotals) {
++    }
++
++    /** GET /api/sheets/{sheet}/compare?other=id -> Other: the other sheet's figures as its summary shows them now. */
++    public static void compare(Context ctx) throws SQLException {
++        String other = ctx.queryParam("other");
++        other = other == null ? "" : other.trim();
++        boolean scratch = Database.usingScratch();
++        Database.useScratch(false);
++        try (Connection c = Database.store().getConnection()) {
++            if (other.isEmpty() || !exists(c, other)) {
++                ctx.json(new Other(false, Map.of()));
++                return;
++            }
++            Map<String, String> due = new LinkedHashMap<>();
++            for (Map.Entry<String, BigDecimal> e : Rollup.breakdown(c, other).gradeDue().entrySet()) {
++                due.put(e.getKey(), ClaimController.money(e.getValue()));
++            }
++            ctx.json(new Other(true, due));
++        } finally {
++            Database.useScratch(scratch);
++        }
++    }
++
++    private static boolean exists(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++}

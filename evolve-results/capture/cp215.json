@@ -1,0 +1,64 @@
+{
+  "checkpoint": 215,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp215_sheet-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d08a909f39ca1a2f007390584f595553248d1d26",
+  "reset_sha": "",
+  "preagent_sha": "e1d6bdf0ceae39d3b57ddc92aad2577c265159fa",
+  "prev_sha": "e1d6bdf0ceae39d3b57ddc92aad2577c265159fa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4427708,
+    "input_tokens": 24,
+    "output_tokens": 5066,
+    "cache_read_tokens": 351694,
+    "cache_creation_tokens": 33877,
+    "num_turns": 12,
+    "duration_ms": 170806,
+    "duration_api_ms": 56359,
+    "model": "claude-opus-5-5",
+    "session_id": "4daf413f-f07c-48f9-8e9a-5c297cd924fb",
+    "stop_reason": "success",
+    "result_text": "The sheet comparison is in, and all 4 acceptance tests pass under `bin/e2e`.\n\nThere's now a sheet id field (`compare-sheet`) and a **Compare** button (`compare`). Pressing it shows one `compare-line` per grade of this sheet (A, B, C), in the form `<grade> <this sheet's due-total> <the other sheet's>`. A grade the other sheet has no one on shows 0.00. An id that was never used, or a blank one, gives no lines.\n\n- **Server:** a new `CompareController.java` adds `GET /api/sheets/{sheet}/compare?other=<id>`. It checks the other sheet exists, then gets its per-grade due-totals from the existing `Rollup.breakdown`, the same figures the consolidated panel uses. The route is registered in `Application.java`.\n- **Front end:** a new `components/Compare.svelte`, placed after the Summary panel in `pages/Home.svelte`. This sheet's figures are worked out the same way the Summary panel does them, so the two always agree. That means retired people are left out, which is why A drops to 0.00 in the test after Ada is retired.\n- **Old results:** lines from a previous comparison are cleared when the button is pressed again or the id is edited.\n\nTwo behaviours you might not expect:\n- **Read from the store now:** the other sheet is always read as it stands in the store now. It ignores any as-of date and any scratch working copy (`Database.useScratch`) on the current sheet.\n- **Number format:** the numbers are plain `0.00`, not passed through the locale formatter the Summary panel uses, because the test expects that format.\n\nNo database changes or audit records were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4427708,
+        "num_turns": 12,
+        "duration_ms": 170806,
+        "duration_api_ms": 56359,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp215.agent.jsonl",
+  "agent_diff_file": "cp215.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
