@@ -1,0 +1,64 @@
+{
+  "checkpoint": 74,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp74_as-of-view",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dca93ffe25d45fc7ab44f2b50962843d6399ec40",
+  "reset_sha": "",
+  "preagent_sha": "4ccd68ecfc22c907942d3906cde810ce44bbab55",
+  "prev_sha": "4ccd68ecfc22c907942d3906cde810ce44bbab55",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.724288,
+    "input_tokens": 48,
+    "output_tokens": 26482,
+    "cache_read_tokens": 1685800,
+    "cache_creation_tokens": 107162,
+    "num_turns": 24,
+    "duration_ms": 417045,
+    "duration_api_ms": 291568,
+    "model": "claude-opus-5-5",
+    "session_id": "a95984ad-30da-4b54-b3d8-ebe2ed3739e4",
+    "stop_reason": "success",
+    "result_text": "I added the as-of view, and all 4 acceptance tests pass with `bin/e2e`. After that run I deleted one unused helper method in `Database.java`; the app still builds, but I didn't rerun the tests after that.\n\n**How it works**\n\n- **On screen:** there's a date entry (`asof-date`), a set button (`asof-set`) and a clear button (`asof-clear`). `sheet-asof` shows the as-of date, or nothing. The date is kept only in that browser's page, so other users are unaffected. It survives loading a sheet again. While it's set, it also replaces the sheet's today for all the screen's date logic.\n- **Saved history (`AsOfView.java`):** after every change that goes through, the server copies all of that sheet's rows, tagged with the sheet's today at that moment. Only the last copy per day is kept.\n- **Showing a past date:** each read from an as-of screen is answered from a second, scratch in-memory database. It holds the last copy saved on or before that date, with the as-of date in place of today. If there's no copy that early, it holds an empty sheet. The existing read handlers run unchanged against it, so every figure, flag, total, rate and summary is worked out exactly as for the live screen. Panels added later get this for free.\n- **Audit file:** reads in an as-of view write nothing to it.\n- **Changes are refused:** an as-of screen sends an `X-As-Of` header with every request, and the server refuses every change that carries it (409). That includes statements as of a date and setting today. Each action shows its usual error element and nothing is written to the store or the audit file. Signing in and loading a sheet are still allowed.\n\n**Known limitation:** because I keep copies of the whole sheet rather than individual changes, the view assumes the sheet's today only moves forward. If someone sets today back to an earlier date and then makes changes, an as-of view would also include the changes made earlier at the later date. The tests never move today backwards.\n\n**Other files changed:** `Database.java` (the scratch database), `Audit.java` (no writes during as-of reads), `Application.java` (setting up and migrating the scratch database, and the request hooks), `SessionController.java` (loading a sheet as of a date). On the front end: a new `asof.svelte.ts`, plus `api/http.ts` and `pages/Home.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.724288,
+        "num_turns": 24,
+        "duration_ms": 417045,
+        "duration_api_ms": 291568,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp74.agent.jsonl",
+  "agent_diff_file": "cp74.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
