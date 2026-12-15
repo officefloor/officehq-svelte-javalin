@@ -132,7 +132,7 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                             total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
+                                    : late.liveDue(r.id(), figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
                         }
                     }
                     ps.setBoolean(1, r.counts(held));
@@ -263,7 +263,7 @@ public final class StatementController {
                 throw new ConflictResponse("This person was not on the sheet on that date");
             }
             DatedSettings dated = DatedSettings.asOf(c, sheet, asof);
-            Rollup.Late late = new Rollup.Late(asof, dated);
+            Rollup.Late late = Rollup.Late.of(c, sheet, asof, dated);
             Rollup.Policy policy = AsOf.policy(c, sheet, asof);
             List<Rollup.Rate> rates = AsOf.rates(c, sheet, asof);
             Grades grades = AsOf.grades(c, sheet, personId, asof);
@@ -300,7 +300,7 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                             total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
+                                    : late.liveDue(id, figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
                         }
                     }
                     ps.setBoolean(1, counts);

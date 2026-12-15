@@ -13,6 +13,7 @@
     resettleClaim,
     deferClaim,
     remindClaim,
+    waiveClaim,
     redateClaim,
     addProof,
     addComment,
@@ -413,6 +414,23 @@
     }
   }
 
+  async function waive(c: Claim): Promise<void> {
+    actionError = null;
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      actionError = { id: c.id, message: `A ${c.status} claim's late charge cannot be waived.` };
+      return;
+    }
+    if (c.waived) {
+      actionError = { id: c.id, message: "The claim's late charge is already waived." };
+      return;
+    }
+    try {
+      await waiveClaim(c.id);
+    } catch {
+      actionError = { id: c.id, message: "The claim's late charge could not be waived (only a steward may waive it)." };
+    }
+  }
+
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
 
@@ -676,6 +694,8 @@
       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
       <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span>
       <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
+      <span data-testid="claim-waived" title="Late charge waived">{c.waived ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
       <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-review" onclick={() => act(c, 'review')}>Review</button>

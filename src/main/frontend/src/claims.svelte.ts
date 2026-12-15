@@ -43,7 +43,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The claim's tags, sorted and comma separated ('' for none); null (or absent) in a reply that does not report them. */
   tags?: string | null;
   /** The number of the bulk settle (batch) that settled the claim; null for none, absent in a reply that does not report it. */
-  batch?: number | null };
+  batch?: number | null;
+  /** Whether a steward waived the claim's late charge (it bears none from then on); null (or absent) in a reply
+   *  that does not report it. */
+  waived?: boolean | null };
 
 /** A claim from a reply, keeping the late entry, reminded date, reference and tags `old` had when the reply does not report them
  *  (a reminded date is never cleared). */
@@ -55,6 +58,7 @@ function kept(old: Claim, c: Claim): Claim {
     ref: c.ref ?? old.ref ?? '',
     tags: c.tags ?? old.tags ?? '',
     batch: c.batch ?? old.batch ?? null,
+    waived: c.waived ?? old.waived ?? false,
   };
 }
 
@@ -298,6 +302,16 @@ export async function deferClaim(id: number, until: string): Promise<void> {
 export async function remindClaim(id: number): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/remind`, { sheet, user: session.user });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+  }
+}
+
+/** Ask the store to waive an OPEN or PENDING claim's late charge (a steward only, once); a refused waiver rejects. */
+export async function waiveClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/waive`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = kept(claims.list[i], c);

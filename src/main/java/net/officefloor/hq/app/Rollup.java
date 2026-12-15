@@ -338,7 +338,7 @@ public final class Rollup {
     static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
         DatedSettings dated = DatedSettings.of(c, sheet);
         LocalDate today = dated.today();
-        Late late = new Late(today, dated);
+        Late late = Late.of(c, sheet, today, dated);
         Policy policy = Policy.of(c, sheet);
         BigDecimal cap = dated.capToday();
         List<Rate> rates = rates(c, sheet);
@@ -385,7 +385,7 @@ public final class Rollup {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
                             BigDecimal shownDue = r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
+                                    : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
                             // overdue: an open claim whose due-by (plus its grade's grace) is before today
                             if (late.overdue(r.status(), r.dueBy(), r.date(), grade.on(r.date()))) {
@@ -437,7 +437,7 @@ public final class Rollup {
             throws SQLException {
         List<Rate> rates = rates(c, sheet);
         DatedSettings dated = DatedSettings.of(c, sheet);
-        Late late = new Late(dated.today(), dated);
+        Late late = Late.of(c, sheet, dated.today(), dated);
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
@@ -479,7 +479,7 @@ public final class Rollup {
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode, r.id());
                     if (figure != null) {
                         BigDecimal shown = r.settledDue() != null ? figure
-                                : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(),
+                                : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(),
                                         grades.get(rs.getLong(7)).on(r.date()), mode);
                         due.merge(rs.getLong(7), shown, BigDecimal::add);
                     }
@@ -504,7 +504,7 @@ public final class Rollup {
         List<Rate> candidate = new ArrayList<>(rates.stream().filter(r -> !r.grade().equals(grade)).toList());
         candidate.add(new Rate(grade, pct, null, null));
         DatedSettings dated = DatedSettings.of(c, sheet);
-        Late late = new Late(dated.today(), dated);
+        Late late = Late.of(c, sheet, dated.today(), dated);
         Policy policy = Policy.of(c, sheet);
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         int count = 0;
@@ -546,7 +546,7 @@ public final class Rollup {
             return null;
         }
         return r.deferred() ? floored(r.amount(), figure, floor)
-                : late.liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
+                : late.liveDue(r.id(), figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
     }
 
     /**
@@ -603,7 +603,7 @@ public final class Rollup {
         BigDecimal floor = floor(c, sheet, r.date());
         // a deferred claim is not overdue: it gathers no late charge while deferred; the floor still applies last
         return r.deferred() ? floored(r.amount(), figure, floor)
-                : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
+                : Late.of(c, sheet).liveDue(claimId, figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
     }
 
     /** The grade's rate in force on the date, without regard to any rate being forward-only. */
@@ -673,10 +673,32 @@ public final class Rollup {
      * plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded to two decimals by the claim's rounding (see
      * {@link Policy}), the charges added up. The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
-    record Late(LocalDate today, DatedSettings settings) {
+    record Late(LocalDate today, DatedSettings settings, java.util.Set<Long> waived) {
+        /** The late charge by {@code today} with no claim waived. */
+        Late(LocalDate today, DatedSettings settings) {
+            this(today, settings, java.util.Set.of());
+        }
+
         static Late of(Connection c, String sheet) throws SQLException {
             DatedSettings settings = DatedSettings.of(c, sheet);
-            return new Late(settings.today(), settings);
+            return of(c, sheet, settings.today(), settings);
+        }
+
+        /** The sheet's late charge by {@code today}, leaving out the claims whose charge was waived on or before it. */
+        static Late of(Connection c, String sheet, LocalDate today, DatedSettings settings) throws SQLException {
+            return new Late(today, settings, waivedBy(c, sheet, today));
+        }
+
+        /**
+         * A claim's live due as {@link #liveDue(BigDecimal, BigDecimal, BigDecimal, String, LocalDate, LocalDate, String, RoundingMode)},
+         * but with no late charge when the claim's charge is waived.
+         */
+        BigDecimal liveDue(Long claimId, BigDecimal figure, BigDecimal amount, BigDecimal floor, String status, LocalDate dueBy,
+                LocalDate date, String grade, RoundingMode mode) {
+            if (figure != null && claimId != null && waived.contains(claimId)) {
+                return floored(amount, figure, floor);
+            }
+            return liveDue(figure, amount, floor, status, dueBy, date, grade, mode);
         }
 
         /**
@@ -723,6 +745,23 @@ public final class Rollup {
         boolean overdue(String status, LocalDate dueBy, LocalDate date, String grade) {
             return isOpen(status) && today != null && settings.gracedDueBy(grade, date, dueBy).isBefore(today);
         }
+    }
+
+    /** The ids of the sheet's claims whose late charge was waived on or before {@code day} (every waived one when null). */
+    static java.util.Set<Long> waivedBy(Connection c, String sheet, LocalDate day) throws SQLException {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? AND waived AND (? IS NULL OR waived_on IS NULL OR waived_on <= ?)")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, day == null ? null : Date.valueOf(day));
+            ps.setDate(3, day == null ? null : Date.valueOf(day));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
     }
 
     /**

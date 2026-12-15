@@ -145,7 +145,7 @@ function overduePeriods(c: Claim, today: string | null): number {
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
-  if (!isOpen(c) || isDeferred(c) || figure < 0) return 0; // a correction, or a deferred claim, takes no late charge
+  if (!isOpen(c) || isDeferred(c) || c.waived || figure < 0) return 0; // a correction, a deferred claim or a waived one takes no late charge
   const periods = overduePeriods(c, session.today);
   const due = Date.parse(gracedDueBy(c));
   let total = 0;
