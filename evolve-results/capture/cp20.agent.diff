@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 05866bf4..5c90239a 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -5,7 +5,7 @@ import { session } from './session.svelte';
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ 
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+-  /** The sheet's number for the claim, given when it is opened; none for a draft or a voided claim. */
++  /** The sheet's number for the claim, given when it is opened and kept when it is voided; none for a draft. */
+   number: number | null;
+   /** The due fixed when the claim was settled (two decimals); null while its due is live. */
+   due: string | null;
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 28663ead..c8f09b8d 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -33,6 +33,10 @@
+ 
+   function openEditor(c: Claim): void {
+     actionError = null;
++    if (c.status !== 'DRAFT') {
++      actionError = { id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` };
++      return;
++    }
+     const closed = closedPeriodOf(c.date);
+     if (closed) {
+       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 34360165..7e112e12 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -155,6 +155,11 @@ public final class ClaimController {
+                     PeriodController.refuseIfClosed(c, body.sheet(), rs.getDate(9).toLocalDate());
+                 }
+             }
++            // Only a draft can be edited: an open claim is changed by voiding it and adding a new one.
++            if (!status.equals("DRAFT")) {
++                c.rollback();
++                throw new ConflictResponse("A " + status + " claim cannot be edited");
++            }
+             PeriodController.refuseIfClosed(c, body.sheet(), body.date());
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+@@ -223,12 +228,12 @@ public final class ClaimController {
+             }
+             String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
+             // Opening takes the sheet's next number; the sheet row is locked so two claims opened
+-            // at once get consecutive numbers. Voiding clears the number; it is never given out again.
++            // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
+             Integer number = claim.number();
+             if (t.to().equals("OPEN")) {
+                 number = nextNumber(c, sheet);
+             }
+-            Integer stored = t.to().equals("VOID") ? null : number;
++            Integer stored = number;
+             // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate
+             // there is no figure to keep, and the due stays live. A claim bound by a statement settles at its bound figure.
+             boolean settling = t.to().equals("SETTLED");
