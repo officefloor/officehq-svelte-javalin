@@ -1,5 +1,5 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date (YYYY-MM-DD),
-// inclusive, no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
+// inclusive, no two overlapping. A claim belongs to the period whose dates contain its due-by (as fixed when it was added), or to none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { claims, cents, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
@@ -46,7 +46,7 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
   return bound || !(isOpen(c) && inHold(holds, c.date));
 }
 
-/** A person's due-total for a period in cents: the figures (as shown now) of their claims whose date
+/** A person's due-total for a period in cents: the figures (as shown now) of their claims whose due-by
  * falls in it and that counted at the end of its last day; for a closed period, the figure fixed when
  * it was closed or soft-closed (0 for a person added later). */
 export function personPeriodDueCents(person: Person, p: Period): number {
@@ -56,7 +56,7 @@ export function personPeriodDueCents(person: Person, p: Period): number {
   }
   let sum = 0;
   for (const c of claims.list) {
-    if (c.personId !== person.id || c.date < p.from || c.date > p.to) continue;
+    if (c.personId !== person.id || c.dueBy < p.from || c.dueBy > p.to) continue;
     if (countsAt(c, p.to, liveHolds(person))) sum += claimDueCents(c, person.grades) ?? 0;
   }
   return sum;

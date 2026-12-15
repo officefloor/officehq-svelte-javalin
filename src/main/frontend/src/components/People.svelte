@@ -363,7 +363,7 @@
       quickAmount = '';
     } catch (e) {
       quickError = e instanceof HttpError && e.status === 409
-        ? 'The claim could not be added: its date is in a closed period, or the name is in use.'
+        ? 'The claim could not be added: its due-by is in a closed period, or the name is in use.'
         : 'The claim could not be added.';
     } finally {
       quickBusy = false;

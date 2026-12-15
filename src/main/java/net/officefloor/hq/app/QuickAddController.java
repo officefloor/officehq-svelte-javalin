@@ -58,8 +58,12 @@ public final class QuickAddController {
             try {
                 Rollup rollup = Rollup.of(c, sheet);
                 LocalDate date = SheetController.entryDate(c, sheet); // the entry date while set, else today
-                PeriodController.refuseIfClosed(c, sheet, date);
                 PersonController.Person person = find(c, sheet, name);
+                // The claim belongs to the period of its due-by: its date plus the terms it gets (a new
+                // person's are those of the grade they are added at). Worked out before anything is written.
+                LocalDate dueBy = person != null ? SettingsController.dueBy(c, sheet, person.id(), date)
+                        : date.plusDays(DatedSettings.of(c, sheet).termsOf(NEW_GRADE, date));
+                PeriodController.refuseIfClosed(c, sheet, dueBy);
                 if (person != null) {
                     PersonController.refuseIfRetired(c, person.id(), sheet, date);
                 }
@@ -87,8 +91,7 @@ public final class QuickAddController {
                     rollup = Rollup.of(c, sheet);
                 }
                 long claimId;
-                boolean late = PeriodController.softClosed(c, sheet, date);
-                LocalDate dueBy = SettingsController.dueBy(c, sheet, person.id(), date);
+                boolean late = PeriodController.softClosed(c, sheet, dueBy);
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {

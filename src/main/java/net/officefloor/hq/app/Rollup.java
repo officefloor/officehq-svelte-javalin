@@ -223,7 +223,7 @@ public final class Rollup {
     }
 
     /**
-     * The due-total of the claims dated from {@code from} to {@code to} (inclusive) that counted at the end of
+     * The due-total of the claims due by from {@code from} to {@code to} (inclusive) that counted at the end of
      * {@code to} by the status their log records then (an OPEN claim within its person's hold does not, unless bound;
      * nor does a claim deferred now): each claim's figure (settled, else stated, else live at its person's grade rate on its date, at least the floor) added up.
      */
@@ -232,7 +232,7 @@ public final class Rollup {
     }
 
     /**
-     * Every person's due-total for the dates from {@code from} to {@code to} (inclusive), as for
+     * Every person's due-total for the claims due by from {@code from} to {@code to} (inclusive), as for
      * {@link #periodDue}: one entry per person on the sheet, in the order they were added (0.00 when none counts).
      */
     static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -265,7 +265,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id FROM claim c "
-                        + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
+                        + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.due_by >= ? AND c.due_by <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));

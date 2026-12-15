@@ -443,7 +443,7 @@ public final class PeriodController {
     }
 
     /**
-     * Refuse (409) a change to a claim dated {@code date} when a closed period on the sheet contains it;
+     * Refuse (409) a change to a claim due by {@code date} (its period follows its due-by) when a closed period on the sheet contains it;
      * within the caller's transaction, after it has locked the sheet's row.
      */
     static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
@@ -455,14 +455,14 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     c.rollback();
-                    throw new ConflictResponse("The claim's date is in the closed period " + rs.getString(1));
+                    throw new ConflictResponse("The claim's due-by is in the closed period " + rs.getString(1));
                 }
             }
         }
     }
 
     /**
-     * Whether a soft-closed period on the sheet contains {@code date}: a claim added then is a late entry.
+     * Whether a soft-closed period on the sheet contains {@code date}, the due-by a claim is fixed with: a claim added then is a late entry.
      */
     static boolean softClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

@@ -30,7 +30,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   splitFrom?: string | null;
   /** The user whose open editor locks the claim for everyone else; null (or absent) while unlocked. */
   lockedBy?: string | null;
-  /** Whether the claim was added while the period containing its date was soft-closed; null (or absent)
+  /** Whether the claim was added while the period containing its due-by was soft-closed; null (or absent)
    *  in a reply that does not report it. */
   lateEntry?: boolean | null };
 
@@ -218,9 +218,9 @@ export async function resettleClaim(id: number): Promise<void> {
   }
 }
 
-/** Ask the store to re-date an OPEN or PENDING claim (a steward only; outside closed periods, not after its person's
- *  retirement). Its due-by and any figure a statement bound it to stay; with per-period numbering on, a claim moved
- *  to another period takes that period's next number. A refused re-dating rejects. */
+/** Ask the store to re-date an OPEN or PENDING claim (a steward only; its due-by outside closed periods, not after its person's
+ *  retirement). Its due-by, so its period and number, and any figure a statement bound it to stay.
+ *  A refused re-dating rejects. */
 export async function redateClaim(id: number, date: string): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/redate`, { sheet, user: session.user, date });

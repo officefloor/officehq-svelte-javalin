@@ -28,7 +28,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
-  import { settings, proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+  import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -70,7 +70,7 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -158,7 +158,7 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot be ${VERB[action]}.` };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -212,7 +212,7 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot be re-settled.` };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -235,7 +235,7 @@
       actionError = { id: c.id, message: `A ${c.status} claim cannot gain a proof.` };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -265,7 +265,7 @@
       actionError = { id: c.id, message: 'A claim can only be deferred to a date after the sheet\'s today.' };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -292,7 +292,7 @@
       actionError = { id: c.id, message: 'Pick the new date for the claim.' };
       return;
     }
-    const closed = closedPeriodOf(c.date) ?? closedPeriodOf(to);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The closed period ${closed.name} cannot be changed.` };
       return;
@@ -328,7 +328,7 @@
       actionError = { id: c.id, message: 'Type an amount more than 0.00 and less than the claim\'s amount.' };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -363,7 +363,7 @@
       actionError = { id: c.id, message: 'Pick the person to move the claim to.' };
       return;
     }
-    const closed = closedPeriodOf(c.date);
+    const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
       return;
@@ -403,9 +403,12 @@
       error = 'Only a correction (a negative amount) names a claim it corrects.';
       return;
     }
-    const closed = closedPeriodOf(f.date === '' ? (settings.entryDate !== '' ? settings.entryDate : (session.today ?? '')) : f.date);
+    // A claim belongs to the period of its due-by: an edit keeps the one fixed when it was added; for a new
+    // claim the store works it out (its date plus the terms it would get) and refuses one in a closed period.
+    const editing = editingId === null ? undefined : list.find((c) => c.id === editingId);
+    const closed = editing ? closedPeriodOf(editing.dueBy) : undefined;
     if (closed) {
-      error = `The date is in the closed period ${closed.name}.`;
+      error = `The claim is in the closed period ${closed.name}.`;
       return;
     }
     submitting = true;
@@ -443,7 +446,7 @@
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-due-by">{dueBy(c)}</span>
       <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>
-      <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span>
+      <span data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
       <span data-testid="claim-split-from">{c.splitFrom ?? ''}</span>
