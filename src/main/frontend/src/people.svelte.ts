@@ -7,6 +7,7 @@
 //   import { people } from './people.svelte';
 //   people.list    // Person[]
 //   people.rates   // Rate[]
+//   people.periods // Period[], by from-date
 
 import { session } from './session.svelte';
 
@@ -53,7 +54,26 @@ export type Person = {
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
 
-export const people = $state({ list: [] as Person[], rates: [] as Rate[] });
+/** A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap. */
+export type Period = { name: string; from: string; to: string };
+
+export const people = $state({ list: [] as Person[], rates: [] as Rate[], periods: [] as Period[] });
+
+/** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */
+export function periodOf(date: string): Period | undefined {
+  return people.periods.find((p) => p.from <= date && date <= p.to);
+}
+
+/** A period's due-total, in cents: the dues of the counted claims whose date falls in it. */
+export function periodDueCents(period: Period): number {
+  let sum = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) {
+      if (counts(c) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p.grade) ?? 0;
+    }
+  }
+  return sum;
+}
 
 /**
  * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one

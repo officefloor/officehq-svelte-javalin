@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, personDueCents, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, periodOf, personDueCents, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -170,6 +170,7 @@
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
+      <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
