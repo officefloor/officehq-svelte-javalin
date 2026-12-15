@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 32b835c9..b626317b 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -8,6 +8,7 @@ import { addDays, claimDueCents, rateOn } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { capCents } from './settings.svelte';
+ import { descendants } from './consolidated.svelte';
++import { personCutCents } from './pools.svelte';
+ 
+ /** The grade in force on the sheet's today. */
+ export function gradeNow(p: Person): Grade {
+@@ -31,18 +32,21 @@ export function isActive(p: Person): boolean {
+   );
+ }
+ 
+-/** A person's due-total in cents, held to the sheet's cap (n/a is not capped). */
++/** A person's due-total in cents, held to the sheet's cap less their cut total, not below 0.00
++ *  (n/a is not capped). */
+ export function personDueCents(p: Person): number | null {
+   const sum = personUncappedDueCents(p);
+   const cap = capCents();
+-  return sum === null || cap === null ? sum : Math.min(sum, cap);
++  if (sum === null || cap === null) return sum;
++  return Math.min(sum, Math.max(0, cap - Number(personCutCents(p.id))));
+ }
+ 
+-/** How far the sum of a person's figures is above the cap, in cents (0 when it is not, or n/a). */
++/** How far a person's figures (their due-total plus their cut total) are above the cap, in cents
++ *  (0 when they are not, or n/a). */
+ export function personExcessCents(p: Person): number {
+   const sum = personUncappedDueCents(p);
+   const cap = capCents();
+-  return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
++  return sum === null || cap === null ? 0 : Math.max(0, sum + Number(personCutCents(p.id)) - cap);
+ }
+ 
+ /** A claim's figure in cents for its own person: its due less its holders' parts (null: n/a). */
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 9a16c49c..49edf8c7 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -27,7 +27,7 @@
+ // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
+ // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
+ // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
+-// cap: the most a person's due-total can be, two decimals; blank means no cap.
++// cap: the most a person's due-total plus their cut total can be, two decimals; blank means no cap.
+ // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
+ // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
+ // proof-threshold-A, proof-threshold-B, proof-threshold-C: a grade's own proof threshold, two decimals, or blank
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index a6134650..fc05b4f4 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -12,6 +12,7 @@ import java.sql.ResultSet;
+ import java.sql.SQLException;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.HashMap;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -493,6 +494,22 @@ public final class PoolController {
+         return out;
+     }
+ 
++    /**
++     * Each person's cut total as it stands now, by person id: their cuts across every pool they are a
++     * member of, added up (as personCutCents in pools.svelte.ts); a person with no cut is left out.
++     */
++    static Map<Long, BigDecimal> cutTotals(Connection c, String sheet) throws SQLException {
++        Map<Long, BigDecimal> out = new HashMap<>();
++        for (Map<String, BigDecimal> pool : cuts(c, sheet).values()) {
++            for (Map.Entry<String, BigDecimal> e : pool.entrySet()) {
++                if (!e.getKey().startsWith("pool-")) {
++                    out.merge(Long.valueOf(e.getKey()), e.getValue(), BigDecimal::add);
++                }
++            }
++        }
++        return out;
++    }
++
+     private static Map<String, BigDecimal> cutsOf(Pool pool, List<Pool> list, BigDecimal sheetPot, LocalDate today,
+             java.util.Set<Long> held, int depth) {
+         Map<String, BigDecimal> out = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8e901bdb..dd1e3905 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -178,6 +178,7 @@ public final class Rollup {
+                 }
+             }
+         }
++        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolController.cutTotals(c, sheet);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO;
+         List<BigDecimal> dues = new ArrayList<>();
+@@ -186,7 +187,8 @@ public final class Rollup {
+             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
+             boolean rateToday = today != null && rates.on(gradeOn(gradesOf.get(p.id()), today), today) != null;
+             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
+-                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
++                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap,
++                            cutTotals.get(p.id()));
+             claimedTotal = claimedTotal.add(personClaimed);
+             if (personDue != null) {
+                 dues.add(personDue);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index c3337fa2..1d2a5367 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -48,8 +48,9 @@ import java.util.regex.Pattern;
+  * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
+  * is on or after it, a claim opened is numbered within its period (see ClaimController).
+  * cap: the most a person's due-total can be, an amount 0.00 or more with up to two decimals (kept with
+- * two); blank means no cap. A due-total above it shows the cap (n/a is not capped), and every sum of
+- * due-totals adds the capped figure. Changing it moves the figures, so it records the rollup.
++ * two); blank means no cap. It covers a person's due-total plus their cut total: the due-total is held
++ * to the cap less the cut total (not below 0.00; n/a is not capped), and every sum of due-totals adds
++ * the capped figure; the excess is how far the due-total plus the cut total is above the cap. Changing it moves the figures, so it records the rollup.
+  * <p>
+  * The settings that carry a figure (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap) are dated:
+  * a save records its value from a from-date (blank: the sheet's today), keeping the values already
+@@ -632,9 +633,16 @@ public final class SettingController {
+         return dated(c, sheet).cap(today(c, sheet));
+     }
+ 
+-    /** A due-total held to the cap; no cap (null) leaves it as it is. */
+-    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+-        return cap == null ? dueTotal : dueTotal.min(cap);
++    /**
++     * A due-total held to the cap less the person's cut total (not below 0.00); no cap (null) leaves it
++     * as it is.
++     */
++    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
++        if (cap == null) {
++            return dueTotal;
++        }
++        BigDecimal room = cap.subtract(cutTotal == null ? BigDecimal.ZERO : cutTotal).max(BigDecimal.ZERO);
++        return dueTotal.min(room);
+     }
+ 
+     /** The floor in force on a date: the least a claim of that date's live due can be (1.00 until set). */
+diff --git a/src/main/java/net/officefloor/hq/app/SnapshotCompareController.java b/src/main/java/net/officefloor/hq/app/SnapshotCompareController.java
+index db78c711..a7a5f4fa 100644
+--- a/src/main/java/net/officefloor/hq/app/SnapshotCompareController.java
++++ b/src/main/java/net/officefloor/hq/app/SnapshotCompareController.java
+@@ -45,7 +45,7 @@ public final class SnapshotCompareController {
+             for (Map.Entry<Long, Rollup.Figures> e : now.people().entrySet()) {
+                 String a = then.getOrDefault(e.getKey(), "");
+                 String b = later == null ? e.getValue().dueTotal() : later.getOrDefault(e.getKey(), "");
+-                out.add((e.getValue().name() + " " + a + " " + b).trim().replaceAll(" +", " "));
++                out.add((e.getValue().name() + " " + a + " " + b).trim());
+             }
+         }
+         ctx.json(out);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c0d3b081..f0ecaba6 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -224,7 +224,8 @@ public final class StatementController {
+         }
+         boolean rateToday = ClaimController.currentDue(c, sheet, personId, null, BigDecimal.ONE, today, today) != null;
+         String dueTotal = !rateToday && !fixedFigure ? "n/a"
+-                : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet)));
++                : ClaimController.money(SettingController.capped(sum, SettingController.cap(c, sheet),
++                        PoolController.cutTotals(c, sheet).get(personId)));
+         return new Outcome(bindings, dueTotal, counted);
+     }
+ 

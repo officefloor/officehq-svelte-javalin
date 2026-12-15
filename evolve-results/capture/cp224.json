@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f75e2ddc7bd4ffe8b7381f4e4457ac04785c5011",
+  "reset_sha": "",
+  "preagent_sha": "b3526613664cb2d6c10cbb03b91d266bd247f954",
+  "prev_sha": "b3526613664cb2d6c10cbb03b91d266bd247f954",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.815189,
+    "input_tokens": 38,
+    "output_tokens": 7950,
+    "cache_read_tokens": 944305,
+    "cache_creation_tokens": 58397,
+    "num_turns": 19,
+    "duration_ms": 268963,
+    "duration_api_ms": 98905,
+    "model": "claude-opus-5-5",
+    "session_id": "512afb5e-782d-49dd-8c32-e3abcf7f2fdc",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**The new rule:**\n- **Due-total:** `min(due, max(0.00, cap \u2212 cut total))`.\n- **Excess:** `max(0.00, due + cut total \u2212 cap)`. A person whose due-total is n/a is still not capped and shows 0.00 excess.\n\n**Where it changed:**\n- **Server:** `SettingController.capped` now takes the cut total. I added `PoolController.cutTotals`, which adds up each person's cuts from the existing server-side pool-cut calculation. `Rollup.snapshot` uses it, so ROLLUP/TOTALS audit lines show the capped figures. `StatementController` uses it too, so statement due-totals follow the same rule.\n- **Front end:** `personDueCents` and `personExcessCents` in `figures.svelte.ts` now include `personCutCents`. All the totals built on them follow.\n- The comments describing the `cap` setting are updated.\n\n**One fix outside the request:** \"scenario 2\" failed at its snapshot-compare step, which has nothing to do with the cap. `SnapshotCompareController` was squeezing repeated spaces down to one. The spec expects `\"Cam  0.00\"`, with two spaces because the \"then\" value is empty. I removed the squeezing and kept the trim, which matches what the controller's own comment describes.\n\n**One gap:** with a cap set, adding a pool member, a hold or a retirement now changes due-totals through the cuts. Of these, only a setting change writes ROLLUP audit lines (the `pot` change in the test is one); the pool endpoints write none. The screen is right either way, and no test covers this. Wiring rollup snapshots into the pool endpoints would be a separate change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.815189,
+        "num_turns": 19,
+        "duration_ms": 268963,
+        "duration_api_ms": 98905,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
