@@ -72,6 +72,9 @@ public final class PersonController {
     record Watch(String sheet, String user, Boolean on) {
     }
 
+    record Move(String sheet, String user, String direction) {
+    }
+
     record AddPatron(String sheet, String user, Long patron) {
     }
 
@@ -109,7 +112,7 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -458,7 +461,7 @@ public final class PersonController {
                 List<Long> order = new ArrayList<>();
                 List<String> names = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id FOR UPDATE")) {
+                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -717,6 +720,67 @@ public final class PersonController {
             c.commit();
         }
         ctx.json(Map.of("watched", on));
+    }
+
+    /**
+     * POST /api/people/{id}/move {sheet, user, direction: up|down} -> {position}. Swaps the person's place
+     * in the list with the one above (up) or below (down); audited PERSON_MOVED with the person's new
+     * position, counting from 1. The top person cannot move up nor the bottom one down (409), and nothing
+     * is stored.
+     */
+    public static void move(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Move body = ctx.bodyAsClass(Move.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String direction = trimmed(body.direction());
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("The direction must be up or down");
+        }
+        int at;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.of(c, sheet); // takes the sheet's lock
+            List<Long> ids = new ArrayList<>();
+            List<Long> positions = new ArrayList<>();
+            List<String> names = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, list_position, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ids.add(rs.getLong(1));
+                        positions.add(rs.getLong(2));
+                        names.add(rs.getString(3));
+                    }
+                }
+            }
+            int i = ids.indexOf(id);
+            if (i < 0) {
+                c.rollback();
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            int j = direction.equals("up") ? i - 1 : i + 1;
+            if (j < 0 || j >= ids.size()) {
+                c.rollback();
+                throw new ConflictResponse(direction.equals("up") ? "The top person cannot move up" : "The bottom person cannot move down");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_position = ? WHERE id = ?")) {
+                ps.setLong(1, positions.get(j));
+                ps.setLong(2, id);
+                ps.executeUpdate();
+                ps.setLong(1, positions.get(i));
+                ps.setLong(2, ids.get(j));
+                ps.executeUpdate();
+            }
+            at = j + 1;
+            Audit.record("PERSON_MOVED sheet=" + sheet + " by=" + user + " name=" + names.get(i) + " position=" + at);
+            c.commit();
+        }
+        ctx.json(Map.of("position", at));
     }
 
     /** The ids of the person's patrons, in the order they were named. */
@@ -1290,7 +1354,7 @@ public final class PersonController {
                 }
                 // the person moves, with their grades (kept by person) and aliases
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET sheet_id = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET sheet_id = ?, version = version + 1, list_position = NEXT VALUE FOR person_position_seq WHERE id = ? AND sheet_id = ?")) {
                     ps.setString(1, to);
                     ps.setLong(2, id);
                     ps.setString(3, sheet);

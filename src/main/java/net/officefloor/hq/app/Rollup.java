@@ -279,7 +279,7 @@ public final class Rollup {
         Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -341,7 +341,7 @@ public final class Rollup {
         Map<Long, Holds> holds = Holds.liveOfSheet(c, sheet);
         Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

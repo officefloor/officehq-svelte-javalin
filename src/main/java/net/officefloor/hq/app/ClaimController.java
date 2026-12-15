@@ -1375,7 +1375,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, listed DESC, id DESC")) {
+                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.list_position, p.id, c.listed DESC, c.id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

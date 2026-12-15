@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, importPeople, addAlias, mergePerson, transferPerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -250,6 +250,22 @@
     }
   }
 
+  let moving = false; // a move is waiting for its answer: a second press is dropped
+
+  async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving) return;
+    rowError = null;
+    patronError = null;
+    moving = true;
+    try {
+      await movePerson(p.id, direction);
+    } catch {
+      rowError = { id: p.id, message: direction === 'up' ? 'The top person cannot move up.' : 'The bottom person cannot move down.' };
+    } finally {
+      moving = false;
+    }
+  }
+
   // The retire date typed on each person's row; blank retires them from the sheet's today.
   let retireDates = $state<Record<number, string>>({});
   let retiring = false; // a retire is waiting for its answer: a second press is dropped
@@ -409,6 +425,7 @@
     if (bulkGrading) return;
     bulkGraded = null;
     bulkGradeError = '';
+    rowError = null; // grading acts on the selected rows: an old row error goes
     // the selected people in list order
     const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
     if (ids.length === 0) {
@@ -713,6 +730,8 @@
           <td data-testid="person-patrons">{patronsText(p)}</td>
           <td data-testid="person-backing">{money(backingOf(p))}</td>
           <td>
+            <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
+            <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <label>Statement as of <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)"
               bind:value={statementAsOf[p.id]} oninput={() => clearRowError(p)} /></label>

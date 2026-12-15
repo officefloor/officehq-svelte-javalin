@@ -1,4 +1,4 @@
-// The people on the active sheet, in the order they were added.
+// The people on the active sheet, in list order: by their position, new people at the end.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { loadClaims, claims, type Claim, type Hold } from './claims.svelte';
@@ -135,6 +135,14 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
   if (p) p.retiredFrom = r.retiredFrom;
+}
+
+/** Move the person `up` or `down` the list, swapping them with their neighbour; refused (rejects) for
+ *  the top person moving up or the bottom one moving down. The sheet's people are re-read in their new order. */
+export async function movePerson(id: number, direction: 'up' | 'down'): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<{ position: number }>(`/api/people/${id}/move`, { sheet, user: session.user, direction });
+  if (people.sheet === sheet && sheet) await loadPeople(sheet);
 }
 
 /** Name `patronId` as a patron of the person; refused (rejects) when it is the person themselves or

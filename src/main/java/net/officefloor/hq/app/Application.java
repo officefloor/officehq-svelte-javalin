@@ -73,6 +73,7 @@ public class Application {
             config.routes.post("/api/people/{id}/hold", PersonController::hold);
             config.routes.post("/api/people/{id}/patrons", PersonController::addPatron);
             config.routes.post("/api/people/{id}/watch", PersonController::watch);
+            config.routes.post("/api/people/{id}/move", PersonController::move);
             config.routes.post("/api/people/{id}/aliases", PersonController::addAlias);
             config.routes.post("/api/people/{id}/merge", PersonController::merge);
             config.routes.post("/api/people/{id}/transfer", PersonController::transfer);
