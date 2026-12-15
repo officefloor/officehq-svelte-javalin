@@ -1,0 +1,87 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f7e197eb..01a2c459 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -893,7 +893,7 @@
+   </fieldset>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
+@@ -929,6 +929,9 @@
+           {#if shows('statement-count')}<td data-testid="person-statement-count">{p.statements.count}</td>{/if}
+           {#if shows('stated-total')}<td data-testid="person-stated-total">{figure(p.statements.dueTotal ?? '')}</td>{/if}
+           {#if shows('statement-date')}<td data-testid="person-statement-date">{p.statements.date ?? ''}</td>{/if}
++          <td><ul data-testid="person-statement-lines">
++            {#each p.statements.lines ?? [] as line, i (i)}<li data-testid="person-statement-line-line">{line}</li>{/each}
++          </ul></td>
+           {#if shows('retired')}<td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>{/if}
+           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+           <td><ul data-testid="person-retirements">
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f6a72c6c..4b70e6ec 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -14,8 +14,9 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
+  *  from-date (null) and applies from the beginning of time. */
+ export type GradeFrom = { grade: Grade; from: string | null };
+ 
+-/** A person's statements: how many, and the last one's due-total (two decimals or n/a) and date. */
+-export type Statements = { count: number; dueTotal: string | null; date: string | null };
++/** A person's statements: how many, the last one's due-total (two decimals or n/a) and date, and a line per
++ *  statement still standing, oldest first: "<statement date> <due-total>". */
++export type Statements = { count: number; dueTotal: string | null; date: string | null; lines?: string[] };
+ 
+ /** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
+  *  with a retirement date counts as retired at once, whatever the date. */
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index d5b46e3e..66d00088 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -28,8 +28,12 @@ public final class StatementController {
+     record TakeStatement(String sheet, String user, String asof) {
+     }
+ 
+-    /** A person's statements as the screen shows them: how many, and the last one's due-total and date. */
+-    record Summary(int count, String dueTotal, String date) {
++    /** A person's statements as the screen shows them: how many, the last one's due-total and date, and a line
++     *  per statement still standing, oldest first by its date: "<statement date> <due-total>". */
++    record Summary(int count, String dueTotal, String date, List<String> lines) {
++        Summary(int count, String dueTotal, String date) {
++            this(count, dueTotal, date, List.of());
++        }
+     }
+ 
+     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
+@@ -376,9 +380,27 @@ public final class StatementController {
+                 if (!rs.next()) {
+                     return new Summary(0, null, null);
+                 }
+-                return new Summary(rs.getInt(3), shown(rs.getBigDecimal(2)), rs.getDate(1).toLocalDate().toString());
++                return new Summary(rs.getInt(3), shown(rs.getBigDecimal(2)), rs.getDate(1).toLocalDate().toString(),
++                        lines(c, sheet, personId));
++            }
++        }
++    }
++
++    /** The person's statement lines, oldest first by statement date (its as-of date, else the day it was taken):
++     *  "<statement date> <due-total>". Statements a merge or transfer brought over sort among them by date. */
++    private static List<String> lines(Connection c, String sheet, long personId) throws SQLException {
++        List<String> list = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT COALESCE(asof, taken_on) d, due_total FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY d, id")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    list.add(rs.getDate(1).toLocalDate() + " " + shown(rs.getBigDecimal(2)));
++                }
+             }
+         }
++        return list;
+     }
+ 
+     /** A due-total as shown: two decimals, or n/a. */
