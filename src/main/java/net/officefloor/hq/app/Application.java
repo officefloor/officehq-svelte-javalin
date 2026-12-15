@@ -43,6 +43,8 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/claims", ClaimController::list);
             config.routes.post("/api/people/{id}/claims", ClaimController::add);
             config.routes.post("/api/claims/{id}", ClaimController::update);
+            config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+            config.routes.post("/api/rates", RateController::set);
         }).start(port);
     }
 

@@ -2,9 +2,22 @@
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, cents, claimedOf, money } from '../claims.svelte';
+  import { dueCents, NA } from '../rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
   const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
+
+  /** A person's due-total in cents: their claimed at their grade's rate; null when it has no rate. */
+  function dueTotalOf(p: Person): number | null {
+    return dueCents(claimedOf(p.id), p.grade);
+  }
+
+  function shownDue(d: number | null): string {
+    return d === null ? NA : money(d);
+  }
+
+  // The sheet's due-total: everyone's due-total added up, skipping those that are n/a.
+  const dueTotal = $derived(people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0));
 
   let editingId = $state<number | null>(null);
   let name = $state('');
@@ -61,18 +74,20 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{p.grade}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id))}</td>
+          <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td><button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button></td>
-          <td><PersonClaims personId={p.id} /></td>
+          <td><PersonClaims personId={p.id} grade={p.grade} /></td>
         </tr>
       {/each}
     </tbody>
   </table>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{money(claimedTotal)}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
 </section>

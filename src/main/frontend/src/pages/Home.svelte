@@ -2,7 +2,9 @@
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
   import { loadPeople } from '../people.svelte';
   import { loadClaims } from '../claims.svelte';
+  import { loadRates } from '../rates.svelte';
   import People from '../components/People.svelte';
+  import Rates from '../components/Rates.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -48,7 +50,7 @@
     try {
       await loadSheet(sheetInput.trim());
       const sheet = session.sheet!;
-      await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+      await Promise.all([loadPeople(sheet), loadClaims(sheet), loadRates(sheet)]);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -80,6 +82,6 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
-    {#key session.sheet}<People />{/key}
+    {#key session.sheet}<Rates /><People />{/key}
   {/if}
 {/if}

@@ -1,7 +1,14 @@
 <script lang="ts">
-  import { claimsOf, addClaim, updateClaim, AMOUNT, type Claim } from '../claims.svelte';
+  import { claimsOf, addClaim, updateClaim, cents, money, AMOUNT, type Claim } from '../claims.svelte';
+  import type { Grade } from '../people.svelte';
+  import { dueCents, NA } from '../rates.svelte';
 
-  let { personId }: { personId: number } = $props();
+  let { personId, grade }: { personId: number; grade: Grade } = $props();
+
+  function dueOf(c: Claim): string {
+    const d = dueCents(cents(c.amount), grade);
+    return d === null ? NA : money(d);
+  }
 
   const list = $derived(claimsOf(personId));
 
@@ -57,6 +64,7 @@
   {#each list as c (c.id)}
     <li data-testid="claim-row-{c.id}">
       <span data-testid="claim-amount">{c.amount}</span>
+      <span data-testid="claim-due">{dueOf(c)}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       {#if editingId === c.id}
