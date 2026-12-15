@@ -88,7 +88,8 @@
     settle: ['OPEN'],
     approve: ['PENDING'],
     reject: ['PENDING'],
-    void: ['DRAFT', 'OPEN', 'PENDING'],
+    // A SETTLED claim is voided only by a steward within 7 days of its settlement: the store decides.
+    void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED'],
   };
 
   const VERB: Record<ClaimAction, string> = {
@@ -135,6 +136,8 @@
         id: c.id,
         message: refused && (action === 'settle' || action === 'approve') && needsProof(c)
           ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it has no proof.`
+          : refused && action === 'void' && c.status === 'SETTLED'
+          ? 'The claim cannot be voided: only a steward may void a settled claim, within 7 days of its settlement.'
           : refused && action === 'settle'
           ? 'The claim cannot be settled: it is not yours to settle, or your role may not settle.'
           : refused && (action === 'approve' || action === 'reject')

@@ -100,7 +100,10 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED", null),
-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED", "void"));
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"));
+
+    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
+    private static final int VOID_SETTLED_DAYS = 7;
 
     record SaveClaim(String sheet, String user, String amount, String date, String note, String corrects) {
     }
@@ -913,6 +916,26 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("The user who opened a claim cannot settle it");
             }
+            // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of the sheet's today it was last
+            // settled on (its status log's SETTLED date); it keeps its number and its frozen figure, which leaves every total.
+            boolean voidingSettled = t.to().equals("VOID") && claim.status().equals("SETTLED");
+            if (voidingSettled) {
+                if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                    c.rollback();
+                    throw new ConflictResponse("Only a steward can void a settled claim");
+                }
+                LocalDate settledOn = null;
+                for (ClaimLog.Entry e : ClaimLog.of(c, sheet, id)) {
+                    if (e.status().equals("SETTLED")) {
+                        settledOn = LocalDate.parse(e.date());
+                    }
+                }
+                LocalDate today = sheetToday(c, sheet);
+                if (settledOn == null || today == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                    c.rollback();
+                    throw new ConflictResponse("A settled claim can be voided only within " + VOID_SETTLED_DAYS + " days of its settlement");
+                }
+            }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             boolean rejecting = t.event().equals("CLAIM_REJECTED");
             // Only a steward approves or rejects a PENDING claim, and the user who opened it may not approve it.
@@ -940,7 +963,8 @@ public final class ClaimController {
             // The claim rounds by the sheet's policy date, against its own date (a correction: the date of the claim it corrects).
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
             // A PENDING claim is not bound by a statement: it is approved at its live figure.
-            BigDecimal due = !settling ? null
+            BigDecimal due = voidingSettled ? (claim.due() == null ? null : new BigDecimal(claim.due()))
+                    : !settling ? null
                     : claim.stated() && !approving ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
@@ -986,7 +1010,8 @@ public final class ClaimController {
             Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
-                    + (rejecting ? " reason=" + reason : ""));
+                    + (rejecting ? " reason=" + reason : "")
+                    + (voidingSettled ? " reversed=" + (due == null ? "n/a" : money(due)) : ""));
             if (settling) {
                 Watches.notify(c, sheet, user, claim.personId(), personName, number);
             }
@@ -995,6 +1020,16 @@ public final class ClaimController {
             return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id),
                     claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id));
+        }
+    }
+
+    /** The sheet's today; null when it has none. */
+    private static LocalDate sheetToday(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
         }
     }
 
