@@ -1,0 +1,102 @@
+<script lang="ts">
+  import { session } from '../session.svelte';
+  import { people, type Settings } from '../people.svelte';
+  import { postJson } from '../api/http';
+
+  const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+  const ROLES = ['clerk', 'steward'];
+
+  let clerkLimit = $state('');
+  let settingsError = $state('');
+  let savingSettings = $state(false);
+
+  let roleUser = $state('');
+  let roleValue = $state('');
+  let roleError = $state('');
+  let savingRole = $state(false);
+
+  const base = () => `/api/sheets/${encodeURIComponent(session.sheet)}`;
+
+  async function saveSettings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingSettings) return; // a second submit before the first has answered
+    settingsError = '';
+    const limit = clerkLimit.trim();
+    if (limit !== '' && !LIMIT.test(limit)) {
+      settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
+    savingSettings = true;
+    try {
+      people.settings = await postJson<Settings>(`${base()}/settings`, { clerkLimit: limit });
+    } catch {
+      settingsError = 'The settings could not be saved.';
+    } finally {
+      savingSettings = false;
+    }
+  }
+
+  async function saveRole(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingRole) return; // a second submit before the first has answered
+    roleError = '';
+    const user = roleUser.trim();
+    const role = roleValue.trim();
+    if (user === '') {
+      roleError = 'Type a user name.';
+      return;
+    }
+    if (!ROLES.includes(role)) {
+      roleError = 'The role must be clerk or steward.';
+      return;
+    }
+    savingRole = true;
+    try {
+      people.settings = await postJson<Settings>(`${base()}/roles`, { user, role });
+    } catch {
+      roleError = 'The role could not be set.';
+    } finally {
+      savingRole = false;
+    }
+  }
+</script>
+
+<section data-testid="settings">
+  <h2>Settings</h2>
+  <form data-testid="settings-form" onsubmit={saveSettings}>
+    <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{people.settings.clerkLimit ?? ''}</strong></p>
+    <label>
+      Clerk limit (blank for no limit)
+      <input data-testid="setting-clerk-limit" bind:value={clerkLimit} oninput={() => (settingsError = '')} />
+    </label>
+    <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
+    {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
+  </form>
+
+  <h3>Roles</h3>
+  <p>Any name without a role here is a clerk.</p>
+  <table data-testid="roles-list">
+    <thead><tr><th>User</th><th>Role</th></tr></thead>
+    <tbody>
+      {#each people.settings.roles as r (r.user)}
+        <tr data-testid="role-row-{r.user}">
+          <td data-testid="role-user">{r.user}</td>
+          <td data-testid="role-value">{r.role}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <form data-testid="role-form" onsubmit={saveRole}>
+    <label>
+      User
+      <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} />
+    </label>
+    <label>
+      Role (clerk or steward)
+      <input data-testid="role-form-role" list="role-options" bind:value={roleValue} oninput={() => (roleError = '')} />
+      <datalist id="role-options">{#each ROLES as r (r)}<option value={r}></option>{/each}</datalist>
+    </label>
+    <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
+    {#if roleError}<p data-testid="role-form-error">{roleError}</p>{/if}
+  </form>
+</section>

@@ -1,0 +1,136 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * The sheet's settings: its clerk limit (two decimals, or none) and the role of each user name
+ * (clerk, the default for any name, or steward).
+ */
+public final class SettingsController {
+
+    private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Set<String> ROLES = Set.of("clerk", "steward");
+
+    private SettingsController() {
+    }
+
+    /** POST /api/sheets/{id}/settings with body {"clerkLimit"} (blank: no limit). Returns the settings. */
+    public static void set(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        SettingsRequest req = ctx.bodyAsClass(SettingsRequest.class);
+        String text = req == null || req.clerkLimit() == null ? "" : req.clerkLimit().trim();
+        BigDecimal limit = null;
+        if (!text.isEmpty()) {
+            if (!LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("the clerk limit must be 0.00 or more with up to two decimals, or blank");
+            }
+            limit = new BigDecimal(text).setScale(2);
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, limit);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.commit(c, Audit.line("SETTING_CHANGED", sheet, user,
+                    "key", "clerk-limit", "value", limit == null ? "" : limit.toPlainString()));
+            ctx.json(view(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/roles with body {"user", "role"}: assigns a user name's role. */
+    public static void setRole(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        RoleRequest req = ctx.bodyAsClass(RoleRequest.class);
+        String name = req == null || req.user() == null ? "" : req.user().trim();
+        String role = req == null || req.role() == null ? "" : req.role().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("a user name is required");
+        }
+        if (!ROLES.contains(role)) {
+            throw new BadRequestResponse("role must be clerk or steward");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setString(3, role);
+                ps.executeUpdate();
+            }
+            Audit.commit(c, Audit.line("ROLE_SET", sheet, user, "user", name, "role", role));
+            ctx.json(view(c, sheet));
+        }
+    }
+
+    /** The sheet's settings: {"clerkLimit": two decimals or null, "roles": [{user, role}] by name}. */
+    public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
+        BigDecimal limit = clerkLimit(c, sheet);
+        List<Role> roles = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    roles.add(new Role(rs.getString(1), rs.getString(2)));
+                }
+            }
+        }
+        Map<String, Object> out = new java.util.HashMap<>();
+        out.put("clerkLimit", limit == null ? null : limit.toPlainString());
+        out.put("roles", roles);
+        return out;
+    }
+
+    /** The sheet's clerk limit, or null when it has none. */
+    static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal v = rs.next() ? rs.getBigDecimal(1) : null;
+                return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
+    /** A user name's role on the sheet: clerk unless they were made steward. */
+    static String role(Connection c, String sheet, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, user);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "clerk";
+            }
+        }
+    }
+
+    /** A user name and its role. */
+    public record Role(String user, String role) {
+    }
+
+    /** Body of a settings change. */
+    public record SettingsRequest(String clerkLimit) {
+    }
+
+    /** Body of a role assignment. */
+    public record RoleRequest(String user, String role) {
+    }
+}

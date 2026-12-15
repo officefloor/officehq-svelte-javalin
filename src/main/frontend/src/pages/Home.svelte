@@ -1,10 +1,11 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, type Period, type Person, type Rate } from '../people.svelte';
+  import { people, type Period, type Person, type Rate, type Settings } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import SheetSettings from '../components/SheetSettings.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -15,7 +16,7 @@
   let sheetActionError = $state('');
   let savingToday = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[] };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -24,6 +25,7 @@
     people.list = sheet.people;
     people.rates = sheet.rates;
     people.periods = sheet.periods;
+    people.settings = sheet.settings;
   }
 
   async function saveToday(event: SubmitEvent): Promise<void> {
@@ -114,7 +116,7 @@
       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Rates /><Periods /><People />{/key}
+    {#key session.sheet}<Rates /><SheetSettings /><Periods /><People />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

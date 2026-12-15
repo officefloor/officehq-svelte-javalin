@@ -8,6 +8,7 @@
 //   people.list    // Person[]
 //   people.rates   // Rate[]
 //   people.periods // Period[], by from-date
+//   people.settings // Settings: the clerk limit and the roles
 
 import { session } from './session.svelte';
 
@@ -67,7 +68,21 @@ export type Rate = { grade: Grade; from: string | null; pct: string };
  */
 export type Period = { name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
 
-export const people = $state({ list: [] as Person[], rates: [] as Rate[], periods: [] as Period[] });
+/** A user name's role on the sheet; any name without one is a clerk. */
+export type Role = { user: string; role: 'clerk' | 'steward' };
+/**
+ * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
+ * may settle (a due of n/a is within any limit; stewards settle anything), and `roles` the names
+ * given a role, by name.
+ */
+export type Settings = { clerkLimit: string | null; roles: Role[] };
+
+export const people = $state({
+  list: [] as Person[],
+  rates: [] as Rate[],
+  periods: [] as Period[],
+  settings: { clerkLimit: null, roles: [] } as Settings,
+});
 
 /**
  * How this screen shows the list: `showRetired` lists retired people too. Off when the screen is

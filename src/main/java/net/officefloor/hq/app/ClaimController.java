@@ -159,6 +159,17 @@ public final class ClaimController {
                 c.rollback();
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
             }
+            // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+            // n/a is within any limit); a steward settles anything.
+            if (to.equals("SETTLED") && !SettingsController.role(c, sheet, user).equals("steward")) {
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal due = liveOrBoundDue(c, sheet, claim);
+                if (limit != null && due != null && due.compareTo(limit) > 0) {
+                    c.rollback();
+                    throw new ForbiddenResponse("the claim's due " + due.toPlainString()
+                            + " is above the clerk limit " + limit.toPlainString() + "; a steward must settle it");
+                }
+            }
             Rollup.Snapshot before = Rollup.take(c, sheet);
             String openedBy = to.equals("OPEN") ? user : claim.openedBy();
             // Opening takes the sheet's next number; voiding and settling keep it (never reused).

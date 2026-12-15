@@ -35,7 +35,9 @@
       if (list && i >= 0) list[i] = saved;
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
-        ? 'You opened this claim, so someone else must settle it.'
+        ? c.openedBy === session.user
+          ? 'You opened this claim, so someone else must settle it.'
+          : 'Its due is above the clerk limit, so a steward must settle it.'
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';
