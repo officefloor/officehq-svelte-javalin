@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dca39eb07b78f643a1dd973c38133e12dca8079f",
+  "reset_sha": "",
+  "preagent_sha": "ea500450a0c06af4138c863994b507f8bd3120c2",
+  "prev_sha": "ea500450a0c06af4138c863994b507f8bd3120c2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6029686000000001,
+    "input_tokens": 32,
+    "output_tokens": 6493,
+    "cache_read_tokens": 616583,
+    "cache_creation_tokens": 43708,
+    "num_turns": 16,
+    "duration_ms": 196621,
+    "duration_api_ms": 75538,
+    "model": "claude-opus-5-5",
+    "session_id": "db6c0434-9c2d-4cb5-ae4e-656e80994a74",
+    "stop_reason": "success",
+    "result_text": "When you change a plan's amount, the claims that plan generated and that are still DRAFT now take the new amount too. Each one gets a `CLAIM_EDITED` audit line, written after `PLAN_CHANGED`. Claims in any other status keep their amount. `bin/e2e` passes all 4 tests in the spec.\n\n**What changed:**\n- **Server, `PlanController.changeAmount`:** after saving the new amount and writing `PLAN_CHANGED`, it goes through the plan's generated claims in date order and updates each one. As with the claim form, it then writes a `ROLLUP` line only if the totals changed. That includes claims the plan put on another sheet.\n- **Server, `ClaimController.editPlanned` (new):** edits one claim the way the claim form saves an amount. It records a new version in the claim's history and writes `CLAIM_EDITED`, including the claim number if it has one.\n- **Front end, `plans.svelte.ts`:** after an amount change, the screen re-reads the claims as well as the plans, so the new draft amounts show straight away.\n- No change to the stored data or its schema was needed.\n\n**Decision for you:** the claim form refuses to edit a draft that another user has open in the editor, that falls in a closed period, or whose amount comes from its lines. For those drafts I skip the claim and let the plan change go through, rather than refusing the whole plan change. The skipped claim keeps its old amount and gets no audit line. The request doesn't say which it should be and the tests don't cover these cases. If you'd rather the plan change be refused instead, that's a small change in `editPlanned`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6029686000000001,
+        "num_turns": 16,
+        "duration_ms": 196621,
+        "duration_api_ms": 75538,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
