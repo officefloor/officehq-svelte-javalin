@@ -35,6 +35,7 @@
   import { claimDueCents, dueBy, gradeOn, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
   import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
+  import { templates, claimFromTemplate } from '../templates.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -523,6 +524,27 @@
       submitting = false;
     }
   }
+
+  let templateName = $state('');
+  let addingFromTemplate = false; // an add from a template is waiting for its answer: a second press is dropped
+
+  /** Add a DRAFT claim from the chosen template, as the store holds it now, by every rule of the claim form. */
+  async function addFromTemplate(): Promise<void> {
+    if (addingFromTemplate) return;
+    error = '';
+    if (templateName === '') {
+      error = 'Choose a template.';
+      return;
+    }
+    addingFromTemplate = true;
+    try {
+      await claimFromTemplate(personId, templateName);
+    } catch {
+      error = 'The claim could not be added from the template.';
+    } finally {
+      addingFromTemplate = false;
+    }
+  }
 </script>
 
 <form data-testid="claim-form" onsubmit={submit}>
@@ -532,6 +554,12 @@
   <label>Corrects <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} /></label>
   <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} /></label>
   <label>Tags <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} /></label>
+  <label>Template
+    <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (error = '')}>
+      <option value="">—</option>
+      {#each templates.list as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+    </select></label>
+  <button type="button" data-testid="claim-template-add" onclick={addFromTemplate}>Add from template</button>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>

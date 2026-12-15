@@ -211,7 +211,31 @@ public final class ClaimController {
     /** POST /api/people/{id}/claims {sheet, user, amount, date, note} -> the claim. */
     public static void add(Context ctx) throws SQLException {
         long personId = ctx.pathParamAsClass("id", Long.class).get();
-        Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
+        add(ctx, personId, ctx.bodyAsClass(SaveClaim.class));
+    }
+
+    /** A claim from a template asked for: who asks, on which sheet, and the template's name. */
+    record FromTemplate(String sheet, String user, String template) {
+    }
+
+    /**
+     * POST /api/people/{id}/claims/from-template {sheet, user, template} -> the claim. A DRAFT claim with the
+     * template's amount and note as they are now, with no date given (so dated like the claim form's blank date),
+     * added by every rule of the claim form; an unknown template is refused (404).
+     */
+    public static void addFromTemplate(Context ctx) throws SQLException {
+        long personId = ctx.pathParamAsClass("id", Long.class).get();
+        FromTemplate body = ctx.bodyAsClass(FromTemplate.class);
+        String sheet = trimmed(body.sheet());
+        TemplateController.Template t = TemplateController.find(sheet, trimmed(body.template()));
+        if (t == null) {
+            throw new NotFoundResponse("No such template on this sheet");
+        }
+        add(ctx, personId, new SaveClaim(sheet, body.user(), t.amount(), "", t.note(), "", "", ""));
+    }
+
+    private static void add(Context ctx, long personId, SaveClaim saved) throws SQLException {
+        Valid body = valid(saved);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
