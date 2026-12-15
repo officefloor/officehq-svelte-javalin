@@ -19,9 +19,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'void';
 
-/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do. */
-export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+/** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED claims do, and a
+ *  `held` person's OPEN claims count in no live total. */
+export function counts(c: Claim, held = false): boolean {
+  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held);
 }
 
 export const claims = $state<{ sheet: string | null; list: Claim[] }>({ sheet: null, list: [] });
@@ -45,9 +46,9 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The sum of a person's counted claims, in cents. */
-export function claimedOf(personId: number): number {
-  return claimsOf(personId).reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+/** The sum of a person's counted claims, in cents; `held` when the person is on hold. */
+export function claimedOf(personId: number, held = false): number {
+  return claimsOf(personId).reduce((sum, c) => sum + (counts(c, held) ? cents(c.amount) : 0), 0);
 }
 
 /** Re-read the claims of `sheet` from the store; a reply for a sheet no longer active is dropped. */

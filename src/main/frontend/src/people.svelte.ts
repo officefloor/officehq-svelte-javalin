@@ -12,7 +12,9 @@ export type Statements = { count: number; dueTotal: string | null; date: string 
 /** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
  *  with a retirement date counts as retired at once, whatever the date. */
 export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements;
-  retiredFrom: string | null };
+  retiredFrom: string | null;
+  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  held: boolean };
 
 /** Whether the list shows retired people: a setting of the screen, off when it is first opened and
  *  kept when a sheet is loaded. */
@@ -70,6 +72,15 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
     { sheet, user: session.user, name, amount });
   if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
   if (claims.sheet === sheet) claims.list.unshift(r.claim);
+}
+
+/** Put the person on hold, or take them off hold when they are held. */
+export async function toggleHold(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ held: boolean }>(`/api/people/${id}/hold`, { sheet, user: session.user });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.held = r.held;
 }
 
 /** Retire the person from `date` (blank: the sheet's today); refused (rejects) when already retired. */

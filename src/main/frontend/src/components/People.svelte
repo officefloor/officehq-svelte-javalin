@@ -1,17 +1,18 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
-  import { claims, cents, counts, claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
+  import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
   import { dueTotalCents, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
-  const claimedTotal = $derived(claims.list.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+  // The sheet's claimed-total: everyone's claimed added up (a held person's OPEN claims count in neither).
+  const claimedTotal = $derived(people.list.reduce((sum, p) => sum + claimedOf(p.id, p.held), 0));
 
   /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
    *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function dueTotalOf(p: Person): number | null {
-    return dueTotalCents(claimsOf(p.id), p.grade, session.today);
+    return dueTotalCents(claimsOf(p.id), p.grade, session.today, p.held);
   }
 
   function shownDue(d: number | null): string {
@@ -42,6 +43,21 @@
       rowError = { id: p.id, message: 'The statement could not be taken.' };
     } finally {
       stating = false;
+    }
+  }
+
+  let holding = false; // a hold is waiting for its answer: a second press is dropped
+
+  async function hold(p: Person): Promise<void> {
+    if (holding) return;
+    rowError = null;
+    holding = true;
+    try {
+      await toggleHold(p.id);
+    } catch {
+      rowError = { id: p.id, message: p.held ? 'The person could not be released.' : 'The person could not be put on hold.' };
+    } finally {
+      holding = false;
     }
   }
 
@@ -187,22 +203,24 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{p.grade}</td>
-          <td data-testid="person-claimed">{money(claimedOf(p.id))}</td>
+          <td data-testid="person-claimed">{money(claimedOf(p.id, p.held))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-statement-count">{p.statements.count}</td>
           <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
           <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
+          <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+            <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>

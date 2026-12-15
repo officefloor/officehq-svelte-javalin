@@ -27,9 +27,13 @@ public final class PersonController {
     }
 
     /** A person as the screen shows them, with a summary of their statements; {@code retiredFrom} is
-     *  the date they are retired from, null when they are not retired. */
+     *  the date they are retired from, null when they are not retired; {@code held} whether they are on
+     *  hold (their OPEN claims then count in no live total). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
-            String retiredFrom) {
+            String retiredFrom, boolean held) {
+    }
+
+    record Hold(String sheet, String user) {
     }
 
     record Retire(String sheet, String user, String date) {
@@ -44,19 +48,19 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.sql.Date retired = rs.getDate(5);
                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
-                            retired == null ? null : retired.toLocalDate().toString()));
+                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6)));
                 }
             }
         }
         List<Person> shown = new ArrayList<>();
         for (Person p : people) {
-            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()), p.retiredFrom()));
+            shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()), p.retiredFrom(), p.held()));
         }
         ctx.json(shown);
     }
@@ -84,7 +88,7 @@ public final class PersonController {
                 audit("PERSON_ADDED", body);
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null));
+                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -126,11 +130,13 @@ public final class PersonController {
             }
         }
         LocalDate retired;
+        boolean held;
         try (Connection c = Database.dataSource().getConnection()) {
             retired = retiredFrom(c, id, body.sheet());
+            held = held(c, id, body.sheet());
         }
         ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1,
-                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString()));
+                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held));
     }
 
     /**
@@ -185,6 +191,61 @@ public final class PersonController {
             c.commit();
         }
         ctx.json(Map.of("retiredFrom", date.toString()));
+    }
+
+    /**
+     * POST /api/people/{id}/hold {sheet, user} -> {held}. Puts the person on hold, or takes them off
+     * hold when they are held: audited as PERSON_HELD or PERSON_RELEASED, then the figures it moved.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Hold body = ctx.bodyAsClass(Hold.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        boolean held;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                    held = !rs.getBoolean(2);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, held);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record((held ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user + " name=" + name);
+            rollup.audit(c, sheet, user);
+            c.commit();
+        }
+        ctx.json(Map.of("held", held));
+    }
+
+    /** Whether the person is on hold. */
+    static boolean held(Connection c, long id, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT held FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** The date the person is retired from; null when they are not retired. */

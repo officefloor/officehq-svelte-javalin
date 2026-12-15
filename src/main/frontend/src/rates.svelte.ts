@@ -78,8 +78,8 @@ export function claimDueCents(c: Claim, grade: Grade): number | null {
  * n/a (null) when `grade` has no rate on `today`, unless a counted claim keeps a figure (settled or stated) —
  * then it is the sum of the figures there are.
  */
-export function dueTotalCents(list: Claim[], grade: Grade, today: string | null): number | null {
-  const counted = list.filter(counts);
+export function dueTotalCents(list: Claim[], grade: Grade, today: string | null, held = false): number | null {
+  const counted = list.filter((c) => counts(c, held));
   if (rateOn(grade, today) === undefined && !counted.some(keepsFigure)) return null;
   return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
 }
