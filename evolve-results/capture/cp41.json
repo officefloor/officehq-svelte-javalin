@@ -1,0 +1,64 @@
+{
+  "checkpoint": 41,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp41_header-counters",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "01e4f532e8297705ec245629104198c8cd640721",
+  "reset_sha": "",
+  "preagent_sha": "6864883b4ebdbff1ca4cba1b37fa8e53be7a5168",
+  "prev_sha": "6864883b4ebdbff1ca4cba1b37fa8e53be7a5168",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.388826,
+    "input_tokens": 18,
+    "output_tokens": 4327,
+    "cache_read_tokens": 254190,
+    "cache_creation_tokens": 31422,
+    "num_turns": 10,
+    "duration_ms": 107697,
+    "duration_api_ms": 45820,
+    "model": "claude-opus-5-5",
+    "session_id": "6a95245e-8afa-41de-9a18-0085ca5d6e2a",
+    "stop_reason": "success",
+    "result_text": "The screen now has a header with the counters you asked for, and all 4 tests in the spec pass under `bin/e2e`.\n\nIt shows the number of people on the sheet (retired people included), the claim count for each status (DRAFT, OPEN, PENDING, SETTLED, VOID), the sheet's due-total and the sheet's overdue-total.\n\nTo make sure each counter always equals the figure it repeats, I moved those calculations into one shared file, `src/main/frontend/src/totals.svelte.ts`. The sheet totals under the people list, the summary's status counts and the new header all read from it now, so they can't drift apart. The figures themselves are worked out exactly as before.\n\n- **New:** `components/Header.svelte` holds the counters. It sits at the top of `pages/Home.svelte` outside any condition, so it shows even before sign-in or before a sheet is loaded. In that case every counter reads 0.\n- **Changed:** `People.svelte` and `Summary.svelte` now use the shared file instead of their own copies of the calculations. Their visible values are unchanged.\n- **Unchanged:** the server, the stored data and the audit file. Every count and total was already available in the browser, so none of them needed to change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.388826,
+        "num_turns": 10,
+        "duration_ms": 107697,
+        "duration_api_ms": 45820,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp41.agent.jsonl",
+  "agent_diff_file": "cp41.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
