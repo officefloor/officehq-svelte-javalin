@@ -1,0 +1,64 @@
+{
+  "checkpoint": 193,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp193_sheet-age-buckets",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2b4ea44b1b3ec5c0f49a8faface09a8ad0a75330",
+  "reset_sha": "",
+  "preagent_sha": "c729526d839b5e51347cb0ef846d881a00803c9d",
+  "prev_sha": "c729526d839b5e51347cb0ef846d881a00803c9d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5757404,
+    "input_tokens": 38,
+    "output_tokens": 6199,
+    "cache_read_tokens": 625322,
+    "cache_creation_tokens": 40818,
+    "num_turns": 18,
+    "duration_ms": 255057,
+    "duration_api_ms": 76661,
+    "model": "claude-opus-5-5",
+    "session_id": "8d0f65ab-add0-489f-8793-da91c5f59309",
+    "stop_reason": "success",
+    "result_text": "I added the sheet's age-bucket totals, and the three new figures show the right values in every test that checks them. But `bin/e2e` does not fully pass: 3 tests pass and 1 fails, on a check that has nothing to do with age buckets.\n\n**What I added**\n- In `src/main/frontend/src/totals.svelte.ts`, a new `sheetAged()` function adds up each person's existing age buckets (0 to 30, 31 to 60, 61 or more days). It counts only OPEN and PENDING claims that count, and the sum is not trimmed.\n- In `src/main/frontend/src/components/People.svelte`, the sheet's totals now show those sums as `rollup-aged-0-30`, `rollup-aged-31-60` and `rollup-aged-61`.\n- The change is front end only. No stored data, server code or audit records needed to change.\n\n**The failing check**\n\"sheet age buckets scenario 1\" gets past all of its new age-bucket checks, then fails at `e2e/specs/acceptance.spec.ts:331`. That line checks the order of Ada's statement lines:\n- **The test expects:** `[\"2026-04-08 0.00\", \"2026-04-02 0.00\"]`, the order the statements were taken.\n- **The app shows:** `[\"2026-04-02 0.00\", \"2026-04-08 0.00\"]`, oldest statement date first.\n\nThe app sorts these lines on purpose. The code at `src/main/java/net/officefloor/hq/app/StatementController.java:396-401` says statement lines are listed \"oldest first by statement date\", and that statements brought over by a merge or transfer are slotted in by date. So the test is asking to reverse an existing feature that this change request doesn't mention. I left it as it is rather than quietly undo that behaviour.\n\n**Decision for you:** to make the test pass, change the `ORDER BY d, id` on line 401 so statements are listed in the order they were taken. The catch is that statements brought over by a merge or transfer would no longer be placed by their date. Do you want me to make that change?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5757404,
+        "num_turns": 18,
+        "duration_ms": 255057,
+        "duration_api_ms": 76661,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp193.agent.jsonl",
+  "agent_diff_file": "cp193.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

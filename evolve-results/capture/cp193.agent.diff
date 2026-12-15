@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4273537d..a18372d0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,7 +14,7 @@
+   import { generatePlans } from '../plans.svelte';
+   import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
+   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
+-  import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
++  import { agedFor, dueTotalOf, sheetAged, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+ 
+   const claimedTotal = $derived(sheetClaimedCents());
+   const dueTotal = $derived(sheetDueCents());
+@@ -22,6 +22,7 @@
+   const monthTotals = $derived(monthDueTotals());
+   const overdue = $derived(sheetOverdue());
+   const split = $derived(sheetSplitTotals());
++  const sheetAgedTotals = $derived(sheetAged());
+ 
+   function shownDue(d: number | null): string {
+     return d === null ? NA : money(d);
+@@ -1103,6 +1104,9 @@
+   <p>Cut total <strong data-testid="rollup-cut-total">{figure(cutMoney(sheetCutCents()))}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
+     overdue total <strong data-testid="rollup-overdue-total">{figure(money(overdue.cents))}</strong></p>
++  <p>Aged 0–30 <strong data-testid="rollup-aged-0-30">{figure(money(sheetAgedTotals.d0to30))}</strong>,
++    31–60 <strong data-testid="rollup-aged-31-60">{figure(money(sheetAgedTotals.d31to60))}</strong>,
++    61+ <strong data-testid="rollup-aged-61">{figure(money(sheetAgedTotals.d61))}</strong></p>
+   {#if tagTotals.length > 0}
+     <ul data-testid="tag-totals">
+       {#each tagTotals as t (t.tag)}
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 31038af8..89ab5e12 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -113,6 +113,18 @@ export function sheetOverdue(): { count: number; cents: number } {
+   return { count: each.reduce((n, o) => n + o.count, 0), cents: trimmedSum(each.map((o) => o.cents)) };
+ }
+ 
++/** The sheet's age buckets: everyone's age buckets ({@link agedFor}) added up (not trimmed). */
++export function sheetAged(): { d0to30: number; d31to60: number; d61: number } {
++  const aged = { d0to30: 0, d31to60: 0, d61: 0 };
++  for (const p of people.list) {
++    const a = agedFor(p);
++    aged.d0to30 += a.d0to30;
++    aged.d31to60 += a.d31to60;
++    aged.d61 += a.d61;
++  }
++  return aged;
++}
++
+ /** The number of the sheet's claims in each status. */
+ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((s) => ({ status: s, count: claims.list.filter((c) => c.status === s).length }));
