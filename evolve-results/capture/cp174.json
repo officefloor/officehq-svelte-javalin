@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "94b92fe68a71930cc7a7b43b500a0cc8b4aec488",
+  "reset_sha": "",
+  "preagent_sha": "80e1024adaf85f2b7899eb786f12eca8e4c38cb3",
+  "prev_sha": "80e1024adaf85f2b7899eb786f12eca8e4c38cb3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4084736000000002,
+    "input_tokens": 58,
+    "output_tokens": 15887,
+    "cache_read_tokens": 1830268,
+    "cache_creation_tokens": 90556,
+    "num_turns": 29,
+    "duration_ms": 301536,
+    "duration_api_ms": 179670,
+    "model": "claude-opus-5-5",
+    "session_id": "968a956d-09b8-4c38-aafd-3945453b6fd4",
+    "stop_reason": "success",
+    "result_text": "A steward can now waive a claim's late charge. `bin/e2e` passes all 4 acceptance tests on the first run.\n\n**How it behaves**\n- Each claim row has a \"Waive late charge\" button (`claim-waive`) and shows waived yes/no (`claim-waived`).\n- Only a steward can waive, including someone acting as steward through a delegation. It works only on an OPEN or PENDING claim that isn't already waived. Any other attempt shows `claim-error`, writes nothing, and leaves no audit line.\n- A successful waiver writes `CLAIM_WAIVED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 number=\u2026`. It also writes the usual ROLLUP/TOTALS lines if the figures changed.\n- A waived claim stays overdue if it is overdue, but it bears no late charge from then on. The floor still applies. Every place that works out a due follows this: the sheet and person totals, period figures, the rate preview, statements, settling and re-settling, and the due shown on screen.\n\n**What changed**\n- **Database:** new migration `V96__claim_waived.sql` adds a `waived` flag and a `waived_on` date (the sheet's today when the claim was waived).\n- **Server:**\n  - New endpoint `POST /api/claims/{id}/waive`, in `ClaimController.waive` and registered in `Application`.\n  - The claim data sent to the screen now includes `waived`.\n  - `Rollup.Late` now knows which claims are waived, and every place that adds a late charge passes the claim's id so it can be skipped.\n- **Front end:** in `claims.svelte.ts` the claim has a `waived` field and a `waiveClaim()` call. `lateCents` in `rates.svelte.ts` returns 0 for a waived claim. `PersonClaims.svelte` has the button and the yes/no display.\n\n**Choices I made that the request didn't specify**\n- **Charge already built up:** a waived claim drops all its late charge, including any it had gathered before the waiver, not just future charges. The tests only waive before any charge has built up, so they don't settle this.\n- **Statements dated in the past:** these count a waiver only if it happened on or before that date. That's what `waived_on` is for.\n- **If the sheet's today is moved back:** if today is set to before the waiver date, the main totals bring the charge back. The due shown on the claim row stays waived, so the two could differ in that case. Neither is covered by the tests.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4084736000000002,
+        "num_turns": 29,
+        "duration_ms": 301536,
+        "duration_api_ms": 179670,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
