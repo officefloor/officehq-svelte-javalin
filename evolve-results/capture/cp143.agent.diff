@@ -1,0 +1,418 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 2d45e911..1087a1fa 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,7 +1,8 @@
+ <script lang="ts">
+-  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
++  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+   import { money } from '../claims.svelte';
+   import { DATE } from '../rates.svelte';
++  import { settings, fiscalYearOf } from '../settings.svelte';
+ 
+   let name = $state('');
+   let from = $state('');
+@@ -83,6 +84,31 @@
+     }
+   }
+ 
++  // The fiscal year generator: its year as typed (the count and error are the month generator's).
++  let fyYear = $state('');
++
++  async function generateFy(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (generating) return;
++    genError = '';
++    generated = null;
++    const y = fyYear.trim();
++    if (!/^\d{4}$/.test(y)) {
++      genError = 'Type the fiscal year as YYYY.';
++      return;
++    }
++    generating = true;
++    try {
++      generated = await generateFiscalYear(y);
++    } catch {
++      genError = 'The fiscal year\'s periods could not be generated.';
++    } finally {
++      generating = false;
++    }
++  }
++
++  const fiscalStart = $derived(Number(settings.fiscalStartMonth) || 1);
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (submitting) return;
+@@ -143,14 +169,20 @@
+     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+   </form>
+ 
++  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
++    <label>Fiscal year <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
++    <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
++  </form>
++
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+     <tbody>
+       {#each periods.list as p (p.id)}
+         <tr data-testid="period-row-{p.name}">
+           <td data-testid="period-name">{p.name}</td>
+           <td data-testid="period-from">{p.from}</td>
+           <td data-testid="period-to">{p.to}</td>
++          <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStart)}</td>
+           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
+           <td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 4fb43606..1774ca08 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
++  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+   import { GRADES } from '../people.svelte';
+   import { loadRates } from '../rates.svelte';
+ 
+@@ -14,6 +14,7 @@
+   let periodNumberingFrom = $state('');
+   let entryDate = $state('');
+   let graceDays = $state('');
++  let fiscalStartMonth = $state('');
+   let pot = $state('');
+   let parent = $state('');
+   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
+@@ -82,7 +83,7 @@
+     };
+   }
+   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
+-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false };
++  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, parent: false, graceDays: false, fiscalStartMonth: false };
+   // Each input shows the value in force until it is typed into.
+   $effect(() => {
+     const current = settings.clerkLimit ?? '';
+@@ -136,6 +137,10 @@
+     const current = settings.graceDays;
+     if (!edited.graceDays) graceDays = current;
+   });
++  $effect(() => {
++    const current = settings.fiscalStartMonth;
++    if (!edited.fiscalStartMonth) fiscalStartMonth = current;
++  });
+   let settingsError = $state('');
+ 
+   /** Marks a setting as typed into. Clearing a field that is already empty (Delete or Backspace) fires no
+@@ -222,6 +227,11 @@
+       settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave it blank for off.';
+       return;
+     }
++    const fiscalStartMonthValue = fiscalStartMonth.trim();
++    if (edited.fiscalStartMonth && !MONTH.test(fiscalStartMonthValue)) {
++      settingsError = 'Type the fiscal year start month as a month 1 to 12.';
++      return;
++    }
+     const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
+     for (const k of datedKeys) {
+       const f = from[k].trim();
+@@ -368,6 +378,11 @@
+         edited.graceDays = false;
+         graceDays = settings.graceDays; // the input shows the value now set
+       }
++      if (edited.fiscalStartMonth) {
++        await setFiscalStartMonth(fiscalStartMonthValue);
++        edited.fiscalStartMonth = false;
++        fiscalStartMonth = settings.fiscalStartMonth; // the input shows the value now set
++      }
+       for (const a of PERM_ACTIONS) {
+         if (permEdited[a]) {
+           await setPermission(a, (perms[a] ?? '').trim());
+@@ -570,6 +585,10 @@
+       Grace days
+       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => ((settingsError = ''), (edited.graceDays = true))} onkeydown={editKey('graceDays')} />
+     </label>
++    <label>
++      Fiscal year start month
++      <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => ((settingsError = ''), (edited.fiscalStartMonth = true))} onkeydown={editKey('fiscalStartMonth')} />
++    </label>
+     <fieldset>
+       <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
+       {#each PERM_ACTIONS as a (a)}
+@@ -615,6 +634,8 @@
+   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
+   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>
+   <p>Grace days: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong>{#if settings.graceDays === ''} (off){/if}</p>
++  <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
++  <p>A fiscal year is named FY and the calendar year its first day falls in.</p>
+   <p>When the sheet's today is changed, each open period whose to-date plus the grace days is before the new today is closed.</p>
+   <p>From that date on, a claim opened is numbered within its period (P1-1, P1-2, …; X-1 for a claim in no period).</p>
+   <h3>Permissions</h3>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 595387e5..885b5138 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -106,6 +106,17 @@ export async function generatePeriods(from: string, to: string): Promise<number>
+   return made.length;
+ }
+ 
++/** Generate the twelve monthly periods of the fiscal year FY`year` (by the sheet's fiscal start month),
++ * exactly as the month generator makes them; resolves to how many were made. Refused (rejects) for a bad year. */
++export async function generateFiscalYear(year: string): Promise<number> {
++  const sheet = session.sheet;
++  const made = await postJson<Period[]>('/api/periods/generate-fy', { sheet, user: session.user, year });
++  if (periods.sheet === sheet) {
++    periods.list = [...periods.list, ...made].sort((a, b) => a.from.localeCompare(b.from));
++  }
++  return made.length;
++}
++
+ /** Close a period (open or soft-closed), fixing its due-total afresh; refused (rejects) for a period already closed. */
+ export async function closePeriod(id: number): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index a4005871..b823d8ff 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -61,6 +61,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   parent: string | null;
+   /** The grace days (whole days as text; blank means off): when today changes, a period past its to-date plus them is closed. */
+   graceDays: string;
++  /** The fiscal year start month (1 to 12, as text; 1 unless set), not dated. */
++  fiscalStartMonth: string;
+   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
+   gradeTerms: Partial<Record<Grade, string>>;
+   /** Each grade's grace days in force on the sheet's today; a grade absent has none. */
+@@ -93,6 +95,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
+   pot: null,
+   parent: null,
+   graceDays: '',
++  fiscalStartMonth: '1',
+   roles: [],
+   gradeTerms: {},
+   gradeGrace: {},
+@@ -177,6 +180,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.pot = null;
+     settings.parent = null;
+     settings.graceDays = '';
++    settings.fiscalStartMonth = '1';
+     settings.roles = [];
+     settings.gradeTerms = {};
+     settings.gradeGrace = {};
+@@ -195,7 +199,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
+     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
++    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+     noteThreshold: string | null; noteThresholdDated: DatedValue[];
+     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
+@@ -213,6 +217,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.pot = s.pot ?? null;
+     settings.parent = s.parent ?? null;
+     settings.graceDays = s.graceDays ?? '';
++    settings.fiscalStartMonth = s.fiscalStartMonth ?? '1';
+     settings.roles = s.roles;
+     settings.gradeTerms = s.gradeTerms ?? {};
+     settings.gradeGrace = s.gradeGrace ?? {};
+@@ -405,6 +410,24 @@ export async function setGraceDays(value: string): Promise<void> {
+   if (settings.sheet === sheet) settings.graceDays = r.current ?? '';
+ }
+ 
++/** Set the fiscal year start month (1 to 12); refused (rejects) for anything else. */
++export async function setFiscalStartMonth(value: string): Promise<void> {
++  const sheet = session.sheet;
++  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'fiscal-start-month', value });
++  if (settings.sheet === sheet) settings.fiscalStartMonth = r.current ?? '1';
++}
++
++/** A fiscal year start month the form accepts: a whole month 1 to 12. */
++export const MONTH = /^(0?[1-9]|1[0-2])$/;
++
++/** The name of the fiscal year `date` (YYYY-MM-DD) falls in, FY<yyyy> by the calendar year of its first
++ *  day, for a fiscal year starting in month `start` (1 to 12). */
++export function fiscalYearOf(date: string, start: number): string {
++  const year = Number(date.slice(0, 4));
++  const month = Number(date.slice(5, 7));
++  return `FY${month >= start ? year : year - 1}`;
++}
++
+ /** Set the permission matrix entry of `action`: the comma separated roles that may take it (blank: its standing rule). */
+ export async function setPermission(action: PermAction, value: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7917adb7..f4b34480 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -129,6 +129,7 @@ public class Application {
+             config.routes.get("/api/sheets/{sheet}/periods", PeriodController::list);
+             config.routes.post("/api/periods", PeriodController::add);
+             config.routes.post("/api/periods/generate", PeriodController::generate);
++            config.routes.post("/api/periods/generate-fy", PeriodController::generateFiscalYear);
+             config.routes.post("/api/periods/{id}/close", PeriodController::close);
+             config.routes.post("/api/periods/{id}/soft-close", PeriodController::softClose);
+             config.routes.post("/api/periods/{id}/reopen", PeriodController::reopen);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index d1816c3a..a1959cef 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -176,6 +176,39 @@ public final class PeriodController {
+         if (to.isBefore(from)) {
+             throw new BadRequestResponse("The to-date must be on or after the from-date");
+         }
++        ctx.json(generateMonths(sheet, user, YearMonth.from(from), YearMonth.from(to), null));
++    }
++
++    record GenerateFiscalYear(String sheet, String user, String year) {
++    }
++
++    /**
++     * POST /api/periods/generate-fy {sheet, user, year} -> [period], the periods made: the fiscal year
++     * FY{year}'s twelve months, from the sheet's fiscal start month of that year, exactly as the month
++     * generator makes them. Refused (400) for a year that is not four digits.
++     */
++    public static void generateFiscalYear(Context ctx) throws SQLException {
++        GenerateFiscalYear body = ctx.bodyAsClass(GenerateFiscalYear.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String text = trimmed(body.year());
++        if (!text.matches("\\d{4}")) {
++            throw new BadRequestResponse("The fiscal year must be a year (YYYY)");
++        }
++        int year = Integer.parseInt(text);
++        SheetController.today(sheet); // the sheet must exist
++        ctx.json(generateMonths(sheet, user, null, null, year));
++    }
++
++    /**
++     * Makes one period per month from {@code first} to {@code last}, or, given a fiscal {@code year}, the
++     * twelve months of that fiscal year by the sheet's start month (read under the sheet's lock).
++     */
++    private static List<Period> generateMonths(String sheet, String user, YearMonth first, YearMonth last, Integer year)
++            throws SQLException {
+         List<Period> made = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+@@ -184,8 +217,11 @@ public final class PeriodController {
+                     ps.setString(1, sheet);
+                     ps.executeQuery().close();
+                 }
+-                YearMonth last = YearMonth.from(to);
+-                for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
++                if (year != null) {
++                    first = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
++                    last = first.plusMonths(11);
++                }
++                for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+                     String name = m.toString();
+                     LocalDate start = m.atDay(1);
+                     LocalDate end = m.atEndOfMonth();
+@@ -226,7 +262,7 @@ public final class PeriodController {
+                 throw e;
+             }
+         }
+-        ctx.json(made);
++        return made;
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index ed62c9bd..94c8f770 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -64,6 +64,9 @@ public final class SettingsController {
+     static final String PARENT = "parent";
+     /** The grace days: a period whose to-date plus them is before a new today is closed then (blank: off; undated). */
+     static final String GRACE_DAYS = "grace-days";
++    /** The fiscal year start month: 1 to 12 (1 unless set; undated). */
++    static final String FISCAL_START_MONTH = "fiscal-start-month";
++    private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
+     /** The key prefix of the permission matrix: perm-open, perm-settle, ... (undated). */
+     static final String PERM_PREFIX = "perm-";
+     static final String PERM_OPEN = "open";
+@@ -106,7 +109,7 @@ public final class SettingsController {
+             String graceDays, List<DelegationController.Delegation> delegations,
+             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
+             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
+-            String pot, String parent) {
++            String pot, String parent, String fiscalStartMonth) {
+     }
+ 
+     record SetRole(String sheet, String user, String name, String role) {
+@@ -148,7 +151,7 @@ public final class SettingsController {
+                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
+                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
+                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
+-                    parent(c, sheet)));
++                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet))));
+         }
+     }
+ 
+@@ -220,6 +223,10 @@ public final class SettingsController {
+             setParent(ctx, sheet, user, text);
+             return;
+         }
++        if (FISCAL_START_MONTH.equals(key)) {
++            setFiscalStartMonth(ctx, sheet, user, text);
++            return;
++        }
+         if (GRACE_DAYS.equals(key)) {
+             setGraceDays(ctx, sheet, user, text);
+             return;
+@@ -589,6 +596,42 @@ public final class SettingsController {
+         ctx.json(new Saved(sheet, user, GRACE_DAYS, shown.isEmpty() ? null : shown, null, shown));
+     }
+ 
++    /**
++     * Sets the fiscal year start month: a whole month 1 to 12. It is not dated, and moves no figure the rollup
++     * audits; anything else is refused (400).
++     */
++    private static void setFiscalStartMonth(Context ctx, String sheet, String user, String text) throws SQLException {
++        int month = MONTH.matcher(text).matches() ? Integer.parseInt(text) : 0;
++        if (month < 1 || month > 12) {
++            throw new BadRequestResponse("The fiscal year start month must be a month 1 to 12");
++        }
++        String shown = String.valueOf(month);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
++                ps.setInt(1, month);
++                ps.setString(2, sheet);
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new NotFoundResponse("No such sheet");
++                }
++            }
++            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + FISCAL_START_MONTH + " value=" + shown);
++            c.commit();
++        }
++        ctx.json(new Saved(sheet, user, FISCAL_START_MONTH, shown, null, shown));
++    }
++
++    /** The sheet's fiscal year start month, 1 to 12 (1 for a sheet not found). */
++    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getInt(1) : 1;
++            }
++        }
++    }
++
+     /** The sheet's grace days; null when they are off. */
+     static Integer graceDays(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V79__fiscal_start_month.sql b/src/main/resources/db/migration/V79__fiscal_start_month.sql
+new file mode 100644
+index 00000000..47d74a02
+--- /dev/null
++++ b/src/main/resources/db/migration/V79__fiscal_start_month.sql
+@@ -0,0 +1,3 @@
++-- A sheet's fiscal year start month (1 to 12; 1 unless set), not dated. A fiscal year is named FY<yyyy> by
++-- the calendar year its first day falls in.
++ALTER TABLE sheet ADD COLUMN fiscal_start_month INT DEFAULT 1 NOT NULL;
