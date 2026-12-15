@@ -32,11 +32,19 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lockedBy?: string | null;
   /** Whether the claim was added while the period containing its due-by was soft-closed; null (or absent)
    *  in a reply that does not report it. */
-  lateEntry?: boolean | null };
+  lateEntry?: boolean | null;
+  /** The last sheet-today (YYYY-MM-DD) a reminder was written for the claim; null (or absent) when never
+   *  reminded, or in a reply that does not report it. */
+  remindedOn?: string | null };
 
-/** A claim from a reply, keeping the late entry `old` had when the reply does not report it. */
+/** A claim from a reply, keeping the late entry and reminded date `old` had when the reply does not report them
+ *  (a reminded date is never cleared). */
 function kept(old: Claim, c: Claim): Claim {
-  return c.lateEntry == null ? { ...c, lateEntry: old.lateEntry ?? false } : c;
+  return {
+    ...c,
+    lateEntry: c.lateEntry ?? old.lateEntry ?? false,
+    remindedOn: c.remindedOn ?? old.remindedOn ?? null,
+  };
 }
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
@@ -201,6 +209,16 @@ export async function addProof(id: number): Promise<void> {
 export async function deferClaim(id: number, until: string): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/defer`, { sheet, user: session.user, until });
+  if (claims.sheet === sheet) {
+    const i = claims.list.findIndex((x) => x.id === id);
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
+  }
+}
+
+/** Ask the store to remind an OPEN or PENDING claim, once per sheet-today; a refused reminder rejects. */
+export async function remindClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`/api/claims/${id}/remind`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = kept(claims.list[i], c);

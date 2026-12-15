@@ -9,6 +9,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    remindClaim,
     redateClaim,
     addProof,
     splitClaim,
@@ -278,6 +279,23 @@
     }
   }
 
+  async function remind(c: Claim): Promise<void> {
+    actionError = null;
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be reminded.` };
+      return;
+    }
+    if (session.today !== null && c.remindedOn === session.today) {
+      actionError = { id: c.id, message: `The claim was already reminded on ${session.today}.` };
+      return;
+    }
+    try {
+      await remindClaim(c.id);
+    } catch {
+      actionError = { id: c.id, message: 'The claim could not be reminded.' };
+    }
+  }
+
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
 
@@ -457,6 +475,8 @@
       <span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span>
       <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
+      <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span>
+      <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
       <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>

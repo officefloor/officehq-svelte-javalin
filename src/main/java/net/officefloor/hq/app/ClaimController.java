@@ -40,12 +40,21 @@ public final class ClaimController {
      * the number of the claim a correction corrects; null for an ordinary claim. {@code deferredUntil} is the date
      * an OPEN claim was deferred until (null when never deferred); it is deferred while the sheet's today is before it.
      * {@code lateEntry} is whether it was added while the period containing its date was soft-closed; null in a
-     * reply that does not report it (the screen keeps what it had).
+     * reply that does not report it (the screen keeps what it had). {@code remindedOn} is the last sheet-today a
+     * reminder was written for it; null when never reminded, or in a reply that does not report it.
      */
     record Claim(long id, long personId, String amount, String date, String note, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
             List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-            Boolean lateEntry) {
+            Boolean lateEntry, String remindedOn) {
+
+        /** A claim whose reminded date this reply does not report (the screen keeps what it had: it is never cleared). */
+        Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                String due, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+                List<ClaimLog.Entry> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                Boolean lateEntry) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, null);
+        }
 
         /** A claim whose late entry this reply does not report. */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -84,27 +93,27 @@ public final class ClaimController {
 
         /** The claim with its status log. */
         Claim withLog(List<ClaimLog.Entry> log) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn);
         }
 
         /** The claim with its proofs count. */
         Claim withProofs(int proofs) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn);
         }
 
         /** The claim with the number of the claim it was split from. */
         Claim withSplitFrom(String splitFrom) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn);
         }
 
         /** The claim with the date it is deferred until. */
         Claim withDeferredUntil(String deferredUntil) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn);
         }
 
         /** The claim with whether it is a late entry. */
         Claim withLateEntry(boolean lateEntry) {
-            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn);
         }
     }
 
@@ -140,7 +149,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimLog.Entry>> logs = ClaimLog.ofSheet(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -149,7 +158,7 @@ public final class ClaimController {
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                             moneyOrNull(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                             moneyOrNull(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(),
-                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18)));
+                            logs.getOrDefault(rs.getLong(1), List.of()), dateOrNull(rs.getDate(14)), rs.getInt(15), rs.getString(16), rs.getString(17), rs.getBoolean(18), dateOrNull(rs.getDate(19))));
                 }
             }
         }
@@ -783,6 +792,67 @@ public final class ClaimController {
             rollup.audit(c, sheet, user);
             c.commit();
             ctx.json(claim.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+        }
+    }
+
+    /**
+     * POST /api/claims/{id}/remind {sheet, user} -> the claim. An OPEN or PENDING claim is reminded once per
+     * sheet-today: REMIND is written and the claim's reminded date becomes the sheet's today. A second reminder
+     * on the same day, or one on a claim in any other status, is refused (409) and writes nothing.
+     */
+    public static void remind(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        ChangeStatus body = ctx.bodyAsClass(ChangeStatus.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Claim claim;
+            String personName;
+            LocalDate remindedOn;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs, c.reminded_on "
+                            + "FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    claim = new Claim(id, rs.getLong(1), money(rs.getBigDecimal(2)),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), moneyOrNull(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString(), List.of(), dateOrNull(rs.getDate(14)), rs.getInt(15));
+                    personName = rs.getString(6);
+                    remindedOn = rs.getDate(16) == null ? null : rs.getDate(16).toLocalDate();
+                }
+            }
+            if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be reminded");
+            }
+            LocalDate today = SheetController.today(sheet);
+            if (today.equals(remindedOn)) {
+                c.rollback();
+                throw new ConflictResponse("The claim was already reminded on " + today);
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("REMIND sheet=" + sheet + " by=" + user + " person=" + personName
+                    + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number()));
+            c.commit();
+            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), claim.status(),
+                    claim.number(), claim.due(), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
+                    claim.dueBy(), ClaimLog.of(c, sheet, id), claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id),
+                    null, null, today.toString()));
         }
     }
 
