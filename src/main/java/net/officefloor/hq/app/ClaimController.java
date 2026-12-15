@@ -651,7 +651,7 @@ public final class ClaimController {
             String grade = Grades.of(c, claim.personId(), sheet).on(date);
             BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode);
             due = Rollup.Late.of(c, sheet).liveDue(due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, date), "OPEN",
-                    LocalDate.parse(claim.dueBy()), date, mode);
+                    LocalDate.parse(claim.dueBy()), date, grade, mode);
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, due);
                 ps.setLong(2, id);
@@ -1246,7 +1246,7 @@ public final class ClaimController {
                     BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                             : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), noteMode);
                     BigDecimal live = Rollup.Late.of(c, sheet).liveDue(figure, new BigDecimal(claim.amount()),
-                            Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, noteMode);
+                            Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, noteMode);
                     if (live != null && live.compareTo(threshold) > 0) {
                         c.rollback();
                         throw new ConflictResponse("The claim's due is above the note threshold: add a note first");
@@ -1275,7 +1275,7 @@ public final class ClaimController {
             if (settling && due != null) {
                 LocalDate claimDate = LocalDate.parse(claim.date());
                 due = Rollup.Late.of(c, sheet).liveDue(due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, claimDate),
-                        claim.status(), LocalDate.parse(claim.dueBy()), claimDate, mode);
+                        claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
             }
             // A claim whose due is above the proof threshold in force on its date is not settled or approved
             // while it has no proofs; this comes before the clerk limit, so such a claim never goes to PENDING.

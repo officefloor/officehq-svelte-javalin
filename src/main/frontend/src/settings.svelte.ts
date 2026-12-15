@@ -59,6 +59,10 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   graceDays: string;
   /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, string>>;
+  /** Each grade's grace days in force on the sheet's today; a grade absent has none. */
+  gradeGrace: Partial<Record<Grade, string>>;
+  /** Each grade's grace days by from-date (a blank value: none): a claim takes those of its grade in force on its date. */
+  gradeGraceDated: Partial<Record<Grade, DatedValue[]>>;
   /** The floor's and the late percent's values by from-date, starting value first: a claim takes those in force on its date. */
   floorDated: DatedValue[]; latePctDated: DatedValue[];
   /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
@@ -81,6 +85,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   graceDays: '',
   roles: [],
   gradeTerms: {},
+  gradeGrace: {},
+  gradeGraceDated: {},
   floorDated: [{ from: null, value: DEFAULT_FLOOR }],
   latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
   proofThreshold: null,
@@ -110,6 +116,12 @@ export function floorOn(date: string | null): string {
 /** The late percent in force on `date` (a claim's date). */
 export function latePctOn(date: string | null): string {
   return inForce(settings.latePctDated, date, DEFAULT_LATE_PCT);
+}
+
+/** The grace days of `grade` in force on `date` (a claim's date), whole days; 0 for none. */
+export function graceOn(grade: Grade, date: string | null): number {
+  const v = inForce(settings.gradeGraceDated[grade] ?? [], date, '');
+  return v === '' ? 0 : Number(v);
 }
 
 /** The proof threshold in force on `date` (a claim's date); null for none. */
@@ -148,6 +160,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = '';
     settings.roles = [];
     settings.gradeTerms = {};
+    settings.gradeGrace = {};
+    settings.gradeGraceDated = {};
     settings.floorDated = [{ from: null, value: DEFAULT_FLOOR }];
     settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
     settings.proofThreshold = null;
@@ -158,6 +172,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
+    gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[] }>(
@@ -176,6 +191,10 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = s.graceDays ?? '';
     settings.roles = s.roles;
     settings.gradeTerms = s.gradeTerms ?? {};
+    settings.gradeGrace = s.gradeGrace ?? {};
+    const graceDated: Partial<Record<Grade, DatedValue[]>> = {};
+    for (const [g, list] of Object.entries(s.gradeGraceDated ?? {})) graceDated[g as Grade] = sortedByFrom(list, '');
+    settings.gradeGraceDated = graceDated;
     settings.floorDated = sortedByFrom(s.floorDated, DEFAULT_FLOOR);
     settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
     settings.proofThreshold = s.proofThreshold ?? null;
@@ -204,7 +223,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -275,6 +294,18 @@ export async function setGradeTerms(grade: Grade, value: string, from = ''): Pro
   if (current === null || current === '') delete next[grade];
   else next[grade] = current;
   settings.gradeTerms = next;
+}
+
+/** Set a grade's grace days (blank: none) from `from`; the values by from-date are re-read so claims see them. */
+export async function setGradeGrace(grade: Grade, value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated(`grace-${grade}`, value, from);
+  if (settings.sheet !== sheet) return;
+  const next = { ...settings.gradeGrace };
+  if (current === null || current === '') delete next[grade];
+  else next[grade] = current;
+  settings.gradeGrace = next;
+  if (sheet) await loadSettings(sheet);
 }
 
 /** Set the late percent from `from`: each full 30 days a claim is overdue, it gains the percent in force on that boundary date of its figure. */

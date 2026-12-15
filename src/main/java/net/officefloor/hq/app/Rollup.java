@@ -206,10 +206,10 @@ public final class Rollup {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
                             BigDecimal shownDue = r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode);
+                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
-                            // overdue: an open claim whose due-by is before today
-                            if (isOpen(r.status()) && today != null && r.dueBy().isBefore(today)) {
+                            // overdue: an open claim whose due-by (plus its grade's grace) is before today
+                            if (late.overdue(r.status(), r.dueBy(), r.date(), grade.on(r.date()))) {
                                 overdue = overdue.add(shownDue);
                             }
                         }
@@ -285,7 +285,8 @@ public final class Rollup {
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode);
                     if (figure != null) {
                         BigDecimal shown = r.settledDue() != null ? figure
-                                : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode);
+                                : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(),
+                                        grades.get(rs.getLong(7)).on(r.date()), mode);
                         due.merge(rs.getLong(7), shown, BigDecimal::add);
                     }
                 }
@@ -332,6 +333,7 @@ public final class Rollup {
             }
         }
         RoundingMode mode = Policy.of(c, sheet).mode(r.roundDate());
+        String grade = Grades.of(c, r.personId(), sheet).on(r.date());
         BigDecimal figure;
         if (r.settledDue() != null) {
             figure = r.settledDue();
@@ -350,7 +352,6 @@ public final class Rollup {
                     }
                 }
             }
-            String grade = Grades.of(c, r.personId(), sheet).on(r.date());
             figure = dueOn(rates, grade, r.date(), r.amount(), mode);
         }
         if (r.settledDue() != null || figure == null) {
@@ -359,7 +360,7 @@ public final class Rollup {
         BigDecimal floor = floor(c, sheet, r.date());
         // a deferred claim is not overdue: it gathers no late charge while deferred; the floor still applies last
         return r.deferred() ? floored(r.amount(), figure, floor)
-                : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), mode);
+                : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
     }
 
     static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
@@ -418,11 +419,13 @@ public final class Rollup {
          * The charge on {@code figure} for a claim of {@code status} due by {@code dueBy}; zero when not overdue,
          * and zero for a correction (a negative figure), which takes no late charge.
          */
-        BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
+        BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, String grade, RoundingMode mode) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             if (figure == null || figure.signum() < 0 || today == null || !isOpen(status)) {
                 return total;
             }
+            // the 30-day boundaries count from the due-by plus the grace of the claim's grade on its date
+            dueBy = settings.gracedDueBy(grade, date, dueBy);
             long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
             // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
@@ -441,13 +444,18 @@ public final class Rollup {
          * no charge. Null when there is no figure.
          */
         BigDecimal liveDue(BigDecimal figure, BigDecimal amount, BigDecimal floor, String status, LocalDate dueBy, LocalDate date,
-                RoundingMode mode) {
-            return figure == null ? null : floored(amount, withCharge(figure, status, dueBy, date, mode), floor);
+                String grade, RoundingMode mode) {
+            return figure == null ? null : floored(amount, withCharge(figure, status, dueBy, date, grade, mode), floor);
         }
 
         /** The figure with its late charge on top; null when there is no figure. */
-        BigDecimal withCharge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, RoundingMode mode) {
-            return figure == null ? null : figure.add(charge(figure, status, dueBy, date, mode));
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate dueBy, LocalDate date, String grade, RoundingMode mode) {
+            return figure == null ? null : figure.add(charge(figure, status, dueBy, date, grade, mode));
+        }
+
+        /** Whether a claim of {@code status} due by {@code dueBy} is overdue: open, and its due-by plus its grade's grace (see {@link #charge}) before today. */
+        boolean overdue(String status, LocalDate dueBy, LocalDate date, String grade) {
+            return isOpen(status) && today != null && settings.gracedDueBy(grade, date, dueBy).isBefore(today);
         }
     }
 

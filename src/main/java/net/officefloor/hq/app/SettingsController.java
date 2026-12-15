@@ -47,6 +47,9 @@ public final class SettingsController {
     static final String TERMS = "terms";
     /** The key prefix of a grade's own terms: terms-A, terms-B, terms-C. */
     static final String TERMS_PREFIX = "terms-";
+    /** The key prefix of a grade's grace days: grace-A, grace-B, grace-C (dated; blank: none). A claim of that grade on its
+     *  date is overdue, and gathers its late charge, only from its due-by plus them. */
+    static final String GRACE_PREFIX = "grace-";
     static final List<String> GRADES = List.of("A", "B", "C");
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
@@ -91,7 +94,8 @@ public final class SettingsController {
      * in force today, and the floor's and the late percent's values by from-date (a claim takes those in force on its date).
      */
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
-            Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
+            Map<String, String> gradeTerms, Map<String, String> gradeGrace, Map<String, List<DatedSettings.Entry>> gradeGraceDated,
+            List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate) {
@@ -131,7 +135,7 @@ public final class SettingsController {
                     ClaimController.money(dated.floorOn(today)),
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
-                    gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
+                    gradeTerms(dated), gradeGrace(dated), gradeGraceDated(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet)));
@@ -207,7 +211,8 @@ public final class SettingsController {
             return;
         }
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
-        if (!gradeTerms && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
+        boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
+        if (!gradeTerms && !gradeGrace && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
                 && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
@@ -216,6 +221,11 @@ public final class SettingsController {
             if (text.isEmpty() ? TERMS.equals(key) : !DAYS.matcher(text).matches()) {
                 throw new BadRequestResponse("The terms must be a whole number of days, 0 or more"
                         + (gradeTerms ? ", or blank" : ""));
+            }
+            shown = text.isEmpty() ? "" : String.valueOf(Integer.parseInt(text));
+        } else if (gradeGrace) {
+            if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+                throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more, or blank");
             }
             shown = text.isEmpty() ? "" : String.valueOf(Integer.parseInt(text));
         } else if (text.isEmpty()) {
@@ -273,6 +283,27 @@ public final class SettingsController {
             }
         }
         return terms;
+    }
+
+    /** Each grade's grace days in force on the sheet's today, by grade; a grade with none is absent. */
+    static Map<String, String> gradeGrace(DatedSettings dated) {
+        Map<String, String> grace = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            Integer v = dated.graceOf(g, dated.today());
+            if (v != null) {
+                grace.put(g, String.valueOf(v));
+            }
+        }
+        return grace;
+    }
+
+    /** Each grade's grace days by from-date (a claim takes those in force on its date); a blank value means none. */
+    static Map<String, List<DatedSettings.Entry>> gradeGraceDated(DatedSettings dated) {
+        Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            series.put(g, dated.series(GRACE_PREFIX + g, ""));
+        }
+        return series;
     }
 
     /**

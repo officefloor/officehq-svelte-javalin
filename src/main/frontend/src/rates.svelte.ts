@@ -4,9 +4,9 @@
 // carry a to-date (null: no end) and applies through it; past it, with no later rate, there is none.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import type { Grade, GradeFrom } from './people.svelte';
+import { people, type Grade, type GradeFrom } from './people.svelte';
 import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
-import { settings, floorOn, latePctOn } from './settings.svelte';
+import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
@@ -100,10 +100,10 @@ function rounded(num: number, den: number, rounding: Rounding): number {
   return num < 0 ? -m : m;
 }
 
-/** How many full 30 days a claim is past its due-by on `today`; 0 when it is not past it. */
+/** How many full 30 days a claim is past its graced due-by on `today`; 0 when it is not past it. */
 function overduePeriods(c: Claim, today: string | null): number {
   if (today === null) return 0;
-  const days = Math.round((Date.parse(today) - Date.parse(dueBy(c))) / 86_400_000);
+  const days = Math.round((Date.parse(today) - Date.parse(gracedDueBy(c))) / 86_400_000);
   return days > 0 ? Math.floor(days / 30) : 0;
 }
 
@@ -116,7 +116,7 @@ function overduePeriods(c: Claim, today: string | null): number {
 export function lateCents(c: Claim, figure: number): number {
   if (!isOpen(c) || isDeferred(c) || figure < 0) return 0; // a correction, or a deferred claim, takes no late charge
   const periods = overduePeriods(c, session.today);
-  const due = Date.parse(dueBy(c));
+  const due = Date.parse(gracedDueBy(c));
   let total = 0;
   for (let k = 1; k <= periods; k++) {
     // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
@@ -158,9 +158,20 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is OPEN, not deferred, and its due-by is before the sheet's `today`. */
+/**
+ * The date a claim's overdue and late charge count from (YYYY-MM-DD): its due-by plus the grace days of its
+ * person's grade in force on its date, as in force on that date; its due-by when there are none.
+ */
+export function gracedDueBy(c: Claim): string {
+  const person = people.list.find((p) => p.id === c.personId);
+  const grace = person ? graceOn(gradeOn(person.grades, c.date), c.date) : 0;
+  if (grace === 0) return dueBy(c);
+  return new Date(Date.parse(dueBy(c)) + grace * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is OPEN, not deferred, and its due-by plus its grade's grace is before the sheet's `today`. */
 export function isOverdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && !isDeferred(c, today) && today !== null && dueBy(c) < today;
+  return isOpen(c) && !isDeferred(c, today) && today !== null && gracedDueBy(c) < today;
 }
 
 /** A person's overdue claims that count (not an OPEN claim within one of their `holds`, unless bound): how many, and their due in cents. */

@@ -177,6 +177,21 @@ final class DatedSettings {
         return on(SettingsController.TERMS_PREFIX + grade, date);
     }
 
+    /** The grace days of {@code grade} in force on {@code date} (a claim's date); null for none. */
+    Integer graceOf(String grade, LocalDate date) {
+        String v = grade == null ? null : on(SettingsController.GRACE_PREFIX + grade, date);
+        return v == null ? null : Integer.valueOf(v);
+    }
+
+    /**
+     * The date a claim's overdue and late charge count from: its due-by plus the grace days of its person's grade
+     * in force on its date ({@code grade}, the grade in force on {@code date}), in force on that date; the due-by when none.
+     */
+    LocalDate gracedDueBy(String grade, LocalDate date, LocalDate dueBy) {
+        Integer grace = graceOf(grade, date);
+        return grace == null ? dueBy : dueBy.plusDays(grace);
+    }
+
     /** The cap in force on the sheet's today; null for none. */
     BigDecimal capToday() {
         String v = on(SettingsController.CAP, today);

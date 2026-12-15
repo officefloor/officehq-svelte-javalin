@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setGraceDays, setGradeTerms, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setGraceDays, setGradeTerms, setGradeGrace, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -25,6 +25,24 @@
       if (!gradeEdited[g]) gradeTerms[g] = current;
     }
   });
+  // Each grade's grace days as typed, and the from-date to save them from; blank means none.
+  let gradeGrace = $state<Record<string, string>>({});
+  let graceFrom = $state<Record<string, string>>({});
+  const graceEdited: Record<string, boolean> = {};
+  $effect(() => {
+    for (const g of GRADES) {
+      const current = settings.gradeGrace[g] ?? '';
+      if (!graceEdited[g]) gradeGrace[g] = current;
+    }
+  });
+  function editGrace(g: string): (event: KeyboardEvent) => void {
+    return (event) => {
+      if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) {
+        settingsError = '';
+        graceEdited[g] = true;
+      }
+    };
+  }
   // Each permission matrix entry as typed; blank means the action keeps its standing rule.
   let perms = $state<Record<string, string>>({});
   const permEdited: Record<string, boolean> = {};
@@ -191,6 +209,17 @@
         return;
       }
     }
+    for (const g of GRADES) {
+      const f = (graceFrom[g] ?? '').trim();
+      if (graceEdited[g] && f !== '' && !POLICY_DATE.test(f)) {
+        settingsError = 'Type a from-date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
+        return;
+      }
+      if (graceEdited[g] && (gradeGrace[g] ?? '').trim() !== '' && !DAYS.test((gradeGrace[g] ?? '').trim())) {
+        settingsError = `Type grade ${g}'s grace as a whole number of days, 0 or more, or leave it blank for none.`;
+        return;
+      }
+    }
     for (const a of PERM_ACTIONS) {
       const v = (perms[a] ?? '').trim();
       if (permEdited[a] && v !== '' && !PERM_ROLES.test(v)) {
@@ -230,6 +259,14 @@
           gradeEdited[g] = false;
           gradeFrom[g] = '';
           gradeTerms[g] = settings.gradeTerms[g] ?? '';
+        }
+      }
+      for (const g of GRADES) {
+        if (graceEdited[g]) {
+          await setGradeGrace(g, (gradeGrace[g] ?? '').trim(), (graceFrom[g] ?? '').trim());
+          graceEdited[g] = false;
+          graceFrom[g] = '';
+          gradeGrace[g] = settings.gradeGrace[g] ?? ''; // the input shows the value now in force
         }
       }
       if (edited.latePct) {
@@ -397,6 +434,18 @@
           onkeydown={(event) => { if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) { settingsError = ''; gradeEdited[g] = true; } }} />
       </label>
     {/each}
+    {#each GRADES as g (g)}
+      <label>
+        Grace for grade {g} (days)
+        <input data-testid="setting-grace-{g}" inputmode="numeric" placeholder="blank: none" bind:value={gradeGrace[g]}
+          oninput={() => ((settingsError = ''), (graceEdited[g] = true))} onkeydown={editGrace(g)} />
+      </label>
+      <label>
+        Grace for grade {g} from
+        <input data-testid="setting-grace-{g}-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={graceFrom[g]}
+          oninput={() => ((settingsError = ''), (graceEdited[g] = true))} onkeydown={editGrace(g)} />
+      </label>
+    {/each}
     <label>
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
@@ -458,6 +507,10 @@
   {#each GRADES as g (g)}
     <p>Grade {g} terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong>{#if settings.gradeTerms[g] === undefined} (the sheet's terms){/if}</p>
   {/each}
+  {#each GRADES as g (g)}
+    <p>Grade {g} grace: <strong data-testid="setting-grace-{g}-current">{settings.gradeGrace[g] ?? ''}</strong>{#if settings.gradeGrace[g] === undefined} (none){/if} days</p>
+  {/each}
+  <p>A claim whose person's grade on its date has grace days in force on that date is overdue, and gathers its late charge, only from its due-by plus them; its due-by is unchanged.</p>
   <p>A claim's due-by is fixed when it is created: its date plus the first of its person's own terms, the terms of their grade and the sheet's terms, each as in force on that date.</p>
   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>

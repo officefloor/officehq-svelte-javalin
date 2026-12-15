@@ -128,7 +128,7 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                             total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), mode));
+                                    : late.liveDue(figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
                         }
                     }
                     ps.setBoolean(1, r.counts(held));
@@ -296,7 +296,7 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                             total = total.add(r.settledDue() != null ? figure
-                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode));
+                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grades.on(r.date()), mode));
                         }
                     }
                     ps.setBoolean(1, counts);
