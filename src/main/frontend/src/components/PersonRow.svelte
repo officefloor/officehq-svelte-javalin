@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, dueBy, dueCents, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, backingCents, claimedCents, dueBy, dueCents, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -25,6 +25,7 @@
 
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
     delete claimErrors[c.id];
     changing = c.id;
     try {
@@ -52,6 +53,7 @@
 
   async function takeStatement(): Promise<void> {
     if (stating) return; // a second press before the first has answered
+    patronError = '';
     personError = '';
     stating = true;
     try {
@@ -70,6 +72,7 @@
   /** Retires the person from the date typed (the sheet's today when blank). */
   async function retire(): Promise<void> {
     if (retiring) return; // a second press before the first has answered
+    patronError = '';
     personError = '';
     const d = retireDate.trim();
     if (d !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
@@ -95,6 +98,7 @@
   /** Puts the person on hold, or takes them off it when they are held. */
   async function toggleHold(): Promise<void> {
     if (holding) return; // a second press before the first has answered
+    patronError = '';
     personError = '';
     holding = true;
     try {
@@ -109,6 +113,37 @@
     }
   }
 
+  /** The person chosen to add as a patron (an id, '' for none) and the last refused add's error. */
+  let patronChoice = $state('');
+  let patronError = $state('');
+  let addingPatron = $state(false);
+  const patronCandidates = $derived(people.list.filter((p) => p.id !== person.id));
+
+  /** Names the chosen person as a patron of this one. */
+  async function addPatron(): Promise<void> {
+    if (addingPatron) return; // a second press before the first has answered
+    patronError = '';
+    if (patronChoice === '') {
+      patronError = 'Choose a person to add as a patron.';
+      return;
+    }
+    addingPatron = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/patrons`,
+        { patronId: Number(patronChoice) }));
+      patronChoice = '';
+    } catch (e) {
+      patronError = e instanceof HttpError && e.status === 409
+        ? 'That person cannot be added: a person cannot be their own patron, nor have the same patron twice.'
+        : 'The patron could not be added.';
+    } finally {
+      addingPatron = false;
+    }
+  }
+
+  const patronNames = $derived(patronsOf(person).map((p) => p.name).join(', '));
+  const backing = $derived(money(backingCents(person)));
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
   const overdueCount = $derived(overdueClaims(person).length);
@@ -144,6 +179,7 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
+    patronError = '';
     formError = '';
     if (!AMOUNT.test(amount.trim())) {
       formError = 'Type an amount of 0.00 or more, with up to two decimals.';
@@ -199,6 +235,16 @@
         {person.held ? 'Release' : 'Hold'}
       </button>
     </td>
+    <td data-testid="person-patrons">{patronNames}</td>
+    <td data-testid="person-backing">{backing}</td>
+    <td>
+      <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
+        <option value="">Patron…</option>
+        {#each patronCandidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <button type="button" data-testid="person-patron-add" disabled={addingPatron} onclick={addPatron}>Add patron</button>
+      {#if patronError}<span data-testid="person-patron-error">{patronError}</span>{/if}
+    </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
@@ -215,7 +261,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="17">
+    <td colspan="20">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount

@@ -45,6 +45,7 @@ export type Claim = {
  * with one counts as retired at once, whatever the date, and no claim dated after it can be added.
  * `held` is whether they are on hold: their OPEN claims then count in no live total (their own
  * claimed and due-total, the sheet's totals, a period's total); their SETTLED claims still do.
+ * `patrons` is the ids of the other people on the sheet they named as patrons, each at most once.
  */
 export type Person = {
   id: number;
@@ -57,6 +58,7 @@ export type Person = {
   retiredFrom: string | null;
   held: boolean;
   claims: Claim[];
+  patrons: number[];
 };
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
@@ -249,4 +251,17 @@ export function overdueClaims(p: Person): Claim[] {
 /** The sum of the dues of a person's counted overdue claims (those with a figure), in cents. */
 export function overdueCents(p: Person): number {
   return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
+}
+
+/** A person's patrons on the sheet, sorted by name. */
+export function patronsOf(p: Person): Person[] {
+  return p.patrons
+    .map((id) => people.list.find((x) => x.id === id))
+    .filter((x): x is Person => x !== undefined)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** A person's backing, in cents: their patrons' due-totals added up, skipping n/a (0 with none). */
+export function backingCents(p: Person): number {
+  return patronsOf(p).reduce((sum, x) => sum + (personDueCents(x) ?? 0), 0);
 }

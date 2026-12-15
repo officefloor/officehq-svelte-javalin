@@ -47,7 +47,7 @@ public final class PersonController {
                     long id = keys.getLong(1);
                     Audit.commit(c, sheet, user, before, Audit.line("PERSON_ADDED", sheet, user,
                             "name", req.name(), "grade", req.grade()));
-                    ctx.json(new Person(id, req.name(), req.grade(), 1, 0, null, null, null, false, List.of()));
+                    ctx.json(new Person(id, req.name(), req.grade(), 1, 0, null, null, null, false, List.of(), List.of()));
                 }
             }
         }
@@ -109,7 +109,8 @@ public final class PersonController {
                 }
                 return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
                         rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)), rs.getBoolean(8),
-                        ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()));
+                        ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()),
+                        patronsBySheet(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -118,6 +119,7 @@ public final class PersonController {
     public static List<Person> list(Connection c, String sheet) throws SQLException {
         List<Person> people = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -125,7 +127,8 @@ public final class PersonController {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     people.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
-                            rs.getInt(5), rs.getString(6), date(rs.getDate(7)), date(rs.getDate(8)), rs.getBoolean(9), claims.getOrDefault(id, List.of())));
+                            rs.getInt(5), rs.getString(6), date(rs.getDate(7)), date(rs.getDate(8)), rs.getBoolean(9), claims.getOrDefault(id, List.of()),
+                            patrons.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -302,6 +305,87 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/patrons with body {"patronId"}: names another person
+     * on the sheet as the person's patron. Refused (409) for the person themselves or a patron they
+     * have already; 404 when either is not on the sheet. Returns the person as stored.
+     */
+    public static void addPatron(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PatronRequest req = ctx.bodyAsClass(PatronRequest.class);
+        if (req == null || req.patronId() == null) {
+            throw new BadRequestResponse("patronId is required");
+        }
+        long patronId = req.patronId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            String name = lockName(c, sheet, personId);
+            String patron = lockName(c, sheet, patronId);
+            if (personId == patronId) {
+                c.rollback();
+                throw new ConflictResponse("a person cannot be their own patron");
+            }
+            if (patronsBySheet(c, sheet).getOrDefault(personId, List.of()).contains(patronId)) {
+                c.rollback();
+                throw new ConflictResponse("that person is a patron already");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setLong(3, patronId);
+                try {
+                    ps.executeUpdate();
+                } catch (SQLIntegrityConstraintViolationException e) {
+                    c.rollback();
+                    throw new ConflictResponse("that person is a patron already");
+                }
+            }
+            Person person = find(c, sheet, personId);
+            Audit.commit(c, sheet, user, before, Audit.line("PATRON_ADDED", sheet, user,
+                    "name", name, "patron", patron));
+            ctx.json(person);
+        }
+    }
+
+    /** Body of a patron add: the id of the person named as patron. */
+    public record PatronRequest(Long patronId) {
+    }
+
+    /** Locks a person's row and returns their name; a 404 (writing nothing) when not on the sheet. */
+    private static String lockName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    c.rollback();
+                    throw new NotFoundResponse("no such person");
+                }
+                return rs.getString(1);
+            }
+        }
+    }
+
+    /** Each person's patron ids on the sheet, in the order they were named, by person id. */
+    static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Long>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Body of a hold: true to put the person on hold, false to take them off it. */
     public record HoldRequest(Boolean held) {
     }
@@ -398,11 +482,11 @@ public final class PersonController {
      * A person as the screen shows them, with their claims newest first: their statement count,
      * and the due-total and date (yyyy-MM-dd) of their last statement (null before the first), and
      * the date they are retired from (null when not retired), and whether they are on hold (their
-     * OPEN claims then count in no live total).
+     * OPEN claims then count in no live total), and the ids of their patrons in the order named.
      */
     public record Person(long id, String name, String grade, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
-            boolean held, List<ClaimController.Claim> claims) {
+            boolean held, List<ClaimController.Claim> claims, List<Long> patrons) {
     }
 
     /** A refused edit (409): {@code conflict} is "version" and {@code current} what is stored now. */
