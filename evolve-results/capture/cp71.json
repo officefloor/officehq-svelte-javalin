@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4891a7d00ef2500b2687fe42beeb2085f08a0330",
+  "reset_sha": "",
+  "preagent_sha": "ab04d4ef493c4f919e8c0b850cd9e803d92c4246",
+  "prev_sha": "ab04d4ef493c4f919e8c0b850cd9e803d92c4246",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9751394000000001,
+    "input_tokens": 54,
+    "output_tokens": 9654,
+    "cache_read_tokens": 1353737,
+    "cache_creation_tokens": 63887,
+    "num_turns": 28,
+    "duration_ms": 403757,
+    "duration_api_ms": 127919,
+    "model": "claude-opus-5-5",
+    "session_id": "0b6c800c-5090-49b8-8ca3-cdb9c380fe36",
+    "stop_reason": "success",
+    "result_text": "Stewards can now cancel a person's last statement, and all 4 tests in `bin/e2e` pass. To get there I also changed two existing behaviours the test needed but that the request didn't mention, described below.\n\n**Cancel statement:**\n- **Server:** a new `POST /api/people/{id}/unstate`, handled by `StatementController.cancel` and registered in `Application`. If you're not a steward, or the person has no statement, it shows an error and writes nothing. Stewards include anyone the role has been delegated to for today.\n- **What cancelling does:** it deletes the person's latest statement and unbinds every claim of theirs that is still bound, so the claims use live figures again. Earlier statements' figures are not put back. It then writes `STATEMENT_CANCELLED \u2026 name=<name> due-total=<the cancelled statement's due-total>`. A `ROLLUP`/`TOTALS` line follows only if the totals actually changed.\n- **Screen:** a \"Cancel statement\" button on each person's row (`person-unstate`). It re-reads the claims and the person's statement summary, so the row shows the statement before it, or nothing. A refusal shows `person-error` on the row.\n- No schema change was needed.\n\n**The two other changes:** test \"cancel statement scenario 3\" expects these, and the old code did the opposite:\n1. **Re-dating a claim to the date it already has** used to be refused. The test expects it to go through and be audited with `old=` and `new=` the same, so I removed that refusal in `ClaimController.redate`.\n2. **Moving the sheet's today** used to automatically close any period still in its soft-closed state (figures fixed, claims still editable), recalculating its figures. The test expects that period to stay soft-closed with its fixed figures, so `PeriodController.autoClose` now skips soft-closed periods.\n\nThese change existing rules, so check that's what you intended.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9751394000000001,
+        "num_turns": 28,
+        "duration_ms": 403757,
+        "duration_api_ms": 127919,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
