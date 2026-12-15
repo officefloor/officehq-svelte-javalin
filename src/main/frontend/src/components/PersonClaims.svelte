@@ -9,17 +9,17 @@
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
-  import type { Grade } from '../people.svelte';
+  import type { GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
 
-  let { personId, grade }: { personId: number; grade: Grade } = $props();
+  let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
-  /** A claim's due: the one fixed when it was settled, else the one its last statement bound, else live at the person's grade rate in force on the claim's date. */
+  /** A claim's due: the one fixed when it was settled, else the one its last statement bound, else live at the rate of the person's grade in force on the claim's date. */
   function dueOf(c: Claim): string {
-    const d = claimDueCents(c, grade);
+    const d = claimDueCents(c, grades);
     return d === null ? NA : money(d);
   }
 

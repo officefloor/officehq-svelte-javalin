@@ -43,10 +43,6 @@ public final class Rollup {
         boolean countsLive(boolean held) {
             return status.equals("SETTLED") || (status.equals("OPEN") && !held);
         }
-
-        boolean keepsFigure() {
-            return settledDue != null || (stated && statedDue != null);
-        }
     }
 
     private final Map<Long, Figures> before;
@@ -136,6 +132,7 @@ public final class Rollup {
                 }
             }
         }
+        Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -143,7 +140,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    String grade = rs.getString(3);
+                    Grades grade = grades.getOrDefault(id, new Grades(rs.getString(3), List.of()));
                     boolean held = rs.getBoolean(4);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
@@ -153,15 +150,16 @@ public final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(r.amount());
-                        kept |= r.keepsFigure();
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : r.stated() ? r.statedDue()
-                                : dueOn(rates, grade, r.date(), r.amount(), floor);
+                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), floor);
                         if (figure != null) {
+                            // a claim priced at a grade in force on its own date has a figure too
+                            kept = true;
                             due = due.add(late.withCharge(figure, r.status(), r.date()));
                         }
                     }
-                    boolean rateToday = today != null && rateOn(rates, grade, today) != null;
+                    boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
                     figures.put(id, new Figures(rs.getString(2), claimed, rateToday || kept ? due : null));
                 }
             }
@@ -187,9 +185,10 @@ public final class Rollup {
         }
         BigDecimal floor = floor(c, sheet);
         Late late = Late.of(c, sheet);
+        Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.grade, p.held FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -203,7 +202,7 @@ public final class Rollup {
                     }
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : r.stated() ? r.statedDue()
-                            : dueOn(rates, rs.getString(7), r.date(), r.amount(), floor);
+                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor);
                     if (figure != null) {
                         due = due.add(late.withCharge(figure, r.status(), r.date()));
                     }

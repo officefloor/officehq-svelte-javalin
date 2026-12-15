@@ -6,12 +6,18 @@ import { loadClaims, claims, type Claim } from './claims.svelte';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
+/** A grade a person was given, from a date (YYYY-MM-DD); the first one they were given has no
+ *  from-date (null) and applies from the beginning of time. */
+export type GradeFrom = { grade: Grade; from: string | null };
+
 /** A person's statements: how many, and the last one's due-total (two decimals or n/a) and date. */
 export type Statements = { count: number; dueTotal: string | null; date: string | null };
 
 /** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
  *  with a retirement date counts as retired at once, whatever the date. */
-export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements;
+/** `grade` is the grade in force on the sheet's today when the person was read; `grades` all their
+ *  grades, oldest from-date first (the first one with none). */
+export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom[]; version: number; statements: Statements;
   retiredFrom: string | null;
   /** Whether the person is on hold: their OPEN claims then count in no live total. */
   held: boolean;
@@ -43,11 +49,12 @@ export async function addPerson(name: string, grade: Grade): Promise<void> {
   if (people.sheet === sheet) people.list.push(p);
 }
 
-/** Save the person as edited from `version`, the version the editor loaded; refused with a 412
- *  HttpError when someone else has saved them since. */
-export async function updatePerson(id: number, version: number, name: string, grade: Grade): Promise<void> {
+/** Save the person as edited from `version`, the version the editor loaded, recording `grade` from
+ *  `gradeFrom` (blank: the sheet's today); refused with a 412 HttpError when someone else has saved
+ *  them since. */
+export async function updatePerson(id: number, version: number, name: string, grade: Grade, gradeFrom: string): Promise<void> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version });
+  const p = await postJson<Person>(`/api/people/${id}`, { sheet, user: session.user, name, grade, version, gradeFrom });
   if (people.sheet === sheet) {
     const i = people.list.findIndex((x) => x.id === id);
     if (i >= 0) people.list[i] = p;

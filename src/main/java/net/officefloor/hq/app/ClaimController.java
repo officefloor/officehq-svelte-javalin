@@ -215,9 +215,10 @@ public final class ClaimController {
                             rs.getObject(7, Integer.class), moneyOrNull(rs.getBigDecimal(8)), rs.getString(10),
                             rs.getBoolean(11), moneyOrNull(rs.getBigDecimal(12)));
                     personName = rs.getString(6);
-                    grade = rs.getString(9);
                 }
             }
+            // The grade in force on the claim's date finds its rate.
+            grade = Grades.of(c, claim.personId(), sheet).on(LocalDate.parse(claim.date()));
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
             if (!t.from().contains(claim.status())) {
                 c.rollback();

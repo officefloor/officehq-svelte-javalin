@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, toggleHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
-  import { dueTotalCents, overdueOf, NA } from '../rates.svelte';
+  import { dueTotalCents, overdueOf, gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
@@ -12,7 +12,7 @@
   /** A person's due-total in cents: the sum of their counted claims' figures; null (n/a) when their
    *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function dueTotalOf(p: Person): number | null {
-    return dueTotalCents(claimsOf(p.id), p.grade, session.today, p.held);
+    return dueTotalCents(claimsOf(p.id), p.grades, session.today, p.held);
   }
 
   function shownDue(d: number | null): string {
@@ -24,7 +24,7 @@
 
   /** A person's overdue claims that count: how many, and their due in cents. */
   function overdueFor(p: Person): { count: number; cents: number } {
-    return overdueOf(claimsOf(p.id), p.grade, session.today, p.held);
+    return overdueOf(claimsOf(p.id), p.grades, session.today, p.held);
   }
 
   // The sheet's overdue count and overdue-total: everyone's added up.
@@ -38,6 +38,7 @@
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
   let name = $state('');
   let grade = $state<Grade>('A');
+  let gradeFrom = $state(''); // an edit only: the date the grade is recorded from; blank is the sheet's today
   let error = $state('');
 
   // The person whose last row action (a statement) was refused, and why.
@@ -153,7 +154,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeOn(p.grades, session.today);
+    gradeFrom = '';
     error = '';
   }
 
@@ -161,6 +163,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     error = '';
   }
 
@@ -172,10 +175,14 @@
       error = 'A name is required.';
       return;
     }
+    if (editingId !== null && gradeFrom.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(gradeFrom.trim())) {
+      error = 'Type the from-date as YYYY-MM-DD.';
+      return;
+    }
     submitting = true;
     try {
       if (editingId === null) await addPerson(name, grade);
-      else await updatePerson(editingId, editingVersion, name, grade);
+      else await updatePerson(editingId, editingVersion, name, grade, gradeFrom.trim());
       reset();
     } catch (e) {
       if (e instanceof HttpError && e.status === 412) await showCurrent();
@@ -243,6 +250,13 @@
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
+    {#if editingId !== null}
+      <!-- The first grade applies from the beginning of time; an edit records its grade from this date. -->
+      <label>
+        Grade from
+        <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (error = '')} />
+      </label>
+    {/if}
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save person'}</button>
     {#if editingId !== null}
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
@@ -265,7 +279,7 @@
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
-          <td data-testid="person-grade">{p.grade}</td>
+          <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-claimed">{money(claimedOf(p.id, p.held))}</td>
           <td data-testid="person-due-total">{shownDue(dueTotalOf(p))}</td>
           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
@@ -295,7 +309,7 @@
             {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>
-          <td><PersonClaims personId={p.id} grade={p.grade} /></td>
+          <td><PersonClaims personId={p.id} grades={p.grades} /></td>
         </tr>
       {/each}
     </tbody>

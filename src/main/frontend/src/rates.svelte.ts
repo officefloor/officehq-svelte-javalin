@@ -3,7 +3,7 @@
 // on a date, the one in force is the one whose from-date is the latest on or before it.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import type { Grade } from './people.svelte';
+import type { Grade, GradeFrom } from './people.svelte';
 import { cents, counts, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
@@ -33,6 +33,16 @@ function hundredths(text: string): number {
 function byGradeAndFrom(a: Rate, b: Rate): number {
   if (a.grade !== b.grade) return a.grade < b.grade ? -1 : 1;
   return (a.from ?? '').localeCompare(b.from ?? '');
+}
+
+/** The grade in force on `date` (YYYY-MM-DD): the one whose from-date is the latest on or before
+ *  it, else the first grade (from the beginning of time). */
+export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
+  let grade = grades[0]?.grade ?? 'A';
+  for (const g of grades) {
+    if (g.from === null || (date !== null && g.from <= date)) grade = g.grade;
+  }
+  return grade;
 }
 
 /** `grade`'s rate in force on `date` (YYYY-MM-DD); undefined when none applies. */
@@ -85,31 +95,28 @@ export function lateCents(c: Claim, figure: number): number {
   return roundHalfEven(figure * hundredths(settings.latePct) * periods, 10000);
 }
 
-/** Whether a claim keeps a figure whatever the rates: fixed when settled, or bound by a statement. */
-function keepsFigure(c: Claim): boolean {
-  return c.due !== null || (c.stated && c.statedDue !== null);
-}
-
 /**
  * A claim's due in cents: the one fixed when it was settled, else its figure — the one its person's last
- * statement bound it to, else live at `grade`'s rate in force on the claim's date (at least the floor) —
- * with its late charge on top; null when it has no figure.
+ * statement bound it to, else live at the rate of the grade in force on the claim's date (of `grades`, at
+ * least the floor) — with its late charge on top; null when it has no figure.
  */
-export function claimDueCents(c: Claim, grade: Grade): number | null {
+export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), grade, c.date);
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue))
+    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date);
   return figure === null ? null : figure + lateCents(c, figure);
 }
 
 /**
  * A due-total over `list` (one person's claims) in cents: the sum of the counted claims' figures.
- * n/a (null) when `grade` has no rate on `today`, unless a counted claim keeps a figure (settled or stated) —
- * then it is the sum of the figures there are.
+ * n/a (null) when the grade in force on `today` has no rate on it, unless a counted claim has a figure
+ * (settled, stated, or live at the grade in force on its own date) — then it is the sum of the figures there are.
  */
-export function dueTotalCents(list: Claim[], grade: Grade, today: string | null, held = false): number | null {
+export function dueTotalCents(list: Claim[], grades: GradeFrom[], today: string | null, held = false): number | null {
   const counted = list.filter((c) => counts(c, held));
-  if (rateOn(grade, today) === undefined && !counted.some(keepsFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0);
+  const figures = counted.map((c) => claimDueCents(c, grades));
+  if (rateOn(gradeOn(grades, today), today) === undefined && figures.every((f) => f === null)) return null;
+  return figures.reduce<number>((sum, f) => sum + (f ?? 0), 0);
 }
 
 /** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
@@ -124,9 +131,9 @@ export function isOverdue(c: Claim, today: string | null): boolean {
 }
 
 /** A person's overdue claims that count (a `held` person's OPEN claims do not): how many, and their due in cents. */
-export function overdueOf(list: Claim[], grade: Grade, today: string | null, held = false): { count: number; cents: number } {
+export function overdueOf(list: Claim[], grades: GradeFrom[], today: string | null, held = false): { count: number; cents: number } {
   const overdue = list.filter((c) => counts(c, held) && isOverdue(c, today));
-  return { count: overdue.length, cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, grade) ?? 0), 0) };
+  return { count: overdue.length, cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, grades) ?? 0), 0) };
 }
 
 /** Re-read the rates of `sheet` from the store; a reply for a sheet no longer active is dropped. */

@@ -51,7 +51,6 @@ public final class StatementController {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
             String name;
-            String grade;
             boolean held;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
@@ -62,7 +61,7 @@ public final class StatementController {
                         throw new NotFoundResponse("No such person on this sheet");
                     }
                     name = rs.getString(1);
-                    grade = rs.getString(2);
+
                     held = rs.getBoolean(3);
                 }
             }
@@ -76,6 +75,7 @@ public final class StatementController {
                     today = rs.getDate(1).toLocalDate();
                 }
             }
+            Grades grades = Grades.of(c, personId, sheet);
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id, amount, claim_date, status, settled_due, stated, stated_due FROM claim "
@@ -90,8 +90,8 @@ public final class StatementController {
                 }
             }
             // The due-total as the screen shows it: the sum of the counting claims' figures; n/a (null)
-            // when the grade has no rate on today and no counting claim keeps a figure.
-            boolean rateToday = ClaimController.dueNow(c, sheet, grade, today, BigDecimal.ONE) != null;
+            // when the grade in force on today has no rate and no counting claim has a figure.
+            boolean rateToday = ClaimController.dueNow(c, sheet, grades.on(today), today, BigDecimal.ONE) != null;
             boolean kept = false;
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             int count = 0;
@@ -104,11 +104,9 @@ public final class StatementController {
                     BigDecimal figure = null;
                     if (r.counts(held)) {
                         count++;
-                        figure = figureOf(c, sheet, grade, r);
-                        if (r.settledDue() != null || (r.stated() && r.statedDue() != null)) {
-                            kept = true;
-                        }
+                        figure = figureOf(c, sheet, grades.on(r.date()), r);
                         if (figure != null) {
+                            kept = true;
                             total = total.add(late.withCharge(figure, r.status(), r.date()));
                         }
                     }

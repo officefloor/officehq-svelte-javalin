@@ -27,7 +27,7 @@ export function periodDueCents(p: Period): number {
   for (const c of claims.list) {
     if (c.date < p.from || c.date > p.to) continue;
     const person = people.list.find((x) => x.id === c.personId);
-    if (person && counts(c, person.held)) sum += claimDueCents(c, person.grade) ?? 0;
+    if (person && counts(c, person.held)) sum += claimDueCents(c, person.grades) ?? 0;
   }
   return sum;
 }

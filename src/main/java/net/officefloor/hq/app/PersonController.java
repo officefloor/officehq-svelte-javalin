@@ -30,7 +30,7 @@ public final class PersonController {
      *  the date they are retired from, null when they are not retired; {@code held} whether they are on
      *  hold (their OPEN claims then count in no live total). */
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
-            String retiredFrom, boolean held, List<Long> patrons) {
+            String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades) {
     }
 
     record AddPatron(String sheet, String user, Long patron) {
@@ -42,12 +42,18 @@ public final class PersonController {
     record Retire(String sheet, String user, String date) {
     }
 
-    record SavePerson(String sheet, String user, String name, String grade, Integer version) {
+    /** {@code gradeFrom} (an edit only): the date the grade is recorded from; blank is the sheet's today. */
+    record SavePerson(String sheet, String user, String name, String grade, Integer version, String gradeFrom) {
     }
 
-    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version, statements: {count, dueTotal, date}}] in the order they were added. */
+    /** GET /api/sheets/{sheet}/people -> [{id, name, grade, version, statements: {count, dueTotal, date}, ..., grades}]
+     *  in the order they were added; {@code grade} is the grade in force on the sheet's today. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
+        LocalDate today;
+        try (Connection c = Database.dataSource().getConnection()) {
+            today = Rollup.Late.of(c, sheet).today();
+        }
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
@@ -57,15 +63,17 @@ public final class PersonController {
                 while (rs.next()) {
                     java.sql.Date retired = rs.getDate(5);
                     people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
-                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6), null));
+                            retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(6), null, null));
                 }
             }
         }
         List<Person> shown = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
+            Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
             for (Person p : people) {
-                shown.add(new Person(p.id(), p.name(), p.grade(), p.version(), StatementController.summary(sheet, p.id()),
-                        p.retiredFrom(), p.held(), patrons(c, p.id())));
+                Grades g = grades.getOrDefault(p.id(), new Grades(p.grade(), List.of()));
+                shown.add(new Person(p.id(), p.name(), g.on(today), p.version(), StatementController.summary(sheet, p.id()),
+                        p.retiredFrom(), p.held(), patrons(c, p.id()), g.shown()));
             }
         }
         ctx.json(shown);
@@ -91,10 +99,11 @@ public final class PersonController {
                     keys.next();
                     id = keys.getLong(1);
                 }
-                audit("PERSON_ADDED", body);
+                audit("PERSON_ADDED", body, body.grade());
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
-                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false, List.of()));
+                ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null), null, false, List.of(),
+                        List.of(new Grades.Shown(body.grade(), null))));
             } catch (SQLException e) {
                 throw nameInUseOr(e);
             }
@@ -109,18 +118,33 @@ public final class PersonController {
     public static void update(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
+        String fromText = trimmed(body.gradeFrom());
+        LocalDate gradeFrom = null;
+        if (!fromText.isEmpty()) {
+            try {
+                gradeFrom = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be YYYY-MM-DD");
+            }
+        }
+        LocalDate today;
+        Grades after;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
+            today = SheetController.today(body.sheet()); // read under the sheet's lock
             refuseNameInUse(c, body, id);
+            Grades before = Grades.of(c, id, body.sheet());
+            if (before == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                        "UPDATE person SET name = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, body.name());
-                ps.setString(2, body.grade());
-                ps.setLong(3, id);
-                ps.setString(4, body.sheet());
-                ps.setInt(5, body.version());
+                ps.setLong(2, id);
+                ps.setString(3, body.sheet());
+                ps.setInt(4, body.version());
                 if (ps.executeUpdate() == 0) {
                     if (exists(c, id, body.sheet())) {
                         throw new HttpResponseException(HttpStatus.PRECONDITION_FAILED.getCode(),
@@ -128,7 +152,13 @@ public final class PersonController {
                     }
                     throw new NotFoundResponse("No such person on this sheet");
                 }
-                audit("PERSON_EDITED", body);
+                // Each save records the form's grade from its from-date (blank: today), except a save
+                // that leaves the grade as the row showed it with no from-date, which records nothing.
+                if (gradeFrom != null || !body.grade().equals(before.on(today))) {
+                    Grades.record(c, id, gradeFrom != null ? gradeFrom : today, body.grade());
+                }
+                after = Grades.of(c, id, body.sheet());
+                audit("PERSON_EDITED", body, after.on(today));
                 rollup.audit(c, body.sheet(), body.user());
                 c.commit();
             } catch (SQLException e) {
@@ -143,8 +173,9 @@ public final class PersonController {
             held = held(c, id, body.sheet());
             patrons = patrons(c, id);
         }
-        ctx.json(new Person(id, body.name(), body.grade(), body.version() + 1,
-                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons));
+        ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
+                StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
+                after.shown()));
     }
 
     /**
@@ -368,9 +399,9 @@ public final class PersonController {
     }
 
     /** Record a saved person in the audit file; called just before the write is committed. */
-    private static void audit(String event, SavePerson body) {
+    private static void audit(String event, SavePerson body, String grade) {
         Audit.record(event + " sheet=" + body.sheet() + " by=" + body.user()
-                + " name=" + body.name() + " grade=" + body.grade());
+                + " name=" + body.name() + " grade=" + grade);
     }
 
     /** The request with its sheet, user and name trimmed, refused when a required value is missing. */
@@ -388,7 +419,7 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        return new SavePerson(sheet, user, name, grade, body.version() == null ? 0 : body.version());
+        return new SavePerson(sheet, user, name, grade, body.version() == null ? 0 : body.version(), body.gradeFrom());
     }
 
     private static final String NAME_IN_USE = "That name is already in use on this sheet";
