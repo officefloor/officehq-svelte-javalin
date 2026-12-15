@@ -12,6 +12,7 @@
   import { loadPlans } from '../plans.svelte';
   import { loadDescendants } from '../consolidated.svelte';
   import Consolidated from '../components/Consolidated.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -217,6 +218,7 @@
     </form>
     <p>Parent sheet <strong data-testid="sheet-parent">{settings.parent ?? ''}</strong></p>
     <Consolidated />
+    {#key session.sheet}<TreeSearch />{/key}
     <p>
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>

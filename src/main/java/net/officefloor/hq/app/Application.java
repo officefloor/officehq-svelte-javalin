@@ -123,6 +123,7 @@ public class Application {
             config.routes.post("/api/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{sheet}/pools", PoolController::list);
             config.routes.get("/api/sheets/{sheet}/descendants", ConsolidatedController::descendants);
+            config.routes.get("/api/sheets/{sheet}/search", SearchController::search);
             config.routes.post("/api/pools", PoolController::add);
             config.routes.post("/api/pool-members", PoolController::addMember);
             config.routes.get("/api/sheets/{sheet}/templates", TemplateController::list);

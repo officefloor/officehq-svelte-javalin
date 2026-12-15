@@ -316,7 +316,7 @@ public final class Rollup {
     }
 
     /** Every person's figures on the sheet, in the order they were added. */
-    private static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
+    static Map<Long, Figures> figures(Connection c, String sheet) throws SQLException {
         DatedSettings dated = DatedSettings.of(c, sheet);
         LocalDate today = dated.today();
         Late late = new Late(today, dated);
