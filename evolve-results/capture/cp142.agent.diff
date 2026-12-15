@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 9bd39288..a56a8cad 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+-  import { plansOf, addPlan } from '../plans.svelte';
++  import { plansOf, addPlan, nextDates } from '../plans.svelte';
++  import { session } from '../session.svelte';
+   import { AMOUNT } from '../claims.svelte';
+   import { DATE } from '../rates.svelte';
+ 
+@@ -75,7 +76,8 @@
+           every <span data-testid="plan-every">{pl.every}</span> days
+         {/if}
+         to <span data-testid="plan-end">{pl.end}</span>;
+-        made <span data-testid="plan-generated">{pl.generated}</span>
++        made <span data-testid="plan-generated">{pl.generated}</span>;
++        next <span data-testid="plan-next-dates">{nextDates(pl, session.today).join(', ')}</span>
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/plans.svelte.ts b/src/main/frontend/src/plans.svelte.ts
+index 1c02600b..b5cca6fb 100644
+--- a/src/main/frontend/src/plans.svelte.ts
++++ b/src/main/frontend/src/plans.svelte.ts
+@@ -45,3 +45,34 @@ export async function generatePlans(): Promise<number> {
+   await Promise.all([loadClaims(sheet), loadPlans(sheet)]);
+   return res.made;
+ }
++
++/** A date (YYYY-MM-DD) of the given year, month (1-12) and day, as text. */
++function ymd(y: number, m: number, d: number): string {
++  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
++}
++
++/** The first `count` plan dates after `today` and on or before the plan's end: the start, then every N days,
++ *  or monthly on its day (a day beyond a month's length falling on its last day, dates before the start left out). */
++export function nextDates(p: Plan, today: string | null, count = 5): string[] {
++  const out: string[] = [];
++  if (today === null) return out;
++  const [sy, sm, sd] = p.start.split('-').map(Number);
++  if (p.every !== null) {
++    const step = p.every * 86_400_000;
++    for (let t = Date.UTC(sy, sm - 1, sd); out.length < count; t += step) {
++      const d = new Date(t);
++      const s = ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
++      if (s > p.end) break;
++      if (s > today) out.push(s);
++    }
++    return out;
++  }
++  const day = p.day ?? 1;
++  for (let y = sy, m = sm; out.length < count; m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
++    if (ymd(y, m, 1) > p.end) break;
++    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
++    const s = ymd(y, m, Math.min(day, last));
++    if (s >= p.start && s <= p.end && s > today) out.push(s);
++  }
++  return out;
++}
