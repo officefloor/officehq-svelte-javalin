@@ -74,17 +74,20 @@ export function roundingOf(c: Claim): Rounding {
 }
 
 /**
- * The due on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
- * rounded to two decimals by `rounding`, raised to the sheet's floor in force on `date` when below it (a correction has no
- * floor); null when no rate applies.
+ * The rate figure on `amountCents` at `grade`'s rate in force on `date`, in cents: amount × rate / 100,
+ * rounded to two decimals by `rounding` — before the late charge and the floor (see {@link claimDueCents});
+ * null when no rate applies.
  */
 export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even'): number | null {
   const pct = rateOn(grade, date);
   if (pct === undefined) return null;
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
-  const due = rounded(amountCents * hundredths(pct), 10000, rounding);
-  // A correction (a negative amount) has no floor.
-  return amountCents < 0 ? due : Math.max(due, hundredths(floorOn(date)));
+  return rounded(amountCents * hundredths(pct), 10000, rounding);
+}
+
+/** `cents` raised to the sheet's floor in force on `date` when below it; a correction (a negative amount) has no floor. */
+function floored(amountCents: number, cents: number, date: string | null): number {
+  return amountCents < 0 ? cents : Math.max(cents, hundredths(floorOn(date)));
 }
 
 /** `num / den` (integers, `den` positive) rounded by `rounding`, symmetrically about zero. */
@@ -125,16 +128,17 @@ export function lateCents(c: Claim, figure: number): number {
 }
 
 /**
- * A claim's due in cents: the one fixed when it was settled, else its figure — the one its person's last
- * statement bound it to, else live at the rate of the grade in force on the claim's date (of `grades`, at
- * least the floor) — with its late charge on top; null when it has no figure.
+ * A claim's due in cents: the one fixed when it was settled, else live: the greater of the floor in force on
+ * its date and its figure — the one its person's last statement bound it to, else the rate figure at the grade
+ * in force on the claim's date (of `grades`) — plus its late charge (a correction: no floor, no charge);
+ * null when it has no figure.
  */
 export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
   // a PENDING claim is not bound by a statement: it shows its live figure
   const figure = c.stated && c.status !== 'PENDING' ? (c.statedDue === null ? null : cents(c.statedDue))
     : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c));
-  return figure === null ? null : figure + lateCents(c, figure);
+  return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
 }
 
 /**

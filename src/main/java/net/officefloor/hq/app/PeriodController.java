@@ -313,7 +313,7 @@ public final class PeriodController {
      * After the sheet's today is set to {@code today}, within the caller's transaction (the sheet's row
      * locked): closes, in order of their to-dates, every open period whose to-date plus the sheet's grace
      * days is before {@code today}, each as a close by hand by {@code user} would. Grace days off: none.
-     * A period the user's role may not close is left open, as a close by hand would be refused.
+     * The close follows the sheet's grace days, not the permission matrix: it is made whoever moved today.
      */
     static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
         Integer grace = SettingsController.graceDays(c, sheet);
@@ -336,7 +336,7 @@ public final class PeriodController {
                 }
             }
         }
-        if (due.isEmpty() || !SettingsController.allowed(c, sheet, user, SettingsController.PERM_CLOSE)) {
+        if (due.isEmpty()) {
             return;
         }
         for (Open p : due) {

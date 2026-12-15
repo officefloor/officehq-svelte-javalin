@@ -191,12 +191,12 @@ public final class Rollup {
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : boundBy(r.status(), r.stated()) ? r.statedDue()
-                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), dated.floorOn(r.date()), mode);
+                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), mode);
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
                             BigDecimal shownDue = r.settledDue() != null ? figure
-                                    : late.withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
+                                    : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode);
                             due = due.add(shownDue);
                             // overdue: an open claim whose due-by is before today
                             if (isOpen(r.status()) && today != null && r.dueBy().isBefore(today)) {
@@ -272,9 +272,11 @@ public final class Rollup {
                     RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
-                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), dated.floorOn(r.date()), mode);
+                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode);
                     if (figure != null) {
-                        due.merge(rs.getLong(7), late.withCharge(figure, r.status(), r.dueBy(), r.date(), mode), BigDecimal::add);
+                        BigDecimal shown = r.settledDue() != null ? figure
+                                : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), mode);
+                        due.merge(rs.getLong(7), shown, BigDecimal::add);
                     }
                 }
             }
@@ -339,10 +341,15 @@ public final class Rollup {
                 }
             }
             String grade = Grades.of(c, r.personId(), sheet).on(r.date());
-            figure = dueOn(rates, grade, r.date(), r.amount(), floor(c, sheet, r.date()), mode);
+            figure = dueOn(rates, grade, r.date(), r.amount(), mode);
         }
-        // a deferred claim is not overdue: it gathers no late charge while deferred
-        return r.settledDue() != null || r.deferred() ? figure : Late.of(c, sheet).withCharge(figure, r.status(), r.dueBy(), r.date(), mode);
+        if (r.settledDue() != null || figure == null) {
+            return figure;
+        }
+        BigDecimal floor = floor(c, sheet, r.date());
+        // a deferred claim is not overdue: it gathers no late charge while deferred; the floor still applies last
+        return r.deferred() ? floored(r.amount(), figure, floor)
+                : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), mode);
     }
 
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
@@ -356,10 +363,10 @@ public final class Rollup {
         return found == null || (found.to() != null && found.to().isBefore(date)) ? null : found.pct();
     }
 
-    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, BigDecimal floor,
-            RoundingMode mode) {
+    /** The rate figure on {@code amount}: amount x rate / 100, rounded by {@code mode}; no floor; null when no rate applies. */
+    private static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, RoundingMode mode) {
         BigDecimal pct = rateOn(rates, grade, date);
-        return pct == null ? null : floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), floor);
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
     /** A live due raised to the sheet's floor when below it; a correction's (a negative amount's) due has no floor. */
@@ -416,6 +423,16 @@ public final class Rollup {
                 }
             }
             return total;
+        }
+
+        /**
+         * A claim's live due: the greater of the floor in force on its date and its figure (the rate figure, or
+         * the one a statement bound) plus its late charge; a correction (a negative amount) has no floor and
+         * no charge. Null when there is no figure.
+         */
+        BigDecimal liveDue(BigDecimal figure, BigDecimal amount, BigDecimal floor, String status, LocalDate dueBy, LocalDate date,
+                RoundingMode mode) {
+            return figure == null ? null : floored(amount, withCharge(figure, status, dueBy, date, mode), floor);
         }
 
         /** The figure with its late charge on top; null when there is no figure. */

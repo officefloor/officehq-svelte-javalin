@@ -110,7 +110,8 @@ public final class StatementController {
                         figure = figureOf(c, sheet, grades.on(r.date()), r, mode);
                         if (figure != null) {
                             kept = true;
-                            total = total.add(late.withCharge(figure, r.status(), r.dueBy(), r.date(), mode));
+                            total = total.add(r.settledDue() != null ? figure
+                                    : late.liveDue(figure, r.amount(), Rollup.floor(c, sheet, r.date()), r.status(), r.dueBy(), r.date(), mode));
                         }
                     }
                     ps.setBoolean(1, r.counts(held));

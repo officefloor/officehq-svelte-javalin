@@ -505,7 +505,8 @@ public final class ClaimController {
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
             String grade = Grades.of(c, claim.personId(), sheet).on(date);
             BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode);
-            due = Rollup.Late.of(c, sheet).withCharge(due, "OPEN", LocalDate.parse(claim.dueBy()), date, mode);
+            due = Rollup.Late.of(c, sheet).liveDue(due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, date), "OPEN",
+                    LocalDate.parse(claim.dueBy()), date, mode);
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, due);
                 ps.setLong(2, id);
@@ -944,7 +945,9 @@ public final class ClaimController {
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {
-                due = Rollup.Late.of(c, sheet).withCharge(due, claim.status(), LocalDate.parse(claim.dueBy()), LocalDate.parse(claim.date()), mode);
+                LocalDate claimDate = LocalDate.parse(claim.date());
+                due = Rollup.Late.of(c, sheet).liveDue(due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, claimDate),
+                        claim.status(), LocalDate.parse(claim.dueBy()), claimDate, mode);
             }
             // A claim whose due is above the proof threshold in force on its date is not settled or approved
             // while it has no proofs; this comes before the clerk limit, so such a claim never goes to PENDING.
@@ -998,8 +1001,8 @@ public final class ClaimController {
     /**
      * The due on {@code amount} at {@code grade}'s rate on the sheet in force on {@code date} (the rate
      * whose from-date is the latest on or before it, unless its to-date is before it; one with no from-date
-     * applies from the beginning of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding), raised to the sheet's floor
-     * when below it (a correction, with its negative amount, has no floor); null when no rate applies. The
+     * applies from the beginning of time): amount x rate / 100, rounded to two decimals by {@code mode} (the claim's rounding) — the rate
+     * figure, before any late charge and the floor (see {@link Rollup.Late#liveDue}); null when no rate applies. The
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
     static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount,
@@ -1020,8 +1023,7 @@ public final class ClaimController {
                 }
             }
         }
-        return pct == null ? null
-                : Rollup.floored(amount, amount.multiply(pct).movePointLeft(2).setScale(2, mode), Rollup.floor(c, sheet, date));
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
     /**
