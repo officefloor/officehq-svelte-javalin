@@ -2,6 +2,8 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { loadClaims, claims, type Claim, type Hold } from './claims.svelte';
+import { loadPools } from './pools.svelte';
+import { loadPeriods } from './periods.svelte';
 
 export type { Hold };
 
@@ -170,4 +172,14 @@ export async function addAlias(id: number, alias: string): Promise<void> {
   if (people.sheet !== sheet) return;
   const p = people.list.find((x) => x.id === id);
   if (p) p.aliases = r.aliases;
+}
+
+/** Merge the person into `intoId` (a steward only): their claims, aliases, patrons and pool memberships
+ *  move to the other and they leave the sheet, so the sheet's people, claims, pools and periods are
+ *  re-read. Refused (rejects) for the same person, either retired, or anyone but a steward. */
+export async function mergePerson(id: number, intoId: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`/api/people/${id}/merge`, { sheet, user: session.user, into: intoId });
+  if (people.sheet !== sheet || !sheet) return;
+  await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -149,6 +149,34 @@
       patronError = { id: p.id, message: 'The patron could not be added.' };
     } finally {
       patroning = false;
+    }
+  }
+
+  // The person each row would be merged into.
+  let mergeChoice = $state<Record<number, string>>({});
+  let merging = false; // a merge is waiting for its answer: a second press is dropped
+
+  async function mergeInto(p: Person): Promise<void> {
+    if (merging) return;
+    rowError = null;
+    patronError = null;
+    const choice = Number(mergeChoice[p.id] ?? '');
+    if (!choice) {
+      rowError = { id: p.id, message: 'Choose the person to merge into.' };
+      return;
+    }
+    if (choice === p.id) {
+      rowError = { id: p.id, message: 'A person cannot be merged into themselves.' };
+      return;
+    }
+    merging = true;
+    try {
+      await mergePerson(p.id, choice);
+      delete mergeChoice[p.id];
+    } catch {
+      rowError = { id: p.id, message: 'The person could not be merged (a steward merges two people, neither retired).' };
+    } finally {
+      merging = false;
     }
   }
 
@@ -634,6 +662,12 @@
                 {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select></label>
             <button type="button" data-testid="person-patron-add" onclick={() => addPatronTo(p)}>Add patron</button>
+            <label>Merge into
+              <select data-testid="person-merge-into" bind:value={mergeChoice[p.id]} onchange={() => clearRowError(p)}>
+                <option value="">—</option>
+                {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
+              </select></label>
+            <button type="button" data-testid="person-merge" onclick={() => mergeInto(p)}>Merge</button>
             {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>
