@@ -1,0 +1,320 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 85518ff4..c473551a 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -10,6 +10,25 @@
+   let to = $state('');
+   let formError = $state('');
+   let saving = $state(false);
++  /** The error of the last close refused, by period name. */
++  let periodErrors = $state<Record<string, string>>({});
++  let closing = $state<string | null>(null);
++
++  async function close(p: Period): Promise<void> {
++    if (closing !== null) return; // a second press before the first has answered
++    delete periodErrors[p.name];
++    closing = p.name;
++    try {
++      people.periods = await postJson<Period[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/close`, {});
++    } catch (e) {
++      periodErrors[p.name] = e instanceof HttpError && e.status === 409
++        ? 'This period is already closed.'
++        : 'The period could not be closed.';
++    } finally {
++      closing = null;
++    }
++  }
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -52,7 +71,7 @@
+ <section data-testid="periods">
+   <h2>Periods</h2>
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
+     <tbody>
+       {#each people.periods as p (p.name)}
+         <tr data-testid="period-row-{p.name}">
+@@ -60,6 +79,13 @@
+           <td data-testid="period-from">{p.from}</td>
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
++          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
++          <td>
++            {#if !p.closed}
++              <button type="button" data-testid="period-close" disabled={closing !== null} onclick={() => close(p)}>Close</button>
++            {/if}
++            {#if periodErrors[p.name]}<span data-testid="period-error">{periodErrors[p.name]}</span>{/if}
++          </td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 90e26907..0624d6c0 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -37,7 +37,7 @@
+       claimErrors[c.id] = e instanceof HttpError && e.status === 403
+         ? 'You opened this claim, so someone else must settle it.'
+         : e instanceof HttpError && e.status === 409
+-        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, or was changed by someone else).`
++        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
+         : 'The status could not be changed.';
+     } finally {
+       changing = null;
+@@ -114,8 +114,10 @@
+         if (list && i >= 0) list[i] = saved;
+       }
+       reset();
+-    } catch {
+-      formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
++    } catch (e) {
++      formError = e instanceof HttpError && e.status === 409
++        ? 'The claim is dated inside a closed period.'
++        : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+     } finally {
+       saving = false;
+     }
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index fa46cde0..e8bbe67b 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -54,8 +54,12 @@ export type Person = {
+ /** A grade's rate from a from-date (null: from the beginning of time). */
+ export type Rate = { grade: Grade; from: string | null; pct: string };
+ 
+-/** A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap. */
+-export type Period = { name: string; from: string; to: string };
++/**
++ * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
++ * `closedTotal` is the due-total fixed when it was closed (two decimals; null while open). No claim
++ * dated inside a closed period can be added, edited or have its status changed.
++ */
++export type Period = { name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
+ 
+ export const people = $state({ list: [] as Person[], rates: [] as Rate[], periods: [] as Period[] });
+ 
+@@ -64,8 +68,12 @@ export function periodOf(date: string): Period | undefined {
+   return people.periods.find((p) => p.from <= date && date <= p.to);
+ }
+ 
+-/** A period's due-total, in cents: the dues of the counted claims whose date falls in it. */
++/**
++ * A period's due-total, in cents: the figure fixed when it was closed, otherwise the dues of the
++ * counted claims whose date falls in it.
++ */
+ export function periodDueCents(period: Period): number {
++  if (period.closed && period.closedTotal != null) return cents(period.closedTotal);
+   let sum = 0;
+   for (const p of people.list) {
+     for (const c of p.claims) {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d7ae51af..50ca6a5d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -38,6 +38,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
++            config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cc9438cc..e5d5f1fb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -39,6 +39,7 @@ public final class ClaimController {
+             LocalDate date = date(c, sheet, req);
+             String person = personName(c, sheet, personId);
+             String note = note(req);
++            refuseIfClosed(c, sheet, date);
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+@@ -79,7 +80,7 @@ public final class ClaimController {
+             boolean stated;
+             String statedDue;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date FROM claim WHERE id = ? AND sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -93,8 +94,10 @@ public final class ClaimController {
+                     openedBy = rs.getString(5);
+                     stated = rs.getBoolean(6);
+                     statedDue = money(rs.getBigDecimal(7));
++                    refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
+                 }
+             }
++            refuseIfClosed(c, sheet, date);
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+@@ -139,6 +142,7 @@ public final class ClaimController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Claim claim = find(c, sheet, claimId);
++            refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
+             if (!List.of(from).contains(claim.status())) {
+                 c.rollback();
+                 throw new ConflictResponse("a " + claim.status() + " claim cannot become " + to);
+@@ -201,6 +205,14 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** A 409 (writing nothing) when {@code date} falls inside a closed period. */
++    private static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
++        if (PeriodController.closedOn(c, sheet, date)) {
++            c.rollback();
++            throw new ConflictResponse("the claim's date is inside a closed period");
++        }
++    }
++
+     /**
+      * Takes the sheet's next claim number. The increment locks the sheet's row until the
+      * transaction ends, so two claims opened at once get consecutive, distinct numbers.
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index f3d2895c..93d834a8 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.math.BigDecimal;
+ import java.sql.Connection;
+ import java.sql.Date;
+ import java.sql.PreparedStatement;
+@@ -89,24 +91,112 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/periods/{name}/close: closes a period, fixing its due-total as it is now
++     * (the dues of the counted claims dated inside it). Refused (404/409, writing nothing) when
++     * there is no such period or it is already closed. Returns all periods.
++     */
++    public static void close(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        String name = ctx.pathParam("name").strip();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            // Lock the sheet's row so a claim change and the close do not interleave.
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.executeQuery().close();
++            }
++            long id;
++            String periodName;
++            LocalDate from;
++            LocalDate to;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, from_date, to_date, closed FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, name);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new NotFoundResponse("no such period");
++                    }
++                    if (rs.getBoolean(5)) {
++                        c.rollback();
++                        throw new ConflictResponse("the period is already closed");
++                    }
++                    id = rs.getLong(1);
++                    periodName = rs.getString(2);
++                    from = rs.getDate(3).toLocalDate();
++                    to = rs.getDate(4).toLocalDate();
++                }
++            }
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            for (List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
++                for (ClaimController.Claim claim : claims) {
++                    if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
++                        continue;
++                    }
++                    LocalDate date = LocalDate.parse(claim.date());
++                    if (date.isBefore(from) || date.isAfter(to)) {
++                        continue;
++                    }
++                    BigDecimal d = ClaimController.dueNow(c, sheet, claim);
++                    if (d != null) {
++                        total = total.add(d);
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND closed = FALSE")) {
++                ps.setBigDecimal(1, total);
++                ps.setLong(2, id);
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new ConflictResponse("the period is already closed");
++                }
++            }
++            Audit.commit(c, Audit.line("PERIOD_CLOSED", sheet, user,
++                    "period", periodName, "total", total.setScale(2).toPlainString()));
++            ctx.json(bySheet(c, sheet));
++        }
++    }
++
++    /** Whether a closed period on the sheet contains {@code date}. */
++    public static boolean closedOn(Connection c, String sheet, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            ps.setDate(3, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
+     /** The sheet's periods, by from-date. */
+     public static List<Period> bySheet(Connection c, String sheet) throws SQLException {
+         List<Period> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
++                "SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+-                            rs.getDate(3).toLocalDate().toString()));
++                            rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
++                            ClaimController.money(rs.getBigDecimal(5))));
+                 }
+             }
+         }
+         return out;
+     }
+ 
+-    /** A period: its name and inclusive from and to dates, yyyy-MM-dd. */
+-    public record Period(String name, String from, String to) {
++    /**
++     * A period: its name and inclusive from and to dates, yyyy-MM-dd; whether it is closed, and the
++     * due-total fixed when it was closed (two decimals; null while open).
++     */
++    public record Period(String name, String from, String to, boolean closed, String closedTotal) {
+     }
+ 
+     /** Body of a period add; {@code from} blank is the sheet's today. */
+diff --git a/src/main/resources/db/migration/V15__period_closed.sql b/src/main/resources/db/migration/V15__period_closed.sql
+new file mode 100644
+index 00000000..f6d87f10
+--- /dev/null
++++ b/src/main/resources/db/migration/V15__period_closed.sql
+@@ -0,0 +1,5 @@
++-- A period can be closed. Closing fixes its due-total at that moment (closed_total, two decimals):
++-- later rate changes do not alter it. No claim dated inside a closed period can be added, edited,
++-- opened, settled or voided; ClaimController refuses those.
++ALTER TABLE period ADD COLUMN closed BOOLEAN DEFAULT FALSE NOT NULL;
++ALTER TABLE period ADD COLUMN closed_total DECIMAL(14, 2);
