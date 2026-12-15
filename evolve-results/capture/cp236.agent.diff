@@ -1,0 +1,187 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 715015bc..6805d6d0 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -142,16 +142,24 @@ export function isOpen(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'PENDING';
+ }
+ 
+-/** Deferred: OPEN with a deferred-until date after the sheet's today. Until today reaches that date
+- *  it counts in no total, is not overdue, cannot be settled and no statement binds it. */
++/** Whether a claim's deferral can take effect: it is OPEN, PENDING or SETTLED and no statement binds
++ *  it. A bound claim deferred stays in the totals and counts and can be settled; its deferral takes
++ *  effect once the binding ends (the statement is cancelled, or the next one leaves it unbound). */
++function deferrable(c: Claim): boolean {
++  return (c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED') && !c.stated
++    && c.deferredUntil !== null;
++}
++
++/** Deferred: unbound with a deferred-until date after the sheet's today (see deferrable). Until today
++ *  reaches that date it counts in no total, is not overdue, cannot be settled and no statement binds it. */
+ export function deferred(c: Claim): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && shownToday() !== null && c.deferredUntil > shownToday();
++  return deferrable(c) && shownToday() !== null && c.deferredUntil! > shownToday()!;
+ }
+ 
+ /** Deferred on the sheet's real today (not a preview date): what decides whether a change to the
+  *  claim is allowed, since every change uses the real today. */
+ export function deferredNow(c: Claim): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
++  return deferrable(c) && session.today !== null && c.deferredUntil! > session.today;
+ }
+ 
+ /** Shown as deferred on its row: deferred now, or voided while deferred (VOID keeps the date it was
+@@ -170,6 +178,7 @@ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+  *  today has reached, unless a statement binds it. A hold (on the claim or its person) leaves nothing
+  *  out of any total: it acts only on pool cuts. */
+ export function counts(c: Claim): boolean {
++  if (deferred(c)) return false;
+   if (c.status === 'SETTLED') return true;
+   const p = people.list.find((x) => x.id === c.personId);
+   if (c.status === 'PENDING') return c.stated || p === undefined || !retiredReached(p);
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 52687ee0..e01055cf 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -204,7 +204,7 @@
+   </form>
+   {#if session.sheet !== null}
+     <section data-testid="sheet">
+-      <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
++      <h2>Sheet <span data-testid="sheet-current-id">{session.loaded ?? ''}</span></h2>
+       <form data-testid="sheet-today-form" onsubmit={submitToday}>
+         Today <strong data-testid="sheet-today">{session.today}</strong>
+         <label>
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 15e24b1b..4e470661 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -27,6 +27,8 @@ type Sheet = { id: string; today: string; archived: boolean; lastBatch?: number
+ export const session = $state<{
+   user: string | null;
+   sheet: string | null;
++  /** The sheet whose data the screen holds in full: set once every list of a load has arrived. */
++  loaded: string | null;
+   today: string | null;
+   archived: boolean;
+   /** The number of the sheet's last settle batch (bulk settle); null when there has been none. */
+@@ -38,6 +40,7 @@ export const session = $state<{
+ }>({
+   user: null,
+   sheet: null,
++  loaded: null,
+   today: null,
+   archived: false,
+   lastBatch: null,
+@@ -57,6 +60,7 @@ export async function signIn(name: string): Promise<void> {
+   useLocale(res.locale);
+   session.user = res.name;
+   session.sheet = null;
++  session.loaded = null;
+   session.today = null;
+   session.archived = false;
+   session.lastBatch = null;
+@@ -102,10 +106,13 @@ export async function loadSheet(id: string): Promise<void> {
+   const [res, noteList] = await Promise.all([getJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}`), fetchNotes(id)]);
+   showNotes(res.id, noteList);
+   session.sheet = res.id;
++  session.loaded = null;
+   session.today = res.today;
+   session.archived = res.archived;
+   session.lastBatch = res.lastBatch ?? null;
+   await Promise.all([loadPeople(res.id), loadClaims(res.id), loadRates(res.id), loadPeriods(res.id), loadOpenings(res.id), loadRoles(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadGrades(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadSettings(res.id), loadDescendants(res.id), loadColumns(res.id)]);
++  // shown as loaded only once the screen holds all of it (and no later load has started since)
++  if (session.sheet === res.id) session.loaded = res.id;
+ }
+ 
+ export async function setToday(today: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a4f03a57..9b4bf5b6 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -135,11 +135,15 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The condition on claim (unaliased, in a query on claim) for an OPEN claim deferred until a date
+-     * after the sheet's today: until then it counts in no total, is not overdue, cannot be settled and
+-     * no statement binds it; from that day on it is an OPEN claim like any other.
++     * The condition on claim (unaliased, in a query on claim) for a claim deferred until a date after
++     * the sheet's today: until then it counts in no total, is not overdue, cannot be settled and no
++     * statement binds it; from that day on it is a claim like any other. A claim a statement binds is
++     * not deferred while bound: it stays in the totals and counts and can be settled (keeping the date
++     * it was deferred until whatever status it moves to), and the deferral takes effect once the binding
++     * ends (the statement is cancelled, or the next statement leaves it unbound).
+      */
+-    static final String DEFERRED = "(claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until > "
++    static final String DEFERRED = "(claim.status IN ('OPEN', 'PENDING', 'SETTLED') AND NOT claim.stated"
++            + " AND claim.deferred_until IS NOT NULL AND claim.deferred_until > "
+             + "COALESCE((SELECT sh.today FROM sheet sh WHERE sh.id = claim.sheet_id), CURRENT_DATE))";
+ 
+     record DeferInput(String until) {
+@@ -990,8 +994,9 @@ public final class ClaimController {
+                 }
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, "
+-                                // a voided claim keeps the date it was deferred until (VOID is final)
+-                                + "deferred_until = CASE WHEN ? = 'VOID' THEN deferred_until END, "
++                                // a voided claim keeps the date it was deferred until (VOID is final), and so
++                                // does a bound one (its deferral takes effect once the binding ends)
++                                + "deferred_until = CASE WHEN ? = 'VOID' OR stated THEN deferred_until END, "
+                                 + "void_reason = ?, "
+                                 + "settle_batch = CASE WHEN ? THEN NULL ELSE settle_batch END, "
+                                 // the sheet's today when it goes to REVIEW is its review day
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index bfc4370f..c68a28d8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1324,8 +1324,9 @@ public final class PersonController {
+      * the merged person's patrons are added to the other's (never the other themselves, no repeats);
+      * anyone naming the merged person as patron names the other instead (no repeats, never
+      * themselves); the merged person's pool memberships move to the other (shares added, at most
+-     * 100.00, when the other is already a member). Their holds, watchers, grades, period
+-     * figures and contact are dropped with them. Refused (409, writing nothing) for anyone but a
++     * 100.00, when the other is already a member); their fixed figures for closed or soft-closed
++     * periods (due-total and carried) add to the other's. Their holds, watchers, grades and contact
++     * are dropped with them. Refused (409, writing nothing) for anyone but a
+      * steward, the same person, or either of them retired; (404) for a person not on the sheet.
+      * Writes PERSON_MERGED from=<name> into=<name> and the ROLLUP/TOTALS lines that follow.
+      */
+@@ -1498,6 +1499,15 @@ public final class PersonController {
+         update(c, "DELETE FROM person_watch WHERE person_id = ?", fromId);
+         update(c, "DELETE FROM person_grade WHERE person_id = ?", fromId);
+         update(c, "DELETE FROM person_terms WHERE person_id = ?", fromId);
++        // the merged person's fixed figures for closed or soft-closed periods add to the other's
++        update(c, "UPDATE period_person_total t SET"
++                + " total = total + (SELECT f.total FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?),"
++                + " carried = carried + (SELECT f.carried FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)"
++                + " WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total f"
++                + " WHERE f.period_id = t.period_id AND f.person_id = ?)", fromId, fromId, intoId, fromId);
++        update(c, "UPDATE period_person_total t SET person_id = ? WHERE t.person_id = ? AND NOT EXISTS"
++                + " (SELECT 1 FROM period_person_total o WHERE o.period_id = t.period_id AND o.person_id = ?)",
++                intoId, fromId, intoId);
+         update(c, "DELETE FROM period_person_total WHERE person_id = ?", fromId);
+         // the merged person's opening balances add to the receiving person's
+         update(c, "UPDATE opening_balance SET person_id = ? WHERE person_id = ?", intoId, fromId);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index dd1e3905..b4c578c9 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -58,14 +58,13 @@ public final class Rollup {
+ 
+     /**
+      * The condition on claim (unaliased, in a query on claim) for the claims that count: OPEN,
+-     * PENDING and SETTLED ones, except the OPEN claims deferred until a date after the sheet's today,
++     * PENDING and SETTLED ones, except the claims deferred (see ClaimController.DEFERRED),
+      * and the OPEN and PENDING claims, unbound by a statement, of a person whose retirement date the
+      * sheet's today has reached. A hold (on the claim or its person) leaves nothing out of any total:
+      * it acts only on pool cuts (see PoolController).
+      */
+-    static final String COUNTS = "(status = 'SETTLED' OR (status = 'PENDING' AND (stated OR NOT " + RETIRED_REACHED + "))"
+-            + " OR (status = 'OPEN' AND NOT " + ClaimController.DEFERRED
+-            + " AND (stated OR NOT " + RETIRED_REACHED + ")))";
++    static final String COUNTS = "(NOT " + ClaimController.DEFERRED + " AND (status = 'SETTLED'"
++            + " OR (status IN ('OPEN', 'PENDING') AND (stated OR NOT " + RETIRED_REACHED + "))))";
+ 
+     private record PersonRow(long id, String name, boolean retired) {
+     }
