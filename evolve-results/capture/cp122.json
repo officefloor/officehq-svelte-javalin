@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e4435259a1f0a1a89cf2d1329f3a992da89fbae9",
+  "reset_sha": "",
+  "preagent_sha": "5c69bf0234e43d7a53087795ecd14f0045cc3f32",
+  "prev_sha": "5c69bf0234e43d7a53087795ecd14f0045cc3f32",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6263754000000001,
+    "input_tokens": 24,
+    "output_tokens": 7854,
+    "cache_read_tokens": 464637,
+    "cache_creation_tokens": 47034,
+    "num_turns": 13,
+    "duration_ms": 193316,
+    "duration_api_ms": 79682,
+    "model": "claude-opus-5-5",
+    "session_id": "2ded6013-9be1-48c3-9bcb-0620e85031d8",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now have an optional from-date and to-date. `bin/e2e` passes all 4 tests.\n\n- **What's refused:** a to-date before the from-date. The form shows `pool-error` straight away, and the server also rejects it (400), so nothing is stored and nothing goes to the audit file.\n- **Audit:** `POOL_MEMBER_ADDED` gets ` from=<date>` and/or ` to=<date>` at the end, only when a date was given.\n- **Effect on the pool:** a member whose dates don't include the sheet's today is left out entirely. Their share doesn't count toward the total or the balance check, and their `pool-cut` is empty, not `0.00`. Their share still shows in `pool-share`.\n- **Front end:** the add-member form has two new fields, `pool-member-from` and `pool-member-to`, which clear after a successful add. A member row shows its dates and \"(not in force)\" when it's outside them.\n\n**Where the changes are:**\n- **Database:** a new migration, `V71__pool_member_dates.sql`, adds nullable `from_date` and `to_date` columns to `pool_member`, with a check that the to-date isn't before the from-date.\n- **Server (`PoolController`):** reads and checks the dates, stores them, returns them on each member, adds them to the audit line, and leaves out-of-date members out of the total share.\n- **Front end:** the cut calculation in `cuts.svelte.ts` skips out-of-date members, alongside the dates in `pools.svelte.ts` and the form fields in `Pools.svelte`.\n\nA blank from-date is stored as \"no from-date\" rather than the sheet's today, as the request makes the dates optional. Defaulting it to today would have added a `from=` field to Cam's audit line, which the test doesn't expect. The two give the same result on the day the member is added, but they differ once the sheet's today is moved earlier.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6263754000000001,
+        "num_turns": 13,
+        "duration_ms": 193316,
+        "duration_api_ms": 79682,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
