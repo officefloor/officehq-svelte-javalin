@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { downloadCsv } from '../csv';
   import { HttpError, getJson } from '../api/http';
-  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, bulkHoldPeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
+  import { people, peopleView, isRetired, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, movePerson, addHold, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, isWatched, personSelection, togglePersonSelected, bulkGradePeople, bulkRetirePeople, bulkHoldPeople, gradePerson, setWatched, StaleEdit, PEOPLE_SORTS, nameKey, type Grade, type Person } from '../people.svelte';
   import { sheetGrades } from '../grades.svelte';
   import { COLUMNS, shown, setShown } from '../columns.svelte';
   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
@@ -205,6 +205,17 @@
       delete mergePicks[p.id];
     } catch {
       personErrors[p.id] = 'Could not merge that person.';
+    }
+  }
+
+  async function mergeUndo(p: Person): Promise<void> {
+    delete personErrors[p.id];
+    try {
+      await undoMerge(sheet, p.id);
+      await refreshPools(sheet);
+      await refreshCrews(sheet);
+    } catch {
+      personErrors[p.id] = 'Could not undo a merge: only the steward who made the last merge into this person can, on the same day.';
     }
   }
 
@@ -904,6 +915,7 @@
                 {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select>
               <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
+              <button type="button" data-testid="person-merge-undo" onclick={() => mergeUndo(p)}>Undo merge</button>
               <input
                 data-testid="person-transfer-to"
                 placeholder="sheet id"

@@ -230,6 +230,16 @@ export async function mergePerson(sheet: string, id: number, intoId: number): Pr
   watches.ids = watches.ids.filter((x) => list.some((p) => p.id === x));
 }
 
+/** Undo the last merge into the person (only the steward who made it, on the same sheet-today): the
+ *  merged person is back with the claims and aliases that came from them. Re-reads the people and
+ *  claims the server changed (the caller re-reads the pools). */
+export async function undoMerge(sheet: string, id: number): Promise<void> {
+  await postJson<Person>(`${base(sheet)}/${id}/merge-undo`, {});
+  const [list] = await Promise.all([getJson<Person[]>(base(sheet)), refreshClaims(sheet)]);
+  if (people.sheet !== sheet) return;
+  people.list = list;
+}
+
 /** Undo the transfer that brought the person to this sheet (a steward only, on the sheet-today they
  *  arrived): they go back to the sheet they came from. Re-reads the people and claims the server
  *  changed (the caller re-reads the pools). */
