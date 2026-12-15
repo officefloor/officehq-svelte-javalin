@@ -7,6 +7,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    redateClaim,
     addProof,
     splitClaim,
     AMOUNT,
@@ -223,6 +224,38 @@
     }
   }
 
+  // The new date typed to re-date each claim to, by claim id.
+  let redateDates = $state<Record<number, string>>({});
+
+  async function redate(c: Claim): Promise<void> {
+    actionError = null;
+    const to = (redateDates[c.id] ?? '').trim();
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be re-dated.` };
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      actionError = { id: c.id, message: 'Pick the new date for the claim.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.date) ?? closedPeriodOf(to);
+    if (closed) {
+      actionError = { id: c.id, message: `The closed period ${closed.name} cannot be changed.` };
+      return;
+    }
+    try {
+      await redateClaim(c.id, to);
+      delete redateDates[c.id];
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? 'The claim cannot be re-dated: only a steward may, and not after the person\'s retirement or into a closed period.'
+          : 'The claim could not be re-dated.',
+      };
+    }
+  }
+
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -378,6 +411,9 @@
       <input type="date" data-testid="claim-defer-date" aria-label="Defer until" value={deferDates[c.id] ?? ''}
         oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+      <input type="date" data-testid="claim-date-new" aria-label="New date" value={redateDates[c.id] ?? ''}
+        oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
+      <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
       <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="Split amount"
         value={splitAmounts[c.id] ?? ''}
         oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />

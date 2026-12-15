@@ -65,6 +65,7 @@ public class Application {
             config.routes.post("/api/claims/{id}/proof", ClaimController::addProof);
             config.routes.post("/api/claims/{id}/resettle", ClaimController::resettle);
             config.routes.post("/api/claims/{id}/split", ClaimController::split);
+            config.routes.post("/api/claims/{id}/redate", ClaimController::redate);
             config.routes.post("/api/claims/{id}", ClaimController::update);
             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);

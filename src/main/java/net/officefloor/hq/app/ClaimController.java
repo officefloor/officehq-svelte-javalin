@@ -652,6 +652,120 @@ public final class ClaimController {
         }
     }
 
+    /** A re-dating asked for: who asks, on which sheet, and the claim's new date. */
+    record Redate(String sheet, String user, String date) {
+    }
+
+    /**
+     * POST /api/claims/{id}/redate {sheet, user, date} -> the claim. Only a steward re-dates an OPEN or PENDING claim
+     * outside every closed period to a new date outside every closed period and not after its person's retirement.
+     * Its due-by stays as it was fixed and a figure a statement bound it to stays bound; its period follows the new
+     * date and, while per-period numbering is on and the period changes, it takes the next number of its new
+     * period's sequence (its old number is never given out again). A re-dating not allowed is refused (400/409)
+     * and writes nothing.
+     */
+    public static void redate(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Redate body = ctx.bodyAsClass(Redate.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        LocalDate date;
+        try {
+            date = LocalDate.parse(trimmed(body.date()));
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The new date must be a date (YYYY-MM-DD)");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            Claim claim;
+            String personName;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by, c.deferred_until, c.proofs "
+                            + "FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    claim = new Claim(id, rs.getLong(1), money(rs.getBigDecimal(2)),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), moneyOrNull(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString(), List.of(), dateOrNull(rs.getDate(14)), rs.getInt(15));
+                    personName = rs.getString(6);
+                }
+            }
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("Only a steward can re-date a claim");
+            }
+            if (!List.of("OPEN", "PENDING").contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be re-dated");
+            }
+            LocalDate old = LocalDate.parse(claim.date());
+            if (date.equals(old)) {
+                c.rollback();
+                throw new ConflictResponse("The claim is already dated " + date);
+            }
+            PeriodController.refuseIfClosed(c, sheet, old);
+            PeriodController.refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, claim.personId(), sheet, date);
+            String number = claim.number();
+            if (periodNumbering(c, sheet) && !periodKey(c, sheet, old).equals(periodKey(c, sheet, date))) {
+                number = nextInPeriod(c, sheet, date);
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, number);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("CLAIM_REDATED sheet=" + sheet + " by=" + user + " person=" + personName
+                    + " amount=" + claim.amount() + " date=" + date + numbered(number)
+                    + " old=" + old + " new=" + date);
+            rollup.audit(c, sheet, user);
+            c.commit();
+            Claim redated = new Claim(id, claim.personId(), claim.amount(), date.toString(), claim.note(), claim.status(), number,
+                    claim.due(), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), List.of(),
+                    claim.deferredUntil(), claim.proofs());
+            ctx.json(redated.withLog(ClaimLog.of(c, sheet, id)).withSplitFrom(splitFrom(c, sheet, id)));
+        }
+    }
+
+    /** Whether the sheet numbers opened claims within their periods: its period numbering from is set and its today is on or after it. */
+    private static boolean periodNumbering(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today, period_numbering_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                Date from = rs.getDate(2);
+                return from != null && !rs.getDate(1).toLocalDate().isBefore(from.toLocalDate());
+            }
+        }
+    }
+
+    /** The key of the numbering sequence {@code date} falls in: its period's, or X for no period. */
+    private static String periodKey(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? "P" + rs.getLong(1) : "X";
+            }
+        }
+    }
+
     /** A split asked for: who asks, on which sheet, and the amount split off. */
     record Split(String sheet, String user, String amount) {
     }
