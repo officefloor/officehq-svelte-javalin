@@ -426,15 +426,16 @@ public final class ClaimController {
             refuseIfNotCorrecting(c, personId, body);
             refuseIfRefUsed(c, body.sheet(), ref, id);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, body.amount());
                 ps.setDate(2, Date.valueOf(body.date()));
                 ps.setString(3, body.note());
                 ps.setObject(4, body.corrects());
                 ps.setString(5, stored(ref));
                 ps.setString(6, stored(tags));
-                ps.setLong(7, id);
-                ps.setString(8, body.sheet());
+                ps.setString(7, body.user());
+                ps.setLong(8, id);
+                ps.setString(9, body.sheet());
                 ps.executeUpdate();
             }
             ClaimLog.version(c, body.sheet(), id);
@@ -1219,9 +1220,10 @@ public final class ClaimController {
             String grade;
             LocalDate roundDate;
             boolean deferred;
+            String editedBy;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, p.grade, c.opened_by, c.stated, c.stated_due, c.corrects, "
-                            + Rollup.ROUND_DATE + ", c.due_by, c.deferred_until, " + Rollup.DEFERRED + ", c.proofs FROM claim c "
+                            + Rollup.ROUND_DATE + ", c.due_by, c.deferred_until, " + Rollup.DEFERRED + ", c.proofs, c.edited_by FROM claim c "
                             + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -1237,6 +1239,7 @@ public final class ClaimController {
                     personName = rs.getString(6);
                     roundDate = rs.getDate(14).toLocalDate();
                     deferred = rs.getBoolean(17);
+                    editedBy = rs.getString(19);
                 }
             }
             // The grade in force on the claim's date finds its rate.
@@ -1260,6 +1263,11 @@ public final class ClaimController {
             if (t.to().equals("SETTLED") && user.equals(claim.openedBy())) {
                 c.rollback();
                 throw new ConflictResponse("The user who opened a claim cannot settle it");
+            }
+            // Four eyes: nor may the user who last edited it.
+            if (t.to().equals("SETTLED") && user.equals(editedBy)) {
+                c.rollback();
+                throw new ConflictResponse("The user who last edited a claim cannot settle it");
             }
             // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of the sheet's today it was last
             // settled on (its status log's SETTLED date); it keeps its number and its frozen figure, which leaves every total.
@@ -1309,6 +1317,10 @@ public final class ClaimController {
             if (approving && user.equals(claim.openedBy())) {
                 c.rollback();
                 throw new ConflictResponse("The user who opened a claim cannot approve it");
+            }
+            if (approving && user.equals(editedBy)) {
+                c.rollback();
+                throw new ConflictResponse("The user who last edited a claim cannot approve it");
             }
             boolean opening = t.event().equals("CLAIM_OPENED");
             // A claim whose live due is above the note threshold in force on its date is not opened with an empty note.

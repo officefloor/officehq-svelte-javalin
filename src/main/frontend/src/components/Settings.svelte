@@ -530,7 +530,7 @@
   {#each PERM_ACTIONS as a (a)}
     <p>May {a}: <strong data-testid="setting-perm-{a}-current">{settings.permissions[a] ?? ''}</strong>{#if settings.permissions[a] === undefined} (standing rule: {PERM_DEFAULTS[a].replace(',', ' and ')}){/if}</p>
   {/each}
-  <p>The opener still cannot settle their own claim, the clerk limit and the proof threshold still apply, and only a steward approves or rejects a pending claim.</p>
+  <p>The opener, and the user who last edited a claim, still cannot settle it, the clerk limit and the proof threshold still apply, and only a steward approves or rejects a pending claim.</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={saveRole}>
