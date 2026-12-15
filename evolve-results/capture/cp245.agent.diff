@@ -1,0 +1,226 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index b0cba86c..e5030760 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { type Grade } from '../people.svelte';
+   import { sheetGrades } from '../grades.svelte';
+-  import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
++  import { importRates, previewRate, rateOn, rates, setRate, validRate, withdrawRate } from '../rates.svelte';
+   import { money } from '../claims.svelte';
+   import { shownToday } from '../session.svelte';
+ 
+@@ -81,6 +81,22 @@
+     [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
+   );
+ 
++  let withdrawing = $state(false);
++
++  /** Withdraws a rate row's newest version; a refusal shows the rate form's error. */
++  async function withdraw(r: { grade: Grade; from: string | null }): Promise<void> {
++    if (withdrawing) return;
++    error = '';
++    withdrawing = true;
++    try {
++      await withdrawRate(sheet, r.grade, r.from);
++    } catch {
++      error = 'Could not withdraw that rate: only a steward can withdraw a rate.';
++    } finally {
++      withdrawing = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered stores nothing
+@@ -151,7 +167,7 @@
+ 
+   <table data-testid="rates-list">
+     <thead>
+-      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr>
++      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th><th></th></tr>
+     </thead>
+     <tbody>
+       {#each list as r (`${r.grade}-${r.from ?? 'start'}`)}
+@@ -161,6 +177,7 @@
+           <td data-testid="rate-to">{r.to ?? ''}</td>
+           <td data-testid="rate-pct">{fig(r.rate)}</td>
+           <td data-testid="rate-version">{r.version}</td>
++          <td><button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button></td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 759469b2..a8bb98ee 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -262,6 +262,18 @@ export async function setRate(sheet: string, grade: Grade, rate: string, from: s
+ }
+ 
+ /** Sets every pasted line of grade,rate,from,to in order (all or none); how many were set. */
++/** Withdraws the newest version of a grade's rate for a from-date (null: from the start), as only a
++ *  steward may: the version before it applies again, or, with none, the rate is gone. */
++export async function withdrawRate(sheet: string, grade: Grade, from: string | null): Promise<void> {
++  const r = await postJson<{ rate: Rate | null }>(`${base(sheet)}/withdraw`, { grade, from: from ?? '' });
++  if (rates.sheet !== sheet) return;
++  const i = rates.list.findIndex((x) => x.grade === grade && x.from === from);
++  if (r.rate === null) {
++    if (i >= 0) rates.list.splice(i, 1);
++  } else if (i >= 0) rates.list[i] = r.rate;
++  else rates.list.push(r.rate);
++}
++
+ export async function importRates(sheet: string, text: string): Promise<number> {
+   const r = await postJson<{ set: number; rates: Rate[] }>(`${base(sheet)}/import`, { text });
+   if (rates.sheet === sheet) {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2f0f3a5a..ccbfef27 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -124,6 +124,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates", AsOfView.wrap(RateController::list));
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
++            config.routes.post("/api/sheets/{id}/rates/withdraw", RateController::withdraw);
+             config.routes.get("/api/sheets/{id}/descendants/figures", ConsolidatedController::figures);
+             config.routes.get("/api/sheets/{id}/tree/people", ConsolidatedController::treePeople);
+             config.routes.get("/api/sheets/{id}/grade-due-totals", ConsolidatedController::gradeDueTotals);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 0a1798b9..b1b11884 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -1,7 +1,9 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+ import java.sql.Date;
+@@ -240,6 +242,123 @@ public final class RateController {
+         return version;
+     }
+ 
++    record WithdrawInput(String grade, String from) {
++    }
++
++    /** The rate left for the grade and from-date after a withdraw: the version before, or null when it is gone. */
++    record Withdrawn(Rate rate) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/rates/withdraw {grade, from} -> {rate}: a steward withdraws the newest
++     * version of the grade's rate for that from-date (blank: from the beginning of time). The version
++     * before it, when there is one, applies again (rate is it); with none the rate is gone (rate is
++     * null). Writes RATE_WITHDRAWN and the ROLLUP/TOTALS lines that follow. Refused (400/404/409),
++     * writing nothing, for anyone but a steward or a rate that does not exist.
++     */
++    public static void withdraw(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        WithdrawInput in = ctx.body().isBlank() ? null : ctx.bodyAsClass(WithdrawInput.class);
++        String grade = in == null || in.grade() == null ? "" : in.grade().trim();
++        String fromText = in == null || in.from() == null ? "" : in.from().trim();
++        if (!GradeController.CODE.matcher(grade).matches()) {
++            throw new BadRequestResponse("grade must be one of the sheet's grades");
++        }
++        LocalDate from = null;
++        if (!fromText.isEmpty()) {
++            from = SheetController.parseDate(fromText);
++            if (from == null) {
++                throw new BadRequestResponse("from must be a date yyyy-mm-dd");
++            }
++        }
++        SheetController.today(sheet); // refuses an unknown sheet
++        Date fromDate = from == null ? null : Date.valueOf(from);
++        Rate left;
++        try (Connection c = Database.dataSource().getConnection()) {
++            synchronized (Audit.class) {
++                if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("only a steward can withdraw a rate");
++                }
++                Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                boolean restored;
++                c.setAutoCommit(false);
++                try {
++                    Integer current = null;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? FOR UPDATE")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, grade);
++                        ps.setDate(3, fromDate);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (rs.next()) {
++                                current = rs.getInt(1);
++                            }
++                        }
++                    }
++                    if (current == null) {
++                        throw new NotFoundResponse("no such rate");
++                    }
++                    Integer prior = null;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT MAX(version) FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, grade);
++                        ps.setDate(3, fromDate);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (rs.next()) {
++                                prior = (Integer) rs.getObject(1, Integer.class);
++                            }
++                        }
++                    }
++                    restored = prior != null;
++                    if (restored) {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "UPDATE rate r SET (rate, to_date, version, after_seq) = (SELECT v.rate, v.to_date, v.version, v.after_seq "
++                                        + "FROM rate_version v WHERE v.sheet_id = ? AND v.grade = ? AND v.from_date IS NOT DISTINCT FROM ? AND v.version = ?) "
++                                        + "WHERE r.sheet_id = ? AND r.grade = ? AND r.from_date IS NOT DISTINCT FROM ?")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, grade);
++                            ps.setDate(3, fromDate);
++                            ps.setInt(4, prior);
++                            ps.setString(5, sheet);
++                            ps.setString(6, grade);
++                            ps.setDate(7, fromDate);
++                            ps.executeUpdate();
++                        }
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "DELETE FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? AND version = ?")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, grade);
++                            ps.setDate(3, fromDate);
++                            ps.setInt(4, prior);
++                            ps.executeUpdate();
++                        }
++                    } else {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, grade);
++                            ps.setDate(3, fromDate);
++                            ps.executeUpdate();
++                        }
++                    }
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
++                }
++                Audit.record("RATE_WITHDRAWN sheet=" + sheet + " by=" + user + " grade=" + grade
++                        + (from == null ? "" : " from=" + from));
++                Rollup.record(c, sheet, user, before);
++                left = restored ? rateOf(c, sheet, grade, from) : null;
++            }
++        }
++        ctx.json(new Withdrawn(left));
++    }
++
+     record ImportInput(String text) {
+     }
+ 
