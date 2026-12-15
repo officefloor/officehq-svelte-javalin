@@ -1,6 +1,8 @@
 <script lang="ts">
   import { pools, addPool, addPoolMember, type Pool, type PoolMember } from '../pools.svelte';
   import { people } from '../people.svelte';
+  import { session } from '../session.svelte';
+  import { csvValue, downloadCsv } from '../csv';
   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
 
   let name = $state('');
@@ -91,6 +93,20 @@
     return m.personId !== null ? String(m.personId) : `pool-${m.pool}`;
   }
 
+  /** Download the pools as CSV: pools in the order added, each pool's members in the order added,
+   *  a member pool as pool:<name>, and the cut as shown (empty when none). */
+  function exportPools(): void {
+    const lines = ['pool,member,share,cut'];
+    for (const pool of pools.list) {
+      const poolCuts = poolCutsOf(pool.name);
+      for (const m of pool.members) {
+        const member = m.personId !== null ? m.name : `pool:${m.pool}`;
+        lines.push([pool.name, member, m.share, poolCuts.get(key(m)) ?? ''].map(csvValue).join(','));
+      }
+    }
+    downloadCsv(`pools-${session.sheet ?? 'sheet'}.csv`, lines);
+  }
+
   function clearRow(pool: string): void {
     if (rowError?.pool === pool) rowError = null;
   }
@@ -103,6 +119,7 @@
     <button type="submit" data-testid="pool-form-submit">Add pool</button>
     {#if formError}<p data-testid="pool-form-error" role="alert">{formError}</p>{/if}
   </form>
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
   <ul data-testid="pools-list">
     {#each pools.list as pool (pool.name)}
       {@const poolCuts = poolCutsOf(pool.name)}

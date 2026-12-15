@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
@@ -316,25 +317,6 @@
     } finally {
       unretiring = false;
     }
-  }
-
-  /** One CSV value: wrapped in double quotes, with inner quotes doubled, when it holds a comma, a
-   *  quote or a line break. */
-  function csvValue(v: string): string {
-    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  }
-
-  /** Save `lines` as a CSV file named `name`, each line ended by a line feed. */
-  function downloadCsv(name: string, lines: string[]): void {
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   /** Download the people as CSV: everyone in list order, retired people included, with the grade
