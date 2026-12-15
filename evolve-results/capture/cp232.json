@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af633fb9b52760bd0840c2b5206bed5fa72974e5",
+  "reset_sha": "",
+  "preagent_sha": "283ed17bf1e0b2b34a1d75da6513b23c26392d9f",
+  "prev_sha": "283ed17bf1e0b2b34a1d75da6513b23c26392d9f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.41238620000000004,
+    "input_tokens": 22,
+    "output_tokens": 3884,
+    "cache_read_tokens": 341011,
+    "cache_creation_tokens": 33302,
+    "num_turns": 12,
+    "duration_ms": 279981,
+    "duration_api_ms": 52357,
+    "model": "claude-opus-5-5",
+    "session_id": "24c8d5e5-2e90-4800-a4fe-456aebacba81",
+    "stop_reason": "success",
+    "result_text": "A grade merge now applies backwards in time. For every person it moves, every grade record of theirs on the merged grade is switched to the other grade, so all their claims use the other grade's rates, terms and thresholds whatever their date. All 4 acceptance tests pass with `bin/e2e`.\n\nThe change is in `GradeController.merge` (`src/main/java/net/officefloor/hq/app/GradeController.java`), and its doc comment is updated:\n\n1. **Move people today:** each person whose grade today is the merged grade is moved to the other grade from today, as before. This step still writes its own `PERSON_EDITED` and rollup lines, which only count the move from today. The test's audit records expect it that way.\n2. **Rewrite their records:** a single update then switches all of those people's grade records on the merged grade to the other grade.\n3. **Record the totals:** the merge's own rollup is recorded last, so its figures include the earlier claims at the new rate.\n\nThe people the endpoint returns are re-read after the rewrite, so they show the updated records.\n\nFrozen figures and figures bound by a statement stay as they were: those amounts are stored on their own rather than looked up by grade, and the merge doesn't touch them.\n\nNo database migration or front-end change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.41238620000000004,
+        "num_turns": 12,
+        "duration_ms": 279981,
+        "duration_api_ms": 52357,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

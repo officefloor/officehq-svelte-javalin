@@ -1,0 +1,39 @@
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index fe454485..d11ae911 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -151,8 +151,11 @@ public final class GradeController {
+      * POST /api/sheets/{id}/grades/merge {from, into} -> {merged, people}. A steward merges a grade
+      * into another: GRADE_MERGED, then every person whose grade in force today is the merged grade,
+      * in list order, is given the other from the sheet's today exactly as the person form would
+-     * (PERSON_EDITED and the rollup). Refused (400/409), writing nothing, for an unknown grade, the
+-     * same grade twice, a retired grade to merge into, or anyone but a steward.
++     * (PERSON_EDITED and the rollup); then, retroactively, every grade record of each person moved
++     * that is on the merged grade becomes the other, so all their claims use the other grade (frozen
++     * and statement-bound figures are stored, so unchanged), and the merge's own rollup. Refused
++     * (400/409), writing nothing, for an unknown grade, the same grade twice, a retired grade to merge
++     * into, or anyone but a steward.
+      */
+     public static void merge(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+@@ -193,6 +196,20 @@ public final class GradeController {
+                 for (PersonController.Person p : was) {
+                     changed.add(PersonController.regrade(c, sheet, user, p, into, today, false));
+                 }
++                // retroactive: every grade record of a moved person on the merged grade becomes the other
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?")) {
++                    for (PersonController.Person p : was) {
++                        ps.setString(1, into);
++                        ps.setLong(2, p.id());
++                        ps.setString(3, from);
++                        ps.addBatch();
++                    }
++                    ps.executeBatch();
++                }
++                for (int i = 0; i < changed.size(); i++) {
++                    changed.set(i, PersonController.find(c, sheet, changed.get(i).id()));
++                }
+                 Rollup.record(c, sheet, user, before); // the merge's own rollup, over everyone it moved
+                 ctx.json(new MergeResult(changed.size(), changed));
+             }
