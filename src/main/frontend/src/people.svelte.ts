@@ -13,6 +13,8 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 /**
  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
  * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
+ * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
+ * while its grade had a rate, and then its due stays live.
  */
 export type Claim = {
   id: number;
@@ -22,6 +24,7 @@ export type Claim = {
   note: string;
   status: ClaimStatus;
   number: number | null;
+  settledDue: string | null;
 };
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 
@@ -56,10 +59,19 @@ function applyRate(amountCents: number, pct: string): number {
   return Math.floor((amountCents * cents(pct) + 5000) / 10000);
 }
 
-/** A claim's due for a grade, in cents, or null when the grade has no rate. */
-export function dueCents(amount: string, grade: Grade): number | null {
+/** Whether a claim's due was fixed when it was settled. */
+function frozen(c: Claim): boolean {
+  return c.status === 'SETTLED' && c.settledDue != null;
+}
+
+/**
+ * A claim's due, in cents: the figure fixed when it was settled, otherwise its amount times its
+ * grade's current rate; null when it is live and the grade has no rate.
+ */
+export function dueCents(c: Claim, grade: Grade): number | null {
+  if (frozen(c)) return cents(c.settledDue!);
   const pct = people.rates[grade];
-  return pct === undefined ? null : applyRate(cents(amount), pct);
+  return pct === undefined ? null : applyRate(cents(c.amount), pct);
 }
 
 /** A person's due-total: their claimed times their grade's rate, in cents; null with no rate. */

@@ -136,7 +136,7 @@
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
-      <td data-testid="claim-due">{moneyOrNa(dueCents(c.amount, person.grade))}</td>
+      <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
