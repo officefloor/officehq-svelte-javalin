@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, money, people, personDueCents, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, money, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -18,6 +18,9 @@
   // A person whose grade has no rate (n/a) is skipped.
   const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
 
+  // Retired people are left out of the list unless show retired is on; their claims still count.
+  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
+
   /** Puts a person as the store returned them into the list. */
   function update(saved: Person): void {
     const p = people.list.find((x) => x.id === saved.id);
@@ -28,6 +31,7 @@
       p.statementCount = saved.statementCount;
       p.statedTotal = saved.statedTotal;
       p.statementDate = saved.statementDate;
+      p.retiredFrom = saved.retiredFrom;
       p.claims = saved.claims;
     }
   }
@@ -67,7 +71,7 @@
       quickAmount = '';
     } catch (e) {
       quickError = e instanceof HttpError && e.status === 409
-        ? 'The claim could not be added (its date is in a closed period, or the name is taken).'
+        ? 'The claim could not be added (its date is in a closed period or after the person retired, or the name is taken).'
         : 'The claim could not be added.';
     } finally {
       quickSaving = false;
@@ -173,12 +177,17 @@
     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
   </form>
 
-  {#if people.list.length === 0}
+  <label>
+    <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
+    Show retired
+  </label>
+
+  {#if shown.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th></th><th></th></tr></thead>
-      {#each people.list as p (p.id)}
+      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th></th><th></th><th></th></tr></thead>
+      {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}
     </table>

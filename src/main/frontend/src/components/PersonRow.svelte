@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, periodOf, personDueCents, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -59,6 +59,32 @@
       personError = 'The statement could not be taken.';
     } finally {
       stating = false;
+    }
+  }
+
+  let retireDate = $state('');
+  let retiring = $state(false);
+
+  /** Retires the person from the date typed (the sheet's today when blank). */
+  async function retire(): Promise<void> {
+    if (retiring) return; // a second press before the first has answered
+    personError = '';
+    const d = retireDate.trim();
+    if (d !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      personError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    retiring = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/retire`, { date: d }));
+      retireDate = '';
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? 'This person is retired already.'
+        : 'The person could not be retired.';
+    } finally {
+      retiring = false;
     }
   }
 
@@ -122,8 +148,8 @@
       reset();
     } catch (e) {
       formError = e instanceof HttpError && e.status === 409
-        ? id === null ? 'The claim is dated inside a closed period.'
-          : 'The claim is dated inside a closed period, or is no longer a draft.'
+        ? id === null ? 'The claim is dated inside a closed period, or after the person retired.'
+          : 'The claim is dated inside a closed period or after the person retired, or is no longer a draft.'
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
@@ -140,14 +166,25 @@
     <td data-testid="person-statement-count">{person.statementCount}</td>
     <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
+    <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
+    <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
+    </td>
+    <td>
+      <input
+        data-testid="person-retire-date"
+        placeholder={session.today}
+        bind:value={retireDate}
+        oninput={() => (personError = '')}
+      />
+      <button type="button" data-testid="person-retire" disabled={retiring} onclick={retire}>Retire</button>
       {#if personError}<span data-testid="person-error">{personError}</span>{/if}
     </td>
   </tr>
   <tr>
-    <td colspan="12">
+    <td colspan="14">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount

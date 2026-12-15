@@ -40,6 +40,8 @@ export type Claim = {
  * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).
  * `statementCount` is how many statements were taken of them; `statedTotal` and `statementDate`
  * the due-total (two decimals, or n/a) and date of the last one (null before the first).
+ * `retiredFrom` is the date (yyyy-MM-dd) they are retired from, null when not retired: a person
+ * with one counts as retired at once, whatever the date, and no claim dated after it can be added.
  */
 export type Person = {
   id: number;
@@ -49,6 +51,7 @@ export type Person = {
   statementCount: number;
   statedTotal: string | null;
   statementDate: string | null;
+  retiredFrom: string | null;
   claims: Claim[];
 };
 /** A grade's rate from a from-date (null: from the beginning of time). */
@@ -62,6 +65,17 @@ export type Rate = { grade: Grade; from: string | null; pct: string };
 export type Period = { name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
 
 export const people = $state({ list: [] as Person[], rates: [] as Rate[], periods: [] as Period[] });
+
+/**
+ * How this screen shows the list: `showRetired` lists retired people too. Off when the screen is
+ * first opened; loading a sheet leaves it as it is.
+ */
+export const view = $state({ showRetired: false });
+
+/** Whether a person is retired: they are as soon as they have a retirement date, whatever it is. */
+export function retired(p: Person): boolean {
+  return p.retiredFrom != null;
+}
 
 /** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */
 export function periodOf(date: string): Period | undefined {

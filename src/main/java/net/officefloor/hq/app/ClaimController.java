@@ -40,6 +40,7 @@ public final class ClaimController {
             String person = personName(c, sheet, personId);
             String note = note(req);
             refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, personId, date);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -103,6 +104,7 @@ public final class ClaimController {
                 throw new ConflictResponse("a " + status + " claim cannot be edited");
             }
             refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, personId, date);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {

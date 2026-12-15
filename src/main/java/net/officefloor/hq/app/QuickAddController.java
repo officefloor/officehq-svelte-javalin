@@ -71,6 +71,7 @@ public final class QuickAddController {
                 }
                 entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
             }
+            PersonController.refuseIfRetired(c, sheet, personId, today);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, '')")) {
