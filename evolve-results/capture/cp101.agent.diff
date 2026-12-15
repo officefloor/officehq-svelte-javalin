@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+new file mode 100644
+index 00000000..7624e150
+--- /dev/null
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -0,0 +1,42 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { session } from '../session.svelte';
++
++  // The audit viewer reads back what the audit file holds for this sheet (newest first); it records nothing.
++  let filter = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let run = 0; // only the answer to the latest press is shown
++
++  async function show(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    const sheet = session.sheet;
++    if (!sheet) return;
++    const mine = ++run;
++    error = '';
++    lines = [];
++    const name = filter.trim();
++    try {
++      const list = await getJson<string[]>(
++        `/api/sheets/${encodeURIComponent(sheet)}/audit` + (name ? `?name=${encodeURIComponent(name)}` : ''),
++      );
++      if (mine === run && session.sheet === sheet) lines = list;
++    } catch {
++      if (mine === run) error = 'The audit could not be read.';
++    }
++  }
++</script>
++
++<section data-testid="audit-viewer">
++  <h2>Audit</h2>
++  <form data-testid="audit-form" onsubmit={show}>
++    <label>Name <input data-testid="audit-filter" bind:value={filter} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="audit-show">Show</button>
++    {#if error}<p data-testid="audit-error" role="alert">{error}</p>{/if}
++  </form>
++  <ol data-testid="audit-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="audit-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index eb17b848..c802b1a9 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -15,6 +15,7 @@
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
+   import Header from '../components/Header.svelte';
++  import AuditViewer from '../components/AuditViewer.svelte';
+   import { asOf } from '../asof.svelte';
+ 
+   let name = $state('');
+@@ -189,6 +190,6 @@
+       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
+     </p>
+-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Periods /><People /><Summary />{/key}
++    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Periods /><People /><Summary /><AuditViewer />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 31f71e3a..15bb8e3c 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -113,6 +113,7 @@ public class Application {
+             config.routes.post("/api/roles", SettingsController::setRole);
+             config.routes.post("/api/settings", SettingsController::setSetting);
+             config.routes.post("/api/delegations", DelegationController::delegate);
++            config.routes.get("/api/sheets/{sheet}/audit", AuditController::list);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index c20a8288..530b77b3 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -97,6 +97,15 @@ public final class Audit {
+         }
+     }
+ 
++    /** Every line the audit file holds now, in the order written; none when there is no file. */
++    public static synchronized java.util.List<String> lines() {
++        try {
++            return Files.exists(FILE) ? Files.readAllLines(FILE, StandardCharsets.UTF_8) : java.util.List.of();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+new file mode 100644
+index 00000000..33a26795
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -0,0 +1,73 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * The audit viewer: reads back what the audit file holds for a sheet. It is not a second record —
++ * every line it shows is a line of the file, exactly as written, newest first.
++ */
++public final class AuditController {
++
++    private AuditController() {
++    }
++
++    /**
++     * GET /api/sheets/{sheet}/audit?name=... -> ["line", ...] newest first. With a name, only the lines
++     * carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are (case and surrounding
++     * spaces ignored).
++     */
++    public static void list(Context ctx) {
++        String sheet = ctx.pathParam("sheet").trim();
++        String filter = ctx.queryParam("name");
++        String key = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            String[] parts = line.split(" ");
++            if (!carries(parts, "sheet", sheet)) {
++                continue;
++            }
++            if (!key.isEmpty() && !aboutName(parts, key)) {
++                continue;
++            }
++            out.add(line);
++        }
++        java.util.Collections.reverse(out);
++        ctx.json(out);
++    }
++
++    private static boolean carries(String[] parts, String field, String value) {
++        for (String p : parts) {
++            if (p.equals(field + "=" + value)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Whether a name= or person= field of the line names {@code key} (a name may run over spaces). */
++    private static boolean aboutName(String[] parts, String key) {
++        for (int i = 1; i < parts.length; i++) {
++            String p = parts[i];
++            String value;
++            if (p.startsWith("name=")) {
++                value = p.substring("name=".length());
++            } else if (p.startsWith("person=")) {
++                value = p.substring("person=".length());
++            } else {
++                continue;
++            }
++            StringBuilder v = new StringBuilder(value);
++            for (int j = i + 1; j < parts.length && !parts[j].matches("[A-Za-z][A-Za-z0-9_-]*=.*"); j++) {
++                v.append(' ').append(parts[j]);
++            }
++            if (v.toString().trim().toLowerCase(Locale.ROOT).equals(key)
++                    || value.trim().toLowerCase(Locale.ROOT).equals(key)) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
