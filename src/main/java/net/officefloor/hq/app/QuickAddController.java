@@ -60,6 +60,9 @@ public final class QuickAddController {
                 LocalDate date = today(c, sheet); // read under the sheet's lock
                 PeriodController.refuseIfClosed(c, sheet, date);
                 PersonController.Person person = find(c, sheet, name);
+                if (person != null) {
+                    PersonController.refuseIfRetired(c, person.id(), sheet, date);
+                }
                 boolean personAdded = person == null;
                 if (personAdded) {
                     long id;
@@ -76,7 +79,7 @@ public final class QuickAddController {
                         }
                     }
                     person = new PersonController.Person(id, name, NEW_GRADE, 0,
-                            new StatementController.Summary(0, null, null));
+                            new StatementController.Summary(0, null, null), null);
                     Audit.record("PERSON_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + NEW_GRADE);
                     rollup.audit(c, sheet, user);
                     rollup = Rollup.of(c, sheet);
@@ -114,14 +117,15 @@ public final class QuickAddController {
     /** The person on the sheet with this name, compared without regard to case; null when there is none. */
     private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
                 }
-                return new PersonController.Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null);
+                return new PersonController.Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), null,
+                        rs.getDate(5) == null ? null : rs.getDate(5).toLocalDate().toString());
             }
         }
     }

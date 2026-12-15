@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, loadPeople, addPerson, updatePerson, takeStatement, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, quickAdd, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, cents, counts, claimedOf, claimsOf, money, AMOUNT } from '../claims.svelte';
   import { dueTotalCents, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -44,6 +44,36 @@
       stating = false;
     }
   }
+
+  // The retire date typed on each person's row; blank retires them from the sheet's today.
+  let retireDates = $state<Record<number, string>>({});
+  let retiring = false; // a retire is waiting for its answer: a second press is dropped
+
+  async function retire(p: Person): Promise<void> {
+    if (retiring) return;
+    rowError = null;
+    const date = (retireDates[p.id] ?? '').trim();
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowError = { id: p.id, message: 'Type a date as YYYY-MM-DD.' };
+      return;
+    }
+    if (p.retiredFrom !== null) {
+      rowError = { id: p.id, message: `This person is already retired from ${p.retiredFrom}.` };
+      return;
+    }
+    retiring = true;
+    try {
+      await retirePerson(p.id, date);
+      retireDates[p.id] = '';
+    } catch {
+      rowError = { id: p.id, message: 'The person could not be retired.' };
+    } finally {
+      retiring = false;
+    }
+  }
+
+  // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
+  const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
   function openEditor(p: Person): void {
     rowError = null;
@@ -154,10 +184,12 @@
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
 
+  <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr></thead>
     <tbody>
-      {#each people.list as p (p.id)}
+      {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{p.grade}</td>
@@ -166,9 +198,14 @@
           <td data-testid="person-statement-count">{p.statements.count}</td>
           <td data-testid="person-stated-total">{p.statements.dueTotal ?? ''}</td>
           <td data-testid="person-statement-date">{p.statements.date ?? ''}</td>
+          <td data-testid="person-retired">{p.retiredFrom === null ? 'no' : 'yes'}</td>
+          <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+            <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
+            <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>
           <td><PersonClaims personId={p.id} grade={p.grade} /></td>

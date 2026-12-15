@@ -98,6 +98,7 @@ public final class ClaimController {
                     personName = rs.getString(1);
                 }
             }
+            PersonController.refuseIfRetired(c, personId, body.sheet(), body.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -161,6 +162,7 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + status + " claim cannot be edited");
             }
             PeriodController.refuseIfClosed(c, body.sheet(), body.date());
+            PersonController.refuseIfRetired(c, personId, body.sheet(), body.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, body.amount());

@@ -9,7 +9,14 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
 /** A person's statements: how many, and the last one's due-total (two decimals or n/a) and date. */
 export type Statements = { count: number; dueTotal: string | null; date: string | null };
 
-export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements };
+/** A person; `retiredFrom` is the date they are retired from, null when they are not retired. A person
+ *  with a retirement date counts as retired at once, whatever the date. */
+export type Person = { id: number; name: string; grade: Grade; version: number; statements: Statements;
+  retiredFrom: string | null };
+
+/** Whether the list shows retired people: a setting of the screen, off when it is first opened and
+ *  kept when a sheet is loaded. */
+export const view = $state({ showRetired: false });
 
 export const people = $state<{ sheet: string | null; list: Person[] }>({ sheet: null, list: [] });
 
@@ -63,4 +70,13 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
     { sheet, user: session.user, name, amount });
   if (people.sheet === sheet && !people.list.some((p) => p.id === r.person.id)) people.list.push(r.person);
   if (claims.sheet === sheet) claims.list.unshift(r.claim);
+}
+
+/** Retire the person from `date` (blank: the sheet's today); refused (rejects) when already retired. */
+export async function retirePerson(id: number, date: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ retiredFrom: string }>(`/api/people/${id}/retire`, { sheet, user: session.user, date });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.retiredFrom = r.retiredFrom;
 }
