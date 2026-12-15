@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 4d92ff01..6c9d3eca 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,9 +1,12 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+-  import { claims } from '../claims.svelte';
++  import { claims, counts, liveHolds, money } from '../claims.svelte';
++  import { csvValue, downloadCsv } from '../csv';
++  import { previewSettled } from '../preview.svelte';
++  import { session } from '../session.svelte';
+   import { settings, loadSettings, policyVersion, policyVersionOn, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setPendingSla, setMaxOpen, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+-  import { GRADES } from '../people.svelte';
+-  import { loadRates } from '../rates.svelte';
++  import { GRADES, people } from '../people.svelte';
++  import { claimDueCents, loadRates } from '../rates.svelte';
+ 
+   let limit = $state('');
+   /** Whether the policy versions are shown. */
+@@ -17,6 +20,23 @@
+     }
+     return settings.policyVersionLines.map((p, i) => ({ ...p, version: i + 1, claims: counts.get(i + 1) ?? 0 }));
+   });
++  /** Download the policy versions as CSV, oldest first: each with how many of the sheet's claims it is the
++   *  policy version of, and the due of those of them that count, added up. */
++  async function exportPolicy(): Promise<void> {
++    await previewSettled();
++    const due = new Map<number, number>();
++    for (const c of claims.list) {
++      const p = people.list.find((x) => x.id === c.personId);
++      if (!p || !counts(c, liveHolds(p))) continue;
++      const v = policyVersionOn(c.date);
++      due.set(v, (due.get(v) ?? 0) + (claimDueCents(c, p.grades) ?? 0));
++    }
++    const lines = ['version,from,key,value,claims,due-total'];
++    for (const r of policyRows) {
++      lines.push([String(r.version), r.from ?? '', r.key, r.value, String(r.claims), money(due.get(r.version) ?? 0)].map(csvValue).join(','));
++    }
++    downloadCsv(`policy-${session.sheet ?? 'sheet'}.csv`, lines);
++  }
+   let floor = $state('');
+   let cap = $state('');
+   let terms = $state('');
+@@ -907,6 +927,7 @@
+   <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
+   <p>Policy version: <strong data-testid="policy-version">{policyVersion()}</strong></p>
+   <button type="button" data-testid="policy-show" onclick={() => (policyShown = true)}>Show policy versions</button>
++  <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button>
+   {#if policyShown}
+     <ul>
+       {#each policyRows as p (p.version)}
