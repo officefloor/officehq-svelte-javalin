@@ -109,8 +109,8 @@ function overduePeriods(c: Claim, today: string | null): number {
 
 /**
  * The late charge on `figure` (cents) for a claim: for every full 30 days an OPEN claim is overdue on the sheet's
- * today, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure,
- * rounded by the claim's rounding; the charges added up. A statement
+ * today, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure
+ * plus the charges of the boundaries before it (compounding), rounded by the claim's rounding; the charges added up. A statement
  * never binds the charge; a settled claim has it frozen into its due.
  */
 export function lateCents(c: Claim, figure: number): number {
@@ -122,7 +122,8 @@ export function lateCents(c: Claim, figure: number): number {
     // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
     const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
     const pct = hundredths(latePctOn(boundary));
-    if (pct !== 0) total += rounded(figure * pct, 10000, roundingOf(c));
+    // compounding: of the figure plus the charges of the boundaries before this one
+    if (pct !== 0) total += rounded((figure + total) * pct, 10000, roundingOf(c));
   }
   return total;
 }

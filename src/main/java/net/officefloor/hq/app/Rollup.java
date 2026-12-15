@@ -406,7 +406,7 @@ public final class Rollup {
     /**
      * The sheet's late charge: an OPEN claim whose due-by (fixed when it was created) is before today
      * gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its due-by
-     * plus 30, 60, 90 ... days) of its figure, each rounded to two decimals by the claim's rounding (see
+     * plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded to two decimals by the claim's rounding (see
      * {@link Policy}), the charges added up. The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
     record Late(LocalDate today, DatedSettings settings) {
@@ -428,11 +428,13 @@ public final class Rollup {
             dueBy = settings.gracedDueBy(grade, date, dueBy);
             long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
-            // each full 30 days adds the late percent in force on its boundary date, rounded like the claim
+            // each full 30 days adds the late percent in force on its boundary date of the figure plus the
+            // charges before it, rounded like the claim
             for (long k = 1; k <= periods; k++) {
                 BigDecimal pct = settings.latePctOn(dueBy.plusDays(30 * k));
                 if (pct.signum() != 0) {
-                    total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+                    // compounding: of the figure plus the charges of the boundaries before this one
+                    total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
                 }
             }
             return total;
