@@ -36,6 +36,8 @@ export type Claim = {
   openedBy: string | null;
   stated: boolean;
   statedDue: string | null;
+  /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
+  corrects: number | null;
 };
 /**
  * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).
@@ -155,16 +157,27 @@ export function rateOn(grade: Grade | undefined, date: string): string | undefin
 
 /** An amount as typed: a number with up to two decimals, 0.00 or more. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+/** A claim's amount: as `AMOUNT`, or negative for a correction. */
+export const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** Whether a claim is a correction: a negative amount, due with no floor and no late charge. */
+export function isCorrection(c: Claim): boolean {
+  return c.amount.trim().startsWith('-');
+}
 
 /** A two-decimal amount string in whole cents, so sums are exact. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const text = amount.trim();
+  const negative = text.startsWith('-');
+  const [whole, frac = ''] = (negative ? text.slice(1) : text).split('.');
+  const c = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -c : c;
 }
 
-/** Whole cents shown with two decimals ("13.50"). */
+/** Whole cents shown with two decimals ("13.50", "-0.30"). */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const abs = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 /** Whether a claim counts toward claimed and the totals: only OPEN and SETTLED ones do. */
@@ -211,6 +224,7 @@ export function dueCents(c: Claim, p: Person): number | null {
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
+  if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct); // no floor
   return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct), cents(people.settings.floor));
 }
 
@@ -225,7 +239,7 @@ function daysBetween(from: string, to: string): number {
  * a statement: it follows the sheet's today until the claim is settled.
  */
 function lateCents(c: Claim, figure: number): number {
-  if (!overdue(c)) return 0;
+  if (!overdue(c) || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
   return periods === 0 ? 0 : applyRate(figure * periods, people.settings.latePct);
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -13,6 +13,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let editingId = $state<number | null>(null);
   let formError = $state('');
   let saving = $state(false);
@@ -153,6 +154,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     editingId = null;
   }
 
@@ -169,6 +171,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
   }
 
   function cancel(): void {
@@ -181,8 +184,21 @@
     if (saving) return; // a second submit before the first has answered
     patronError = '';
     formError = '';
-    if (!AMOUNT.test(amount.trim())) {
-      formError = 'Type an amount of 0.00 or more, with up to two decimals.';
+    if (!SIGNED_AMOUNT.test(amount.trim())) {
+      formError = 'Type an amount with up to two decimals (negative for a correction).';
+      return;
+    }
+    const negative = amount.trim().startsWith('-') && Number(amount.trim()) !== 0;
+    if (corrects.trim() !== '' && !/^\d+$/.test(corrects.trim())) {
+      formError = 'Type the number of the claim it corrects.';
+      return;
+    }
+    if (negative && corrects.trim() === '') {
+      formError = 'A negative amount is a correction: name the settled claim it corrects.';
+      return;
+    }
+    if (!negative && corrects.trim() !== '') {
+      formError = 'Only a negative amount corrects a claim.';
       return;
     }
     if (date.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
@@ -190,7 +206,7 @@
       return;
     }
     const sheet = encodeURIComponent(session.sheet);
-    const body = { amount: amount.trim(), date: date.trim(), note };
+    const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
     const id = editingId;
     saving = true;
     try {
@@ -207,8 +223,8 @@
       reset();
     } catch (e) {
       formError = e instanceof HttpError && e.status === 409
-        ? id === null ? 'The claim is dated inside a closed period, or after the person retired.'
-          : 'The claim is dated inside a closed period or after the person retired, or is no longer a draft.'
+        ? id === null ? 'The claim is dated inside a closed period or after the person retired, or corrects no settled claim of this person.'
+          : 'The claim is dated inside a closed period or after the person retired, corrects no settled claim of this person, or is no longer a draft.'
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
@@ -280,6 +296,10 @@
           Note
           <input data-testid="claim-form-note" bind:value={note} oninput={() => (formError = '')} />
         </label>
+        <label>
+          Corrects
+          <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (formError = '')} />
+        </label>
         <button type="submit" data-testid="claim-form-submit" disabled={saving}>
           {editingId === null ? 'Add claim' : 'Save claim'}
         </button>
@@ -298,6 +318,7 @@
       <td data-testid="claim-due-by">{dueBy(c)}</td>
       <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-status">{c.status}</td>
+      <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td>

@@ -31,7 +31,7 @@ public final class QuickAddController {
             throw new BadRequestResponse("a name is required");
         }
         String typed = req.name().strip();
-        BigDecimal amount = ClaimController.amount(new ClaimController.ClaimRequest(req.amount(), null, null));
+        BigDecimal amount = ClaimController.amount(new ClaimController.ClaimRequest(req.amount(), null, null, null));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             List<Rollup.Snapshot> before = new ArrayList<>();
