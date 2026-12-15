@@ -44,10 +44,12 @@
     const days = terms.trim();
     const late = latePct.trim();
     const policy = policyDate.trim();
-    // A policy date that differs from the one saved counts as typed into, even with no keystroke
-    // (blanking an already blank field changes it back to the sheet's today).
-    const policyChanged = policyTouched || policy !== people.settings.policyDate;
-    const both = !limitTouched && !floorTouched && !termsTouched && !lateTouched && !policyChanged;
+    // With no other setting typed into, a policy date that differs from the one saved counts as
+    // typed into, even with no keystroke (blanking an already blank field changes it back to the
+    // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
+    const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched;
+    const policyChanged = policyTouched || (!othersTouched && policy !== people.settings.policyDate);
+    const both = !othersTouched && !policyChanged;
     const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {

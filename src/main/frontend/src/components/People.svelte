@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, gradeOn, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -25,6 +25,26 @@
 
   // Retired people are left out of the list unless show retired is on; their claims still count.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
+
+  /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
+  function csvValue(v: string): string {
+    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  }
+
+  /** Downloads every person (retired too), in list order, as CSV with the values the rows show. */
+  function exportPeople(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of people.list) {
+      lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', moneyOrNa(personDueCents(p))]
+        .map(csvValue).join(','));
+    }
+    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${session.sheet}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 
   /** Puts a person as the store returned them into the list. */
   function update(saved: Person): void {
@@ -194,6 +214,8 @@
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
   </form>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
