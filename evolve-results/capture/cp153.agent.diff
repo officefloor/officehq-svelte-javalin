@@ -1,0 +1,192 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index de7ab43b..d5ce2489 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -141,7 +141,7 @@
+   </div>
+ 
+   <table data-testid="rates-list">
+-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr></thead>
++    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr></thead>
+     <tbody>
+       {#each rates.list as r (`${r.grade}-${r.from ?? 'start'}`)}
+         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+@@ -149,6 +149,7 @@
+           <td data-testid="rate-from">{r.from ?? ''}</td>
+           <td data-testid="rate-to">{r.to ?? ''}</td>
+           <td data-testid="rate-pct">{r.pct}</td>
++          <td data-testid="rate-version">{r.version ?? ''}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 5fe3b2d1..de6f695f 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -8,7 +8,9 @@ import { people, type Grade, type GradeFrom } from './people.svelte';
+ import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
+ import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
+ 
+-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
++/** `version` counts the rate's versions for its grade and from-date (the newest, in force, is the rate shown);
++ *  an inherited rate carries none. */
++export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number | null };
+ 
+ /** `list` is ordered by grade, then from-date (the one with none first). `inherited` holds the rates of the
+  *  sheet's parent, its parent's parent and the one above (nearest first), each ordered as `list`. */
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index e8198099..7f802194 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -31,14 +31,14 @@ public final class RateController {
+     }
+ 
+     /** A rate as the screen shows it: the percent with two decimals, the from- and to-dates as YYYY-MM-DD or null. */
+-    record Rate(String grade, String pct, String from, String to) {
++    record Rate(String grade, String pct, String from, String to, Integer version) {
+     }
+ 
+     record SetRate(String sheet, String user, String grade, String pct, String from, String to) {
+     }
+ 
+     /**
+-     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from, to}] by grade, then from-date (none first);
++     * GET /api/sheets/{sheet}/rates -> [{grade, pct, from, to, version}] by grade, then from-date (none first);
+      * a grade with no rate is absent.
+      */
+     public static void list(Context ctx) throws SQLException {
+@@ -46,7 +46,7 @@ public final class RateController {
+         List<Rate> rates = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
++                        "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -54,7 +54,7 @@ public final class RateController {
+                     Date to = rs.getDate(4);
+                     rates.add(new Rate(rs.getString(1), pct(rs.getBigDecimal(2)),
+                             from == null ? null : from.toLocalDate().toString(),
+-                            to == null ? null : to.toLocalDate().toString()));
++                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
+                 }
+             }
+         }
+@@ -75,7 +75,7 @@ public final class RateController {
+                     levels.add(new ArrayList<>());
+                 }
+                 levels.get(r.level() - 1).add(new Rate(r.grade(), pct(r.pct()), r.from() == null ? null : r.from().toString(),
+-                        r.to() == null ? null : r.to().toString()));
++                        r.to() == null ? null : r.to().toString(), null));
+             }
+         }
+         ctx.json(levels);
+@@ -97,10 +97,10 @@ public final class RateController {
+         SheetController.today(sheet); // the sheet must exist
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+-            apply(c, sheet, user, v);
++            int version = apply(c, sheet, user, v);
+             c.commit();
++            ctx.json(v.shown(version));
+         }
+-        ctx.json(v.shown());
+     }
+ 
+     record ImportRates(String sheet, String user, String text) {
+@@ -155,8 +155,9 @@ public final class RateController {
+ 
+     /** A rate that passed the form's rules. */
+     private record Valid(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+-        Rate shown() {
+-            return new Rate(grade, RateController.pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString());
++        Rate shown(int version) {
++            return new Rate(grade, RateController.pct(pct), from == null ? null : from.toString(), to == null ? null : to.toString(),
++                    version);
+         }
+     }
+ 
+@@ -195,18 +196,29 @@ public final class RateController {
+ 
+     /**
+      * Sets a checked rate on {@code c} (in the caller's transaction): replaces the grade's rate with the same
+-     * from-date or adds it, logs it, audits RATE_SET and how the sheet's figures moved.
++     * from-date with its next version (keeping the one it replaces in rate_version) or adds it as version 1, logs
++     * it, audits RATE_SET and how the sheet's figures moved. Returns the version now in force.
+      */
+-    private static void apply(Connection c, String sheet, String user, Valid v) throws SQLException {
++    private static int apply(Connection c, String sheet, String user, Valid v) throws SQLException {
+         String grade = v.grade();
+         BigDecimal pct = v.pct();
+         LocalDate from = v.from();
+         LocalDate to = v.to();
+         // Locks the sheet's row, so two sets of the same grade and from-date cannot both insert.
+         Rollup rollup = Rollup.of(c, sheet);
++        // keep the version being replaced, if there is one
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
++                        + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate"
++                        + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
++            ps.setObject(3, from == null ? null : Date.valueOf(from), Types.DATE);
++            ps.executeUpdate();
++        }
+         int updated;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                "UPDATE rate SET pct = ?, to_date = ?, version = version + 1 WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+             ps.setBigDecimal(1, pct);
+             ps.setObject(2, to == null ? null : Date.valueOf(to), Types.DATE);
+             ps.setString(3, sheet);
+@@ -239,6 +251,16 @@ public final class RateController {
+         Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
+                 + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
+         rollup.audit(c, sheet, user);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
++            ps.setObject(3, from == null ? null : Date.valueOf(from), Types.DATE);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                return rs.getInt(1);
++            }
++        }
+     }
+ 
+     record Preview(String grade, String pct, int count, String diff) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index 0203a6eb..9e081027 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -112,7 +112,7 @@ public final class SheetCloneController {
+         Map<String, Function<Map<String, Object>, Object>> sheetOnly = Map.of("SHEET_ID", r -> to);
+         // what is kept by sheet alone
+         for (String[] t : new String[][] {
+-                {"rate", "from_key, grade"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"setting_value", "setting_key, from_date"},
++                {"rate", "from_key, grade"}, {"rate_version", "from_key, grade, version"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"setting_value", "setting_key, from_date"},
+                 {"setting_log", "id"}, {"sheet_role", "user_name"}, {"sheet_permission", "action"},
+                 {"sheet_delegation", "id"}, {"holiday", "holiday_date"}, {"void_reason", "added_seq"},
+                 {"claim_template", "added_seq"}, {"pool", "added_seq"}, {"sheet_tag", "tag"}}) {
+diff --git a/src/main/resources/db/migration/V84__rate_versions.sql b/src/main/resources/db/migration/V84__rate_versions.sql
+new file mode 100644
+index 00000000..4df46adf
+--- /dev/null
++++ b/src/main/resources/db/migration/V84__rate_versions.sql
+@@ -0,0 +1,14 @@
++-- A rate is kept as versions. The rate row holds the newest version (the one in force) and its
++-- number, counting from 1; setting a rate for a grade and from-date that already exist moves the
++-- value it replaces into rate_version and adds the next version.
++ALTER TABLE rate ADD COLUMN version INT DEFAULT 1 NOT NULL;
++CREATE TABLE rate_version (
++    sheet_id  VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    grade     VARCHAR(1)    NOT NULL,
++    from_date DATE,
++    from_key  DATE GENERATED ALWAYS AS (COALESCE(from_date, DATE '0001-01-01')),
++    version   INT           NOT NULL,
++    pct       DECIMAL(7, 2) NOT NULL,
++    to_date   DATE,
++    PRIMARY KEY (sheet_id, grade, from_key, version)
++);
