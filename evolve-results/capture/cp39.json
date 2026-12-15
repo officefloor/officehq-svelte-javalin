@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "38aa9ebf0478653f63fe57dfd934f90372c7646c",
+  "reset_sha": "",
+  "preagent_sha": "8ca1ef152d9e808083fa451acdaeae5714fc1c69",
+  "prev_sha": "8ca1ef152d9e808083fa451acdaeae5714fc1c69",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6542656,
+    "input_tokens": 32,
+    "output_tokens": 7692,
+    "cache_read_tokens": 610048,
+    "cache_creation_tokens": 47286,
+    "num_turns": 17,
+    "duration_ms": 145719,
+    "duration_api_ms": 81618,
+    "model": "claude-opus-5-5",
+    "session_id": "59a42da3-2082-4341-ae01-219e55d50780",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, one line per status it has had, oldest first, for example `OPEN by uma on 2026-03-30 due=10.00`. `bin/e2e` passes all 4 acceptance tests.\n\n- **Stored data:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each row holds the claim, the status, who made the change, the sheet's today at that moment, and the claim's due then.\n- **Server:** a log row is written in the same transaction as the change itself:\n  - adding a claim, including Quick add, writes the DRAFT line;\n  - every status change writes a line: open, settle (or pending), approve, reject, void, and bulk open.\n  - The due is worked out by the server's existing due calculation once the change is applied, so a settle records the fixed due including any late charge.\n  - When no rate applies, the line reads `due=n/a`.\n  - A refused change rolls back, so it logs nothing.\n  - Claims sent to the screen now carry their log lines.\n- **Front end:** each claim row in `PersonRow.svelte` has a new column listing the lines, each tagged `claim-log-line`, and the `Claim` type has a new `log` field.\n\nEditing a draft or moving a claim to another person doesn't add a line, because the status doesn't change. Claims that existed before this migration have no log history.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6542656,
+        "num_turns": 17,
+        "duration_ms": 145719,
+        "duration_api_ms": 81618,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
