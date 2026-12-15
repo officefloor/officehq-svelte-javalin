@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d4a37ae3..061298e4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
+-  import { gradeOn, NA } from '../rates.svelte';
++  import { gradeOn, NA, rounded } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { DAYS } from '../settings.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -114,10 +114,31 @@
+     return people.list.filter((x) => p.patrons.includes(x.id)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+   }
+ 
+-  /** The person's backing in cents: their patrons' settled figures (SETTLED claims dated within the 90 days
+-   *  up to and including the sheet's today, each at its frozen due) added up. */
++  /** Each patron's share of 100.00, in hundredths, keyed by patron id: 100.00 split equally among the patrons
++   *  in the order they were named, each rounded half to even to two decimals, the remainder going to the first-named. */
++  function sharesOf(p: Person): Map<number, number> {
++    const shares = new Map<number, number>();
++    const n = p.patrons.length;
++    if (n === 0) return shares;
++    const each = rounded(10000, n, 'half-even');
++    p.patrons.forEach((id) => shares.set(id, each));
++    shares.set(p.patrons[0], 10000 - each * (n - 1));
++    return shares;
++  }
++
++  /** The patrons cell: each patron as `<name> <share>`, sorted by name. */
++  function patronsText(p: Person): string {
++    const shares = sharesOf(p);
++    return patronsOf(p).map((x) => `${x.name} ${money(shares.get(x.id) ?? 0)}`).join(', ');
++  }
++
++  /** The person's backing in cents: over their patrons, each patron's settled figure (SETTLED claims dated within
++   *  the 90 days up to and including the sheet's today, each at its frozen due) times their share / 100, added up
++   *  and rounded half to even. */
+   function backingOf(p: Person): number {
+-    return patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x), 0);
++    const shares = sharesOf(p);
++    const sum = patronsOf(p).reduce((s, x) => s + recentSettledCents(x) * (shares.get(x.id) ?? 0), 0);
++    return rounded(sum, 10000, 'half-even');
+   }
+ 
+   // The patron chosen on each person's row, and the row whose last patron add was refused.
+@@ -632,7 +653,7 @@
+           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
+           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
+           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
+-          <td data-testid="person-patrons">{patronsOf(p).map((x) => x.name).join(', ')}</td>
++          <td data-testid="person-patrons">{patronsText(p)}</td>
+           <td data-testid="person-backing">{money(backingOf(p))}</td>
+           <td>
+             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 0178493b..7e3ea268 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -91,7 +91,7 @@ function floored(amountCents: number, cents: number, date: string | null): numbe
+ }
+ 
+ /** `num / den` (integers, `den` positive) rounded by `rounding`, symmetrically about zero. */
+-function rounded(num: number, den: number, rounding: Rounding): number {
++export function rounded(num: number, den: number, rounding: Rounding): number {
+   const a = Math.abs(num);
+   const q = Math.floor(a / den);
+   const r = a - q * den;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f7e75b96..6e3ad27d 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -561,7 +561,7 @@ public final class PersonController {
+     static List<Long> patrons(Connection c, long id) throws SQLException {
+         List<Long> ids = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT pp.patron_id FROM person_patron pp WHERE pp.person_id = ? ORDER BY pp.patron_id")) {
++                "SELECT pp.patron_id FROM person_patron pp WHERE pp.person_id = ? ORDER BY pp.named_seq, pp.patron_id")) {
+             ps.setLong(1, id);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -899,19 +899,23 @@ public final class PersonController {
+                 }
+                 update(c, "DELETE FROM person_patron WHERE person_id = ?", id);
+                 // anyone naming the merged person as patron names the other instead
+-                List<Long> naming = new ArrayList<>();
+-                try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM person_patron WHERE patron_id = ?")) {
++                // (in the merged person's place in their naming order)
++                List<long[]> naming = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT person_id, named_seq FROM person_patron WHERE patron_id = ?")) {
+                     ps.setLong(1, id);
+                     try (ResultSet rs = ps.executeQuery()) {
+                         while (rs.next()) {
+-                            naming.add(rs.getLong(1));
++                            naming.add(new long[] { rs.getLong(1), rs.getLong(2) });
+                         }
+                     }
+                 }
+                 update(c, "DELETE FROM person_patron WHERE patron_id = ?", id);
+-                for (long person : naming) {
++                for (long[] named : naming) {
++                    long person = named[0];
+                     if (person != into && !patrons(c, person).contains(into)) {
+-                        update(c, "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", person, into);
++                        update(c, "INSERT INTO person_patron (person_id, patron_id, named_seq) VALUES (?, ?, ?)",
++                                person, into, named[1]);
+                     }
+                 }
+                 // pool memberships move; shares are added where the other is already a member
+diff --git a/src/main/resources/db/migration/V65__patron_order.sql b/src/main/resources/db/migration/V65__patron_order.sql
+new file mode 100644
+index 00000000..b5a86388
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__patron_order.sql
+@@ -0,0 +1,4 @@
++-- A person's patrons carry shares that depend on the order they were named, so the naming order is
++-- kept: each patron row takes the next value of a sequence when it is stored.
++CREATE SEQUENCE person_patron_seq;
++ALTER TABLE person_patron ADD COLUMN named_seq BIGINT DEFAULT NEXT VALUE FOR person_patron_seq NOT NULL;
