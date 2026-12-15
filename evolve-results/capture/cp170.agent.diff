@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 0fbf4a74..d536320c 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -98,7 +98,7 @@
+     {#each crews.list as crew (crew.name)}
+       <li data-testid="crew-row-{crew.name}">
+         <strong data-testid="crew-name">{crew.name}</strong>
+-        Lead <span data-testid="crew-lead">{people.list.find((p) => p.id === crew.leadId)?.name ?? crew.lead}</span>
++        Lead <span data-testid="crew-lead">{people.list.find((p) => p.id === crew.leadId)?.name ?? crew.lead ?? ''}</span>
+         Due-total <span data-testid="crew-due-total">{figure(money(crewDueCents(crew)))}</span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 2671571c..48b1921a 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -4,6 +4,13 @@
+   import { rates, rateOn, setRate, importRates, previewRate, PCT, DATE, NA, type RatePreview } from '../rates.svelte';
+   import { session } from '../session.svelte';
+ 
++  // The rate calendar: the first day of each month of the sheet's today's calendar year (YYYY-MM-01).
++  const monthStarts = $derived.by(() => {
++    const year = session.today?.slice(0, 4);
++    if (!year) return [];
++    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}-01`);
++  });
++
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+   let from = $state('');
+@@ -161,4 +168,23 @@
+       {g} <strong data-testid="rate-current-{g}">{figure(rateOn(g, session.today) ?? NA)}</strong>{' '}
+     {/each}
+   </p>
++
++  {#if monthStarts.length > 0}
++    <table data-testid="rate-calendar">
++      <caption>Rates in force on the first of each month</caption>
++      <thead>
++        <tr><th>Grade</th>{#each monthStarts as m (m)}<th>{m.slice(0, 7)}</th>{/each}</tr>
++      </thead>
++      <tbody>
++        {#each GRADES as g (g)}
++          <tr>
++            <th>{g}</th>
++            {#each monthStarts as m (m)}
++              <td data-testid="rate-month-{g}-{m.slice(0, 7)}">{figure(rateOn(g, m) ?? NA)}</td>
++            {/each}
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++  {/if}
+ </section>
+diff --git a/src/main/frontend/src/crews.svelte.ts b/src/main/frontend/src/crews.svelte.ts
+index a5be267b..7d6eaddd 100644
+--- a/src/main/frontend/src/crews.svelte.ts
++++ b/src/main/frontend/src/crews.svelte.ts
+@@ -8,7 +8,8 @@ import { dueTotalOf } from './totals.svelte';
+ import { loadPools } from './pools.svelte';
+ 
+ export type CrewMember = { personId: number; name: string };
+-export type Crew = { name: string; leadId: number; lead: string; members: CrewMember[] };
++/** `leadId` and `lead` are null for a crew whose lead has left the sheet. */
++export type Crew = { name: string; leadId: number | null; lead: string | null; members: CrewMember[] };
+ 
+ export const crews = $state<{ sheet: string | null; list: Crew[] }>({ sheet: null, list: [] });
+ 
+@@ -47,7 +48,7 @@ export async function addCrewMember(crew: string, personId: number): Promise<voi
+ /** A crew's due-total in cents: its lead's and members' due-totals added up, an n/a one skipped. */
+ export function crewDueCents(crew: Crew): number {
+   let sum = 0;
+-  for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
++  for (const id of [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]) {
+     const p = people.list.find((x) => x.id === id);
+     const d = p ? dueTotalOf(p) : null;
+     if (d !== null) sum += d;
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 372d2e27..8ef4557b 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -34,7 +34,7 @@ public final class CrewController {
+     }
+ 
+     /** A crew with its lead and its members, in the order they were added. */
+-    record Crew(String name, long leadId, String lead, List<Member> members) {
++    record Crew(String name, Long leadId, String lead, List<Member> members) {
+     }
+ 
+     /** GET /api/sheets/{sheet}/crews -> [Crew], in the order they were added. */
+@@ -119,7 +119,7 @@ public final class CrewController {
+                 Crew existing = of(c, sheet).stream().filter(x -> x.name().equals(crew)).findFirst()
+                         .orElseThrow(() -> new NotFoundResponse("No such crew"));
+                 String person = personName(c, sheet, personId);
+-                if (existing.leadId() == personId) {
++                if (existing.leadId() != null && existing.leadId() == personId) {
+                     throw new ConflictResponse("The lead cannot be a member of their own crew");
+                 }
+                 if (existing.members().stream().anyMatch(m -> m.personId() == personId)) {
+@@ -147,12 +147,12 @@ public final class CrewController {
+     static List<Crew> of(Connection c, String sheet) throws SQLException {
+         Map<String, Crew> crews = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT k.name, k.lead_id, p.name FROM crew k JOIN person p ON p.id = k.lead_id "
++                "SELECT k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id "
+                         + "WHERE k.sheet_id = ? ORDER BY k.added_seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    crews.put(rs.getString(1), new Crew(rs.getString(1), rs.getLong(2), rs.getString(3), new ArrayList<>()));
++                    crews.put(rs.getString(1), new Crew(rs.getString(1), rs.getObject(2, Long.class), rs.getString(3), new ArrayList<>()));
+                 }
+             }
+         }
+@@ -186,12 +186,10 @@ public final class CrewController {
+                 + "k.sheet_id = m.sheet_id AND k.name = m.crew AND k.lead_id = ?)", into, into);
+     }
+ 
+-    /** A person leaving the sheet: their memberships go, and so do the crews they lead (with their members). */
++    /** A person leaving the sheet: their memberships go; the crews they lead stay, with their members, without a lead. */
+     static void drop(Connection c, long person) throws SQLException {
+         update(c, "DELETE FROM crew_member WHERE person_id = ?", person);
+-        update(c, "DELETE FROM crew_member m WHERE EXISTS (SELECT 1 FROM crew k WHERE k.sheet_id = m.sheet_id "
+-                + "AND k.name = m.crew AND k.lead_id = ?)", person);
+-        update(c, "DELETE FROM crew WHERE lead_id = ?", person);
++        update(c, "UPDATE crew SET lead_id = NULL WHERE lead_id = ?", person);
+     }
+ 
+     private static void update(Connection c, String sql, long... args) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index eb90f505..91126c02 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -329,12 +329,18 @@ public final class PoolController {
+         List<Pool> out = new ArrayList<>();
+         for (CrewController.Crew k : CrewController.of(c, sheet)) {
+             List<Member> people = new ArrayList<>();
+-            people.add(new Member(k.leadId(), null, k.lead(), null, retired.getOrDefault(k.leadId(), false), null, null));
++            if (k.leadId() != null) { // a crew whose lead has left the sheet has none
++                people.add(new Member(k.leadId(), null, k.lead(), null, retired.getOrDefault(k.leadId(), false), null, null));
++            }
+             for (CrewController.Member m : k.members()) {
+                 people.add(new Member(m.personId(), null, m.name(), null, retired.getOrDefault(m.personId(), false), null,
+                         null));
+             }
+             int n = people.size();
++            if (n == 0) {
++                out.add(new Pool(k.name(), List.of(), BigDecimal.ZERO.setScale(2).toPlainString(), false, true));
++                continue;
++            }
+             long each = BigDecimal.valueOf(10000).divide(BigDecimal.valueOf(n), 0, RoundingMode.HALF_EVEN).longValue();
+             long first = 10000 - each * (n - 1);
+             List<Member> members = new ArrayList<>();
+diff --git a/src/main/resources/db/migration/V93__crew_lead_optional.sql b/src/main/resources/db/migration/V93__crew_lead_optional.sql
+new file mode 100644
+index 00000000..46d7fcf6
+--- /dev/null
++++ b/src/main/resources/db/migration/V93__crew_lead_optional.sql
+@@ -0,0 +1,3 @@
++-- A crew may be left without a lead: when its lead leaves the sheet (transferred to another sheet), the crew
++-- stays, with its members, and lead_id is null.
++ALTER TABLE crew ALTER COLUMN lead_id SET NULL;
