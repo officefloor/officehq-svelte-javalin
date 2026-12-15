@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, GRADES, type Grade, type Person } from '../people.svelte';
   import { claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
   import { gradeOn, NA } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -238,6 +238,50 @@
     }
   }
 
+  // The people selected for a bulk grade, by id; cleared once a bulk grade goes through or another sheet loads.
+  let selectedPeople = $state<Record<number, boolean>>({});
+  let selectedSheet: string | null = null;
+  $effect(() => {
+    if (people.sheet !== selectedSheet) {
+      selectedSheet = people.sheet;
+      selectedPeople = {};
+    }
+  });
+
+  // The bulk grade bar: a grade, a from-date (blank: the sheet's today), and how many the last one changed;
+  // the count is cleared while one runs, so two presses with the same result are told apart.
+  let bulkGradeValue = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = false; // a bulk grade is waiting for its answer: a second press is dropped
+
+  async function gradeSelected(): Promise<void> {
+    if (bulkGrading) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    // the selected people in list order
+    const ids = people.list.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkGradeError = 'Select at least one person.';
+      return;
+    }
+    const from = bulkGradeFrom.trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkGradeError = 'Type the from-date as YYYY-MM-DD.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      bulkGraded = await bulkGrade(ids, bulkGradeValue, from);
+      selectedPeople = {};
+    } catch {
+      bulkGradeError = 'The selected people could not be given that grade.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   // The people the list shows: retired people only when "show retired" is on. Totals count everyone.
   const shownPeople = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
@@ -432,13 +476,28 @@
     {#if bulkSettleError}<p data-testid="bulk-settle-error" role="alert">{bulkSettleError}</p>{/if}
   </div>
 
+  <div data-testid="bulk-grade-bar">
+    <label>
+      Grade
+      <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>From <input type="date" data-testid="bulk-grade-from" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} /></label>
+    <button type="button" data-testid="bulk-grade-apply" onclick={gradeSelected}>Grade selected people</button>
+    {#if bulkGraded !== null}Changed <strong data-testid="bulk-graded">{bulkGraded}</strong>{/if}
+    {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+  </div>
+
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         <tr data-testid="person-row-{p.id}">
+          <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
+            onchange={() => (bulkGradeError = '')} /></td>
           <td data-testid="person-name" style="white-space: pre">{p.name}</td>
           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
           <td data-testid="person-terms">{p.terms ?? ''}</td>

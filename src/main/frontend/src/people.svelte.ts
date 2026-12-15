@@ -146,3 +146,13 @@ export async function watchPerson(id: number, on: boolean): Promise<void> {
   const p = people.list.find((x) => x.id === id);
   if (p) p.watched = r.watched;
 }
+
+/** Give the people `ids` `grade` from `from` (blank: the sheet's today), each as the person form would;
+ *  all or none: a refusal rejects. The sheet's people and claims are re-read, since dues move with grades.
+ *  Resolves to how many were changed. */
+export async function bulkGrade(ids: number[], grade: Grade, from: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ graded: number }>('/api/people/bulk-grade', { sheet, user: session.user, ids, grade, from });
+  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+  return r.graded;
+}

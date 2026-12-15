@@ -223,6 +223,86 @@ public final class PersonController {
                 after.shown()).withWatched(watched).withTerms(body.termsDays()));
     }
 
+    /** {@code ids} the selected people; {@code from} blank is the sheet's today. */
+    record BulkGrade(String sheet, String user, List<Long> ids, String grade, String from) {
+    }
+
+    /**
+     * POST /api/people/bulk-grade {sheet, user, ids, grade, from} -> {graded}. Each selected person, in
+     * list order, is given {@code grade} from {@code from} (blank: the sheet's today) exactly as a save of
+     * the person form would: PERSON_EDITED, then the figures that save moved. All or none: an unknown
+     * person, a bad grade or a malformed date is refused and nothing is stored.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        BulkGrade body = ctx.bodyAsClass(BulkGrade.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String grade = trimmed(body.grade());
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        if (body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        LocalDate from = date(body.from(), "from-date");
+        Set<Long> selected = new java.util.HashSet<>(body.ids());
+        int graded = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.of(c, sheet); // takes the sheet's lock
+                LocalDate today = SheetController.today(sheet);
+                // the selected people in list order, each with their name; an unknown one refuses them all
+                List<Long> order = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (selected.contains(rs.getLong(1))) {
+                                order.add(rs.getLong(1));
+                                names.add(rs.getString(2));
+                            }
+                        }
+                    }
+                }
+                if (order.size() != selected.size()) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+                for (int i = 0; i < order.size(); i++) {
+                    long id = order.get(i);
+                    Rollup rollup = Rollup.of(c, sheet);
+                    Grades before = Grades.of(c, id, sheet);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, id);
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                    }
+                    // as the person form: a grade from its from-date (blank: today), except the grade
+                    // the person already has today with no from-date, which records nothing
+                    if (from != null || !grade.equals(before.on(today))) {
+                        Grades.record(c, id, from != null ? from : today, grade);
+                    }
+                    Grades after = Grades.of(c, id, sheet);
+                    Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + names.get(i)
+                            + " grade=" + after.on(today));
+                    rollup.audit(c, sheet, user);
+                    graded++;
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("graded", graded));
+    }
+
     /**
      * POST /api/people/{id}/retire {sheet, user, date} -> {retiredFrom}. A blank date is the sheet's
      * today. A person already retired is refused with 409 and nothing is stored.

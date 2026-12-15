@@ -66,6 +66,7 @@ public class Application {
             config.routes.post("/api/sheets/archive", SheetController::archive);
             config.routes.get("/api/sheets/{sheet}/people", PersonController::list);
             config.routes.post("/api/people", PersonController::add);
+            config.routes.post("/api/people/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/people/{id}", PersonController::update);
             config.routes.post("/api/people/{id}/retire", PersonController::retire);
             config.routes.post("/api/people/{id}/hold", PersonController::hold);
