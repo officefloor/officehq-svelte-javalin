@@ -33,6 +33,10 @@
 
   function openEditor(c: Claim): void {
     actionError = null;
+    if (c.status !== 'DRAFT') {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` };
+      return;
+    }
     const closed = closedPeriodOf(c.date);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };

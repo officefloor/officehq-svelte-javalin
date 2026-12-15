@@ -155,6 +155,11 @@ public final class ClaimController {
                     PeriodController.refuseIfClosed(c, body.sheet(), rs.getDate(9).toLocalDate());
                 }
             }
+            // Only a draft can be edited: an open claim is changed by voiding it and adding a new one.
+            if (!status.equals("DRAFT")) {
+                c.rollback();
+                throw new ConflictResponse("A " + status + " claim cannot be edited");
+            }
             PeriodController.refuseIfClosed(c, body.sheet(), body.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
@@ -223,12 +228,12 @@ public final class ClaimController {
             }
             String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
             // Opening takes the sheet's next number; the sheet row is locked so two claims opened
-            // at once get consecutive numbers. Voiding clears the number; it is never given out again.
+            // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.
             Integer number = claim.number();
             if (t.to().equals("OPEN")) {
                 number = nextNumber(c, sheet);
             }
-            Integer stored = t.to().equals("VOID") ? null : number;
+            Integer stored = number;
             // Settling fixes the claim's due at its person's grade rate in force on the claim's date; with no rate
             // there is no figure to keep, and the due stays live. A claim bound by a statement settles at its bound figure.
             boolean settling = t.to().equals("SETTLED");

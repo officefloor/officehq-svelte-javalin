@@ -5,7 +5,7 @@ import { session } from './session.svelte';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-  /** The sheet's number for the claim, given when it is opened; none for a draft or a voided claim. */
+  /** The sheet's number for the claim, given when it is opened and kept when it is voided; none for a draft. */
   number: number | null;
   /** The due fixed when the claim was settled (two decimals); null while its due is live. */
   due: string | null;
