@@ -10,8 +10,19 @@
 export type Grade = 'A' | 'B' | 'C';
 /** A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-/** A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd. */
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+/**
+ * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
+ * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
+ */
+export type Claim = {
+  id: number;
+  personId: number;
+  amount: string;
+  date: string;
+  note: string;
+  status: ClaimStatus;
+  number: number | null;
+};
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 
 export const people = $state({ list: [] as Person[], rates: {} as Partial<Record<Grade, string>> });

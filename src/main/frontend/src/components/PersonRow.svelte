@@ -104,7 +104,7 @@
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
   </tr>
   <tr>
-    <td colspan="7">
+    <td colspan="8">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -132,6 +132,7 @@
   </tr>
   {#each person.claims as c (c.id)}
     <tr data-testid="claim-row-{c.id}">
+      <td data-testid="claim-number">{c.number ?? ''}</td>
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
