@@ -1257,20 +1257,49 @@ public final class ClaimController {
     /**
      * POST /api/claims/bulk-settle {sheet, user, ids} -> {settled, refused, claims}. Each selected claim is
      * settled on its own by the rules of settling one claim, in list order (people in list order, a person's
-     * newest claim first); one that goes to PENDING counts as settled, one the settle is refused for is left
-     * as it is and counted as refused.
+     * newest claim first); one that goes to PENDING counts as settled. All or nothing: if the settle would be
+     * refused for any one, none is settled, every one counts as refused and nothing is written. Otherwise,
+     * after the claims' own lines, BATCH_SETTLED batch= count= total= (the SETTLED claims' frozen figures) is written.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
         BulkSettle body = ctx.bodyAsClass(BulkSettle.class);
-        Bulk done = bulk(body.sheet(), body.user(), body.ids(), TRANSITIONS.get("settle"));
+        Transition settle = TRANSITIONS.get("settle");
+        // All or nothing: first try every selected claim without keeping anything (no store write, no audit
+        // line); if any one would be refused, none is settled and every one counts as refused.
+        Bulk trial;
+        DRY_RUN.set(true);
+        Audit.mute(true);
+        try {
+            trial = bulk(body.sheet(), body.user(), body.ids(), settle);
+        } finally {
+            Audit.mute(false);
+            DRY_RUN.remove();
+        }
+        if (trial.refused() > 0 || trial.claims().isEmpty()) {
+            ctx.json(new BulkSettled(0, trial.refused() + trial.claims().size(), List.of(), null));
+            return;
+        }
+        Bulk done = bulk(body.sheet(), body.user(), body.ids(), settle);
         if (done.claims().isEmpty()) {
             ctx.json(new BulkSettled(0, done.refused(), done.claims(), null));
             return;
         }
-        int batch = numberBatch(trimmed(body.sheet()), done.claims());
+        String sheet = trimmed(body.sheet());
+        int batch = numberBatch(sheet, done.claims());
+        BigDecimal total = BigDecimal.ZERO;
+        for (Claim claim : done.claims()) {
+            if ("SETTLED".equals(claim.status()) && claim.due() != null) {
+                total = total.add(new BigDecimal(claim.due()));
+            }
+        }
+        Audit.record("BATCH_SETTLED sheet=" + sheet + " by=" + trimmed(body.user()) + " batch=" + batch
+                + " count=" + done.claims().size() + " total=" + money(total));
         List<Claim> settled = done.claims().stream().map(claim -> claim.withBatch(batch)).toList();
         ctx.json(new BulkSettled(settled.size(), done.refused(), settled, batch));
     }
+
+    /** Set while a bulk settle tries its claims: a transition then checks and works, but keeps nothing. */
+    private static final ThreadLocal<Boolean> DRY_RUN = ThreadLocal.withInitial(() -> false);
 
     /** What a bulk status change did: the claims it moved, and how many it refused. */
     private record Bulk(List<Claim> claims, int refused) {
@@ -1531,7 +1560,11 @@ public final class ClaimController {
                 Watches.notify(c, sheet, user, claim.personId(), personName, number);
             }
             rollup.audit(c, sheet, user);
-            c.commit();
+            if (DRY_RUN.get()) {
+                c.rollback();
+            } else {
+                c.commit();
+            }
             return new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), to, stored,
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, sheet, id),
                     claim.deferredUntil(), claim.proofs(), splitFrom(c, sheet, id));
