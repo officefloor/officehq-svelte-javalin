@@ -2,7 +2,7 @@
   import { figure } from '../locale.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
@@ -117,6 +117,25 @@
       rowError = { id: p.id, message: 'The person could not be flagged (only a steward flags, with a reason).' };
     } finally {
       flagging = false;
+    }
+  }
+
+  // The approver typed on each person's row.
+  let approverText = $state<Record<number, string>>({});
+  let savingApprover = false; // an approver is waiting for its answer: a second press is dropped
+
+  async function saveApprover(p: Person): Promise<void> {
+    if (savingApprover) return;
+    rowError = null;
+    patronError = null;
+    savingApprover = true;
+    try {
+      await setApprover(p.id, (approverText[p.id] ?? '').trim());
+      approverText[p.id] = '';
+    } catch {
+      rowError = { id: p.id, message: 'The approver could not be set (type a single user name).' };
+    } finally {
+      savingApprover = false;
     }
   }
 
@@ -995,7 +1014,7 @@
   </fieldset>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('aliases')}<th>Aliases</th>{/if}<th>From sheet</th><th>Clashing</th>{#if shows('claimed')}<th>Claimed</th>{/if}{#if shows('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if shows('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shows('overdue-count')}<th>Overdue</th>{/if}{#if shows('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th>{#if shows('statement-count')}<th>Statements</th>{/if}{#if shows('stated-total')}<th>Stated</th>{/if}{#if shows('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shows('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if shows('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th><th>Active</th>{#if shows('patrons')}<th>Patrons</th>{/if}{#if shows('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -1044,6 +1063,7 @@
           </ul></td>
           {#if shows('hold')}<td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>{/if}
           <td data-testid="person-flag-shown">{p.flag ?? ''}</td>
+          <td data-testid="person-approver">{p.approver ?? ''}</td>
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
           {#if shows('patrons')}<td data-testid="person-patrons">{patronsText(p)}</td>{/if}
@@ -1077,6 +1097,9 @@
             <label>until <input data-testid="person-flag-until" placeholder="YYYY-MM-DD (blank: today)" bind:value={flagUntil[p.id]}
               oninput={() => clearRowError(p)} /></label>
             <button type="button" data-testid="person-flag" onclick={() => flag(p)}>Flag</button>
+            <label>Approver <input data-testid="person-approver-input" placeholder="user name (blank: none)"
+              bind:value={approverText[p.id]} oninput={() => clearRowError(p)} /></label>
+            <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(p)}>Set approver</button>
             <label>Retire from <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} /></label>
             <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>

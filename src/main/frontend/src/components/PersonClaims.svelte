@@ -256,7 +256,7 @@
           : refused && action === 'settle'
           ? 'The claim cannot be settled: you opened or last edited it, or your role may not settle.'
           : refused && (action === 'approve' || action === 'reject')
-          ? `The claim cannot be ${VERB[action]}: only a steward may, and not the user who opened or last edited it.`
+          ? `The claim cannot be ${VERB[action]}: only a steward or the person's approver may, and not the user who opened or last edited it.`
           : refused && (action === 'open' || action === 'void')
           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
           : refused && (action === 'open' || action === 'void')

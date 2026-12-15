@@ -54,7 +54,18 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   snapshots?: string[];
   /** The reason of the person's flag while the sheet's today (when the person was read) is on or before
    *  its until date; '' (or absent) when no flag is in force. While one is, only a steward opens their claims. */
-  flag?: string };
+  flag?: string;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; '' (or absent) for none. */
+  approver?: string };
+
+/** Set the user who may approve or reject the person's PENDING claims (blank: none). */
+export async function setApprover(id: number, approver: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ approver: string }>(`/api/people/${id}/approver`, { sheet, user: session.user, approver });
+  if (people.sheet !== sheet) return;
+  const p = people.list.find((x) => x.id === id);
+  if (p) p.approver = r.approver;
+}
 
 /** A past retirement: retired from `from`, unretired on `to`. */
 export type Retirement = { from: string; to: string };

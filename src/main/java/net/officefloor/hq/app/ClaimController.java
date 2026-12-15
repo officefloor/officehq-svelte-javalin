@@ -2132,9 +2132,11 @@ public final class ClaimController {
             }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             boolean rejecting = t.event().equals("CLAIM_REJECTED");
-            // Only a steward approves or rejects a PENDING claim, and the user who opened it may not approve it.
+            // Only a steward, or the person's approver, approves or rejects a PENDING claim, and the user who
+            // opened it may not approve it.
             if ((approving || rejecting)
-                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                    && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)
+                    && !user.equals(PersonController.approverOf(c, claim.personId()))) {
                 c.rollback();
                 throw new ConflictResponse("Only a steward can approve or reject a pending claim");
             }

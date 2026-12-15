@@ -78,6 +78,7 @@ public class Application {
             config.routes.post("/api/people/{id}/unretire", PersonController::unretire);
             config.routes.post("/api/people/{id}/hold", PersonController::hold);
             config.routes.post("/api/people/{id}/flag", PersonController::flag);
+            config.routes.post("/api/people/{id}/approver", PersonController::setApprover);
             config.routes.post("/api/people/{id}/patrons", PersonController::addPatron);
             config.routes.post("/api/people/{id}/watch", PersonController::watch);
             config.routes.post("/api/people/{id}/move", PersonController::move);
