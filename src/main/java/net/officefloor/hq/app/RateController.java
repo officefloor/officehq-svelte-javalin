@@ -90,11 +90,8 @@ public final class RateController {
         SheetController.today(sheet); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            // Lock the sheet's row so two sets of the same grade and from-date cannot both insert.
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
-                ps.setString(1, sheet);
-                ps.executeQuery().close();
-            }
+            // Locks the sheet's row, so two sets of the same grade and from-date cannot both insert.
+            Rollup rollup = Rollup.of(c, sheet);
             int updated;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
@@ -116,6 +113,7 @@ public final class RateController {
             }
             Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade + " rate=" + pct(pct)
                     + (from == null ? "" : " from=" + from));
+            rollup.audit(c, sheet, user);
             c.commit();
         }
         ctx.json(new Rate(grade, pct(pct), from == null ? null : from.toString()));

@@ -58,6 +58,7 @@ public final class PersonController {
         SheetController.today(body.sheet()); // the sheet must exist
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, body.sheet());
             refuseNameInUse(c, body, null);
             try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -72,6 +73,7 @@ public final class PersonController {
                     id = keys.getLong(1);
                 }
                 audit("PERSON_ADDED", body);
+                rollup.audit(c, body.sheet(), body.user());
                 c.commit();
                 ctx.json(new Person(id, body.name(), body.grade(), 0, new StatementController.Summary(0, null, null)));
             } catch (SQLException e) {
@@ -90,6 +92,7 @@ public final class PersonController {
         SavePerson body = valid(ctx.bodyAsClass(SavePerson.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, body.sheet());
             refuseNameInUse(c, body, id);
             try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, grade = ?, version = version + 1"
@@ -107,6 +110,7 @@ public final class PersonController {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
                 audit("PERSON_EDITED", body);
+                rollup.audit(c, body.sheet(), body.user());
                 c.commit();
             } catch (SQLException e) {
                 throw nameInUseOr(e);

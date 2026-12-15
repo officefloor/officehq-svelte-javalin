@@ -85,6 +85,7 @@ public final class ClaimController {
         Valid body = valid(ctx.bodyAsClass(SaveClaim.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, body.sheet());
             String personName;
             try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
@@ -111,6 +112,7 @@ public final class ClaimController {
                     id = keys.getLong(1);
                 }
                 audit("CLAIM_ADDED", body, personName, null);
+                rollup.audit(c, body.sheet(), body.user());
                 c.commit();
                 ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), "DRAFT", null, null, null, false, null));
             }
@@ -130,6 +132,7 @@ public final class ClaimController {
         String statedDue;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, body.sheet());
             String personName;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id "
@@ -160,6 +163,7 @@ public final class ClaimController {
                 ps.executeUpdate();
             }
             audit("CLAIM_EDITED", body, personName, number);
+            rollup.audit(c, body.sheet(), body.user());
             c.commit();
         }
         ctx.json(new Claim(id, personId, money(body.amount()), body.date().toString(), body.note(), status, number, due, openedBy, stated, statedDue));
@@ -183,6 +187,7 @@ public final class ClaimController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
             Claim claim;
             String personName;
             String grade;
@@ -239,6 +244,7 @@ public final class ClaimController {
             Audit.record(t.event() + " sheet=" + sheet + " by=" + user + " person=" + personName
                     + " amount=" + claim.amount() + " date=" + claim.date() + numbered(number)
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : ""));
+            rollup.audit(c, sheet, user);
             c.commit();
             ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(), stored,
                     moneyOrNull(due), openedBy, claim.stated(), claim.statedDue()));

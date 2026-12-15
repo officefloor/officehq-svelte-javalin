@@ -52,13 +52,19 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("Today must be a date (YYYY-MM-DD)");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(today));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such sheet");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, id);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setString(2, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
             }
+            // Changing today has no line of its own; only the figures it moves are audited.
+            rollup.audit(c, id, user);
+            c.commit();
         }
         ctx.json(Map.of("id", id, "today", today.toString()));
     }

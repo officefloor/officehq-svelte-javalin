@@ -48,6 +48,7 @@ public final class StatementController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
             String name;
             String grade;
             try (PreparedStatement ps = c.prepareStatement(
@@ -124,6 +125,7 @@ public final class StatementController {
             }
             Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
                     + " due-total=" + shown(dueTotal) + " claims=" + count);
+            rollup.audit(c, sheet, user);
             c.commit();
         }
         ctx.json(summary(sheet, personId));
