@@ -1,0 +1,93 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 31980a7a..990d7c76 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -16,8 +16,8 @@ import java.util.Map;
+ import java.util.Objects;
+ 
+ /**
+- * The sheet's figures as the screen shows them — each person's claimed and due-total, and the sheet's
+- * claimed-total and due-total — worked out in the store so a change can audit how it moved them.
++ * The sheet's figures as the screen shows them — each person's claimed, due-total and overdue-total, and the sheet's
++ * claimed-total, due-total and overdue-total — worked out in the store so a change can audit how it moved them.
+  *
+  * <p>A change takes {@link #of(Connection, String)} before it writes (within its transaction, which
+  * locks the sheet's row so changes on one sheet are taken one at a time), writes its own audit line,
+@@ -27,10 +27,11 @@ import java.util.Objects;
+  */
+ public final class Rollup {
+ 
+-    /** One person's figures: claimed (two decimals) and due-total (null when n/a). */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal) {
++    /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
+         boolean sameAs(Figures o) {
+-            return o != null && claimed.compareTo(o.claimed) == 0 && Objects.equals(shown(dueTotal), shown(o.dueTotal));
++            return o != null && claimed.compareTo(o.claimed) == 0 && Objects.equals(shown(dueTotal), shown(o.dueTotal))
++                    && overdueTotal.compareTo(o.overdueTotal) == 0;
+         }
+     }
+ 
+@@ -85,16 +86,19 @@ public final class Rollup {
+             Figures now = e.getValue();
+             if (!now.sameAs(before.get(e.getKey()))) {
+                 Audit.record("ROLLUP" + prefix + " person=" + now.name() + " claimed=" + ClaimController.money(now.claimed())
+-                        + " due-total=" + shown(now.dueTotal()));
++                        + " due-total=" + shown(now.dueTotal()) + " overdue-total=" + ClaimController.money(now.overdueTotal()));
+             }
+         }
+         BigDecimal claimedBefore = claimedTotal(before);
+         BigDecimal dueBefore = dueTotal(before);
+         BigDecimal claimedAfter = claimedTotal(after);
+         BigDecimal dueAfter = dueTotal(after);
+-        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0) {
++        BigDecimal overdueBefore = overdueTotal(before);
++        BigDecimal overdueAfter = overdueTotal(after);
++        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
++                || overdueBefore.compareTo(overdueAfter) != 0) {
+             Audit.record("TOTALS" + prefix + " claimed-total=" + ClaimController.money(claimedAfter)
+-                    + " due-total=" + ClaimController.money(dueAfter));
++                    + " due-total=" + ClaimController.money(dueAfter) + " overdue-total=" + ClaimController.money(overdueAfter));
+         }
+     }
+ 
+@@ -102,6 +106,11 @@ public final class Rollup {
+         return figures.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+     }
+ 
++    /** The sheet's overdue-total: everyone's overdue-total added up. */
++    private static BigDecimal overdueTotal(Map<Long, Figures> figures) {
++        return figures.values().stream().map(Figures::overdueTotal).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++    }
++
+     /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
+     private static BigDecimal dueTotal(Map<Long, Figures> figures) {
+         return figures.values().stream().map(Figures::dueTotal).filter(Objects::nonNull)
+@@ -166,6 +175,7 @@ public final class Rollup {
+                     Holds held = holds.getOrDefault(id, Holds.NONE);
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
++                    BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     boolean kept = false;
+                     for (ClaimRow r : claims.getOrDefault(id, List.of())) {
+                         if (!r.countsLive(held)) {
+@@ -179,11 +189,17 @@ public final class Rollup {
+                         if (figure != null) {
+                             // a claim priced at a grade in force on its own date has a figure too
+                             kept = true;
+-                            due = due.add(late.withCharge(figure, r.status(), r.dueBy(), mode));
++                            BigDecimal shownDue = r.settledDue() != null ? figure
++                                    : late.withCharge(figure, r.status(), r.dueBy(), mode);
++                            due = due.add(shownDue);
++                            // overdue: an open claim whose due-by is before today
++                            if (isOpen(r.status()) && today != null && r.dueBy().isBefore(today)) {
++                                overdue = overdue.add(shownDue);
++                            }
+                         }
+                     }
+                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
+-                    figures.put(id, new Figures(rs.getString(2), claimed, rateToday || kept ? capped(due, cap) : null));
++                    figures.put(id, new Figures(rs.getString(2), claimed, rateToday || kept ? capped(due, cap) : null, overdue));
+                 }
+             }
+         }
