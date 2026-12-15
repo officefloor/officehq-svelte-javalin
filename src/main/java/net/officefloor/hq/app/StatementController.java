@@ -32,7 +32,7 @@ public final class StatementController {
     }
 
     private record Row(long id, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
         /** Whether the claim counts in the statement: a held person's OPEN claims do not, as in every live total. */
         boolean counts(boolean held) {
             return status.equals("SETTLED") || (Rollup.isOpen(status) && !held);
@@ -80,13 +80,13 @@ public final class StatementController {
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + Rollup.ROUND_DATE
-                            + " FROM claim c WHERE c.person_id = ? AND c.sheet_id = ? ORDER BY c.id FOR UPDATE")) {
+                            + ", c.due_by FROM claim c WHERE c.person_id = ? AND c.sheet_id = ? ORDER BY c.id FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         rows.add(new Row(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate()));
+                                rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate()));
                     }
                 }
             }
@@ -110,7 +110,7 @@ public final class StatementController {
                         figure = figureOf(c, sheet, grades.on(r.date()), r, mode);
                         if (figure != null) {
                             kept = true;
-                            total = total.add(late.withCharge(figure, r.status(), r.date(), mode));
+                            total = total.add(late.withCharge(figure, r.status(), r.dueBy(), mode));
                         }
                     }
                     ps.setBoolean(1, r.counts(held));

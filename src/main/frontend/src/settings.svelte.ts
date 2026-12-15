@@ -8,6 +8,7 @@
 // numbering from (YYYY-MM-DD; blank means off): from it on, a claim opened is numbered within its period.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import type { Grade } from './people.svelte';
 
 export type Role = 'clerk' | 'steward';
 export const ROLES: Role[] = ['clerk', 'steward'];
@@ -26,7 +27,9 @@ export const DEFAULT_LATE_PCT = '0.00';
 /** Terms the form accepts: a whole number of days, 0 or more. */
 export const DAYS = /^\d{1,4}$/;
 
-export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[] }>({
+export const settings = $state<{ sheet: string | null; clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[];
+  /** Each grade's own terms in days; a grade absent uses the sheet's terms. */
+  gradeTerms: Partial<Record<Grade, string>> }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
@@ -35,6 +38,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   policyDate: '',
   periodNumberingFrom: '',
   roles: [],
+  gradeTerms: {},
 });
 
 /** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
@@ -51,8 +55,9 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
     settings.roles = [];
+    settings.gradeTerms = {};
   }
-  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[] }>(
+  const s = await getJson<{ clerkLimit: string | null; floor: string; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>> }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -64,6 +69,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.policyDate = s.policyDate ?? '';
     settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
     settings.roles = s.roles;
+    settings.gradeTerms = s.gradeTerms ?? {};
   }
 }
 
@@ -99,6 +105,17 @@ export async function setTerms(value: string): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<{ value: string }>('/api/settings', { sheet, user: session.user, key: 'terms', value });
   if (settings.sheet === sheet) settings.terms = r.value;
+}
+
+/** Set a grade's own terms in days (blank: the grade uses the sheet's terms). */
+export async function setGradeTerms(grade: Grade, value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ value: string | null }>('/api/settings', { sheet, user: session.user, key: `terms-${grade}`, value });
+  if (settings.sheet !== sheet) return;
+  const next = { ...settings.gradeTerms };
+  if (r.value === null || r.value === '') delete next[grade];
+  else next[grade] = r.value;
+  settings.gradeTerms = next;
 }
 
 /** Set the late percent, what an overdue claim gains of its figure for every full 30 days overdue. */

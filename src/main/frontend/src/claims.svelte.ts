@@ -17,7 +17,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The figure the claim was bound to (two decimals); null when it had none. */
   statedDue: string | null;
   /** The number of the SETTLED claim a correction (a negative amount) corrects; null for an ordinary claim. */
-  corrects: string | null };
+  corrects: string | null;
+  /** The day the claim is due by (YYYY-MM-DD), fixed when it was created. */
+  dueBy: string };
 
 /** A status change a claim can be asked for. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';

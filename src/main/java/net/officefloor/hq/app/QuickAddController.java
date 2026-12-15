@@ -86,13 +86,15 @@ public final class QuickAddController {
                     rollup = Rollup.of(c, sheet);
                 }
                 long claimId;
+                LocalDate dueBy = SettingsController.dueBy(c, sheet, person.id(), date);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, '')",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, person.id());
                     ps.setBigDecimal(3, amount);
                     ps.setDate(4, Date.valueOf(date));
+                    ps.setDate(5, Date.valueOf(dueBy));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -104,7 +106,7 @@ public final class QuickAddController {
                 rollup.audit(c, sheet, user);
                 c.commit();
                 ctx.json(new Added(person, personAdded, new ClaimController.Claim(claimId, person.id(),
-                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null)));
+                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString())));
             } catch (SQLException e) {
                 c.rollback();
                 if ("23505".equals(e.getSQLState())) {

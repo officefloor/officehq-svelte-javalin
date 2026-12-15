@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, setRole, setClerkLimit, setFloor, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGradeTerms, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { GRADES } from '../people.svelte';
 
   let limit = $state('');
   let floor = $state('');
@@ -7,6 +8,15 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  // Each grade's own terms as typed; blank means the grade uses the sheet's terms.
+  let gradeTerms = $state<Record<string, string>>({});
+  const gradeEdited: Record<string, boolean> = {};
+  $effect(() => {
+    for (const g of GRADES) {
+      const current = settings.gradeTerms[g] ?? '';
+      if (!gradeEdited[g]) gradeTerms[g] = current;
+    }
+  });
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
   const edited = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
   // Each input shows the value in force until it is typed into.
@@ -86,6 +96,12 @@
       settingsError = 'Type period numbering from as YYYY-MM-DD, or leave it blank for off.';
       return;
     }
+    for (const g of GRADES) {
+      if (gradeEdited[g] && (gradeTerms[g] ?? '').trim() !== '' && !DAYS.test((gradeTerms[g] ?? '').trim())) {
+        settingsError = `Type grade ${g}'s terms as a whole number of days, 0 or more, or leave it blank for the sheet's terms.`;
+        return;
+      }
+    }
     busy.settings = true;
     try {
       if (edited.limit) {
@@ -99,6 +115,12 @@
       if (edited.terms) {
         await setTerms(termsValue);
         edited.terms = false;
+      }
+      for (const g of GRADES) {
+        if (gradeEdited[g]) {
+          await setGradeTerms(g, (gradeTerms[g] ?? '').trim());
+          gradeEdited[g] = false;
+        }
       }
       if (edited.latePct) {
         await setLatePct(latePctValue);
@@ -161,6 +183,14 @@
       Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={terms} oninput={() => ((settingsError = ''), (edited.terms = true))} onkeydown={editKey('terms')} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Terms for grade {g} (days)
+        <input data-testid="setting-terms-{g}" inputmode="numeric" placeholder="blank: the sheet's terms" bind:value={gradeTerms[g]}
+          oninput={() => ((settingsError = ''), (gradeEdited[g] = true))}
+          onkeydown={(event) => { if (event.key === 'Delete' || event.key === 'Backspace' || event.key.length === 1) { settingsError = ''; gradeEdited[g] = true; } }} />
+      </label>
+    {/each}
     <label>
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePct} oninput={() => ((settingsError = ''), (edited.latePct = true))} onkeydown={editKey('latePct')} />
@@ -179,6 +209,10 @@
   <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+  {#each GRADES as g (g)}
+    <p>Grade {g} terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong>{#if settings.gradeTerms[g] === undefined} (the sheet's terms){/if}</p>
+  {/each}
+  <p>A claim's due-by is fixed when it is created: its date plus the terms of its person's grade on that date.</p>
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>

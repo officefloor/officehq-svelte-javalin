@@ -139,10 +139,9 @@ export function dueTotalCents(list: Claim[], grades: GradeFrom[], today: string 
   return figures.reduce<number>((sum, f) => sum + (f ?? 0), 0);
 }
 
-/** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
+/** A claim's due-by (YYYY-MM-DD), fixed when it was created from the terms of its person's grade on its date. */
 export function dueBy(c: Claim): string {
-  const [y, m, d] = c.date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + Number(settings.terms))).toISOString().slice(0, 10);
+  return c.dueBy;
 }
 
 /** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's `today`. */

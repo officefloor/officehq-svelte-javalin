@@ -38,7 +38,7 @@ public final class Rollup {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy) {
         /** Whether the claim counts in a live total: a held person's OPEN claims do not. */
         boolean countsLive(boolean held) {
             return status.equals("SETTLED") || (isOpen(status) && !held);
@@ -134,12 +134,12 @@ public final class Rollup {
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + " FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate());
+                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate());
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
                 }
             }
@@ -169,7 +169,7 @@ public final class Rollup {
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
-                            due = due.add(late.withCharge(figure, r.status(), r.date(), mode));
+                            due = due.add(late.withCharge(figure, r.status(), r.dueBy(), mode));
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
@@ -202,7 +202,7 @@ public final class Rollup {
         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held, " + ROUND_DATE + " FROM claim c "
+                "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, p.held, " + ROUND_DATE + ", c.due_by FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -210,7 +210,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(9).toLocalDate());
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(9).toLocalDate(), rs.getDate(10).toLocalDate());
                     if (!r.countsLive(rs.getBoolean(8))) {
                         continue;
                     }
@@ -219,7 +219,7 @@ public final class Rollup {
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
                             : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), floor, mode);
                     if (figure != null) {
-                        due = due.add(late.withCharge(figure, r.status(), r.date(), mode));
+                        due = due.add(late.withCharge(figure, r.status(), r.dueBy(), mode));
                     }
                 }
             }
@@ -262,7 +262,7 @@ public final class Rollup {
     }
 
     /**
-     * The sheet's late charge: an OPEN claim whose due-by (its date plus the terms) is before today
+     * The sheet's late charge: an OPEN claim whose due-by (fixed when it was created) is before today
      * gains the late percent of its figure for every full 30 days it is overdue, rounded to two decimals
      * by the claim's rounding (see {@link Policy}). The charge follows the sheet's today; a statement never binds it, settling freezes it.
      */
@@ -280,22 +280,22 @@ public final class Rollup {
         }
 
         /**
-         * The charge on {@code figure} for a claim of {@code status} dated {@code date}; zero when not overdue,
+         * The charge on {@code figure} for a claim of {@code status} due by {@code dueBy}; zero when not overdue,
          * and zero for a correction (a negative figure), which takes no late charge.
          */
-        BigDecimal charge(BigDecimal figure, String status, LocalDate date, RoundingMode mode) {
+        BigDecimal charge(BigDecimal figure, String status, LocalDate dueBy, RoundingMode mode) {
             if (figure == null || figure.signum() < 0 || today == null || !isOpen(status) || pct.signum() == 0) {
                 return BigDecimal.ZERO.setScale(2);
             }
-            long days = ChronoUnit.DAYS.between(date.plusDays(terms), today);
+            long days = ChronoUnit.DAYS.between(dueBy, today);
             long periods = days > 0 ? days / 30 : 0;
             return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                     .setScale(2, mode);
         }
 
         /** The figure with its late charge on top; null when there is no figure. */
-        BigDecimal withCharge(BigDecimal figure, String status, LocalDate date, RoundingMode mode) {
-            return figure == null ? null : figure.add(charge(figure, status, date, mode));
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate dueBy, RoundingMode mode) {
+            return figure == null ? null : figure.add(charge(figure, status, dueBy, mode));
         }
     }
 
