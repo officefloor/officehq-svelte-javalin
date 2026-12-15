@@ -1,0 +1,102 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 74d0a7e0..e0a99c18 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -2,11 +2,11 @@
+   // The summary panel: figures drawn from the same lists and helpers the screen shows, so they agree.
+   import { people, GRADES } from '../people.svelte';
+   import { money } from '../claims.svelte';
+-  import { periods, periodDueCents } from '../periods.svelte';
++  import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
+   import { gradeOn } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+-  import { dueTotalOf, isActive, statusCounts } from '../totals.svelte';
++  import { classicSheetDueCents, dueTotalOf, isActive, statusCounts } from '../totals.svelte';
+ 
+   // Per grade: the people (retired excluded) on it on the sheet's today, their due-totals added
+   // up, skipping those that are n/a, and how many of them are active.
+@@ -27,6 +27,11 @@
+     });
+   });
+ 
++  // The classic summary: per period, its due-total counting each claim by its status now (a closed
++  // period keeps its fixed figure), and the sheet's due-total with no trimming.
++  const classicByPeriod = $derived(byPeriod.map(({ period }) => ({ period, due: classicPeriodDueCents(period) })));
++  const classicDue = $derived(classicSheetDueCents());
++
+   const byStatus = $derived(statusCounts());
+ </script>
+ 
+@@ -80,3 +85,19 @@
+     </tbody>
+   </table>
+ </section>
++
++<section data-testid="classic-summary">
++  <h2>Classic summary</h2>
++  <table>
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each classicByPeriod as { period: p, due } (p.id)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{money(due)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Sheet due total: <span data-testid="classic-due-total">{money(classicDue)}</span></p>
++</section>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index e5ca454b..d8e69cbb 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -2,7 +2,7 @@
+ // inclusive, no two overlapping. A claim belongs to the period whose dates contain its due-by (as fixed when it was added), or to none.
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+-import { claims, cents, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
++import { claims, cents, counts, inHold, liveHolds, isDeferred, isOpen, type Claim, type ClaimStatus, type Hold } from './claims.svelte';
+ import { people, type Person } from './people.svelte';
+ import { claimDueCents } from './rates.svelte';
+ 
+@@ -69,6 +69,22 @@ export function periodDueCents(p: Period): number {
+   return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
+ }
+ 
++/** A period's classic due-total in cents: the figures (as shown now) of the claims whose due-by falls in it,
++ * each counted by its status now ({@link counts}: OPEN, PENDING and SETTLED); for a closed or soft-closed
++ * period, the figure fixed when it was closed. */
++export function classicPeriodDueCents(p: Period): number {
++  if (p.closed || p.soft) return people.list.reduce((sum, person) => sum + personPeriodDueCents(person, p), 0);
++  let sum = 0;
++  for (const person of people.list) {
++    const holds = liveHolds(person);
++    for (const c of claims.list) {
++      if (c.personId !== person.id || c.dueBy < p.from || c.dueBy > p.to) continue;
++      if (counts(c, holds)) sum += claimDueCents(c, person.grades) ?? 0;
++    }
++  }
++  return sum;
++}
++
+ /** The closed period whose dates contain `date`; undefined when none does. */
+ export function closedPeriodOf(date: string): Period | undefined {
+   const p = periodOf(date);
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index f2bdbe60..c26b3ed1 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -102,6 +102,11 @@ export function sheetDueCents(): number {
+   return trimmedSum(people.list.map(dueTotalOf).filter((d): d is number => d !== null));
+ }
+ 
++/** The sheet's classic due-total: everyone's due-total added up, skipping those that are n/a, not trimmed. */
++export function classicSheetDueCents(): number {
++  return people.list.reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
++}
++
+ /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed as for {@link trimmedSum}). */
+ export function sheetOverdue(): { count: number; cents: number } {
+   const each = people.list.map(overdueFor);
