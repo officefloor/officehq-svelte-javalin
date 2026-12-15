@@ -26,12 +26,12 @@ export type RoleRow = { user: string; role: Role };
 export type Delegation = { user: string; from: string; to: string; by: string };
 
 /** The actions of the permission matrix. */
-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
-export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
+export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 /** The standing rule of each action: the roles that may take it while its entry is blank. */
 export const PERM_DEFAULTS: Record<PermAction, string> = {
-  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward',
 };
 
 /** A permission entry the form accepts: a comma separated list of roles, or blank. */

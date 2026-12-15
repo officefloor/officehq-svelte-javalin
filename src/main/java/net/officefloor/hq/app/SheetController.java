@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
@@ -76,6 +77,9 @@ public final class SheetController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                if (!SettingsController.allowed(c, id, user, SettingsController.PERM_TODAY)) {
+                    throw new ForbiddenResponse("The user's role may not change the sheet's today");
+                }
                 Rollup rollup = Rollup.of(c, id);
                 boolean changed = false;
                 LocalDate dayLeft = null;

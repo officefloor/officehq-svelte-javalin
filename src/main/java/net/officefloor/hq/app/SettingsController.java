@@ -104,6 +104,7 @@ public final class SettingsController {
     static final String PERM_REASSIGN = "reassign";
     static final String PERM_CLOSE = "close";
     static final String PERM_REOPEN = "reopen";
+    static final String PERM_TODAY = "today";
     /** The actions of the permission matrix, each with its standing rule: the roles that may take it while its entry is blank. */
     static final Map<String, List<String>> PERM_DEFAULTS = orderedDefaults();
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
@@ -120,6 +121,7 @@ public final class SettingsController {
         m.put(PERM_REASSIGN, List.of(STEWARD));
         m.put(PERM_CLOSE, List.of(CLERK, STEWARD));
         m.put(PERM_REOPEN, List.of(STEWARD));
+        m.put(PERM_TODAY, List.of(CLERK, STEWARD));
         return java.util.Collections.unmodifiableMap(m);
     }
 
