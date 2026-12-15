@@ -18,13 +18,15 @@ export type Descendants = {
   statusCounts: Record<string, number>;
   /** Each descendant person's figures, so the screen trims once over the whole tree and counts each person once. */
   persons: PersonFigures[];
+  /** How many of the descendants' claims are overdue claims that count. */
+  overdueCount: number;
 };
 
 /** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
  *  when n/a) and overdue-total. */
 export type PersonFigures = { keys: string[]; dueTotal: string | null; overdueTotal: string };
 
-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [] };
+const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [], overdueCount: 0 };
 
 export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
 

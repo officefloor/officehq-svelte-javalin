@@ -18,7 +18,7 @@ public final class ConsolidatedController {
     /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals. */
     record Descendants(int sheets, int people, String dueTotal, String overdueTotal,
             java.util.Map<String, String> gradeDueTotals, java.util.Map<String, Integer> statusCounts,
-            java.util.List<PersonFigures> persons) {
+            java.util.List<PersonFigures> persons, int overdueCount) {
     }
 
     /**
@@ -29,7 +29,7 @@ public final class ConsolidatedController {
     }
 
     /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
-    private static java.util.List<PersonFigures> persons(Connection c, String sheet) throws SQLException {
+    private static java.util.List<PersonFigures> persons(Connection c, String sheet, int[] overdueCounts) throws SQLException {
         java.util.Map<Long, Rollup.Figures> figures = Rollup.figures(c, sheet);
         java.util.Map<Long, java.util.List<String>> aliases = new java.util.HashMap<>();
         try (java.sql.PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
@@ -42,6 +42,7 @@ public final class ConsolidatedController {
         }
         java.util.List<PersonFigures> out = new java.util.ArrayList<>();
         for (var e : figures.entrySet()) {
+            overdueCounts[0] += e.getValue().overdueCount();
             java.util.List<String> keys = new java.util.ArrayList<>();
             keys.add(key(e.getValue().name()));
             keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
@@ -80,6 +81,8 @@ public final class ConsolidatedController {
             java.util.Map<String, Integer> statusCount = new java.util.LinkedHashMap<>();
             for (String st : Rollup.STATUSES) statusCount.put(st, 0);
             java.util.List<PersonFigures> persons = new java.util.ArrayList<>();
+            // how many overdue claims that count, over the descendants (the steward's dashboard adds these up)
+            int[] overdueCount = {0};
             for (String child : sheets) {
                 Rollup.SheetTotals t;
                 Rollup.Breakdown b;
@@ -88,11 +91,11 @@ public final class ConsolidatedController {
                     try (Connection c = Database.store().getConnection()) {
                         t = Rollup.totals(c, child);
                         b = Rollup.breakdown(c, child);
-                        ps = persons(c, child);
+                        ps = persons(c, child, overdueCount);
                     }
                 } else {
                     Object[] all = AsOfView.read(child, asof,
-                            c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child), persons(c, child)});
+                            c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child), persons(c, child, overdueCount)});
                     t = (Rollup.SheetTotals) all[0];
                     b = (Rollup.Breakdown) all[1];
                     @SuppressWarnings("unchecked")
@@ -109,7 +112,7 @@ public final class ConsolidatedController {
             ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue),
                     gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                             e -> ClaimController.money(e.getValue()), (a, x) -> a, java.util.LinkedHashMap::new)),
-                    statusCount, persons));
+                    statusCount, persons, overdueCount[0]));
         } finally {
             Database.useScratch(scratch);
         }
