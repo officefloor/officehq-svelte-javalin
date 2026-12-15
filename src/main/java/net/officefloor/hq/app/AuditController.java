@@ -21,19 +21,25 @@ public final class AuditController {
      * carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are (case and surrounding
      * spaces ignored). When the name is of a person transferred to the sheet, the lines about them from
      * the sheet they came from follow (up to the line of their transfer here), newest first, each as
-     * that sheet's file holds it — and so on, for a sheet they had come to by transfer in turn.
+     * that sheet's file holds it — and so on, for a sheet they had come to by transfer in turn. With a name,
+     * the matching lines of the sheet's descendants come between: each sheet's newest first, sheets by id.
      */
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws java.sql.SQLException {
         String sheet = ctx.pathParam("sheet").trim();
         String filter = ctx.queryParam("name");
         String key = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
         List<String> all = Audit.lines();
-        List<String> out = new ArrayList<>(about(all, sheet, key, all.size()));
+        List<String> own = about(all, sheet, key, all.size());
+        List<String> out = new ArrayList<>(own);
         if (!key.isEmpty()) {
+            // the lines about them on each of the sheet's descendants, sheets by id
+            for (String d : descendants(sheet)) {
+                out.addAll(about(all, d, key, all.size()));
+            }
             Set<String> seen = new HashSet<>();
             seen.add(sheet);
             String at = sheet;
-            List<String> here = out;
+            List<String> here = own;
             while (true) {
                 // the newest transfer line here (past, on an earlier sheet, the one of their leaving it):
                 // when it says they came from another sheet, they did
@@ -67,6 +73,19 @@ public final class AuditController {
             }
         }
         ctx.json(out);
+    }
+
+    /** The sheet's descendants (at any depth, as named now in the store), in id order. */
+    private static List<String> descendants(String sheet) throws java.sql.SQLException {
+        boolean scratch = Database.usingScratch();
+        Database.useScratch(false);
+        try (java.sql.Connection c = Database.store().getConnection()) {
+            List<String> ds = new ArrayList<>(Rollup.descendants(c, sheet));
+            java.util.Collections.sort(ds);
+            return ds;
+        } finally {
+            Database.useScratch(scratch);
+        }
     }
 
     /** The first {@code end} lines of the file for {@code sheet} (about {@code key}, when not blank), newest first. */
