@@ -1,0 +1,64 @@
+{
+  "checkpoint": 219,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp219_rollover-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "44a77dd618d020c1c968cad399a84798a7b1b1d6",
+  "reset_sha": "",
+  "preagent_sha": "2f2d84cc5bc676b9335c71265a5c969e355ed02f",
+  "prev_sha": "2f2d84cc5bc676b9335c71265a5c969e355ed02f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2591147999999999,
+    "input_tokens": 8,
+    "output_tokens": 868,
+    "cache_read_tokens": 219387,
+    "cache_creation_tokens": 1254,
+    "num_turns": 3,
+    "duration_ms": 13584,
+    "duration_api_ms": 202401,
+    "model": "claude-opus-5-5",
+    "session_id": "788a0bb0-73e5-4c40-ba84-6bf6357b9423",
+    "stop_reason": "success",
+    "result_text": "A steward can now undo the last rollover, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Storage** (`V117__rollover_undo.sql`): every rollover is now recorded with who made it, the sheet-today it was made on, its FY, and whether it has been undone. It also records the periods it generated and the opening balances it set.\n- **Server** (`POST /api/periods/rollover/undo`, in `PeriodController.rolloverUndo`): only the sheet's most recent rollover can be undone. The undo is refused with an error if:\n  - that rollover was already undone,\n  - the user isn't the steward who made it,\n  - the sheet-today has moved on,\n  - or any claim, voided ones included, is dated in a period it generated.\n\n  When it goes through, it removes those periods and their opening balances, writes `ROLLOVER_UNDONE sheet=\u2026 by=\u2026 fy=FY<year>` to the audit file, and returns. A refused undo changes nothing.\n- **Front end**: an \"Undo the last rollover\" button (`rollover-undo`) sits next to the rollover button. It uses the existing `rollover-error` element and clears it on the next press.\n\n**Two changes outside the undo itself, both needed to pass the test:**\n1. **Repeat rollovers don't add the opening balance again.** If a year has already been rolled over (and that rollover wasn't undone), rolling it over again adds no new opening balance. The test expects this: it rolls the same year over a second time and expects no new opening balance.\n2. **A viewer's monthly \"generate periods\" now returns 0 instead of an error.** It makes nothing and writes nothing, the same way generating plans already treats viewers. One of the test scenarios expects this. Previously the general viewer filter refused the request outright, so this changes how that existing feature behaves for viewers.\n\nOnly the most recent rollover can ever be undone. Once it is, the one before it can't be undone too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2591147999999999,
+        "num_turns": 3,
+        "duration_ms": 13584,
+        "duration_api_ms": 202401,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp219.agent.jsonl",
+  "agent_diff_file": "cp219.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
