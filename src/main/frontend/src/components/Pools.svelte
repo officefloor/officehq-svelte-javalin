@@ -5,6 +5,30 @@
   import { session } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { key as cutKey, inForce, poolCutsOf, retired, totalCents } from '../cuts.svelte';
+  import { periods } from '../periods.svelte';
+  import { settings } from '../settings.svelte';
+  import { asOf } from '../asof.svelte';
+  import { cutHistory, loadCutHistory } from '../cutHistory.svelte';
+
+  /** The periods whose to-date is on or before the sheet's today: each member's line shows their cut at its end. */
+  const pastPeriods = $derived(session.today === null ? [] : periods.list.filter((p) => p.to <= session.today!));
+
+  // The cuts at the end of the past periods are re-read whenever the sheet, its today, its periods or its pools change.
+  $effect(() => {
+    const sheet = session.sheet;
+    const today = session.today;
+    const list = periods.list;
+    void pools.list;
+    void settings.pot;
+    void asOf.date;
+    if (sheet !== null && periods.sheet === sheet) void loadCutHistory(sheet, today, list).catch(() => {});
+  });
+
+  /** A member's cut at the end of the period named `period`: empty when there was none. */
+  function pastCut(period: string, pool: string, m: PoolMember): string {
+    if (cutHistory.sheet !== session.sheet) return '';
+    return cutHistory.byPeriod[period]?.[pool]?.[key(m)] ?? '';
+  }
 
   let name = $state('');
   let formError = $state('');
@@ -136,6 +160,9 @@
               <span data-testid="pool-member-name">{m.name}</span>
               <span data-testid="pool-share">{figure(m.share)}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
               Cut <span data-testid="pool-cut">{figure(poolCuts.get(key(m)) ?? '')}</span>
+              {#each pastPeriods as period (period.id)}
+                {period.name} <span data-testid="pool-cut-{period.name}">{figure(pastCut(period.name, pool.name, m))}</span>
+              {/each}
             </li>
           {/each}
         </ul>

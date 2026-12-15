@@ -4,37 +4,45 @@ import { pools, type Pool, type PoolMember } from './pools.svelte';
 import { people } from './people.svelte';
 import { settings } from './settings.svelte';
 import { session } from './session.svelte';
-import { inHold } from './claims.svelte';
+import { inHold, type Hold } from './claims.svelte';
 
-/** Whether a member is retired: as the people list holds them now, else as the pool was read. A pool never is. */
-export function retired(m: PoolMember): boolean {
+/** What a pool member's cut is worked out from: the people (as read), and the date standing in for the sheet's today. */
+export type CutContext = { people: { id: number; retiredFrom: string | null; holds: Hold[] }[]; today: string | null };
+
+/** The live context: the people list as it is now, and the sheet's today. */
+function live(): CutContext {
+  return { people: people.list, today: session.today };
+}
+
+/** Whether a member is retired: as the people list holds them, else as the pool was read. A pool never is. */
+export function retired(m: PoolMember, ctx: CutContext = live()): boolean {
   if (m.personId === null) return false;
-  const p = people.list.find((x) => x.id === m.personId);
+  const p = ctx.people.find((x) => x.id === m.personId);
   return p ? p.retiredFrom !== null : m.retired;
 }
 
 /** Whether a member has a hold in force on the sheet's today (a hold whose dates include it). A pool never has. */
-export function held(m: PoolMember): boolean {
-  if (m.personId === null || session.today === null) return false;
-  const p = people.list.find((x) => x.id === m.personId);
-  return p ? inHold(p.holds, session.today) : false;
+export function held(m: PoolMember, ctx: CutContext = live()): boolean {
+  if (m.personId === null || ctx.today === null) return false;
+  const p = ctx.people.find((x) => x.id === m.personId);
+  return p ? inHold(p.holds, ctx.today) : false;
 }
 
 /** Whether a membership's dates include the sheet's today; a member whose dates do not is left out entirely. */
-export function inForce(m: PoolMember): boolean {
-  const today = session.today;
+export function inForce(m: PoolMember, ctx: CutContext = live()): boolean {
+  const today = ctx.today;
   if (today === null) return true;
   return (m.from === null || m.from <= today) && (m.to === null || m.to >= today);
 }
 
 /** Whether a member has no cut: retired, or with a hold in force today. */
-function noCut(m: PoolMember): boolean {
-  return retired(m) || held(m);
+function noCut(m: PoolMember, ctx: CutContext): boolean {
+  return retired(m, ctx) || held(m, ctx);
 }
 
 /** The pool's total share in cents, a retired member's share counting as given; a member not in force today is left out. */
-export function totalCents(pool: Pool): number {
-  return pool.members.reduce((t, m) => t + (!inForce(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+export function totalCents(pool: Pool, ctx: CutContext = live()): number {
+  return pool.members.reduce((t, m) => t + (!inForce(m, ctx) ? 0 : Math.round(Number(m.share) * 100)), 0);
 }
 
 /** An amount of two decimals as text in cents. */
@@ -65,19 +73,19 @@ export function key(m: PoolMember): string {
  * member is retired there are no cuts; when no member is left with a cut otherwise, each cuts 0.00. Otherwise no
  * member has a cut.
  */
-function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
+function cuts(pool: Pool, potText: string | null, ctx: CutContext): Map<string, bigint> {
   const each = new Map<string, bigint>();
-  if (potText === null || totalCents(pool) !== 10000) return each;
+  if (potText === null || totalCents(pool, ctx) !== 10000) return each;
   const pot = cents(potText);
   let total = 0n;
-  const members = pool.members.filter(inForce); // a member whose dates do not include today has no cut at all
-  if (members.every(retired)) return each; // a pool whose every member is retired shows no cuts
-  for (const m of members) if (!noCut(m)) total += cents(m.share);
+  const members = pool.members.filter((m) => inForce(m, ctx)); // a member whose dates do not include today has no cut at all
+  if (members.every((m) => retired(m, ctx))) return each; // a pool whose every member is retired shows no cuts
+  for (const m of members) if (!noCut(m, ctx)) total += cents(m.share);
   let sum = 0n;
   let smallest: PoolMember | null = null; // the member with the smallest non-zero cut, the latest added on a tie
   let lastShared: PoolMember | null = null; // the last member with a cut and a share
   for (const m of members) {
-    if (noCut(m) || total === 0n) {
+    if (noCut(m, ctx) || total === 0n) {
       each.set(key(m), 0n);
       continue;
     }
@@ -96,30 +104,36 @@ function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
   return each;
 }
 
-/** Each pool's member cuts in cents (by pool name, then member key). */
-const allCuts = $derived.by(() => {
-  const byName = new Map(pools.list.map((p) => [p.name, p]));
+/**
+ * Each pool's member cuts in cents (by pool name, then member key), of the pools `list` with the sheet's pot
+ * `pot`, worked out in `ctx`.
+ */
+export function cutsOfPools(list: Pool[], pot: string | null, ctx: CutContext): Map<string, Map<string, bigint>> {
+  const byName = new Map(list.map((p) => [p.name, p]));
   const parent = new Map<string, string>();
-  for (const p of pools.list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p.name);
+  for (const p of list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p.name);
   const out = new Map<string, Map<string, bigint>>();
   const resolve = (name: string, seen: Set<string>): Map<string, bigint> => {
     const done = out.get(name);
     if (done) return done;
     const pool = byName.get(name)!;
-    let pot: string | null = null;
+    let poolPot: string | null = null;
     const above = parent.get(name);
-    if (above === undefined || !byName.has(above)) pot = settings.pot;
+    if (above === undefined || !byName.has(above)) poolPot = pot;
     else if (!seen.has(above)) {
       const c = resolve(above, new Set([...seen, name])).get(`pool:${name}`);
-      pot = c === undefined ? null : money(c);
+      poolPot = c === undefined ? null : money(c);
     }
-    const c = cuts(pool, pot);
+    const c = cuts(pool, poolPot, ctx);
     out.set(name, c);
     return c;
   };
-  for (const p of pools.list) resolve(p.name, new Set([p.name]));
+  for (const p of list) resolve(p.name, new Set([p.name]));
   return out;
-});
+}
+
+/** Each pool's member cuts in cents (by pool name, then member key), as the sheet is now. */
+const allCuts = $derived(cutsOfPools(pools.list, settings.pot, live()));
 
 /** Each person's cut total in cents (by person id): their cuts across every pool they are a member of. */
 const personTotals = $derived.by(() => {
