@@ -1690,34 +1690,38 @@ public final class ClaimController {
      * The number an opened claim takes, under a lock on the sheet's row (within the caller's transaction).
      * While the sheet's period numbering from is set and its today is on or after it, the claim is numbered
      * within the period its due-by falls in, {@code <period name>-<n>}, or {@code X-<n>} for a claim in no
-     * period; otherwise it takes the sheet's next sheet-wide number.
+     * period; otherwise it takes the next sheet-wide number of the fiscal year its due-by falls in (by the
+     * sheet's fiscal start month), {@code FY<yyyy>-<n>}, counting from 1 in each fiscal year, the sequence
+     * shared by the sheets of a tree.
      */
     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
-        int next;
         LocalDate today;
         Date from;
+        int startMonth;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT last_claim_number, today, period_numbering_from FROM sheet WHERE id = ? FOR UPDATE")) {
+                "SELECT today, period_numbering_from, fiscal_start_month FROM sheet WHERE id = ? FOR UPDATE")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such sheet");
                 }
-                next = rs.getInt(1) + 1;
-                today = rs.getDate(2).toLocalDate();
-                from = rs.getDate(3);
+                today = rs.getDate(1).toLocalDate();
+                from = rs.getDate(2);
+                startMonth = rs.getInt(3);
             }
         }
         if (from != null && !today.isBefore(from.toLocalDate())) {
             return nextInPeriod(c, sheet, dueBy);
         }
-        // The sheets of a tree share one sheet-wide sequence: the next number follows the last given on any of them.
-        for (String other : treeOf(c, sheet)) {
-            if (other.equals(sheet)) {
-                continue;
-            }
-            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
-                ps.setString(1, other);
+        String key = fiscalYearName(dueBy, startMonth);
+        // The sheets of a tree share one sheet-wide sequence per fiscal year: the next number follows the
+        // last given in that fiscal year on any of them.
+        int next = 1;
+        for (String member : treeOf(c, sheet)) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_n FROM claim_sequence WHERE sheet_id = ? AND seq_key = ? FOR UPDATE")) {
+                ps.setString(1, member);
+                ps.setString(2, key);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         next = Math.max(next, rs.getInt(1) + 1);
@@ -1725,12 +1729,23 @@ public final class ClaimController {
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setInt(1, next);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_sequence (sheet_id, seq_key, last_n) KEY (sheet_id, seq_key) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setInt(3, next);
             ps.executeUpdate();
         }
-        return String.valueOf(next);
+        return key + "-" + next;
+    }
+
+    /**
+     * The name of the fiscal year containing {@code date}, for a fiscal year starting on the first of
+     * {@code startMonth}: FY<yyyy>, by the calendar year its first day falls in.
+     */
+    static String fiscalYearName(LocalDate date, int startMonth) {
+        int year = date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
+        return "FY" + year;
     }
 
     /**
