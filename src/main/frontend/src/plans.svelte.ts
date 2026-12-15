@@ -7,7 +7,11 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { loadClaims } from './claims.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
+  paused: boolean; pauses: Pause[] };
+
+/** A pause of a plan: from the day it was paused to the day it was resumed (null while still paused). */
+export type Pause = { from: string; to: string | null };
 
 export const plans = $state<{ sheet: string | null; list: Plan[] }>({ sheet: null, list: [] });
 
@@ -46,16 +50,30 @@ export async function generatePlans(): Promise<number> {
   return res.made;
 }
 
+/** Pause (`on`) or resume a plan from the sheet's today; pausing a paused plan or resuming a running one is
+ *  refused (rejects). Resolves once the plans shown are re-read. */
+export async function pausePlan(planId: number, on: boolean): Promise<void> {
+  const sheet = session.sheet!;
+  await postJson(`/api/plans/${planId}/${on ? 'pause' : 'resume'}`, { sheet, user: session.user });
+  await loadPlans(sheet);
+}
+
+/** Whether a plan date falls in one of the plan's pauses: on or after the day paused, before the day resumed. */
+function skipped(p: Plan, s: string): boolean {
+  return p.pauses.some((x) => s >= x.from && (x.to === null || s < x.to));
+}
+
 /** A date (YYYY-MM-DD) of the given year, month (1-12) and day, as text. */
 function ymd(y: number, m: number, d: number): string {
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-/** The first `count` plan dates after `today` and on or before the plan's end: the start, then every N days,
+/** The first `count` plan dates after `today` and on or before the plan's end, those in a pause left out
+ *  (none at all while the plan is paused): the start, then every N days,
  *  or monthly on its day (a day beyond a month's length falling on its last day, dates before the start left out). */
 export function nextDates(p: Plan, today: string | null, count = 5): string[] {
   const out: string[] = [];
-  if (today === null) return out;
+  if (today === null || p.paused) return out;
   const [sy, sm, sd] = p.start.split('-').map(Number);
   if (p.every !== null) {
     const step = p.every * 86_400_000;
@@ -63,7 +81,7 @@ export function nextDates(p: Plan, today: string | null, count = 5): string[] {
       const d = new Date(t);
       const s = ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
       if (s > p.end) break;
-      if (s > today) out.push(s);
+      if (s > today && !skipped(p, s)) out.push(s);
     }
     return out;
   }
@@ -72,7 +90,7 @@ export function nextDates(p: Plan, today: string | null, count = 5): string[] {
     if (ymd(y, m, 1) > p.end) break;
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const s = ymd(y, m, Math.min(day, last));
-    if (s >= p.start && s <= p.end && s > today) out.push(s);
+    if (s >= p.start && s <= p.end && s > today && !skipped(p, s)) out.push(s);
   }
   return out;
 }

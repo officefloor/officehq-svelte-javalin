@@ -123,6 +123,8 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/plans", PlanController::list);
             config.routes.post("/api/people/{id}/plans", PlanController::add);
             config.routes.post("/api/plans/generate", PlanController::generate);
+            config.routes.post("/api/plans/{id}/pause", PlanController::pause);
+            config.routes.post("/api/plans/{id}/resume", PlanController::resume);
             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
             config.routes.post("/api/rates", RateController::set);
             config.routes.post("/api/rates/import", RateController::importRates);

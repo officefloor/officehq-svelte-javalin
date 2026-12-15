@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { plansOf, addPlan, nextDates } from '../plans.svelte';
+  import { plansOf, addPlan, nextDates, pausePlan } from '../plans.svelte';
   import { session } from '../session.svelte';
   import { AMOUNT } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
@@ -16,6 +16,23 @@
   let submitting = false; // a submit is waiting for its answer: a second one is dropped
 
   const shown = $derived(plansOf(personId));
+
+  // Each plan row's own error: cleared as soon as the next action on that row is taken.
+  let rowErrors = $state<Record<number, string>>({});
+  let pausing = new Set<number>(); // a pause/resume waiting for its answer: a second one is dropped
+
+  async function togglePause(planId: number, on: boolean): Promise<void> {
+    if (pausing.has(planId)) return;
+    rowErrors[planId] = '';
+    pausing.add(planId);
+    try {
+      await pausePlan(planId, on);
+    } catch {
+      rowErrors[planId] = on ? 'The plan could not be paused.' : 'The plan could not be resumed.';
+    } finally {
+      pausing.delete(planId);
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -78,7 +95,11 @@
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>;
         made <span data-testid="plan-generated">{pl.generated}</span>;
-        next <span data-testid="plan-next-dates">{nextDates(pl, session.today).join(', ')}</span>
+        next <span data-testid="plan-next-dates">{nextDates(pl, session.today).join(', ')}</span>;
+        paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="plan-pause" onclick={() => togglePause(pl.id, true)}>Pause</button>
+        <button type="button" data-testid="plan-resume" onclick={() => togglePause(pl.id, false)}>Resume</button>
+        {#if rowErrors[pl.id]}<p data-testid="plan-error" role="alert">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}
   </ul>
