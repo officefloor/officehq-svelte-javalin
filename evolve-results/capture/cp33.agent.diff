@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ac6de964..dabc58d5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimedCents, gradeOn, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
++  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+@@ -26,6 +26,26 @@
+   // Retired people are left out of the list unless show retired is on; their claims still count.
+   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
+ 
++  /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
++  function csvValue(v: string): string {
++    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++  }
++
++  /** Downloads every person (retired too), in list order, as CSV with the values the rows show. */
++  function exportPeople(): void {
++    const lines = ['name,grade,retired-from,due-total'];
++    for (const p of people.list) {
++      lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', moneyOrNa(personDueCents(p))]
++        .map(csvValue).join(','));
++    }
++    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${session.sheet}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
++
+   /** Puts a person as the store returned them into the list. */
+   function update(saved: Person): void {
+     const p = people.list.find((x) => x.id === saved.id);
+@@ -195,6 +215,8 @@
+     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
+   </form>
+ 
++  <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
++
+   <label>
+     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
+     Show retired
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index e6a5497f..7eeef118 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -44,10 +44,12 @@
+     const days = terms.trim();
+     const late = latePct.trim();
+     const policy = policyDate.trim();
+-    // A policy date that differs from the one saved counts as typed into, even with no keystroke
+-    // (blanking an already blank field changes it back to the sheet's today).
+-    const policyChanged = policyTouched || policy !== people.settings.policyDate;
+-    const both = !limitTouched && !floorTouched && !termsTouched && !lateTouched && !policyChanged;
++    // With no other setting typed into, a policy date that differs from the one saved counts as
++    // typed into, even with no keystroke (blanking an already blank field changes it back to the
++    // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
++    const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched;
++    const policyChanged = policyTouched || (!othersTouched && policy !== people.settings.policyDate);
++    const both = !othersTouched && !policyChanged;
+     const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+     if (limitTouched || both) {
+       if (limit !== '' && !LIMIT.test(limit)) {
