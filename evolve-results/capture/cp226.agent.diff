@@ -1,0 +1,826 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index d2f8220e..16938120 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -15,6 +15,14 @@ export function setAsOfHeader(date: string | null): void {
+   asOf = date;
+ }
+ 
++// The screen's preview date travels with every request as X-Preview: reads answer over the sheet's
++// current records as if its today were that date; a change still uses the sheet's real today.
++let preview: string | null = null;
++
++export function setPreviewHeader(date: string | null): void {
++  preview = date;
++}
++
+ /** A non-2xx response; `status` is its HTTP status, `body` its JSON body (null when it has none). */
+ export class HttpError extends Error {
+   constructor(message: string, readonly status: number, readonly body: unknown = null) {
+@@ -26,6 +34,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (user) headers.set('X-User', user);
+   if (asOf) headers.set('X-As-Of', asOf);
++  if (preview) headers.set('X-Preview', preview);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     const body: unknown = await res.json().catch(() => null);
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index f726140b..052eb629 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -2,7 +2,7 @@
+ import { getJson, postJson, putJson } from './api/http';
+ import { people, gradeOn } from './people.svelte';
+ import { graceDays, reviewSla, type ProofKind } from './settings.svelte';
+-import { session } from './session.svelte';
++import { session, shownToday } from './session.svelte';
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+@@ -143,14 +143,20 @@ export function isOpen(c: Claim): boolean {
+ /** Deferred: OPEN with a deferred-until date after the sheet's today. Until today reaches that date
+  *  it counts in no total, is not overdue, cannot be settled and no statement binds it. */
+ export function deferred(c: Claim): boolean {
++  return c.status === 'OPEN' && c.deferredUntil !== null && shownToday() !== null && c.deferredUntil > shownToday();
++}
++
++/** Deferred on the sheet's real today (not a preview date): what decides whether a change to the
++ *  claim is allowed, since every change uses the real today. */
++export function deferredNow(c: Claim): boolean {
+   return c.status === 'OPEN' && c.deferredUntil !== null && session.today !== null && c.deferredUntil > session.today;
+ }
+ 
+ /** Shown as deferred on its row: deferred now, or voided while deferred (VOID keeps the date it was
+  *  deferred until) with that date still after the sheet's today. */
+ export function shownDeferred(c: Claim): boolean {
+-  return deferred(c) || (c.status === 'VOID' && c.deferredUntil !== null && session.today !== null
+-    && c.deferredUntil > session.today);
++  return deferred(c) || (c.status === 'VOID' && c.deferredUntil !== null && shownToday() !== null
++    && c.deferredUntil > shownToday());
+ }
+ 
+ export function actionAllowed(c: Claim, action: ClaimAction): boolean {
+@@ -171,7 +177,7 @@ export function counts(c: Claim): boolean {
+ }
+ /** Whether the sheet's today has reached the person's retirement date (on or after it). */
+ function retiredReached(p: { retiredFrom: string | null }): boolean {
+-  return p.retiredFrom !== null && session.today !== null && session.today >= p.retiredFrom;
++  return p.retiredFrom !== null && shownToday() !== null && shownToday() >= p.retiredFrom;
+ }
+ /** The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it: its last
+  *  line made on or before that day (a line with no date counts as before it); null when the claim
+@@ -215,9 +221,9 @@ export function lateFrom(c: Claim): string {
+  *  (never with no SLA). */
+ export function reviewLate(c: Claim): boolean {
+   const sla = reviewSla();
+-  if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || session.today === null) return false;
++  if (c.status !== 'REVIEW' || sla === null || c.reviewOn === null || shownToday() === null) return false;
+   const until = new Date(Date.parse(`${c.reviewOn}T00:00:00Z`) + sla * 86_400_000).toISOString().slice(0, 10);
+-  return until < session.today;
++  return until < shownToday();
+ }
+ 
+ /** How many of the sheet's claims are review-late. */
+@@ -227,7 +233,7 @@ export function reviewLateCount(): number {
+ 
+ /** Overdue: OPEN (not deferred) or PENDING with its due-by (plus its grade's grace) before the sheet's today. */
+ export function overdue(c: Claim): boolean {
+-  return isOpen(c) && !deferred(c) && session.today !== null && lateFrom(c) < session.today;
++  return isOpen(c) && !deferred(c) && shownToday() !== null && lateFrom(c) < shownToday();
+ }
+ /** corrects: the number of the settled claim a correction corrects, or blank for an ordinary claim. */
+ /** tags: comma separated text. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4ff6ae0b..e3a22caf 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,7 +6,7 @@
+   import { COLUMNS, shown, setShown } from '../columns.svelte';
+   import { claims, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, claimedCents, claimsOf, cents, countsClaimed, money } from '../claims.svelte';
+   import { addDays, claimDueCents, dueText } from '../rates.svelte';
+-  import { session } from '../session.svelte';
++  import { session, shownToday } from '../session.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+   import { periods, periodOf } from '../periods.svelte';
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+@@ -157,7 +157,7 @@
+    *  the 90 days up to and including the sheet's today (each at its frozen figure) times the patron's
+    *  share over 100, added up and rounded half to even (0 with none). */
+   const backing = (p: Person): number => {
+-    const today = session.today;
++    const today = shownToday();
+     if (today === null) return 0;
+     const from = addDays(today, -89);
+     const total = patronShares(p).reduce((sum, { patron, share }) => {
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 0b689229..9ceb4d24 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -37,6 +37,7 @@
+     logText,
+     overdue,
+     reviewLate,
++    deferredNow,
+     validAmount,
+     isCorrection,
+     claimSelection,
+@@ -180,7 +181,7 @@
+       claimErrors[c.id] = `A ${c.status} claim cannot be split.`;
+       return;
+     }
+-    if (deferred(c)) {
++    if (deferredNow(c)) {
+       claimErrors[c.id] = 'A deferred claim cannot be split.';
+       return;
+     }
+@@ -211,7 +212,7 @@
+       claimErrors[c.id] = `A ${c.status} claim cannot be part-settled.`;
+       return;
+     }
+-    if (deferred(c)) {
++    if (deferredNow(c)) {
+       claimErrors[c.id] = 'A deferred claim cannot be part-settled.';
+       return;
+     }
+@@ -460,7 +461,7 @@
+       claimErrors[c.id] = `A ${c.status} claim cannot be ${DONE[action]}.`;
+       return;
+     }
+-    if (action === 'settle' && deferred(c)) {
++    if (action === 'settle' && deferredNow(c)) {
+       claimErrors[c.id] = `A deferred claim cannot be settled before ${c.deferredUntil}.`;
+       return;
+     }
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 6fcae6c6..89dbfd7f 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { pools, addPool, addPoolMember, memberKey, parseShare, poolCuts, poolTotal, periodCuts, loadPoolHistory, type Pool } from '../pools.svelte';
+   import { periods } from '../periods.svelte';
+-  import { session } from '../session.svelte';
++  import { shownToday } from '../session.svelte';
+   import { people } from '../people.svelte';
+   import { crews } from '../crews.svelte';
+   import { downloadCsv } from '../csv';
+@@ -25,12 +25,12 @@
+   // it stood at the end of the period, and the closed or soft-closed ones, each showing the cuts fixed
+   // when it was closed.
+   const ended = $derived(
+-    periods.list.filter((p) => p.closed || p.softClosed || (session.today !== null && p.to <= session.today)),
++    periods.list.filter((p) => p.closed || p.softClosed || (shownToday() !== null && p.to <= shownToday())),
+   );
+   // The past to-dates (before the sheet's today) of the open ended periods, whose pools are read as
+   // they stood then.
+   const pastEnds = $derived(
+-    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== session.today).map((p) => p.to))]
++    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== shownToday()).map((p) => p.to))]
+       .sort().join(','),
+   );
+ 
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 431afcd5..6dd4544f 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -3,7 +3,7 @@
+   import { GRADES, type Grade } from '../people.svelte';
+   import { importRates, previewRate, rateOn, rates, setRate, validRate } from '../rates.svelte';
+   import { money } from '../claims.svelte';
+-  import { session } from '../session.svelte';
++  import { shownToday } from '../session.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -70,9 +70,9 @@
+ 
+   /** The twelve months (yyyy-mm) of the calendar year of the sheet's today; none without a today. */
+   const months = $derived(
+-    session.today === null
++    shownToday() === null
+       ? []
+-      : Array.from({ length: 12 }, (_, i) => `${session.today!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
++      : Array.from({ length: 12 }, (_, i) => `${shownToday()!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
+   );
+ 
+   /** Every rate, by grade, undated first, then by from-date. */
+@@ -122,7 +122,7 @@
+     </thead>
+     <tbody>
+       {#each GRADES as g (g)}
+-        {@const rate = session.today === null ? null : rateOn(g, session.today)}
++        {@const rate = shownToday() === null ? null : rateOn(g, shownToday())}
+         <tr>
+           <td>{g}</td>
+           <td data-testid="rate-current-{g}">{fig(rate ?? 'n/a')}</td>
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 3f68c893..99a0ca42 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -5,14 +5,14 @@ import { GRADES, gradeOn, isRetired, people, type Grade, type Person } from './p
+ import { periodOf, type Period } from './periods.svelte';
+ import { openingOf } from './openings.svelte';
+ import { addDays, claimDueCents, rateOn } from './rates.svelte';
+-import { session } from './session.svelte';
++import { shownToday } from './session.svelte';
+ import { capCents } from './settings.svelte';
+ import { descendants } from './consolidated.svelte';
+ import { personCutCents } from './pools.svelte';
+ 
+ /** The grade in force on the sheet's today. */
+ export function gradeNow(p: Person): Grade {
+-  return (session.today === null ? null : gradeOn(p.grades, session.today)) ?? p.grade;
++  return (shownToday() === null ? null : gradeOn(p.grades, shownToday())) ?? p.grade;
+ }
+ 
+ /** How the screen shows a person's name: `<name> (<grade in force today>)`, the plain name with no grade. */
+@@ -24,7 +24,7 @@ export function shownName(p: Person): string {
+ /** Active: the person has an OPEN or PENDING claim that counts, dated within the 30 days up to and
+  *  including the sheet's today. */
+ export function isActive(p: Person): boolean {
+-  const today = session.today;
++  const today = shownToday();
+   if (today === null) return false;
+   const from = addDays(today, -29);
+   return claimsOf(p.id).some(
+@@ -83,7 +83,7 @@ function personUncappedDueCents(p: Person): number | null {
+   const held = heldParts(p);
+   const figures = counted.map((c) => ownDueCents(c, p.grades)).filter((f): f is number => f !== null);
+   const sum = figures.reduce((a, b) => a + b, 0) + held.reduce((a, h) => a + h.cents, 0);
+-  const today = session.today;
++  const today = shownToday();
+   const noRateToday = today === null || rateOn(gradeNow(p), today) === null;
+   // a figure fixed, or worked out under a grade other than the one in force today or under a rate
+   // in force on a date up to today, keeps a figure
+@@ -151,7 +151,7 @@ function daysBetween(from: string, to: string): number {
+  *  claim's age on the sheet's today: 0 to 30 days (a claim dated after today included), 31 to 60, and 61 or more. */
+ export function personAged(p: Person): { d0to30: number; d31to60: number; d61: number } {
+   const aged = { d0to30: 0, d31to60: 0, d61: 0 };
+-  const today = session.today;
++  const today = shownToday();
+   for (const c of claimsOf(p.id)) {
+     if ((c.status !== 'OPEN' && c.status !== 'PENDING') || !counts(c)) continue;
+     const due = claimDueCents(c, p.grades);
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 27fed164..52687ee0 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, showAsOf } from '../session.svelte';
++  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, showAsOf, showPreview } from '../session.svelte';
+   import { loadPeriods } from '../periods.svelte';
+   import { settings } from '../settings.svelte';
+   import People from '../components/People.svelte';
+@@ -65,6 +65,34 @@
+     void changeAsOf(asOfInput.trim());
+   }
+ 
++  let previewInput = $state('');
++  let previewError = $state('');
++  let showingPreview = $state(false);
++
++  /** Shows this screen's figures as if the sheet's today were a date (null: clears it); other users'
++   *  screens are unaffected and every change still uses the sheet's real today. */
++  async function changePreview(date: string | null): Promise<void> {
++    if (showingPreview) return;
++    previewError = '';
++    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      previewError = 'Type the preview date as a date, yyyy-mm-dd.';
++      return;
++    }
++    showingPreview = true;
++    try {
++      await showPreview(date);
++    } catch {
++      previewError = 'Could not preview the sheet on that date.';
++    } finally {
++      showingPreview = false;
++    }
++  }
++
++  function submitPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    void changePreview(previewInput.trim());
++  }
++
+   async function archive(): Promise<void> {
+     if (archiving) return;
+     sheetError = '';
+@@ -207,6 +235,23 @@
+         </button>
+         {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
+       </form>
++      <form data-testid="preview-form" onsubmit={submitPreview}>
++        Preview <strong data-testid="sheet-preview">{session.preview ?? ''}</strong>
++        <label>
++          Preview as if today were
++          <input
++            data-testid="preview-date"
++            placeholder="yyyy-mm-dd"
++            bind:value={previewInput}
++            oninput={() => (previewError = '')}
++          />
++        </label>
++        <button type="submit" data-testid="preview-set" disabled={showingPreview}>Set preview</button>
++        <button type="button" data-testid="preview-clear" disabled={showingPreview} onclick={() => changePreview(null)}>
++          Clear preview
++        </button>
++        {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
++      </form>
+       <p>
+         Parent sheet <strong data-testid="sheet-parent">{settings.values.parent ?? ''}</strong>
+       </p>
+diff --git a/src/main/frontend/src/plans.svelte.ts b/src/main/frontend/src/plans.svelte.ts
+index c9ca6429..66b27e6a 100644
+--- a/src/main/frontend/src/plans.svelte.ts
++++ b/src/main/frontend/src/plans.svelte.ts
+@@ -2,7 +2,7 @@
+ // a day of the month (monthly), and end date, with how many claims it has made so far. Re-read whenever a sheet is loaded.
+ import { getJson, postJson } from './api/http';
+ import { refreshClaims } from './claims.svelte';
+-import { session } from './session.svelte';
++import { shownToday } from './session.svelte';
+ 
+ export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null;
+   /** The day of the month (1 to 31) of a monthly plan, else null. */
+@@ -44,7 +44,7 @@ const utc = (s: string): Date => new Date(`${s}T00:00:00Z`);
+  *  day, those before the start left out), those in a pause left out. Empty while the sheet's today
+  *  is unknown. */
+ export function nextDates(p: Plan, count = 5): string[] {
+-  const today = session.today;
++  const today = shownToday();
+   if (today === null) return [];
+   const out: string[] = [];
+   if (p.day !== null) {
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index a3313ba6..65a01361 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -2,7 +2,7 @@
+ // and a share percent). Re-read whenever a sheet is loaded.
+ import { getJson, postJson } from './api/http';
+ import { people, heldOn } from './people.svelte';
+-import { session } from './session.svelte';
++import { shownToday } from './session.svelte';
+ import { current } from './settings.svelte';
+ 
+ export type PoolMember = {
+@@ -29,11 +29,11 @@ export type CutState = {
+ 
+ /** The sheet as it stands. */
+ export function liveCutState(): CutState {
+-  return { list: pools.list, pot: current('pot'), today: session.today, retired, held: heldToday };
++  return { list: pools.list, pot: current('pot'), today: shownToday(), retired, held: heldToday };
+ }
+ 
+ /** Whether a membership's dates include the sheet's today (no dates: always). */
+-export function inForce(m: PoolMember, today: string | null = session.today): boolean {
++export function inForce(m: PoolMember, today: string | null = shownToday()): boolean {
+   if (today === null) return true;
+   return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
+ }
+@@ -75,7 +75,7 @@ function retired(m: PoolMember): boolean {
+ 
+ /** A pool's total share, a retired member's share counting as given and a member whose dates do not
+  *  include the sheet's today left out; balanced at exactly 100.00. */
+-export function poolTotal(pool: Pool, today: string | null = session.today): { total: string; balanced: boolean } {
++export function poolTotal(pool: Pool, today: string | null = shownToday()): { total: string; balanced: boolean } {
+   const cents = pool.members
+     .filter((m) => inForce(m, today))
+     .reduce((sum, m) => sum + Math.round(Number(m.share) * 100), 0);
+@@ -95,9 +95,9 @@ function money(c: bigint): string {
+ 
+ /** Whether a member is a person with a hold in force on the sheet's today (a pool is never held). */
+ function heldToday(m: PoolMember): boolean {
+-  if (m.memberPool !== null || session.today === null) return false;
++  if (m.memberPool !== null || shownToday() === null) return false;
+   const p = people.list.find((x) => x.id === m.personId);
+-  return p !== undefined && heldOn(p, session.today);
++  return p !== undefined && heldOn(p, shownToday());
+ }
+ 
+ /** Each member's cut of the pool's pot, by member key (memberKey). A retired member is left out of the
+@@ -190,7 +190,7 @@ export function periodCuts(
+       out.set(p.name, new Map(Object.entries(p.closedCuts?.[pool.name] ?? {})));
+       continue;
+     }
+-    if (session.today !== null && p.to === session.today) {
++    if (shownToday() !== null && p.to === shownToday()) {
+       out.set(p.name, poolCuts(pool));
+       continue;
+     }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index c5faeac9..cb9d5089 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -18,7 +18,7 @@ import { getJson, postJson, putJson } from './api/http';
+ import { claims, cents, lateFrom, money, overdue, type Claim } from './claims.svelte';
+ import { gradeOn, people, type Grade, type GradeFrom } from './people.svelte';
+ import { floorCents, latePctHundredths, roundsHalfUp } from './settings.svelte';
+-import { session } from './session.svelte';
++import { shownToday } from './session.svelte';
+ 
+ /** `from` is yyyy-mm-dd, or null for a rate that applies from the beginning of time; `to` is
+  *  yyyy-mm-dd (the last day it applies), or null for a rate with no end. A rate is kept as versions:
+@@ -141,9 +141,9 @@ export function addDays(date: string, days: number): string {
+  * Never bound by a statement; 0 for a claim that is not overdue, or whose late charge a steward waived.
+  */
+ export function lateCents(c: Claim, figureCents: number): number {
+-  if (c.waived || !overdue(c) || session.today === null || figureCents < 0) return 0; // a correction has no late charge
++  if (c.waived || !overdue(c) || shownToday() === null || figureCents < 0) return 0; // a correction has no late charge
+   const due = lateFrom(c); // the due-by plus its grade's grace
+-  const periods = Math.floor(daysBetween(due, session.today) / 30);
++  const periods = Math.floor(daysBetween(due, shownToday()) / 30);
+   let total = 0;
+   for (let n = 1; n <= periods; n++) {
+     const pct = latePctHundredths(addDays(due, 30 * n));
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 2f3086be..15e24b1b 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,7 +1,7 @@
+ // Who is signed in, which sheet is active and that sheet's today. Shared reactive state for the
+ // whole screen. Every date the screen uses (defaults, date-dependent decisions) is the sheet's
+ // today, never the real clock.
+-import { getJson, postJson, setUser, setAsOfHeader } from './api/http';
++import { getJson, postJson, setUser, setAsOfHeader, setPreviewHeader } from './api/http';
+ import { loadPeople } from './people.svelte';
+ import { loadClaims, releaseLocks } from './claims.svelte';
+ import { loadRates } from './rates.svelte';
+@@ -33,6 +33,8 @@ export const session = $state<{
+   lastBatch: number | null;
+   /** The date this user's screen is shown as of (null: as the sheet stands). */
+   asOf: string | null;
++  /** The date this user's screen shows its figures as if it were the sheet's today (null: none). */
++  preview: string | null;
+ }>({
+   user: null,
+   sheet: null,
+@@ -40,8 +42,15 @@ export const session = $state<{
+   archived: false,
+   lastBatch: null,
+   asOf: null,
++  preview: null,
+ });
+ 
++/** The today the screen's figures are worked out on: the preview date while one is set, otherwise
++ *  the sheet's today. Every change, and every default a change takes, uses session.today. */
++export function shownToday(): string | null {
++  return session.preview ?? session.today;
++}
++
+ export async function signIn(name: string): Promise<void> {
+   const res = await postJson<{ name: string; locale?: string }>('/api/signin', { name });
+   setUser(res.name);
+@@ -52,6 +61,8 @@ export async function signIn(name: string): Promise<void> {
+   session.archived = false;
+   session.lastBatch = null;
+   setAsOf(null);
++  setPreviewHeader(null);
++  session.preview = null;
+ }
+ 
+ /**
+@@ -68,6 +79,19 @@ export async function showAsOf(date: string | null): Promise<void> {
+   }
+ }
+ 
++/**
++ * Shows this user's screen as if the sheet's today were a date (null: clears it), re-reading the
++ * active sheet. Only this screen is affected; nothing is changed.
++ */
++export async function showPreview(date: string | null): Promise<void> {
++  setPreviewHeader(date);
++  try {
++    if (session.sheet !== null) await loadSheet(session.sheet);
++  } finally {
++    session.preview = date;
++  }
++}
++
+ function setAsOf(date: string | null): void {
+   setAsOfHeader(date);
+   session.asOf = date;
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 49edf8c7..459c02fa 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -62,7 +62,7 @@
+ // cap and the clerk limit those in force on the sheet's today. policy-date and period-numbering-from are
+ // not dated.
+ import { getJson, putJson } from './api/http';
+-import { session } from './session.svelte';
++import { shownToday } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+@@ -146,7 +146,7 @@ export function valueOn(key: DatedKey, date: string | null): string | null {
+ 
+ /** A setting's value as it stands on the sheet's today (null when blank, or a dated key with none). */
+ export function current(key: SettingKey): string | null {
+-  return isDated(key) ? valueOn(key, session.today) : (settings.values[key] ?? null);
++  return isDated(key) ? valueOn(key, shownToday()) : (settings.values[key] ?? null);
+ }
+ 
+ function base(sheet: string): string {
+@@ -164,7 +164,7 @@ export function floorCents(date: string): number {
+ 
+ /** The cap in force on the sheet's today in cents; null when there is none. */
+ export function capCents(): number | null {
+-  const v = valueOn('cap', session.today);
++  const v = valueOn('cap', shownToday());
+   if (v === null || v === undefined) return null;
+   const [whole, frac = ''] = v.split('.');
+   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+@@ -185,7 +185,7 @@ export function latePctHundredths(date: string): number {
+ 
+ /** The sheet's policy date (yyyy-mm-dd): the policy-date setting, or the sheet's today when blank. */
+ export function policyDate(): string | null {
+-  return settings.values['policy-date'] ?? session.today;
++  return settings.values['policy-date'] ?? shownToday();
+ }
+ 
+ /** The rounding modes a sheet's rounding setting may be (blank: none, the policy date decides). */
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfView.java b/src/main/java/net/officefloor/hq/app/AsOfView.java
+index c523468a..1719930b 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfView.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfView.java
+@@ -20,6 +20,13 @@ public final class AsOfView {
+     /** The request header carrying the screen's as-of date (absent: the sheet as it stands). */
+     static final String HEADER = "X-As-Of";
+ 
++    /**
++     * The request header carrying the screen's preview date (absent: none): a read is answered over
++     * the sheet's current records with that date standing in for its today ({@link SheetHistory#preview});
++     * a change is not affected and uses the sheet's real today.
++     */
++    static final String PREVIEW_HEADER = "X-Preview";
++
+     /** The schema the current request reads from, or null for the live sheet. */
+     private static final ThreadLocal<String> SCHEMA = new ThreadLocal<>();
+     /** The as-of date of the request being handled, or null for the live sheet. */
+@@ -66,10 +73,19 @@ public final class AsOfView {
+         return ctx -> run(ctx, handler);
+     }
+ 
+-    /** Runs the handler on the sheet as of the request's as-of date, or on the live sheet without one. */
++    /**
++     * Runs the handler on the sheet as of the request's as-of date; otherwise, on a read, over the
++     * sheet's current records as if its today were the request's preview date; otherwise on the live sheet.
++     */
+     static void run(Context ctx, Handler handler) throws Exception {
++        run(ctx, handler, true);
++    }
++
++    /** As {@link #run(Context, Handler)}, the preview date left out when previewing is false. */
++    static void run(Context ctx, Handler handler, boolean previewing) throws Exception {
+         LocalDate date = date(ctx);
+-        if (date == null) {
++        LocalDate preview = date == null && previewing && isRead(ctx) ? preview(ctx) : null;
++        if (date == null && preview == null) {
+             handler.handle(ctx);
+             return;
+         }
+@@ -77,7 +93,7 @@ public final class AsOfView {
+         String schema;
+         try (Connection c = Database.live().getConnection()) {
+             synchronized (Audit.class) {
+-                schema = SheetHistory.view(c, sheet, date);
++                schema = date != null ? SheetHistory.view(c, sheet, date) : SheetHistory.preview(c, sheet, preview);
+             }
+         }
+         if (schema == null) {
+@@ -85,7 +101,9 @@ public final class AsOfView {
+             return;
+         }
+         SCHEMA.set(schema);
+-        DATE.set(date);
++        if (date != null) {
++            DATE.set(date);
++        }
+         try {
+             handler.handle(ctx);
+         } finally {
+@@ -99,6 +117,23 @@ public final class AsOfView {
+         }
+     }
+ 
++    private static boolean isRead(Context ctx) {
++        return ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD;
++    }
++
++    /** The request's preview date (null: none); refused (400) when not a date. */
++    static LocalDate preview(Context ctx) {
++        String text = ctx.header(PREVIEW_HEADER);
++        if (text == null || text.isBlank()) {
++            return null;
++        }
++        LocalDate date = SheetController.parseDate(text);
++        if (date == null) {
++            throw new BadRequestResponse("the preview date must be a date yyyy-mm-dd");
++        }
++        return date;
++    }
++
+     /** The request's as-of date (null: the sheet as it stands); refused (400) when not a date. */
+     static LocalDate date(Context ctx) {
+         String text = ctx.header(HEADER);
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 042e0e14..ebe5ab54 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -78,18 +78,19 @@ public final class ConsolidatedController {
+         List<List<String>> personNames = new ArrayList<>();
+         int overdueCount = 0;
+         LocalDate asOf = AsOfView.date(ctx);
++        LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
+         try (Connection c = Database.live().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     if (rs.next()) {
+-                        Rollup.Snapshot s = snapshot(c, sheet, asOf).snapshot();
++                        Rollup.Snapshot s = snapshot(c, sheet, asOf, preview).snapshot();
+                         own = new Figures(s.people().size(), s.dueTotal(), s.overdueTotal());
+                     }
+                 }
+             }
+             for (String d : descendants(c, sheet)) {
+-                SheetFigures sf = snapshot(c, d, asOf);
++                SheetFigures sf = snapshot(c, d, asOf, preview);
+                 Rollup.Snapshot s = sf.snapshot();
+                 people += s.people().size();
+                 s.people().forEach((id, p) -> {
+@@ -134,6 +135,7 @@ public final class ConsolidatedController {
+             throw new BadRequestResponse("sheet id is required");
+         }
+         LocalDate asOf = AsOfView.date(ctx);
++        LocalDate preview = asOf == null ? AsOfView.preview(ctx) : null;
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+         try (Connection c = Database.live().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+@@ -145,7 +147,7 @@ public final class ConsolidatedController {
+                     }
+                 }
+             }
+-            for (Rollup.Figures p : snapshot(c, sheet, asOf).snapshot().people().values()) {
++            for (Rollup.Figures p : snapshot(c, sheet, asOf, preview).snapshot().people().values()) {
+                 if (!p.retired() && p.grade() != null && !"n/a".equals(p.dueTotal())) {
+                     gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
+                 }
+@@ -160,13 +162,14 @@ public final class ConsolidatedController {
+      * A sheet's figures as it stands (asOf null), or as it stood at the end of asOf with that date as
+      * its today, worked out by the same code on a view of it ({@link SheetHistory#view}).
+      */
+-    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf) throws SQLException {
+-        if (asOf == null) {
++    private static SheetFigures snapshot(Connection c, String sheet, LocalDate asOf, LocalDate preview)
++            throws SQLException {
++        if (asOf == null && preview == null) {
+             return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
+         }
+         String schema;
+         synchronized (Audit.class) { // one schema change at a time: H2 locks its catalogue for each
+-            schema = SheetHistory.view(c, sheet, asOf);
++            schema = asOf != null ? SheetHistory.view(c, sheet, asOf) : SheetHistory.preview(c, sheet, preview);
+         }
+         if (schema == null) {
+             return new SheetFigures(Rollup.snapshot(c, sheet), names(c, sheet));
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 31466b94..4c51f305 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -47,7 +47,7 @@ public final class SheetController {
+         } catch (SQLIntegrityConstraintViolationException raced) {
+             // Another user created the same sheet at the same moment: it exists, which is all we need.
+         }
+-        AsOfView.run(ctx, SheetController::show);
++        AsOfView.run(ctx, SheetController::show, false); // a preview date leaves the sheet's real today shown
+     }
+ 
+     private static void show(Context ctx) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index 65fe02ce..ecf730f8 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -208,6 +208,36 @@ final class SheetHistory {
+         return schema;
+     }
+ 
++    /**
++     * A schema of its own holding the sheet as it stands now (its current records), the preview date
++     * standing in for its today, so that its figures are worked out as if today were that date. Drop
++     * it with {@link #drop} once read. Null when there is no such sheet.
++     */
++    static String preview(Connection c, String sheet, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++            }
++        }
++        String schema = "PREVIEW_" + VIEWS.incrementAndGet();
++        String literal = "'" + sheet.replace("'", "''") + "'";
++        try (Statement st = c.createStatement()) {
++            st.execute("CREATE SCHEMA " + schema);
++            for (String[] t : TABLES) {
++                st.execute("CREATE TABLE " + schema + "." + t[0] + " AS SELECT * FROM PUBLIC." + t[0]
++                        + " WHERE " + t[1].replace("?", literal));
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("UPDATE " + schema + ".sheet SET today = ?")) {
++            ps.setDate(1, Date.valueOf(date));
++            ps.executeUpdate();
++        }
++        return schema;
++    }
++
+     /** Drops a view made by {@link #view}. */
+     static void drop(Connection c, String schema) throws SQLException {
+         try (Statement st = c.createStatement()) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index f0ecaba6..9ee53a5b 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -174,20 +174,29 @@ public final class StatementController {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         boolean fixedFigure = false;
+         SettingController.Late late = SettingController.late(c, sheet);
++        Map<Long, List<ClaimShares.Held>> sharesOf = ClaimShares.of(c, sheet);
++        // the person's own claims, and the claims of others they hold a share of (see Rollup)
+         try (PreparedStatement read = c.prepareStatement(
+                 "SELECT id, amount, claim_date, status, settled_due, stated_due, " + SettingController.ROUND_DATE
+-                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived FROM claim "
+-                        + "WHERE sheet_id = ? AND person_id = ?")) {
++                        + ", due_by, " + Rollup.COUNTS + ", stated, stated_na, waived, person_id FROM claim "
++                        + "WHERE sheet_id = ? AND (person_id = ? OR id IN "
++                        + "(SELECT claim_id FROM claim_share WHERE sheet_id = ? AND person_id = ?))")) {
+             read.setString(1, sheet);
+             read.setLong(2, personId);
++            read.setString(3, sheet);
++            read.setLong(4, personId);
+             try (ResultSet rs = read.executeQuery()) {
+                 while (rs.next()) {
++                    long owner = rs.getLong(13);
++                    boolean own = owner == personId;
+                     String status = rs.getString(4);
+                     boolean counts = rs.getBoolean(9);
+                     BigDecimal figure = null;
+                     boolean na = false;
+                     if (counts) {
+-                        counted++;
++                        if (own) {
++                            counted++;
++                        }
+                         BigDecimal settled = rs.getBigDecimal(5);
+                         BigDecimal stated = rs.getBigDecimal(6);
+                         boolean boundNa = ClaimController.boundNa(status, rs.getBoolean(10), rs.getBoolean(11));
+@@ -196,10 +205,22 @@ public final class StatementController {
+                         figure = settled != null ? settled
+                                 : stated != null ? stated
+                                 : boundNa ? null
+-                                : late.withCharge(status, rs.getBoolean(12), personId, rs.getBigDecimal(2),
++                                : late.withCharge(status, rs.getBoolean(12), owner, rs.getBigDecimal(2),
+                                         rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate(),
+-                                        ClaimController.currentDue(c, sheet, personId, rs.getLong(1), rs.getBigDecimal(2),
++                                        ClaimController.currentDue(c, sheet, owner, rs.getLong(1), rs.getBigDecimal(2),
+                                                 rs.getDate(3).toLocalDate(), rs.getDate(7).toLocalDate()));
++                        if (!own) {
++                            // a share of another's claim: the holder's part of its figure, no binding
++                            if (figure != null) {
++                                for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
++                                    if (h.personId() == personId) {
++                                        sum = sum.add(ClaimShares.part(figure, h.share()));
++                                        fixedFigure = true;
++                                    }
++                                }
++                            }
++                            continue;
++                        }
+                         // with no figure because the rate that would apply has
+                         // ended, the statement binds n/a
+                         na = figure == null && (boundNa || ClaimController.rateEnded(c, sheet,
+@@ -207,6 +228,10 @@ public final class StatementController {
+                         if (figure != null) {
+                             // the statement binds the figure as shown, late charge included
+                             sum = sum.add(figure);
++                            // less the parts of it others hold a share of
++                            for (ClaimShares.Held h : sharesOf.getOrDefault(rs.getLong(1), List.of())) {
++                                sum = sum.subtract(ClaimShares.part(figure, h.share()));
++                            }
+                             // a figure fixed, or worked out under a grade other than
+                             // the one in force today, or under a rate in force on a
+                             // date up to today, keeps the due-total a figure
+@@ -217,6 +242,8 @@ public final class StatementController {
+                                             PersonController.gradeOn(c, personId, today))
+                                     || !rs.getDate(3).toLocalDate().isAfter(today);
+                         }
++                    } else if (!own) {
++                        continue;
+                     }
+                     bindings.put(rs.getLong(1), new Binding(counts, figure, na));
+                 }
