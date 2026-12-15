@@ -9,12 +9,32 @@
   let name = $state('');
   let grade = $state<Grade>('A');
   let editingId = $state<number | null>(null);
+  /** The version of the person the editor loaded: a save is refused if someone saved them since. */
+  let editingVersion = 0;
   let formError = $state('');
   let saving = $state(false);
 
   const claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // A person whose grade has no rate (n/a) is skipped.
   const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
+
+  /** Puts a person as the store returned them into the list. */
+  function update(saved: Person): void {
+    const p = people.list.find((x) => x.id === saved.id);
+    if (p) {
+      p.name = saved.name;
+      p.grade = saved.grade;
+      p.version = saved.version;
+      p.claims = saved.claims;
+    }
+  }
+
+  /** The stored person sent back with a refused edit (someone saved them since), if it was one. */
+  function conflictOf(e: unknown): Person | undefined {
+    if (!(e instanceof HttpError) || e.status !== 409) return undefined;
+    const body = e.body as { conflict?: string; current?: Person } | undefined;
+    return body?.conflict === 'version' ? body.current : undefined;
+  }
 
   function reset(): void {
     name = '';
@@ -25,6 +45,7 @@
   function openEditor(p: Person): void {
     formError = '';
     editingId = p.id;
+    editingVersion = p.version;
     name = p.name;
     grade = p.grade;
   }
@@ -36,6 +57,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     if (name.trim() === '') {
       formError = 'Type a name.';
@@ -49,15 +71,23 @@
         const added = await postJson<Person>(base, { name, grade });
         people.list.push(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade });
-        const i = people.list.findIndex((p) => p.id === id);
-        if (i >= 0) {
-          people.list[i].name = saved.name;
-          people.list[i].grade = saved.grade;
-        }
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, version: editingVersion });
+        update(saved);
       }
       reset();
     } catch (e) {
+      const conflict = conflictOf(e);
+      if (conflict && id !== null) {
+        // Someone else saved this person since the editor loaded them: show what is stored now.
+        update(conflict);
+        if (editingId === id) {
+          editingVersion = conflict.version;
+          name = conflict.name;
+          grade = conflict.grade;
+        }
+        formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
+        return;
+      }
       formError = e instanceof HttpError && e.status === 409
         ? 'That name is already in use.'
         : id === null ? 'The person could not be added.' : 'The person could not be saved.';

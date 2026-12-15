@@ -19,6 +19,7 @@
   const DONE: Record<StatusAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
 
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
     delete claimErrors[c.id];
     changing = c.id;
     try {
@@ -64,6 +65,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     if (!AMOUNT.test(amount.trim())) {
       formError = 'Type an amount of 0.00 or more, with up to two decimals.';

@@ -31,7 +31,8 @@ export type Claim = {
   settledDue: string | null;
   openedBy: string | null;
 };
-export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
+/** A person; `version` goes up by one on every saved edit (an edit sends the one it loaded). */
+export type Person = { id: number; name: string; grade: Grade; version: number; claims: Claim[] };
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
 

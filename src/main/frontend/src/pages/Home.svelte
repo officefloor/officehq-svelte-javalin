@@ -26,6 +26,7 @@
 
   async function saveToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (savingToday) return; // a second submit before the first has answered
     sheetActionError = '';
     const date = todayInput.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -55,6 +56,7 @@
 
   async function loadSheet(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (loading) return; // a second submit before the first has answered
     const id = sheetInput.trim();
     sheetError = '';
     if (id === '') {

@@ -15,6 +15,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     if (!PCT.test(pct.trim())) {
       formError = 'Type a percent of 0.00 or more, with up to two decimals.';
