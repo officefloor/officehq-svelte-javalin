@@ -882,7 +882,8 @@ public final class SettingsController {
     /** The grade a new person is given when none is chosen: the sheet's default grade, A when none is set. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String v = defaultGradeText(c, sheet);
-        return v.isEmpty() ? "A" : v;
+        // a retired default grade cannot be chosen for a new person: A stands in for it
+        return v.isEmpty() || GradeController.retired(c, sheet).contains(v) ? "A" : v;
     }
 
     /** The sheet's proof kinds, in the order set; empty when there are none. */

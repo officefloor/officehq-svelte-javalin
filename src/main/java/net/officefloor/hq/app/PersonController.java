@@ -197,6 +197,7 @@ public final class PersonController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, body.sheet());
+            GradeController.refuseRetired(c, body.sheet(), body.grade());
             refuseNameInUse(c, body, null);
             if (usedInTree(c, body.sheet(), body.name(), null)) {
                 throw new ConflictResponse(NAME_IN_TREE);
@@ -323,6 +324,7 @@ public final class PersonController {
                     SavePerson p = people.get(i);
                     Long id = findByNameOrAlias(c, sheet, p.name());
                     if (id == null) {
+                        GradeController.refuseRetired(c, sheet, p.grade());
                         refuseNameInUse(c, p, null);
                         if (usedInTree(c, sheet, p.name(), null)) {
                             throw new ConflictResponse(NAME_IN_TREE);
@@ -337,6 +339,7 @@ public final class PersonController {
                             throw new ConflictResponse(NAME_IN_TREE);
                         }
                         refuseContactInUse(c, p, id);
+                        GradeController.refuseChoice(c, sheet, id, p.grade(), null, today);
                     }
                     matches.add(id);
                 }
@@ -427,6 +430,7 @@ public final class PersonController {
             if (before == null) {
                 throw new NotFoundResponse("No such person on this sheet");
             }
+            GradeController.refuseChoice(c, body.sheet(), id, body.grade(), gradeFrom, today);
             // a stale editor is refused as stale (so it re-reads the person) before its contact is judged
             refuseIfStale(c, id, body);
             // a person whose name or an alias is used elsewhere in the sheet's tree may only be saved
@@ -570,6 +574,7 @@ public final class PersonController {
                 if (name == null) {
                     throw new NotFoundResponse("No such person on this sheet");
                 }
+                GradeController.refuseChoice(c, sheet, id, grade, null, today);
                 shown = gradeFromToday(c, rollup, sheet, user, id, name, grade, null, today);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -659,6 +664,9 @@ public final class PersonController {
                 }
                 if (order.size() != selected.size()) {
                     throw new NotFoundResponse("No such person on this sheet");
+                }
+                for (long id : order) {
+                    GradeController.refuseChoice(c, sheet, id, grade, from, today);
                 }
                 for (int i = 0; i < order.size(); i++) {
                     long id = order.get(i);
