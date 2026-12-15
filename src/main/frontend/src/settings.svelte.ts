@@ -70,6 +70,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The score thresholds (whole numbers as text; blank means none), not dated: while both are set each person shows a band. */
   scoreMid: string;
   scoreHigh: string;
+  /** The score log switch ('on', or blank: off), not dated: while on, changing the sheet's today audits each person's score. */
+  scoreLog: string;
   /** The review SLA (whole days as text; blank means none), not dated: a REVIEW claim whose review day plus them is before the sheet's today is late. */
   reviewSla: string;
   /** The proof kinds (a comma separated list of kinds; blank means none), not dated: a claim above the proof threshold
@@ -122,6 +124,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   escalateAfter: '',
   scoreMid: '',
   scoreHigh: '',
+  scoreLog: '',
   reviewSla: '',
   proofKinds: '',
   defaultGrade: '',
@@ -219,6 +222,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.escalateAfter = '';
     settings.scoreMid = '';
     settings.scoreHigh = '';
+    settings.scoreLog = '';
     settings.reviewSla = '';
     settings.proofKinds = '';
     settings.defaultGrade = '';
@@ -247,7 +251,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
     rounding?: string | null; roundingDated?: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; reviewSla?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; escalateAfter?: string | null; scoreMid?: string | null; scoreHigh?: string | null; scoreLog?: string | null; reviewSla?: string | null; proofKinds?: string | null; defaultGrade?: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[]; reviewThreshold?: string | null; reviewThresholdDated?: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>>;
     gradeClerkLimit?: Partial<Record<Grade, string>> }>(
@@ -270,6 +274,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.escalateAfter = s.escalateAfter ?? '';
     settings.scoreMid = s.scoreMid ?? '';
     settings.scoreHigh = s.scoreHigh ?? '';
+    settings.scoreLog = s.scoreLog ?? '';
     settings.reviewSla = s.reviewSla ?? '';
     settings.proofKinds = s.proofKinds ?? '';
     settings.defaultGrade = s.defaultGrade ?? '';
@@ -532,6 +537,13 @@ export async function setScoreThreshold(key: 'score-mid' | 'score-high', value: 
     if (key === 'score-mid') settings.scoreMid = r.current ?? '';
     else settings.scoreHigh = r.current ?? '';
   }
+}
+
+/** Set the score log switch ('on', or blank: off). */
+export async function setScoreLog(value: string): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ current: string | null }>('/api/settings', { sheet, user: session.user, key: 'score-log', value });
+  if (settings.sheet === sheet) settings.scoreLog = r.current ?? '';
 }
 
 /** Set the review SLA in days (blank: none); a REVIEW claim whose review day plus them is before the sheet's today is late. */

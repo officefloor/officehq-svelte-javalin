@@ -81,6 +81,8 @@ public final class SettingsController {
     /** The score thresholds for a person's band (blank: no band; whole numbers; undated). */
     static final String SCORE_MID = "score-mid";
     static final String SCORE_HIGH = "score-high";
+    /** The score log switch (on, or blank: off; undated): while on, changing today audits each person's score. */
+    static final String SCORE_LOG = "score-log";
     private static final java.util.regex.Pattern WHOLE = java.util.regex.Pattern.compile("-?\\d{1,9}");
     /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
     static final String REVIEW_SLA = "review-sla";
@@ -136,7 +138,7 @@ public final class SettingsController {
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -183,7 +185,8 @@ public final class SettingsController {
                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, CLERK_LIMIT_PREFIX),
-                    scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high")));
+                    scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
+                    scoreLog(c, sheet) ? "on" : ""));
         }
     }
 
@@ -273,6 +276,10 @@ public final class SettingsController {
         }
         if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
             setScoreThreshold(ctx, sheet, user, key, text);
+            return;
+        }
+        if (SCORE_LOG.equals(key)) {
+            setScoreLog(ctx, sheet, user, text);
             return;
         }
         if (PROOF_KINDS.equals(key)) {
@@ -926,6 +933,38 @@ public final class SettingsController {
             c.commit();
         }
         ctx.json(new Saved(sheet, user, key, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** Sets the score log switch: "on", or blank for off. It is not dated, and moves no figure the rollup audits. */
+    private static void setScoreLog(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !text.equals("on")) {
+            throw new BadRequestResponse("The score log is on, or blank");
+        }
+        boolean on = text.equals("on");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                ps.setBoolean(1, on);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + SCORE_LOG + " value=" + text);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, SCORE_LOG, on ? "on" : null, null, text));
+    }
+
+    /** Whether the sheet's score log is on; a sheet that does not exist has it off. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** A score threshold column's value as shown: blank when it is not set. */

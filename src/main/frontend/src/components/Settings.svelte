@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setReviewSla, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setEscalateAfter, setScoreThreshold, setScoreLog, setReviewSla, setProofKinds, PROOF_KINDS, setDefaultGrade, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setGradeClerkLimit, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
 
@@ -19,6 +19,7 @@
   let graceDays = $state('');
   let escalateAfter = $state('');
   let scoreMid = $state('');
+  let scoreLog = $state('');
   let scoreHigh = $state('');
   let reviewSla = $state('');
   let proofKinds = $state('');
@@ -111,7 +112,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, scoreMid: false, scoreHigh: false, reviewSla: false, proofKinds: false, defaultGrade: false, fiscalStartMonth: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, entryDate: false, pot: false, alertThreshold: false, parent: false, graceDays: false, escalateAfter: false, scoreMid: false, scoreHigh: false, scoreLog: false, reviewSla: false, proofKinds: false, defaultGrade: false, fiscalStartMonth: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -188,6 +189,10 @@
   $effect(() => {
     const current = settings.scoreHigh;
     if (!edited.scoreHigh) scoreHigh = current;
+  });
+  $effect(() => {
+    const current = settings.scoreLog;
+    if (!edited.scoreLog) scoreLog = current;
   });
   $effect(() => {
     const current = settings.reviewSla;
@@ -316,6 +321,11 @@
     if ((edited.scoreMid && scoreMidValue !== '' && !/^-?\d{1,9}$/.test(scoreMidValue))
       || (edited.scoreHigh && scoreHighValue !== '' && !/^-?\d{1,9}$/.test(scoreHighValue))) {
       settingsError = 'Type a score threshold as a whole number, or leave it blank for none.';
+      return;
+    }
+    const scoreLogValue = scoreLog.trim();
+    if (edited.scoreLog && scoreLogValue !== '' && scoreLogValue !== 'on') {
+      settingsError = 'Type the score log as on, or leave it blank for off.';
       return;
     }
     const reviewSlaValue = reviewSla.trim();
@@ -534,6 +544,11 @@
         await setScoreThreshold('score-high', scoreHighValue);
         edited.scoreHigh = false;
         scoreHigh = settings.scoreHigh;
+      }
+      if (edited.scoreLog) {
+        await setScoreLog(scoreLogValue);
+        edited.scoreLog = false;
+        scoreLog = settings.scoreLog;
       }
       if (edited.reviewSla) {
         await setReviewSla(reviewSlaValue);
@@ -802,6 +817,10 @@
       <input data-testid="setting-score-high" inputmode="numeric" placeholder="blank: none" bind:value={scoreHigh} oninput={() => ((settingsError = ''), (edited.scoreHigh = true))} onkeydown={editKey('scoreHigh')} />
     </label>
     <label>
+      Score log
+      <input data-testid="setting-score-log" placeholder="on (blank: off)" bind:value={scoreLog} oninput={() => ((settingsError = ''), (edited.scoreLog = true))} onkeydown={editKey('scoreLog')} />
+    </label>
+    <label>
       Review SLA (days)
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => ((settingsError = ''), (edited.reviewSla = true))} onkeydown={editKey('reviewSla')} />
     </label>
@@ -873,6 +892,7 @@
   <p>Escalate after: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong>{#if settings.escalateAfter === ''} (off){/if} days</p>
   <p>Reminding a claim whose previous reminder was at least that many days before the sheet's today escalates it, once per claim.</p>
   <p>Score mid: <strong data-testid="setting-score-mid-current">{settings.scoreMid}</strong>{#if settings.scoreMid === ''} (none){/if}; score high: <strong data-testid="setting-score-high-current">{settings.scoreHigh}</strong>{#if settings.scoreHigh === ''} (none){/if}</p>
+  <p>Score log: <strong data-testid="setting-score-log-current">{settings.scoreLog}</strong>{#if settings.scoreLog === ''} (off){/if}</p>
   <p>While both are set each person shows a band: HIGH at or above the high threshold, MID at or above the mid one, else LOW.</p>
   <p>Review SLA: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong>{#if settings.reviewSla === ''} (none){/if} days</p>
   <p>A REVIEW claim whose review day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is late for review.</p>
