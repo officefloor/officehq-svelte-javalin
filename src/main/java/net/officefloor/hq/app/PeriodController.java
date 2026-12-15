@@ -454,7 +454,7 @@ public final class PeriodController {
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    c.rollback();
+                    // no rollback here: the caller undoes its work (a plan generator only to its savepoint)
                     throw new ConflictResponse("The claim's due-by is in the closed period " + rs.getString(1));
                 }
             }

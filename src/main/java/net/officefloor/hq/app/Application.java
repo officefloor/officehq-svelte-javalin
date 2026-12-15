@@ -71,6 +71,7 @@ public class Application {
             config.routes.post("/api/people/bulk-retire", PersonController::bulkRetire);
             config.routes.post("/api/people/import", PersonController::importPeople);
             config.routes.post("/api/people/{id}", PersonController::update);
+            config.routes.post("/api/people/{id}/grade", PersonController::rowGrade);
             config.routes.post("/api/people/{id}/retire", PersonController::retire);
             config.routes.post("/api/people/{id}/unretire", PersonController::unretire);
             config.routes.post("/api/people/{id}/hold", PersonController::hold);

@@ -463,6 +463,83 @@ public final class PersonController {
         }
     }
 
+    /** The grade chosen on a person's row. */
+    record RowGrade(String sheet, String user, String grade) {
+    }
+
+    /**
+     * POST /api/people/{id}/grade {sheet, user, grade} -> {grade}. The person's row grade save: the
+     * person is given {@code grade} from the sheet's today exactly as a save of the person form would:
+     * PERSON_EDITED, then the figures that save moved. A bad grade or an unknown person is refused and
+     * nothing is stored (a viewer, or an archived sheet, is refused before this runs).
+     */
+    public static void rowGrade(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        RowGrade body = ctx.bodyAsClass(RowGrade.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String grade = trimmed(body.grade());
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        String shown;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup rollup = Rollup.of(c, sheet); // takes the sheet's lock
+                LocalDate today = SheetController.today(sheet);
+                String name = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            name = rs.getString(1);
+                        }
+                    }
+                }
+                if (name == null) {
+                    throw new NotFoundResponse("No such person on this sheet");
+                }
+                shown = gradeFromToday(c, rollup, sheet, user, id, name, grade, null, today);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("grade", shown));
+    }
+
+    /**
+     * Gives the person {@code grade} from {@code from} (null: today) as a save of the person form would:
+     * a new version, the grade recorded (unless it is already theirs today with no from-date),
+     * PERSON_EDITED, then the figures {@code rollup} (taken before) sees moved. Returns the grade today.
+     */
+    private static String gradeFromToday(Connection c, Rollup rollup, String sheet, String user, long id, String name,
+            String grade, LocalDate from, LocalDate today) throws SQLException {
+        Grades before = Grades.of(c, id, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        // as the person form: a grade from its from-date (blank: today), except the grade
+        // the person already has today with no from-date, which records nothing
+        if (from != null || !grade.equals(before.on(today))) {
+            Grades.record(c, id, from != null ? from : today, grade);
+        }
+        Grades after = Grades.of(c, id, sheet);
+        Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + after.on(today));
+        rollup.audit(c, sheet, user);
+        return after.on(today);
+    }
+
     /** {@code ids} the selected people; {@code from} blank is the sheet's today. */
     record BulkGrade(String sheet, String user, List<Long> ids, String grade, String from) {
     }
@@ -520,23 +597,7 @@ public final class PersonController {
                 }
                 for (int i = 0; i < order.size(); i++) {
                     long id = order.get(i);
-                    Rollup rollup = Rollup.of(c, sheet);
-                    Grades before = Grades.of(c, id, sheet);
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
-                        ps.setLong(1, id);
-                        ps.setString(2, sheet);
-                        ps.executeUpdate();
-                    }
-                    // as the person form: a grade from its from-date (blank: today), except the grade
-                    // the person already has today with no from-date, which records nothing
-                    if (from != null || !grade.equals(before.on(today))) {
-                        Grades.record(c, id, from != null ? from : today, grade);
-                    }
-                    Grades after = Grades.of(c, id, sheet);
-                    Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + names.get(i)
-                            + " grade=" + after.on(today));
-                    rollup.audit(c, sheet, user);
+                    gradeFromToday(c, Rollup.of(c, sheet), sheet, user, id, names.get(i), grade, from, today);
                     graded++;
                 }
                 c.commit();
@@ -1005,7 +1066,7 @@ public final class PersonController {
     static void refuseIfRetired(Connection c, long id, String sheet, LocalDate date) throws SQLException {
         LocalDate retired = retiredFrom(c, id, sheet);
         if (retired != null && date.isAfter(retired)) {
-            c.rollback();
+            // no rollback here: the caller undoes its work (a plan generator only to its savepoint)
             throw new ConflictResponse("The person is retired from " + retired + "; a claim cannot be dated after it");
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -1019,7 +1080,6 @@ public final class PersonController {
                 if (rs.next()) {
                     LocalDate from = rs.getDate(1).toLocalDate();
                     LocalDate to = rs.getDate(2).toLocalDate();
-                    c.rollback();
                     throw new ConflictResponse("The person was retired from " + from + " to " + to + "; a claim cannot be dated within it");
                 }
             }

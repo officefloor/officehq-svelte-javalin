@@ -1,7 +1,7 @@
 <script lang="ts">
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -252,6 +252,26 @@
         ? 'That alias is already a name or alias on this sheet.' : 'The alias could not be added.' };
     } finally {
       aliasing = false;
+    }
+  }
+
+  // The grade chosen in each person's row select; unset shows the grade they have today.
+  let rowGrades = $state<Record<number, Grade>>({});
+  let rowGrading = false; // a row grade save is waiting for its answer: a second press is dropped
+
+  async function saveRowGrade(p: Person): Promise<void> {
+    if (rowGrading) return;
+    rowError = null;
+    patronError = null;
+    const chosen = rowGrades[p.id] ?? gradeOn(p.grades, session.today);
+    rowGrading = true;
+    try {
+      await gradePerson(p.id, chosen);
+      delete rowGrades[p.id];
+    } catch {
+      rowError = { id: p.id, message: 'The grade could not be saved.' };
+    } finally {
+      rowGrading = false;
     }
   }
 
@@ -874,6 +894,12 @@
           <td>
             <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
             <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
+            <label>Grade
+              <select data-testid="person-inline-grade" value={rowGrades[p.id] ?? gradeOn(p.grades, session.today)}
+                onchange={(e) => { rowGrades[p.id] = e.currentTarget.value as Grade; clearRowError(p); }}>
+                {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+              </select></label>
+            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveRowGrade(p)}>Save grade</button>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
             <label>Statement as of <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)"
               bind:value={statementAsOf[p.id]} oninput={() => clearRowError(p)} /></label>

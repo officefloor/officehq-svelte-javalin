@@ -193,6 +193,14 @@ export async function watchPerson(id: number, on: boolean): Promise<void> {
   if (p) p.watched = r.watched;
 }
 
+/** Give the person `grade` from the sheet's today, as the person form would; a refusal rejects. The
+ *  sheet's people and claims are re-read, since dues move with grades. */
+export async function gradePerson(id: number, grade: Grade): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<{ grade: Grade }>(`/api/people/${id}/grade`, { sheet, user: session.user, grade });
+  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+}
+
 /** Give the people `ids` `grade` from `from` (blank: the sheet's today), each as the person form would;
  *  all or none: a refusal rejects. The sheet's people and claims are re-read, since dues move with grades.
  *  Resolves to how many were changed. */
