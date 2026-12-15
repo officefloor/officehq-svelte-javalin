@@ -159,6 +159,11 @@ public final class PlanController {
         if (sheet.isEmpty() || user.isEmpty()) {
             throw new BadRequestResponse("A sheet id and a signed-in user are required");
         }
+        if (SettingsController.isViewer(sheet, user)) {
+            // a viewer makes nothing: every plan date is refused, and nothing is written
+            ctx.json(Map.of("made", 0));
+            return;
+        }
         int made = 0;
         synchronized (GENERATING) {
             LocalDate today = SheetController.today(sheet);

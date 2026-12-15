@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setEntryDate, setPot, setAlertThreshold, setParent, setGraceDays, setFiscalStartMonth, MONTH, setGradeTerms, setGradeGrace, setGradeProofThreshold, setProofThreshold, setNoteThreshold, setReviewThreshold, setRounding, ROUNDING, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
   import { loadRates } from '../rates.svelte';
@@ -669,9 +670,9 @@
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
-  <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
-  <p>Floor in force: <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
-  <p>Cap in force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong>{#if settings.cap === null} (none){/if}</p>
+  <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{figure(settings.clerkLimit ?? '')}</strong></p>
+  <p>Floor in force: <strong data-testid="setting-floor-current">{figure(settings.floor)}</strong></p>
+  <p>Cap in force: <strong data-testid="setting-cap-current">{figure(settings.cap ?? '')}</strong>{#if settings.cap === null} (none){/if}</p>
   <p>A person's due-total is at most the cap; what their figures add up to above it shows as their excess.</p>
   <p>Terms in force: <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
   {#each GRADES as g (g)}
@@ -683,24 +684,24 @@
   <p>A claim whose person's grade on its date has grace days in force on that date is overdue, and gathers its late charge, only from its due-by plus them; its due-by is unchanged.</p>
   <p>A claim's due-by is fixed when it is created: its date plus the first of its person's own terms, the terms of their grade and the sheet's terms, each as in force on that date.</p>
   <p>The floor, the late percent and the terms a claim takes are those in force on its date; the clerk limit and the cap, those in force on the sheet's today. Each is saved from a from-date (blank: the sheet's today); the values shown here are those in force on the sheet's today.</p>
-  <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
-  <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
+  <p>Late percent in force: <strong data-testid="setting-late-pct-current">{figure(settings.latePct)}</strong></p>
+  <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{figure(settings.proofThreshold ?? '')}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
   {#each GRADES as g (g)}
-    <p>Grade {g} proof threshold: <strong data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</strong>{#if settings.gradeProofThreshold[g] === undefined} (the sheet's){/if}</p>
+    <p>Grade {g} proof threshold: <strong data-testid="setting-proof-threshold-{g}-current">{figure(settings.gradeProofThreshold[g] ?? '')}</strong>{#if settings.gradeProofThreshold[g] === undefined} (the sheet's){/if}</p>
   {/each}
   <p>A claim whose due is above the proof threshold in force on its date — its person's grade's own on that date when one is set, else the sheet's — cannot be settled or approved until it has a proof.</p>
   <p>Rounding in force: <strong data-testid="setting-rounding-current">{settings.rounding ?? ''}</strong>{#if settings.rounding === null} (none: by the policy date){/if}</p>
-  <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
+  <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{figure(settings.noteThreshold ?? '')}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
   <p>A claim whose due is above the note threshold in force on its date cannot be opened while its note is empty.</p>
-  <p>Review threshold in force: <strong data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</strong>{#if settings.reviewThreshold === null} (none){/if}</p>
+  <p>Review threshold in force: <strong data-testid="setting-review-threshold-current">{figure(settings.reviewThreshold ?? '')}</strong>{#if settings.reviewThreshold === null} (none){/if}</p>
   <p>A claim whose due is above the review threshold in force on its date goes to REVIEW when opened, until a steward reviews it.</p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>
   <p>Entry date: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong>{#if settings.entryDate === ''} (off){/if}</p>
   <p>While the entry date is set, a new claim left without a date is dated it instead of the sheet's today.</p>
-  <p>Pot: <strong data-testid="setting-pot-current">{settings.pot ?? ''}</strong>{#if settings.pot === null} (none){/if}</p>
-  <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold ?? ''}</strong>{#if settings.alertThreshold === null} (off){/if}</p>
+  <p>Pot: <strong data-testid="setting-pot-current">{figure(settings.pot ?? '')}</strong>{#if settings.pot === null} (none){/if}</p>
+  <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold ?? '')}</strong>{#if settings.alertThreshold === null} (off){/if}</p>
   <p>Each member of a balanced pool takes a cut of the pot by their share; the member with the smallest non-zero cut (the latest added on a tie) takes what rounding leaves over.</p>
   <p>Parent sheet: <strong data-testid="setting-parent-current">{settings.parent ?? ''}</strong>{#if settings.parent === null} (none){/if}</p>
   <p>A grade with no rate in force on a date on this sheet takes its parent's rate for that grade and date, then the parent's parent, up to three levels up.</p>

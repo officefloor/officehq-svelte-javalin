@@ -73,7 +73,7 @@ final class AsOfView {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.equals("/api/users/locale")) {
             return;
         }
         throw new ConflictResponse("Nothing can be changed while the sheet is shown as of a date");

@@ -1,5 +1,6 @@
 // The signed-in user and the active sheet, shared by every part of the screen.
 import { postJson } from './api/http';
+import { locale, type Locale } from './locale.svelte';
 
 // `today` is the active sheet's own date (YYYY-MM-DD): every date default and date-dependent
 // decision on the screen uses it, never the real clock.
@@ -12,7 +13,8 @@ export const session = $state<{ user: string | null; sheet: string | null; today
 });
 
 export async function signIn(name: string): Promise<void> {
-  const res = await postJson<{ name: string }>('/api/signin', { name });
+  const res = await postJson<{ name: string; locale: Locale }>('/api/signin', { name });
+  locale.current = res.locale;
   session.user = res.name;
 }
 

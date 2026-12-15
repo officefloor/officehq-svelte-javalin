@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   import { pools, addPool, addPoolMember, type Pool, type PoolMember } from '../pools.svelte';
   import { people } from '../people.svelte';
   import { session } from '../session.svelte';
@@ -125,14 +126,14 @@
       {@const poolCuts = poolCutsOf(pool.name)}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
-        Total share <span data-testid="pool-total-share">{(totalCents(pool) / 100).toFixed(2)}</span>
+        Total share <span data-testid="pool-total-share">{figure((totalCents(pool) / 100).toFixed(2))}</span>
         Balanced <span data-testid="pool-balanced">{totalCents(pool) === 10000 ? 'yes' : 'no'}</span>
         <ul>
           {#each pool.members as m (key(m))}
             <li data-testid="pool-member-{pool.name}-{testKey(m)}">
               <span data-testid="pool-member-name">{m.name}</span>
-              <span data-testid="pool-share">{m.share}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
-              Cut <span data-testid="pool-cut">{poolCuts.get(key(m)) ?? ''}</span>
+              <span data-testid="pool-share">{figure(m.share)}</span>{#if retired(m)} (retired){/if}{#if m.from !== null || m.to !== null} ({m.from ?? '…'} to {m.to ?? '…'}){/if}{#if !inForce(m)} (not in force){/if}
+              Cut <span data-testid="pool-cut">{figure(poolCuts.get(key(m)) ?? '')}</span>
             </li>
           {/each}
         </ul>

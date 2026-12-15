@@ -25,6 +25,7 @@
   import Header from '../components/Header.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import { asOf } from '../asof.svelte';
+  import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -37,7 +38,7 @@
   let asofInput = $state('');
   let asofError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
+  const busy = { locale: false, today: false, signin: false, sheet: false, archive: false, asof: false, clone: false };
   let cloneTo = $state('');
   // The id of the last clone made of the active sheet from this screen; cleared while a clone runs.
   let clonedTo = $state('');
@@ -100,6 +101,21 @@
     });
   }
 
+  let localeInput = $state<Locale>(locale.current);
+  let localeError = $state('');
+
+  async function submitLocale(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    return once('locale', async () => {
+      localeError = '';
+      try {
+        await saveLocale(session.user ?? '', localeInput);
+      } catch {
+        localeError = 'The locale could not be saved.';
+      }
+    });
+  }
+
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     return once('signin', async () => {
@@ -110,6 +126,7 @@
       }
       try {
         await signIn(name.trim());
+        localeInput = locale.current;
       } catch {
         signinError = 'Sign-in failed.';
       }
@@ -189,6 +206,17 @@
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+  <form data-testid="user-locale-form" onsubmit={submitLocale}>
+    <label>
+      Locale
+      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="user-locale-save">Save locale</button>
+    <span>In use <strong data-testid="user-locale-current">{locale.current}</strong></span>
+    {#if localeError}<p data-testid="user-locale-error" role="alert">{localeError}</p>{/if}
+  </form>
   <form data-testid="sheet-form" onsubmit={submitSheet}>
     <label>Sheet id <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
     <button type="submit" data-testid="sheet-load">Load</button>

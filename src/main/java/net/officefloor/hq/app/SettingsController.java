@@ -843,15 +843,15 @@ public final class SettingsController {
 
     /**
      * Before every change: a viewer may change nothing, so a POST by a viewer is refused (409) before it
-     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action goes through
-     * and refuses each selected item itself.
+     * writes anything. Signing in and loading a sheet change nothing and pass; a bulk action, and generating
+     * plans, go through and refuse each item themselves.
      */
     public static void refuseViewer(io.javalin.http.Context ctx) throws SQLException {
         if (!"POST".equals(ctx.method().name())) {
             return;
         }
         String path = ctx.path();
-        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire")) {
+        if (path.equals("/api/signin") || path.equals("/api/sheets/load") || path.startsWith("/api/claims/bulk-") || path.equals("/api/people/bulk-grade") || path.equals("/api/people/bulk-retire") || path.equals("/api/plans/generate")) {
             return;
         }
         Map<?, ?> body;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   // The consolidated figures: the sheet's own (as its header shows them) plus those of all its descendants.
   import { people } from '../people.svelte';
   import { cents, money } from '../claims.svelte';
@@ -18,7 +19,7 @@
   <h2>Consolidated (this sheet and its descendants)</h2>
   <p>
     People <strong data-testid="consolidated-people-count">{peopleCount}</strong>
-    Due total <strong data-testid="consolidated-due-total">{money(dueTotal)}</strong>
-    Overdue total <strong data-testid="consolidated-overdue-total">{money(overdueTotal)}</strong>
+    Due total <strong data-testid="consolidated-due-total">{figure(money(dueTotal))}</strong>
+    Overdue total <strong data-testid="consolidated-overdue-total">{figure(money(overdueTotal))}</strong>
   </p>
 </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import {
     claims,
@@ -651,8 +652,8 @@
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(c.id)}
         onchange={(e) => setSelected(c.id, e.currentTarget.checked)} />
       <span data-testid="claim-number">{c.number ?? ''}</span>
-      <span data-testid="claim-amount">{c.amount}</span>
-      <span data-testid="claim-due">{dueOf(c)}</span>
+      <span data-testid="claim-amount">{figure(c.amount)}</span>
+      <span data-testid="claim-due">{figure(dueOf(c))}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-due-by">{dueBy(c)}</span>
       <span data-testid="claim-overdue">{isOverdue(c, session.today) ? 'yes' : 'no'}</span>

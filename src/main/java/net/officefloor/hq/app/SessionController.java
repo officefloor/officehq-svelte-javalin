@@ -19,13 +19,49 @@ public final class SessionController {
     record LoadSheet(String id, String user) {
     }
 
-    /** POST /api/signin {name} -> {name}. */
-    public static void signIn(Context ctx) {
+    record SetLocale(String user, String locale) {
+    }
+
+    /** The locales a user may choose; the first is the default. */
+    static final java.util.List<String> LOCALES = java.util.List.of("en", "de");
+
+    /** POST /api/signin {name} -> {name, locale}. */
+    public static void signIn(Context ctx) throws SQLException {
         String name = trimmed(ctx.bodyAsClass(SignIn.class).name());
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        ctx.json(Map.of("name", name));
+        ctx.json(Map.of("name", name, "locale", localeOf(name)));
+    }
+
+    /** POST /api/users/locale {user, locale} -> {user, locale}; kept per user, no audit line. */
+    public static void setLocale(Context ctx) throws SQLException {
+        SetLocale body = ctx.bodyAsClass(SetLocale.class);
+        String user = trimmed(body.user());
+        String locale = trimmed(body.locale());
+        if (user.isEmpty()) {
+            throw new BadRequestResponse("A signed-in user is required");
+        }
+        if (!LOCALES.contains(locale)) {
+            throw new BadRequestResponse("The locale must be one of " + String.join(", ", LOCALES));
+        }
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("MERGE INTO user_locale (name, locale) KEY (name) VALUES (?, ?)")) {
+            ps.setString(1, user);
+            ps.setString(2, locale);
+            ps.executeUpdate();
+        }
+        ctx.json(Map.of("user", user, "locale", locale));
+    }
+
+    static String localeOf(String user) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT locale FROM user_locale WHERE name = ?")) {
+            ps.setString(1, user);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : LOCALES.get(0);
+            }
+        }
     }
 
     /** POST /api/sheets/load {id, user} -> {id, today, archived}; a sheet never loaded before starts empty. */

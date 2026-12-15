@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   // The summary panel: figures drawn from the same lists and helpers the screen shows, so they agree.
   import { people, GRADES } from '../people.svelte';
   import { money } from '../claims.svelte';
@@ -44,7 +45,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{figure(money(g.due))}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -56,8 +57,8 @@
       {#each byPeriod as { period: p, due, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{money(due)}</td>
-          <td data-testid="summary-period-{p.name}-change">{change === null ? '' : money(change)}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{figure(money(due))}</td>
+          <td data-testid="summary-period-{p.name}-change">{figure(change === null ? '' : money(change))}</td>
         </tr>
       {/each}
     </tbody>
@@ -94,10 +95,10 @@
       {#each classicByPeriod as { period: p, due } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{money(due)}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{figure(money(due))}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <p>Sheet due total: <span data-testid="classic-due-total">{money(classicDue)}</span></p>
+  <p>Sheet due total: <span data-testid="classic-due-total">{figure(money(classicDue))}</span></p>
 </section>

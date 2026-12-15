@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../locale.svelte';
   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
   import { people } from '../people.svelte';
   import { money } from '../claims.svelte';
@@ -23,10 +24,10 @@
   {#each byStatus as s (s.status)}
     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
   {/each}
-  <span>Due total <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
-  <span>Overdue total <strong data-testid="header-overdue-total">{money(overdue.cents)}</strong></span>
-  <span>My due total <strong data-testid="my-due-total">{myDue}</strong></span>
-  <span>My overdue total <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
+  <span>Due total <strong data-testid="header-due-total">{figure(money(dueTotal))}</strong></span>
+  <span>Overdue total <strong data-testid="header-overdue-total">{figure(money(overdue.cents))}</strong></span>
+  <span>My due total <strong data-testid="my-due-total">{figure(myDue)}</strong></span>
+  <span>My overdue total <strong data-testid="my-overdue-total">{figure(myOverdue)}</strong></span>
 </header>
 
 <style>
