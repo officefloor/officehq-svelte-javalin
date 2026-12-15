@@ -18,7 +18,9 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
  * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
  * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
- * (null when never opened); that user cannot settle it.
+ * (null when never opened); that user cannot settle it. `stated` is whether the person's last
+ * statement bound it, to `statedDue` (two decimals; null when it had no figure then): it shows and
+ * totals that figure until the next statement, whatever later rate or grade changes would make it.
  */
 export type Claim = {
   id: number;
@@ -30,9 +32,24 @@ export type Claim = {
   number: number | null;
   settledDue: string | null;
   openedBy: string | null;
+  stated: boolean;
+  statedDue: string | null;
 };
-/** A person; `version` goes up by one on every saved edit (an edit sends the one it loaded). */
-export type Person = { id: number; name: string; grade: Grade; version: number; claims: Claim[] };
+/**
+ * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).
+ * `statementCount` is how many statements were taken of them; `statedTotal` and `statementDate`
+ * the due-total (two decimals, or n/a) and date of the last one (null before the first).
+ */
+export type Person = {
+  id: number;
+  name: string;
+  grade: Grade;
+  version: number;
+  statementCount: number;
+  statedTotal: string | null;
+  statementDate: string | null;
+  claims: Claim[];
+};
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
 
@@ -90,12 +107,19 @@ function frozen(c: Claim): boolean {
   return c.status === 'SETTLED' && c.settledDue != null;
 }
 
+/** Whether a claim keeps a figure whatever the rates: fixed when settled, or bound by a statement. */
+function fixed(c: Claim): boolean {
+  return frozen(c) || (c.stated && c.statedDue != null);
+}
+
 /**
- * A claim's due, in cents: the figure fixed when it was settled, otherwise its amount times its
- * grade's rate in force on the claim's date; null when it is live and no rate applies (n/a).
+ * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
+ * statement bound it to, otherwise its amount times its grade's rate in force on the claim's date;
+ * null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, grade: Grade): number | null {
   if (frozen(c)) return cents(c.settledDue!);
+  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
   return pct === undefined ? null : applyRate(cents(c.amount), pct);
 }
@@ -103,11 +127,11 @@ export function dueCents(c: Claim, grade: Grade): number | null {
 /**
  * A person's due-total, in cents: the sum of the dues of their counted claims (those with a
  * figure). Null (n/a) when their grade has no rate on the sheet's today, unless a counted claim
- * keeps the figure it was settled at.
+ * keeps a fixed figure (settled, or bound by a statement).
  */
 export function personDueCents(p: Person): number | null {
   const counted = p.claims.filter(counts);
-  if (rateOn(p.grade, session.today) === undefined && !counted.some(frozen)) return null;
+  if (rateOn(p.grade, session.today) === undefined && !counted.some(fixed)) return null;
   return counted.reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
 }
 

@@ -3,7 +3,12 @@
   import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, personDueCents, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
-  let { person, onEdit }: { person: Person; onEdit: (p: Person) => void } = $props();
+  let { person, onEdit, onSaved }: {
+    person: Person;
+    onEdit: (p: Person) => void;
+    /** Puts the person as the store returned them into the list. */
+    onSaved: (p: Person) => void;
+  } = $props();
 
   let amount = $state('');
   let date = $state('');
@@ -36,6 +41,24 @@
         : 'The status could not be changed.';
     } finally {
       changing = null;
+    }
+  }
+
+  /** The error of the last person action refused (a statement). */
+  let personError = $state('');
+  let stating = $state(false);
+
+  async function takeStatement(): Promise<void> {
+    if (stating) return; // a second press before the first has answered
+    personError = '';
+    stating = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/statement`, {}));
+    } catch {
+      personError = 'The statement could not be taken.';
+    } finally {
+      stating = false;
     }
   }
 
@@ -105,10 +128,17 @@
     <td data-testid="person-grade">{person.grade}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
+    <td data-testid="person-statement-count">{person.statementCount}</td>
+    <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+    <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
+    <td>
+      <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
+      {#if personError}<span data-testid="person-error">{personError}</span>{/if}
+    </td>
   </tr>
   <tr>
-    <td colspan="8">
+    <td colspan="12">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -143,6 +173,7 @@
       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+      <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
