@@ -1,0 +1,48 @@
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 923da070..f44100c5 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -198,11 +198,17 @@ export function personSplit(p: Person): { settled: number; open: number } {
+   return split;
+ }
+ 
+-/** A person's score: their settled figures (cents / 100) divided by 100, minus 5 for every overdue
+- *  claim of theirs that counts, rounded half to even to a whole number. */
++/** A person's score: the figures (cents / 100) of their SETTLED claims that count and correct nothing
++ *  (corrections left out) divided by 100, minus 5 for every overdue claim of theirs that counts,
++ *  rounded half to even to a whole number. */
+ export function personScore(p: Person): number {
++  let settled = 0;
++  for (const c of claimsOf(p.id)) {
++    if (!counts(c) || c.status !== 'SETTLED' || (c.corrects ?? '') !== '') continue;
++    settled += claimDueCents(c, p.grades) ?? 0;
++  }
+   // In units of 1/10000: settled cents, minus 5 * 10000 per overdue claim.
+-  const v = personSplit(p).settled - 50_000 * personOverdue(p).count;
++  const v = settled - 50_000 * personOverdue(p).count;
+   const q = Math.floor(v / 10_000);
+   const r = v - q * 10_000;
+   const n = r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5b2eaee2..2d740e76 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -32,7 +32,7 @@ public final class Rollup {
+      * A person's figures: claimed (the amounts of their claims that count, corrections left out) with two decimals, due-total with two decimals or n/a, and
+      * overdue-total (the dues of their overdue claims that count, n/a skipped) with two decimals; and the grade
+      * in force on the sheet's today (null with none); and whether they are retired (have a retirement
+-     * date, whatever it is); and their score: the figures of their SETTLED claims that count divided by
++     * date, whatever it is); and their score: the figures of their SETTLED claims that count and correct nothing divided by
+      * 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
+      * (as the front end's personScore).
+      */
+@@ -147,7 +147,8 @@ public final class Rollup {
+                     if (late.overdue(rs.getString(6), personId, rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate())) {
+                         overdueCount.merge(personId, 1, Integer::sum);
+                     }
+-                    if (figure != null && "SETTLED".equals(rs.getString(6))) {
++                    // the score's settled figures leave out corrections
++                    if (figure != null && "SETTLED".equals(rs.getString(6)) && rs.getString(11) == null) {
+                         settledOf.merge(personId, figure, BigDecimal::add);
+                     }
+                     if (figure != null) {
