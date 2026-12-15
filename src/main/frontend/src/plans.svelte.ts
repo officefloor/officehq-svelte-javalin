@@ -14,7 +14,9 @@ export type Plan = { id: number; personId: number; amount: string; start: string
   /** Its pauses: from the day paused to the day resumed (null while still paused). */
   pauses: Pause[];
   /** Its amount changes, oldest first: the sheet's today each was made on and the new amount. */
-  changes: Change[] };
+  changes: Change[];
+  /** The descendant sheet its claims are made on, else null (this sheet). */
+  sheet: string | null };
 
 export type Change = { on: string; amount: string };
 
@@ -24,7 +26,7 @@ export type Pause = { from: string; until: string | null };
 const skipped = (p: Plan, d: string): boolean =>
   p.pauses.some((x) => d >= x.from && (x.until === null || d < x.until));
 
-export type PlanInput = { amount: string; start: string; every: string; day: string; end: string };
+export type PlanInput = { amount: string; start: string; every: string; day: string; end: string; sheet: string };
 
 export const plans = $state<{ sheet: string | null; list: Plan[] }>({ sheet: null, list: [] });
 
