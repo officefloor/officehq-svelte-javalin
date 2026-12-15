@@ -1,0 +1,135 @@
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index dd524942..cfb18d5c 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -13,6 +13,7 @@ type Consolidated = Figures & {
+   personDues: string[];
+   personOverdues: string[];
+   personNames: string[][];
++  overdueCount: number;
+ };
+ 
+ /** `own` is the sheet's own figures as the server works them out (as of the screen's date, when set). */
+@@ -29,6 +30,8 @@ export const descendants = $state<{
+   personOverdues: number[];
+   /** Each descendant person's name and aliases, as names are compared (lower case). */
+   personNames: string[][];
++  /** How many of the descendants' claims that count are overdue. */
++  overdueCount: number;
+ }>({
+   sheet: null,
+   people: 0,
+@@ -40,6 +43,7 @@ export const descendants = $state<{
+   personDues: [],
+   personOverdues: [],
+   personNames: [],
++  overdueCount: 0,
+ });
+ 
+ export async function loadDescendants(sheet: string): Promise<void> {
+@@ -53,6 +57,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
+   descendants.personDues = [];
+   descendants.personOverdues = [];
+   descendants.personNames = [];
++  descendants.overdueCount = 0;
+   const f = await getJson<Consolidated>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/figures`);
+   if (descendants.sheet !== sheet) return;
+   descendants.people = f.people;
+@@ -64,6 +69,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
+   descendants.personDues = f.personDues.map(cents);
+   descendants.personOverdues = f.personOverdues.map(cents);
+   descendants.personNames = f.personNames;
++  descendants.overdueCount = f.overdueCount;
+ }
+ 
+ /** How many people there are among these, each counted once: people whose names or aliases match
+diff --git a/src/main/frontend/src/figures.svelte.ts b/src/main/frontend/src/figures.svelte.ts
+index 2f66b8b9..32b835c9 100644
+--- a/src/main/frontend/src/figures.svelte.ts
++++ b/src/main/frontend/src/figures.svelte.ts
+@@ -7,6 +7,7 @@ import { openingOf } from './openings.svelte';
+ import { addDays, claimDueCents, rateOn } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { capCents } from './settings.svelte';
++import { descendants } from './consolidated.svelte';
+ 
+ /** The grade in force on the sheet's today. */
+ export function gradeNow(p: Person): Grade {
+@@ -300,12 +301,12 @@ export function classicSheetDueCents(): number {
+   return people.list.map(personDueCents).reduce<number>((a, d) => a + (d ?? 0), 0);
+ }
+ 
+-/** The steward's dashboard over the sheet: how many claims are PENDING, how many are REVIEW, and how
+- *  many overdue claims count. */
++/** The steward's dashboard over the sheet and all its descendants: how many claims are PENDING, how
++ *  many are REVIEW, and how many overdue claims count. */
+ export function stewardDashboard(): { pending: number; review: number; overdue: number } {
+   return {
+-    pending: claims.list.filter((c) => c.status === 'PENDING').length,
+-    review: claims.list.filter((c) => c.status === 'REVIEW').length,
+-    overdue: sheetOverdue().count,
++    pending: claims.list.filter((c) => c.status === 'PENDING').length + (descendants.statusCounts.PENDING ?? 0),
++    review: claims.list.filter((c) => c.status === 'REVIEW').length + (descendants.statusCounts.REVIEW ?? 0),
++    overdue: sheetOverdue().count + descendants.overdueCount,
+   };
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 4a37e9e3..042e0e14 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -41,7 +41,8 @@ public final class ConsolidatedController {
+      */
+     record Consolidated(int people, String dueTotal, String overdueTotal, Figures own,
+             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
+-            List<String> personDues, List<String> personOverdues, List<List<String>> personNames) {
++            List<String> personDues, List<String> personOverdues, List<List<String>> personNames,
++            int overdueCount) {
+     }
+ 
+     /** A sheet's figures, with each person's name and aliases in the comparison form. */
+@@ -75,6 +76,7 @@ public final class ConsolidatedController {
+         List<String> personDues = new ArrayList<>();
+         List<String> personOverdues = new ArrayList<>();
+         List<List<String>> personNames = new ArrayList<>();
++        int overdueCount = 0;
+         LocalDate asOf = AsOfView.date(ctx);
+         try (Connection c = Database.live().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM PUBLIC.sheet WHERE id = ?")) {
+@@ -107,12 +109,13 @@ public final class ConsolidatedController {
+                     }
+                 }
+                 s.statusCounts().forEach((st, n) -> statuses.merge(st, n, Integer::sum));
++                overdueCount += s.overdueCount();
+             }
+         }
+         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.setScale(2).toPlainString()));
+         ctx.json(new Consolidated(people, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(), own,
+-                gradeDueTotals, statuses, personDues, personOverdues, personNames));
++                gradeDueTotals, statuses, personDues, personOverdues, personNames, overdueCount));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 638aad4c..8e901bdb 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -45,7 +45,7 @@ public final class Rollup {
+      * alert threshold (null when off); and per status, how many of the sheet's claims have it.
+      */
+     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
+-            BigDecimal alertThreshold, Map<String, Integer> statusCounts) {
++            BigDecimal alertThreshold, Map<String, Integer> statusCounts, int overdueCount) {
+     }
+ 
+     /**
+@@ -211,7 +211,8 @@ public final class Rollup {
+             }
+         }
+         return new Snapshot(figures, money(claimedTotal), money(trimmedSum(dues)), money(trimmedSum(overdues)),
+-                SettingController.alertThreshold(c, sheet), statusCounts);
++                SettingController.alertThreshold(c, sheet), statusCounts,
++                overdueCount.values().stream().mapToInt(Integer::intValue).sum());
+     }
+ 
+     /** The figures added up, leaving out the single highest and the single lowest when there are three or more. */
