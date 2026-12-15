@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 57b53846..48b0a4e9 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -5,6 +5,7 @@ import { claimDueCents, dueTotalCents, overdueOf } from './rates.svelte';
+ import { session } from './session.svelte';
+ import { descendants } from './consolidated.svelte';
+ import { settings, type Role } from './settings.svelte';
++import { personCutCents } from './cuts.svelte';
+ 
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+ 
+@@ -13,6 +14,13 @@ function capCents(): number | null {
+   return settings.cap === null || settings.cap === '' ? null : Math.round(Number(settings.cap) * 100);
+ }
+ 
++/** The cap a person's due-total is held to, in cents: the sheet's cap less their cut total, not below 0;
++ *  null when there is no cap. */
++function capFor(p: Person): number | null {
++  const cap = capCents();
++  return cap === null ? null : Math.max(0, cap - Number(personCutCents(p.id)));
++}
++
+ /** The sum of a person's counted claims' figures in cents, before the cap; null (n/a) when their
+  *  grade has no rate on the sheet's today and no settled claim keeps a figure. */
+ function figuresOf(p: Person): number | null {
+@@ -56,18 +64,19 @@ function sharedPartsOf(p: Person): { settled: number; open: number; holds: boole
+   return parts;
+ }
+ 
+-/** A person's due-total in cents: the sum of their figures, at most the sheet's cap; null (n/a),
+- *  which is not capped, as for {@link figuresOf}. Everything that adds up due-totals uses this. */
++/** A person's due-total in cents: the sum of their figures, at most the sheet's cap less their cut total
++ *  ({@link capFor}); null (n/a), which is not capped, as for {@link figuresOf}. Everything that adds up
++ *  due-totals uses this. */
+ export function dueTotalOf(p: Person): number | null {
+   const sum = figuresOf(p);
+-  const cap = capCents();
++  const cap = capFor(p);
+   return sum !== null && cap !== null && sum > cap ? cap : sum;
+ }
+ 
+-/** A person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise. */
++/** A person's excess in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
+ export function excessOf(p: Person): number {
+   const sum = figuresOf(p);
+-  const cap = capCents();
++  const cap = capFor(p);
+   return sum !== null && cap !== null && sum > cap ? sum - cap : 0;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 91126c02..1a23d736 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -141,7 +141,7 @@ public final class PoolController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+-                Rollup.of(c, sheet); // locks the sheet's row
++                Rollup rollup = Rollup.of(c, sheet); // locks the sheet's row
+                 if (!exists(c, sheet, pool)) {
+                     throw new NotFoundResponse(CrewController.exists(c, sheet, pool)
+                             ? "A crew's members are its lead and members" : "No such pool");
+@@ -151,6 +151,7 @@ public final class PoolController {
+                 Audit.record("POOL_MEMBER_ADDED sheet=" + sheet + " by=" + user + " pool=" + pool + " name=" + member
+                         + " share=" + share.toPlainString() + (from != null ? " from=" + from : "")
+                         + (to != null ? " to=" + to : ""));
++                rollup.audit(c, sheet, user); // a member's cut moves the cap their due-total is held to
+                 c.commit();
+                 result = of(c, sheet).stream().filter(p -> p.name().equals(pool)).findFirst().orElseThrow();
+             } catch (RuntimeException | SQLException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolCuts.java b/src/main/java/net/officefloor/hq/app/PoolCuts.java
+index 0312e137..1d9f95ae 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolCuts.java
++++ b/src/main/java/net/officefloor/hq/app/PoolCuts.java
+@@ -101,6 +101,32 @@ final class PoolCuts {
+         return each;
+     }
+ 
++    /** Each person's cut total now (by person id, two decimals): their cuts across every pool they are a member of. */
++    static Map<Long, BigDecimal> personTotals(Connection c, String sheet) throws SQLException {
++        List<PoolController.Pool> list = PoolController.of(c, sheet);
++        if (list.isEmpty()) {
++            return Map.of();
++        }
++        Map<String, Map<String, Long>> all = of(c, sheet);
++        Map<Long, BigDecimal> out = new HashMap<>();
++        for (PoolController.Pool p : list) {
++            Map<String, Long> cuts = all.get(p.name());
++            if (cuts == null) {
++                continue;
++            }
++            for (PoolController.Member m : p.members()) {
++                if (m.personId() == null) {
++                    continue;
++                }
++                Long v = cuts.get(key(m));
++                if (v != null) {
++                    out.merge(m.personId(), BigDecimal.valueOf(v, 2), BigDecimal::add);
++                }
++            }
++        }
++        return out;
++    }
++
+     /** A member's key among its pool's members: the person's id, or pool:<name> for a member pool. */
+     static String key(PoolController.Member m) {
+         return m.personId() != null ? String.valueOf(m.personId()) : "pool:" + m.pool();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 07e1a028..4a41ef25 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -519,12 +519,13 @@ public final class Rollup {
+                 }
+             }
+         }
++        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolCuts.personTotals(c, sheet);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         for (Map.Entry<Long, Raw> e : raw.entrySet()) {
+             Raw f = e.getValue();
+             BigDecimal part = heldParts.get(e.getKey());
+             BigDecimal due = part == null ? f.due() : f.due().add(part);
+-            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, cap) : null,
++            figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
+                     f.overdue(), f.settled(), f.overdueCount()));
+         }
+         return figures;
+@@ -818,6 +819,21 @@ public final class Rollup {
+         return DatedSettings.of(c, sheet).capToday();
+     }
+ 
++    /** The cap a person's due-total is held to: the cap less their cut total, not below 0.00; null for no cap. */
++    static BigDecimal lessCut(BigDecimal cap, BigDecimal cutTotal) {
++        if (cap == null || cutTotal == null) {
++            return cap;
++        }
++        BigDecimal left = cap.subtract(cutTotal);
++        return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left;
++    }
++
++    /** The sheet's cap in force on its today held for one person: less their cut total now; null when there is none. */
++    static BigDecimal capFor(Connection c, String sheet, long personId) throws SQLException {
++        BigDecimal cap = cap(c, sheet);
++        return cap == null ? null : lessCut(cap, PoolCuts.personTotals(c, sheet).get(personId));
++    }
++
+     /** A person's due-total held to the cap: the cap when above it; n/a (null) is not capped. */
+     static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+         return dueTotal != null && cap != null && dueTotal.compareTo(cap) > 0 ? cap.setScale(2) : dueTotal;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 684d83de..2dadc1be 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -560,7 +560,8 @@ public final class SettingsController {
+ 
+     /**
+      * Sets the pot: an amount of at most two decimals, or blank for none. It is not dated; it only moves the
+-     * cuts a balanced pool's members show, so it moves no figure the rollup audits.
++     * cuts a balanced pool's members show, and with them the cap a person's due-total is held to (the cap less
++     * their cut total), which the rollup audits.
+      */
+     private static void setPot(Context ctx, String sheet, String user, String text) throws SQLException {
+         BigDecimal pot = null;
+@@ -573,6 +574,7 @@ public final class SettingsController {
+         String shown = pot == null ? "" : ClaimController.money(pot);
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
++            Rollup rollup = Rollup.of(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                 ps.setBigDecimal(1, pot);
+                 ps.setString(2, sheet);
+@@ -581,6 +583,7 @@ public final class SettingsController {
+                 }
+             }
+             Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + POT + " value=" + shown);
++            rollup.audit(c, sheet, user);
+             c.commit();
+         }
+         ctx.json(new SetSetting(sheet, user, POT, shown, null));
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c40a0d1c..f6c7ac16 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -148,7 +148,7 @@ public final class StatementController {
+                 ps.executeBatch();
+             }
+             ClaimLog.versionPerson(c, sheet, personId);
+-            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.cap(c, sheet)) : null;
++            BigDecimal dueTotal = rateToday || kept ? Rollup.capped(total, Rollup.capFor(c, sheet, personId)) : null;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO statement (sheet_id, person_id, taken_on, due_total, claims) VALUES (?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
