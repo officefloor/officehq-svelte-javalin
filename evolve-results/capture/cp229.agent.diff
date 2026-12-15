@@ -1,0 +1,626 @@
+diff --git a/src/main/frontend/src/components/Grades.svelte b/src/main/frontend/src/components/Grades.svelte
+index a488ff3d..d35e979c 100644
+--- a/src/main/frontend/src/components/Grades.svelte
++++ b/src/main/frontend/src/components/Grades.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { GRADES, type Grade } from '../people.svelte';
+-  import { grades, isRetired, retireGrade, mergeGrade } from '../grades.svelte';
++  import { grades, isRetired, retireGrade, mergeGrade, addGrade } from '../grades.svelte';
+ 
+   let grade = $state<Grade>('A');
+   let error = $state('');
+@@ -9,6 +9,32 @@
+   let mergeInto = $state<Grade>('B');
+   let merged = $state<number | null>(null); // how many people the last merge moved; cleared while one runs
+   let merging = false;
++  let newCode = $state('');
++  let adding = false; // an add is waiting for its answer: a second one is dropped
++
++  async function add(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (adding) return;
++    error = '';
++    const code = newCode.trim();
++    if (!/^[A-Z]{1,3}$/.test(code)) {
++      error = 'A grade is one to three capital letters.';
++      return;
++    }
++    if (grades.list.some((g) => g.grade === code)) {
++      error = `Grade ${code} already exists.`;
++      return;
++    }
++    adding = true;
++    try {
++      await addGrade(code);
++      newCode = '';
++    } catch {
++      error = 'The grade could not be added.';
++    } finally {
++      adding = false;
++    }
++  }
+ 
+   async function merge(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -61,6 +87,10 @@
+       {/each}
+     </tbody>
+   </table>
++  <form data-testid="grade-add-form" onsubmit={add}>
++    <label>New grade <input data-testid="grade-add-code" maxlength="10" bind:value={newCode} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="grade-add">Add grade</button>
++  </form>
+   <form data-testid="grade-retire-form" onsubmit={submit}>
+     <label>Grade
+       <select data-testid="grade-retire-select" bind:value={grade} onchange={() => (error = '')}>
+diff --git a/src/main/frontend/src/grades.svelte.ts b/src/main/frontend/src/grades.svelte.ts
+index 35bded1e..be515a64 100644
+--- a/src/main/frontend/src/grades.svelte.ts
++++ b/src/main/frontend/src/grades.svelte.ts
+@@ -2,7 +2,7 @@
+ // in an edit (the server refuses it); people already on it keep it.
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+-import { loadPeople, type Grade } from './people.svelte';
++import { loadPeople, GRADES, BUILT_IN_GRADES, type Grade } from './people.svelte';
+ import { loadClaims } from './claims.svelte';
+ 
+ export type GradeRow = { grade: Grade; retired: boolean };
+@@ -17,11 +17,31 @@ export async function loadGrades(sheet: string): Promise<void> {
+   if (grades.sheet !== sheet) {
+     grades.sheet = sheet;
+     grades.list = [];
++    showGrades([...BUILT_IN_GRADES]);
+   }
+   const list = await getJson<GradeRow[]>(`/api/sheets/${encodeURIComponent(sheet)}/grades`);
+   if (session.sheet === sheet) {
+     grades.sheet = sheet;
+     grades.list = list;
++    showGrades(list.map((g) => g.grade));
++  }
++}
++
++/** Every grade select, the summary and the rates list the grades in `codes`. */
++function showGrades(codes: Grade[]): void {
++  GRADES.splice(0, GRADES.length, ...codes);
++}
++
++/** Add `grade` (trimmed) to the active sheet: one to three capital letters not yet a grade; anything
++ *  else is refused (the server checks it too). */
++export async function addGrade(grade: string): Promise<void> {
++  const sheet = session.sheet;
++  const code = grade.trim();
++  const row = await postJson<GradeRow>('/api/grades', { sheet, user: session.user, grade: code });
++  if (grades.sheet !== sheet) return;
++  if (!grades.list.some((g) => g.grade === row.grade)) {
++    grades.list.push(row);
++    showGrades(grades.list.map((g) => g.grade));
+   }
+ }
+ 
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index d8da9f41..9bdc93dd 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -7,8 +7,12 @@ import { loadPeriods } from './periods.svelte';
+ 
+ export type { Hold };
+ 
+-export type Grade = 'A' | 'B' | 'C';
+-export const GRADES: Grade[] = ['A', 'B', 'C'];
++/** A grade: A, B, C, or a code of one to three capital letters added to the sheet. */
++export type Grade = string;
++/** The grades every sheet has. */
++export const BUILT_IN_GRADES: readonly Grade[] = ['A', 'B', 'C'];
++/** The active sheet's grades in grade order (A, B, C, then those added); kept by `grades.svelte.ts`. */
++export const GRADES = $state<Grade[]>([...BUILT_IN_GRADES]);
+ 
+ /** A grade a person was given, from a date (YYYY-MM-DD); the first one they were given has no
+  *  from-date (null) and applies from the beginning of time. */
+diff --git a/src/main/java/db/migration/V119__grade_added.java b/src/main/java/db/migration/V119__grade_added.java
+new file mode 100644
+index 00000000..0eb99e91
+--- /dev/null
++++ b/src/main/java/db/migration/V119__grade_added.java
+@@ -0,0 +1,54 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Grades can be added to a sheet: a grade is a code of one to three capital letters. A, B and C are every
++ * sheet's grades; {@code grade} holds the ones added to a sheet, in the order they were added. The grade
++ * columns are widened to three letters and lose their A/B/C checks (the server checks a grade is the sheet's).
++ */
++public class V119__grade_added extends BaseJavaMigration {
++
++    private static final String[][] COLUMNS = {
++        {"PERSON", "GRADE"}, {"PERSON_GRADE", "GRADE"}, {"RATE", "GRADE"}, {"GRADE_TERMS", "GRADE"},
++        {"RATE_VERSION", "GRADE"}, {"RATE_LOG", "GRADE"}, {"GRADE_LOG", "GRADE"}, {"GRADE_RETIRED", "GRADE"},
++        {"SHEET", "DEFAULT_GRADE"},
++    };
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        List<String[]> checks = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT tc.TABLE_NAME, tc.CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc"
++                        + " JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA"
++                        + " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
++                        + " WHERE tc.CONSTRAINT_TYPE = 'CHECK' AND tc.TABLE_SCHEMA = SCHEMA()"
++                        + " AND UPPER(cc.CHECK_CLAUSE) LIKE '%GRADE%'");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                checks.add(new String[] {rs.getString(1), rs.getString(2)});
++            }
++        }
++        try (Statement st = c.createStatement()) {
++            for (String[] check : checks) {
++                st.execute("ALTER TABLE \"" + check[0] + "\" DROP CONSTRAINT \"" + check[1] + "\"");
++            }
++            for (String[] col : COLUMNS) {
++                st.execute("ALTER TABLE " + col[0] + " ALTER COLUMN " + col[1] + " SET DATA TYPE VARCHAR(3)");
++            }
++            st.execute("CREATE TABLE grade ("
++                    + " id       BIGINT AUTO_INCREMENT PRIMARY KEY,"
++                    + " sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),"
++                    + " grade    VARCHAR(3)   NOT NULL,"
++                    + " UNIQUE (sheet_id, grade))");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 617233bf..8678d551 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -131,6 +131,7 @@ public class Application {
+             config.routes.post("/api/plans/{id}/resume", PlanController::resume);
+             config.routes.post("/api/plans/{id}/amount", PlanController::changeAmount);
+             config.routes.get("/api/sheets/{sheet}/grades", GradeController::list);
++            config.routes.post("/api/grades", GradeController::add);
+             config.routes.post("/api/grades/retire", GradeController::retire);
+             config.routes.post("/api/grades/merge", PersonController::mergeGrade);
+             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index d574e222..9aa7b5ba 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -13,7 +13,8 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /**
+- * A sheet's grades (A, B and C) and which of them are retired. A retired grade cannot be chosen for a
++ * A sheet's grades and which of them are retired. Every sheet has A, B and C; more can be added to a sheet,
++ * each a code of one to three capital letters, listed after A, B and C in the order they were added. A retired grade cannot be chosen for a
+  * new person or in an edit; people already on it keep it.
+  */
+ public final class GradeController {
+@@ -27,13 +28,21 @@ public final class GradeController {
+     record Retire(String sheet, String user, String grade) {
+     }
+ 
++    record Add(String sheet, String user, String grade) {
++    }
++
++    /** The grades every sheet has. */
++    static final List<String> BUILT_IN = List.of("A", "B", "C");
++
++    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
++
+     /** GET /api/sheets/{sheet}/grades -> [{grade, retired}] in grade order. */
+     public static void list(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("sheet");
+         try (Connection c = Database.dataSource().getConnection()) {
+             Set<String> retired = retired(c, sheet);
+             List<Grade> out = new ArrayList<>();
+-            for (String g : SettingsController.GRADES) {
++            for (String g : of(sheet)) {
+                 out.add(new Grade(g, retired.contains(g)));
+             }
+             ctx.json(out);
+@@ -49,12 +58,10 @@ public final class GradeController {
+         if (sheet.isEmpty() || user.isEmpty()) {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
+-        if (!SettingsController.GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
+         SheetController.today(sheet); // the sheet must exist
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
++            refuseUnknown(c, sheet, grade);
+             if (retired(c, sheet).contains(grade)) {
+                 throw new ConflictResponse("That grade is already retired");
+             }
+@@ -69,6 +76,81 @@ public final class GradeController {
+         ctx.json(new Grade(grade, true));
+     }
+ 
++    /**
++     * POST /api/grades {sheet, user, grade} -> {grade, retired}: adds a grade to the sheet. The grade (trimmed) must be
++     * one to three capital letters and not already one of the sheet's grades.
++     */
++    public static void add(Context ctx) throws SQLException {
++        Add body = ctx.bodyAsClass(Add.class);
++        String sheet = body.sheet() == null ? "" : body.sheet().trim();
++        String user = body.user() == null ? "" : body.user().trim();
++        String grade = body.grade() == null ? "" : body.grade().trim();
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        if (!CODE.matcher(grade).matches()) {
++            throw new BadRequestResponse("A grade is one to three capital letters");
++        }
++        SheetController.today(sheet); // the sheet must exist
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            if (of(c, sheet).contains(grade)) {
++                throw new ConflictResponse("That grade already exists");
++            }
++            try (PreparedStatement ps = c.prepareStatement("INSERT INTO grade (sheet_id, grade) VALUES (?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.executeUpdate();
++            }
++            c.commit();
++        }
++        Audit.record("GRADE_ADDED sheet=" + sheet + " by=" + user + " grade=" + grade);
++        ctx.json(new Grade(grade, false));
++    }
++
++    /** The sheet's grades: A, B and C, then those added to it in the order they were added. */
++    static List<String> of(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>(BUILT_IN);
++        try (PreparedStatement ps = c.prepareStatement("SELECT grade FROM grade WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getString(1));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The sheet's grades as the store holds them now: a grade is not dated, so a screen viewing an as-of date
++     * (or a preview) shows every grade the sheet has today.
++     */
++    static List<String> of(String sheet) throws SQLException {
++        try (Connection c = Database.store().getConnection()) {
++            return of(c, sheet);
++        }
++    }
++
++    /** Whether {@code grade} is one of the sheet's grades. */
++    static boolean known(String sheet, String grade) throws SQLException {
++        return BUILT_IN.contains(grade) || of(sheet).contains(grade);
++    }
++
++    /** Refuse {@code grade} when it is not one of the sheet's grades. */
++    static void refuseUnknown(String sheet, String grade) throws SQLException {
++        if (!known(sheet, grade)) {
++            throw new BadRequestResponse("The grade must be one of the sheet's grades");
++        }
++    }
++
++    /** Refuse {@code grade} when it is not one of the sheet's grades, read on {@code c}. */
++    static void refuseUnknown(Connection c, String sheet, String grade) throws SQLException {
++        if (!of(c, sheet).contains(grade)) {
++            throw new BadRequestResponse("The grade must be one of the sheet's grades");
++        }
++    }
++
+     /** The sheet's retired grades. */
+     static Set<String> retired(Connection c, String sheet) throws SQLException {
+         Set<String> out = new HashSet<>();
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5bf9a2b9..5270a91b 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -18,10 +18,9 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ 
+-/** The people on a sheet: each has a name (required) and a grade (A, B or C). */
++/** The people on a sheet: each has a name (required) and a grade (one of the sheet's grades). */
+ public final class PersonController {
+ 
+-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+ 
+     private PersonController() {
+     }
+@@ -551,9 +550,7 @@ public final class PersonController {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
+         String grade = trimmed(body.grade());
+-        if (!GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, grade);
+         String shown;
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+@@ -628,9 +625,7 @@ public final class PersonController {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
+         String grade = trimmed(body.grade());
+-        if (!GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, grade);
+         if (body.ids() == null || body.ids().isEmpty()) {
+             throw new BadRequestResponse("Select at least one person");
+         }
+@@ -703,9 +698,8 @@ public final class PersonController {
+         }
+         String from = trimmed(body.from());
+         String into = trimmed(body.into());
+-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, from);
++        GradeController.refuseUnknown(sheet, into);
+         if (from.equals(into)) {
+             throw new BadRequestResponse("A grade cannot be merged into itself");
+         }
+@@ -1567,7 +1561,7 @@ public final class PersonController {
+     }
+ 
+     /** The request with its sheet, user and name trimmed, refused when a required value is missing. */
+-    private static SavePerson valid(SavePerson body) {
++    private static SavePerson valid(SavePerson body) throws SQLException {
+         String sheet = trimmed(body.sheet());
+         String user = trimmed(body.user());
+         if (sheet.isEmpty() || user.isEmpty()) {
+@@ -1578,9 +1572,7 @@ public final class PersonController {
+             throw new BadRequestResponse("A name is required");
+         }
+         String grade = trimmed(body.grade());
+-        if (!GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, grade);
+         String terms = trimmed(body.terms());
+         if (!terms.isEmpty() && !terms.matches("\\d{1,5}")) {
+             throw new BadRequestResponse("The terms must be a whole number of days, 0 or more, or blank");
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 27c6ca5a..eeda6a74 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -24,7 +24,6 @@ import java.util.regex.Pattern;
+  */
+ public final class RateController {
+ 
+-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+ 
+     private RateController() {
+@@ -132,7 +131,7 @@ public final class RateController {
+         if (sheet.isEmpty() || user.isEmpty()) {
+             throw new BadRequestResponse("A sheet id and a signed-in user are required");
+         }
+-        Valid v = validate(body.grade(), body.pct(), body.from(), body.to());
++        Valid v = validate(sheet, body.grade(), body.pct(), body.from(), body.to());
+         SheetController.today(sheet); // the sheet must exist
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+@@ -173,7 +172,7 @@ public final class RateController {
+                 throw new BadRequestResponse("Line " + n + ": type grade,rate[,from[,to]]");
+             }
+             try {
+-                lines.add(validate(f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
++                lines.add(validate(sheet, f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+             } catch (BadRequestResponse e) {
+                 throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
+             }
+@@ -200,12 +199,10 @@ public final class RateController {
+         }
+     }
+ 
+-    /** Checks a rate with the form's rules: a grade A, B or C, a percent, an optional from- and to-date in order. */
+-    private static Valid validate(String gradeText, String pctText, String fromText, String toText) {
++    /** Checks a rate with the form's rules: one of the sheet's grades, a percent, an optional from- and to-date in order. */
++    private static Valid validate(String sheet, String gradeText, String pctText, String fromText, String toText) throws SQLException {
+         String grade = trimmed(gradeText);
+-        if (!GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, grade);
+         String text = trimmed(pctText);
+         if (!PCT.matcher(text).matches()) {
+             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
+@@ -342,9 +339,7 @@ public final class RateController {
+     public static void preview(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("sheet");
+         String grade = trimmed(ctx.queryParam("grade"));
+-        if (!GRADES.contains(grade)) {
+-            throw new BadRequestResponse("The grade must be A, B or C");
+-        }
++        GradeController.refuseUnknown(sheet, grade);
+         String text = trimmed(ctx.queryParam("pct"));
+         if (!PCT.matcher(text).matches()) {
+             throw new BadRequestResponse("The rate must be a percent of 0.00 or more with up to two decimals");
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d01664eb..5c58afc4 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -363,7 +363,7 @@ public final class Rollup {
+     record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
+     }
+ 
+-    static final List<String> GRADES = List.of("A", "B", "C");
++    static final List<String> GRADES = GradeController.BUILT_IN;
+     static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+ 
+     /**
+@@ -375,7 +375,7 @@ public final class Rollup {
+         LocalDate today = DatedSettings.of(c, sheet).today();
+         Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+-        for (String g : GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++        for (String g : GradeController.of(sheet)) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, grade, retired_from FROM person WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 2dadc1be..ff0f87fc 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -59,7 +59,7 @@ public final class SettingsController {
+ 
+     /** The key prefix of a grade's proof threshold: proof-threshold-A, -B, -C (dated; blank: the sheet's threshold). */
+     static final String PROOF_THRESHOLD_PREFIX = "proof-threshold-";
+-    static final List<String> GRADES = List.of("A", "B", "C");
++    static final List<String> GRADES = GradeController.BUILT_IN;
+     static final String LATE_PCT = "late-pct";
+     static final String POLICY_DATE = "policy-date";
+     /** The rounding mode: half-up or half-even (dated; blank: none). A claim whose rounding date has one in force
+@@ -168,6 +168,7 @@ public final class SettingsController {
+                 }
+             }
+             DatedSettings dated = DatedSettings.of(c, sheet);
++            List<String> grades = GradeController.of(sheet);
+             LocalDate today = dated.today();
+             BigDecimal limit = dated.clerkLimitToday();
+             BigDecimal cap = dated.capToday();
+@@ -178,15 +179,15 @@ public final class SettingsController {
+                     ClaimController.money(dated.floorOn(today)),
+                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
+                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
+-                    gradeTerms(dated), gradeGrace(dated), gradeGraceDated(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
++                    gradeTerms(dated, grades), gradeGrace(dated, grades), gradeGraceDated(dated, grades), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
+                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
+                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
+                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
+-                    gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
++                    gradeProofThreshold(dated, grades), gradeSeries(dated, grades, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
+                     parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
+                     dated.on(ROUNDING, today), dated.series(ROUNDING, ""),
+                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
+-                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, CLERK_LIMIT_PREFIX),
++                    String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, grades, CLERK_LIMIT_PREFIX),
+                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
+                     scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet)));
+         }
+@@ -304,10 +305,11 @@ public final class SettingsController {
+             setPermission(ctx, sheet, user, key, text);
+             return;
+         }
+-        boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
+-        boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
+-        boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
+-        boolean gradeClerk = key.startsWith(CLERK_LIMIT_PREFIX) && GRADES.contains(key.substring(CLERK_LIMIT_PREFIX.length()));
++        List<String> grades = GradeController.of(sheet);
++        boolean gradeTerms = key.startsWith(TERMS_PREFIX) && grades.contains(key.substring(TERMS_PREFIX.length()));
++        boolean gradeGrace = key.startsWith(GRACE_PREFIX) && grades.contains(key.substring(GRACE_PREFIX.length()));
++        boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && grades.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
++        boolean gradeClerk = key.startsWith(CLERK_LIMIT_PREFIX) && grades.contains(key.substring(CLERK_LIMIT_PREFIX.length()));
+         if (!gradeTerms && !gradeGrace && !gradeProof && !gradeClerk && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
+                 && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !REVIEW_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
+             throw new NotFoundResponse("No such setting");
+@@ -376,9 +378,9 @@ public final class SettingsController {
+     }
+ 
+     /** Each grade's own terms in days in force on the sheet's today, by grade; a grade using the sheet's terms is absent. */
+-    static Map<String, String> gradeTerms(DatedSettings dated) {
++    static Map<String, String> gradeTerms(DatedSettings dated, List<String> grades) {
+         Map<String, String> terms = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             String v = dated.gradeTermsOn(g, dated.today());
+             if (v != null) {
+                 terms.put(g, v);
+@@ -388,9 +390,9 @@ public final class SettingsController {
+     }
+ 
+     /** Each grade's grace days in force on the sheet's today, by grade; a grade with none is absent. */
+-    static Map<String, String> gradeGrace(DatedSettings dated) {
++    static Map<String, String> gradeGrace(DatedSettings dated, List<String> grades) {
+         Map<String, String> grace = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             Integer v = dated.graceOf(g, dated.today());
+             if (v != null) {
+                 grace.put(g, String.valueOf(v));
+@@ -400,9 +402,9 @@ public final class SettingsController {
+     }
+ 
+     /** Each grade's own proof threshold in force on the sheet's today, by grade; a grade using the sheet's is absent. */
+-    static Map<String, String> gradeProofThreshold(DatedSettings dated) {
++    static Map<String, String> gradeProofThreshold(DatedSettings dated, List<String> grades) {
+         Map<String, String> thresholds = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             String v = dated.on(PROOF_THRESHOLD_PREFIX + g, dated.today());
+             if (v != null && !v.isEmpty()) {
+                 thresholds.put(g, v);
+@@ -412,9 +414,9 @@ public final class SettingsController {
+     }
+ 
+     /** Each grade's own value of the setting {@code prefix}+grade in force on the sheet's today, by grade; a grade with none is absent. */
+-    static Map<String, String> gradeOwn(DatedSettings dated, String prefix) {
++    static Map<String, String> gradeOwn(DatedSettings dated, List<String> grades, String prefix) {
+         Map<String, String> values = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             String v = dated.on(prefix + g, dated.today());
+             if (v != null && !v.isEmpty()) {
+                 values.put(g, v);
+@@ -424,18 +426,18 @@ public final class SettingsController {
+     }
+ 
+     /** Each grade's values of the setting {@code prefix}+grade by from-date; a blank value means none. */
+-    static Map<String, List<DatedSettings.Entry>> gradeSeries(DatedSettings dated, String prefix) {
++    static Map<String, List<DatedSettings.Entry>> gradeSeries(DatedSettings dated, List<String> grades, String prefix) {
+         Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             series.put(g, dated.series(prefix + g, ""));
+         }
+         return series;
+     }
+ 
+     /** Each grade's grace days by from-date (a claim takes those in force on its date); a blank value means none. */
+-    static Map<String, List<DatedSettings.Entry>> gradeGraceDated(DatedSettings dated) {
++    static Map<String, List<DatedSettings.Entry>> gradeGraceDated(DatedSettings dated, List<String> grades) {
+         Map<String, List<DatedSettings.Entry>> series = new LinkedHashMap<>();
+-        for (String g : GRADES) {
++        for (String g : grades) {
+             series.put(g, dated.series(GRACE_PREFIX + g, ""));
+         }
+         return series;
+@@ -852,8 +854,9 @@ public final class SettingsController {
+     }
+ 
+     private static void setDefaultGrade(Context ctx, String sheet, String user, String text) throws SQLException {
+-        if (!text.isEmpty() && !GRADES.contains(text)) {
+-            throw new BadRequestResponse("The default grade must be one of " + String.join(", ", GRADES) + ", or blank for A");
++        List<String> grades = GradeController.of(sheet);
++        if (!text.isEmpty() && !grades.contains(text)) {
++            throw new BadRequestResponse("The default grade must be one of " + String.join(", ", grades) + ", or blank for A");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index 5d9f48c2..5195d42e 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -118,7 +118,7 @@ public final class SheetCloneController {
+         Map<String, Function<Map<String, Object>, Object>> sheetOnly = Map.of("SHEET_ID", r -> to);
+         // what is kept by sheet alone
+         for (String[] t : new String[][] {
+-                {"rate", "from_key, grade"}, {"rate_version", "from_key, grade, version"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"setting_value", "setting_key, from_date"},
++                {"rate", "from_key, grade"}, {"rate_version", "from_key, grade, version"}, {"rate_log", "id"}, {"grade_terms", "grade"}, {"grade", "id"}, {"setting_value", "setting_key, from_date"},
+                 {"setting_log", "id"}, {"sheet_role", "user_name"}, {"sheet_permission", "action"},
+                 {"sheet_delegation", "id"}, {"holiday", "holiday_date"}, {"void_reason", "added_seq"},
+                 {"claim_template", "added_seq"}, {"pool", "added_seq"}, {"sheet_tag", "tag"}}) {

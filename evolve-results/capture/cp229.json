@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "267d82c6d23ea062e5e5663fea460245eb0c94bd",
+  "reset_sha": "",
+  "preagent_sha": "5f7266735ed365e9255bd5d95eb5a4e8c99b2f20",
+  "prev_sha": "5f7266735ed365e9255bd5d95eb5a4e8c99b2f20",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5666386,
+    "input_tokens": 66,
+    "output_tokens": 19440,
+    "cache_read_tokens": 2281553,
+    "cache_creation_tokens": 90158,
+    "num_turns": 34,
+    "duration_ms": 490196,
+    "duration_api_ms": 207715,
+    "model": "claude-opus-5-5",
+    "session_id": "6003857c-19ba-4c0b-95f6-5984172168ac",
+    "stop_reason": "success",
+    "result_text": "Grades can now be added per sheet, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:** the Grades panel has a new code entry (`grade-add-code`) and an Add grade button (`grade-add`). A code is accepted only if, after trimming, it is one to three capital letters and not already a grade on that sheet. So `\" XY \"` is added as `XY`, while `\"dd\"`, `\"ABCD\"`, `\"E1\"` and a second `\"D\"` are refused and show `grade-error`. A successful add writes `GRADE_ADDED sheet=<id> by=<user> grade=<grade>` to the audit file. Every sheet still has A, B and C, and added grades come after them in the order they were added.\n\n**Changes:**\n- **Stored data:** a new migration, `V119__grade_added.java`, creates a per-sheet `grade` table. It also widens every grade column to three characters and drops the old checks that only allowed A, B or C. Cloning a sheet now copies its added grades.\n- **Server:** `GradeController` gains `POST /api/grades` and one shared check of a sheet's grades. Everything that used to hard-code A/B/C now uses the sheet's own list: people (add, edit, row grade, bulk grade, merge), rates (set, import, preview), retiring, the default grade, the per-grade settings, and the summary and consolidated figures.\n- **Front end:** the shared grade list now holds the loaded sheet's grades and updates when you add one or switch sheets. That puts a new grade into every grade select, the summary, current rates, the rate calendar, the consolidated table and the per-grade settings.\n\n**Choice for you:** the test expects an added grade to appear even when viewing the sheet as of a date before the grade was added. So I made grades undated: the grade list always comes from the live data, never from the past snapshot used for as-of views. As a result, viewing an earlier date shows grades the sheet didn't have yet.\n\nThe front-end type check reports 3 errors, all in `claims.svelte.ts` and `rates.svelte.ts`. I didn't edit those files and left them alone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5666386,
+        "num_turns": 34,
+        "duration_ms": 490196,
+        "duration_api_ms": 207715,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
