@@ -146,7 +146,7 @@ final class AsOf {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 LocalDate set = rs.next() ? date(rs.getDate(1)) : null;
-                return new Rollup.Policy(set != null ? set : day);
+                return new Rollup.Policy(set != null ? set : day, DatedSettings.asOf(c, sheet, day));
             }
         }
     }

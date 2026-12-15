@@ -56,6 +56,10 @@ public final class SettingsController {
     static final List<String> GRADES = List.of("A", "B", "C");
     static final String LATE_PCT = "late-pct";
     static final String POLICY_DATE = "policy-date";
+    /** The rounding mode: half-up or half-even (dated; blank: none). A claim whose rounding date has one in force
+     *  rounds its live figures by it; with none, by the policy date. */
+    static final String ROUNDING = "rounding";
+    static final Set<String> ROUNDINGS = Set.of("half-up", "half-even");
     static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The entry date: while set, the default date of a new claim instead of the sheet's today (blank: off; undated). */
     static final String ENTRY_DATE = "entry-date";
@@ -111,7 +115,8 @@ public final class SettingsController {
             String graceDays, List<DelegationController.Delegation> delegations,
             String noteThreshold, List<DatedSettings.Entry> noteThresholdDated, String entryDate,
             Map<String, String> gradeProofThreshold, Map<String, List<DatedSettings.Entry>> gradeProofThresholdDated,
-            String pot, String parent, String fiscalStartMonth, String alertThreshold) {
+            String pot, String parent, String fiscalStartMonth, String alertThreshold,
+            String rounding, List<DatedSettings.Entry> roundingDated) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -153,7 +158,8 @@ public final class SettingsController {
                     permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
                     noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, ""), entryDate(c, sheet),
                     gradeProofThreshold(dated), gradeSeries(dated, PROOF_THRESHOLD_PREFIX), pot(c, sheet),
-                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet)));
+                    parent(c, sheet), String.valueOf(fiscalStartMonth(c, sheet)), alertThreshold(c, sheet),
+                    dated.on(ROUNDING, today), dated.series(ROUNDING, "")));
         }
     }
 
@@ -245,11 +251,16 @@ public final class SettingsController {
         boolean gradeGrace = key.startsWith(GRACE_PREFIX) && GRADES.contains(key.substring(GRACE_PREFIX.length()));
         boolean gradeProof = key.startsWith(PROOF_THRESHOLD_PREFIX) && GRADES.contains(key.substring(PROOF_THRESHOLD_PREFIX.length()));
         if (!gradeTerms && !gradeGrace && !gradeProof && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
-                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
+                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key) && !ROUNDING.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String shown;
-        if (gradeTerms || TERMS.equals(key)) {
+        if (ROUNDING.equals(key)) {
+            if (!text.isEmpty() && !ROUNDINGS.contains(text)) {
+                throw new BadRequestResponse("The rounding must be half-up or half-even, or blank");
+            }
+            shown = text;
+        } else if (gradeTerms || TERMS.equals(key)) {
             if (text.isEmpty() ? TERMS.equals(key) : !DAYS.matcher(text).matches()) {
                 throw new BadRequestResponse("The terms must be a whole number of days, 0 or more"
                         + (gradeTerms ? ", or blank" : ""));

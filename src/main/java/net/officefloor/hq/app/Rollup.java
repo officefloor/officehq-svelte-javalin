@@ -676,20 +676,28 @@ public final class Rollup {
             + " AND o.person_id = c.person_id AND o.claim_number = c.corrects), c.claim_date)";
 
     /**
-     * The sheet's rounding policy date (when blank, the sheet's today): a claim whose rounding date is
-     * before it rounds its live figures half up; on or after it, half to even.
+     * The sheet's rounding policy: a claim whose rounding date has a rounding mode in force on it (dated) rounds its
+     * live figures by that mode; with none, by the policy date (when blank, the sheet's today): before it half up,
+     * on or after it half to even.
      */
-    record Policy(LocalDate date) {
+    record Policy(LocalDate date, DatedSettings dated) {
         static Policy of(Connection c, String sheet) throws SQLException {
             try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(policy_date, today) FROM sheet WHERE id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
-                    return new Policy(rs.next() ? rs.getDate(1).toLocalDate() : null);
+                    return new Policy(rs.next() ? rs.getDate(1).toLocalDate() : null, DatedSettings.of(c, sheet));
                 }
             }
         }
 
         RoundingMode mode(LocalDate roundDate) {
+            String set = dated == null ? null : dated.on(SettingsController.ROUNDING, roundDate);
+            if ("half-up".equals(set)) {
+                return RoundingMode.HALF_UP;
+            }
+            if ("half-even".equals(set)) {
+                return RoundingMode.HALF_EVEN;
+            }
             return date != null && roundDate.isBefore(date) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
     }

@@ -6,7 +6,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { people, type Grade, type GradeFrom } from './people.svelte';
 import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.svelte';
-import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
+import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
 
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
@@ -72,7 +72,7 @@ function rateIn(list: Rate[], grade: Grade, date: string | null): string | undef
 export type Rounding = 'half-up' | 'half-even';
 
 /**
- * A claim's rounding: half up when the date it rounds by — its own, or for a correction the date of the
+ * A claim's rounding: the rounding mode in force on the date it rounds by, when one is; otherwise half up when the date it rounds by — its own, or for a correction the date of the
  * claim it corrects — is before the sheet's policy date (blank: the sheet's today); half to even otherwise.
  */
 export function roundingOf(c: Claim): Rounding {
@@ -81,6 +81,8 @@ export function roundingOf(c: Claim): Rounding {
     const corrected = claims.list.find((o) => o.personId === c.personId && o.number === c.corrects);
     if (corrected) date = corrected.date;
   }
+  const set = roundingOn(date);
+  if (set !== null) return set;
   const policy = settings.policyDate !== '' ? settings.policyDate : session.today;
   return policy !== null && date < policy ? 'half-up' : 'half-even';
 }

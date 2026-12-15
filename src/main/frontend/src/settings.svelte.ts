@@ -81,6 +81,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeProofThresholdDated: Partial<Record<Grade, DatedValue[]>>;
   /** The note threshold in force on the sheet's today (null means none), and its values by from-date. */
   noteThreshold: string | null; noteThresholdDated: DatedValue[];
+  /** The rounding mode in force on the sheet's today (null means none), and its values by from-date (a blank value: none):
+   *  a claim whose rounding date has one in force rounds by it, otherwise by the policy date. */
+  rounding: string | null; roundingDated: DatedValue[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
   permissions: Partial<Record<PermAction, string>>;
   /** The delegations of the steward role, in the order they were made. */
@@ -111,6 +114,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   gradeProofThresholdDated: {},
   noteThreshold: null,
   noteThresholdDated: [],
+  rounding: null,
+  roundingDated: [],
   permissions: {},
   delegations: [],
 });
@@ -197,12 +202,15 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeProofThresholdDated = {};
     settings.noteThreshold = null;
     settings.noteThresholdDated = [];
+    settings.rounding = null;
+    settings.roundingDated = [];
     settings.permissions = {};
     settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; entryDate?: string | null; pot?: string | null; alertThreshold?: string | null; parent?: string | null; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     gradeGrace?: Partial<Record<Grade, string>>; gradeGraceDated?: Partial<Record<Grade, DatedValue[]>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
+    rounding?: string | null; roundingDated?: DatedValue[];
     permissions: Partial<Record<PermAction, string>>; graceDays: string | null; fiscalStartMonth?: string | null; delegations: Delegation[];
     noteThreshold: string | null; noteThresholdDated: DatedValue[];
     gradeProofThreshold?: Partial<Record<Grade, string>>; gradeProofThresholdDated?: Partial<Record<Grade, DatedValue[]>> }>(
@@ -239,6 +247,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeProofThresholdDated = proofDated;
     settings.noteThreshold = s.noteThreshold ?? null;
     settings.noteThresholdDated = sortedByFrom(s.noteThresholdDated, '');
+    settings.rounding = s.rounding ?? null;
+    settings.roundingDated = sortedByFrom(s.roundingDated, '');
     settings.permissions = s.permissions ?? {};
     settings.delegations = s.delegations ?? [];
   }
@@ -261,7 +271,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -312,6 +322,24 @@ export async function setNoteThreshold(value: string, from = ''): Promise<void> 
   if (settings.sheet !== sheet) return;
   settings.noteThreshold = current;
   if (sheet) await loadSettings(sheet);
+}
+
+/** A rounding mode the form accepts (or blank, for none). */
+export const ROUNDING = /^(half-up|half-even)$/;
+
+/** Set the rounding mode (blank: none) from `from`; the values by from-date are re-read so claims round by it. */
+export async function setRounding(value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated('rounding', value, from);
+  if (settings.sheet !== sheet) return;
+  settings.rounding = current;
+  if (sheet) await loadSettings(sheet);
+}
+
+/** The rounding mode in force on `date` (a claim's rounding date); null when none. */
+export function roundingOn(date: string | null): 'half-up' | 'half-even' | null {
+  const v = inForce(settings.roundingDated, date, '');
+  return v === 'half-up' || v === 'half-even' ? v : null;
 }
 
 /** Set the floor, the least a claim's live due can be, from `from`. */
