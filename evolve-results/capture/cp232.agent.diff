@@ -1,0 +1,60 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Grades.java b/src/main/java/net/officefloor/hq/app/Grades.java
+index bf9c2bf3..4b5f970d 100644
+--- a/src/main/java/net/officefloor/hq/app/Grades.java
++++ b/src/main/java/net/officefloor/hq/app/Grades.java
+@@ -121,4 +121,27 @@ record Grades(String first, List<Dated> dated) {
+             ps.executeUpdate();
+         }
+     }
++
++    /**
++     * Every grade record of the person on {@code from} becomes {@code into}: their first grade, and each dated
++     * grade (re-recorded, so the change is logged as made on the sheet's today).
++     */
++    static void regrade(Connection c, long personId, String sheet, String from, String into) throws SQLException {
++        Grades g = of(c, personId, sheet);
++        if (g == null) {
++            return;
++        }
++        if (from.equals(g.first())) {
++            try (PreparedStatement ps = c.prepareStatement("UPDATE person SET grade = ? WHERE id = ?")) {
++                ps.setString(1, into);
++                ps.setLong(2, personId);
++                ps.executeUpdate();
++            }
++        }
++        for (Dated d : g.dated()) {
++            if (from.equals(d.grade())) {
++                record(c, personId, d.from(), into);
++            }
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5270a91b..cc26f2de 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -685,8 +685,10 @@ public final class PersonController {
+      * POST /api/grades/merge {sheet, user, from, into} -> {merged}. A steward merges grade {@code from}
+      * into {@code into}: audited GRADE_MERGED, then every person whose grade in force on the sheet's today
+      * is {@code from}, in list order, is given {@code into} from the sheet's today exactly as a save of the
+-     * person form would (PERSON_EDITED, then the figures that save moved); then the figures the whole merge
+-     * moved. Refused, storing nothing, for
++     * person form would (PERSON_EDITED, then the figures that save moved); then, retroactively, every grade
++     * record of each such person on {@code from} (their first grade included) becomes {@code into}, so all
++     * their claims, whatever their date, use {@code into}; then the figures the whole merge moved (frozen
++     * figures and figures bound by a statement are unchanged). Refused, storing nothing, for
+      * anyone but a steward, the same grade twice, a bad grade, or a retired {@code into}.
+      */
+     public static void mergeGrade(Context ctx) throws SQLException {
+@@ -737,6 +739,10 @@ public final class PersonController {
+                     gradeFromToday(c, Rollup.of(c, sheet), sheet, user, order.get(i), names.get(i), into, null, today);
+                     merged++;
+                 }
++                // retroactive: every grade record of a moved person on the merged grade becomes the other
++                for (int i : chosen) {
++                    Grades.regrade(c, order.get(i), sheet, from, into);
++                }
+                 // then the figures the merge as a whole moved, since before it
+                 whole.audit(c, sheet, user);
+                 c.commit();
