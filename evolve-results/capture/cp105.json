@@ -1,0 +1,64 @@
+{
+  "checkpoint": 105,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp105_pools",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has pools. A pool has a name (unique, surrounding spaces removed, not blank; a form;\nPOOL_ADDED name=<name>) and members: a person chosen from a select, with a share percent (two\ndecimals, more than 0.00 and at most 100.00), added from the pool's row (POOL_MEMBER_ADDED\npool=<pool> name=<person> share=<share>); a person already in the pool, or a bad share, is refused\nwith an error on the pool. Show for each pool its total share and balanced yes/no: balanced when the\nshares total exactly 100.00. A retired member's share (a member with a retirement date set, whatever\nthe date) counts as 0.00 toward the total. A person can be in several pools. Show each member's\nshare on the member's line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has pools. A pool has a name (unique, surrounding spaces removed, not blank; a form;\nPOOL_ADDED name=<name>) and members: a person chosen from a select, with a share percent (two\ndecimals, more than 0.00 and at most 100.00), added from the pool's row (POOL_MEMBER_ADDED\npool=<pool> name=<person> share=<share>); a person already in the pool, or a bad share, is refused\nwith an error on the pool. Show for each pool its total share and balanced yes/no: balanced when the\nshares total exactly 100.00. A retired member's share (a member with a retirement date set, whatever\nthe date) counts as 0.00 toward the total. A person can be in several pools. Show each member's\nshare on the member's line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5301da457967c1fa07289813a98d7a4442df89c0",
+  "reset_sha": "",
+  "preagent_sha": "f06c66983d59b64283feb6e34f9d724cd639e29b",
+  "prev_sha": "f06c66983d59b64283feb6e34f9d724cd639e29b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7658092,
+    "input_tokens": 6,
+    "output_tokens": 859,
+    "cache_read_tokens": 124761,
+    "cache_creation_tokens": 1380,
+    "num_turns": 2,
+    "duration_ms": 10940,
+    "duration_api_ms": 111017,
+    "model": "claude-opus-5-5",
+    "session_id": "24debd45-827e-4946-a326-3e7214ef004e",
+    "stop_reason": "success",
+    "result_text": "The sheet now has pools, and all 4 tests in the spec pass with `bin/e2e`.\n\n**What it does**\n- **Adding a pool:** you add a pool with a form. The name has surrounding spaces removed, and a blank name or one already used is refused with `pool-form-error`. A successful add writes `POOL_ADDED name=<name>` to the audit file.\n- **Adding a member:** each pool's row has a person select, a share field and an add button. A share must be more than 0.00 and at most 100.00, with no more than two decimals. A bad share, or a person already in that pool, is refused with `pool-error` on that pool and nothing is written. A successful add writes `POOL_MEMBER_ADDED pool=<pool> name=<person> share=<share>`. A person can be in several pools.\n- **Display:** each pool shows its total share and balanced yes/no (yes only at exactly 100.00). Each member's line shows their share. A retired member still shows their share, but it counts as 0.00 toward the total.\n\n**Where the changes are**\n- **Stored data:** a new migration `V63__pool.sql` adds two tables, one for pools and one for their members.\n- **Server:** a new `PoolController.java` with three endpoints registered in `Application.java`. Listing is `GET /api/sheets/{sheet}/pools`, and adding uses `POST /api/pools` and `POST /api/pool-members`. The pool name for a new member goes in the request body rather than the URL, so names with special characters don't break the route.\n- **Front end:** a new `pools.svelte.ts` store and a `Pools.svelte` component, added to `Home.svelte`. Pools reload with the rest of the sheet.\n\n**Choices you may want to revisit**\n- The screen works out the total and balanced from the current people list, so retiring someone changes their pools' totals straight away without reloading the sheet. The server also works out the total and balanced when it lists the pools.\n- Retired people stay in the person select, so they can still be added to a pool. The request didn't say either way.\n- No role check is applied to adding pools or members, the same as the void-reasons feature it's modelled on.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7658092,
+        "num_turns": 2,
+        "duration_ms": 10940,
+        "duration_api_ms": 111017,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp105.agent.jsonl",
+  "agent_diff_file": "cp105.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
