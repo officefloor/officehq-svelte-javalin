@@ -22,11 +22,58 @@ public final class Audit {
     private static final Path FILE = Path.of(
             System.getenv().getOrDefault("AUDIT_FILE", ".run/audit.log"));
 
+    /** Lines that only report figures: they carry no for=. */
+    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    private record ActingFor(String sheet, String user, String forUser) {
+    }
+
+    /** Who the user of the change this thread handles acts for, on which sheet; null when for no one. */
+    private static final ThreadLocal<ActingFor> ACTING_FOR = new ThreadLocal<>();
+
     private Audit() {
     }
 
+    /**
+     * Notes that, for the change this thread now handles, {@code user} acts on {@code sheet} for
+     * {@code forUser} (the steward who delegated); null for no one. Every line of the change by that
+     * user on that sheet, other than a line that only reports figures, then ends with for=.
+     */
+    static void actingFor(String sheet, String user, String forUser) {
+        if (forUser == null) {
+            ACTING_FOR.remove();
+        } else {
+            ACTING_FOR.set(new ActingFor(sheet, user, forUser));
+        }
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
-    public static synchronized void record(String entry) {
+    public static void record(String entry) {
+        write(withFor(entry));
+    }
+
+    private static String withFor(String entry) {
+        ActingFor a = ACTING_FOR.get();
+        if (a == null) {
+            return entry;
+        }
+        String[] parts = entry.split(" ");
+        if (parts.length < 3 || REPORTS.contains(parts[0])) {
+            return entry;
+        }
+        String sheet = null;
+        String by = null;
+        for (String p : parts) {
+            if (sheet == null && p.startsWith("sheet=")) {
+                sheet = p.substring("sheet=".length());
+            } else if (by == null && p.startsWith("by=")) {
+                by = p.substring("by=".length());
+            }
+        }
+        return a.sheet().equals(sheet) && a.user().equals(by) ? entry + " for=" + a.forUser() : entry;
+    }
+
+    private static synchronized void write(String entry) {
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {

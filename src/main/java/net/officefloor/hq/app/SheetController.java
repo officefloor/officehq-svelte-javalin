@@ -63,6 +63,8 @@ public final class SheetController {
                         throw new NotFoundResponse("No such sheet");
                     }
                 }
+                // The user acts as a steward by the new today.
+                DelegationController.noteActingFor(c, id, user);
                 // With grace days set, the periods now past their grace are closed, as by hand.
                 PeriodController.autoClose(c, id, user, today);
                 // Changing today has no line of its own; only the figures it moves are audited.

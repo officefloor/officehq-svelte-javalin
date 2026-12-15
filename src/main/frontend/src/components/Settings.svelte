@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setPermission, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -95,7 +95,11 @@
   let roleName = $state('');
   let roleError = $state('');
   // A form whose submit is waiting for its answer drops a second submit.
-  const busy = { settings: false, role: false };
+  const busy = { settings: false, role: false, delegate: false };
+  let delegateUser = $state('');
+  let delegateFrom = $state('');
+  let delegateTo = $state('');
+  let delegateError = $state('');
 
   async function saveSettings(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -280,6 +284,38 @@
       busy.role = false;
     }
   }
+
+  async function saveDelegation(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (busy.delegate) return;
+    delegateError = '';
+    const user = delegateUser.trim();
+    const from = delegateFrom.trim();
+    const to = delegateTo.trim();
+    if (user === '') {
+      delegateError = 'Type a user name.';
+      return;
+    }
+    if ((from !== '' && !POLICY_DATE.test(from)) || (to !== '' && !POLICY_DATE.test(to))) {
+      delegateError = 'The dates must be YYYY-MM-DD, or blank.';
+      return;
+    }
+    if (from !== '' && to !== '' && to < from) {
+      delegateError = 'The to-date may not be before the from-date.';
+      return;
+    }
+    busy.delegate = true;
+    try {
+      await delegate(user, from, to);
+      delegateUser = '';
+      delegateFrom = '';
+      delegateTo = '';
+    } catch {
+      delegateError = 'The steward role could not be delegated: only a steward may delegate it.';
+    } finally {
+      busy.delegate = false;
+    }
+  }
 </script>
 
 <section data-testid="settings">
@@ -420,4 +456,18 @@
     </tbody>
   </table>
   <p>Any other name is a clerk.</p>
+
+  <h3>Delegations</h3>
+  <form data-testid="delegate-form" onsubmit={saveDelegation}>
+    <label>User <input data-testid="delegate-user" bind:value={delegateUser} oninput={() => (delegateError = '')} /></label>
+    <label>From <input data-testid="delegate-from" placeholder="YYYY-MM-DD" bind:value={delegateFrom} oninput={() => (delegateError = '')} /></label>
+    <label>To <input data-testid="delegate-to" placeholder="YYYY-MM-DD" bind:value={delegateTo} oninput={() => (delegateError = '')} /></label>
+    <button type="submit" data-testid="delegate-submit">Delegate steward role</button>
+    {#if delegateError}<p data-testid="delegate-error" role="alert">{delegateError}</p>{/if}
+  </form>
+  <ul data-testid="delegations-list">
+    {#each settings.delegations as d, i (i)}
+      <li data-testid="delegate-line">{d.user} acts as a steward for {d.by} from {d.from} to {d.to}</li>
+    {/each}
+  </ul>
 </section>

@@ -89,7 +89,7 @@ public final class SettingsController {
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
-            String graceDays) {
+            String graceDays, List<DelegationController.Delegation> delegations) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -127,7 +127,7 @@ public final class SettingsController {
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
-                    permissions(c, sheet), graceDaysText(c, sheet)));
+                    permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet)));
         }
     }
 
@@ -482,8 +482,19 @@ public final class SettingsController {
         }
     }
 
-    /** The role {@code name} holds on the sheet: clerk unless set otherwise. */
+    /**
+     * The role {@code name} acts in on the sheet: a steward while a delegation of the steward role to
+     * them holds the sheet's today, else the role they hold.
+     */
     static String roleOf(Connection c, String sheet, String name) throws SQLException {
+        if (DelegationController.delegator(c, sheet, name) != null) {
+            return STEWARD;
+        }
+        return storedRoleOf(c, sheet, name);
+    }
+
+    /** The role {@code name} holds on the sheet: clerk unless set otherwise. */
+    static String storedRoleOf(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);

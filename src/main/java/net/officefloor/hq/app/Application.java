@@ -35,6 +35,9 @@ public class Application {
 
             // A viewer may change nothing: every change by one is refused before its handler runs.
             config.routes.before("/api/*", SettingsController::refuseViewer);
+            // Who the signed-in user acts for while a delegation holds: their audit lines carry it.
+            config.routes.before("/api/*", DelegationController::noteActingFor);
+            config.routes.after("/api/*", ctx -> Audit.actingFor(null, null, null));
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
@@ -71,6 +74,7 @@ public class Application {
             config.routes.get("/api/sheets/{sheet}/settings", SettingsController::get);
             config.routes.post("/api/roles", SettingsController::setRole);
             config.routes.post("/api/settings", SettingsController::setSetting);
+            config.routes.post("/api/delegations", DelegationController::delegate);
         }).start(port);
     }
 

@@ -20,6 +20,9 @@ export const PERM_ROLE_NAMES: Role[] = ['clerk', 'steward'];
 
 export type RoleRow = { user: string; role: Role };
 
+/** A delegation of the steward role to `user` from `from` to `to` (inclusive, by the sheet's today), made by the steward `by`. */
+export type Delegation = { user: string; from: string; to: string; by: string };
+
 /** The actions of the permission matrix. */
 export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
 export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
@@ -59,7 +62,9 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
   proofThreshold: string | null; proofThresholdDated: DatedValue[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
-  permissions: Partial<Record<PermAction, string>> }>({
+  permissions: Partial<Record<PermAction, string>>;
+  /** The delegations of the steward role, in the order they were made. */
+  delegations: Delegation[] }>({
   sheet: null,
   clerkLimit: null,
   floor: DEFAULT_FLOOR,
@@ -76,6 +81,7 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   proofThreshold: null,
   proofThresholdDated: [],
   permissions: {},
+  delegations: [],
 });
 
 /** The value of `list` in force on `date`: the one with the latest from-date on or before it, else the starting value. */
@@ -133,10 +139,11 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.proofThreshold = null;
     settings.proofThresholdDated = [];
     settings.permissions = {};
+    settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null }>(
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -156,7 +163,16 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.proofThreshold = s.proofThreshold ?? null;
     settings.proofThresholdDated = sortedByFrom(s.proofThresholdDated, '');
     settings.permissions = s.permissions ?? {};
+    settings.delegations = s.delegations ?? [];
   }
+}
+
+/** Delegate the steward role to the user `name` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
+export async function delegate(name: string, from: string, to: string): Promise<void> {
+  const sheet = session.sheet;
+  const d = await postJson<Delegation>('/api/delegations', { sheet, user: session.user, name, from, to });
+  if (settings.sheet !== sheet) return;
+  settings.delegations = [...settings.delegations, d];
 }
 
 /** Assign `role` to the user `name` on the active sheet. */
