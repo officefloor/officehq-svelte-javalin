@@ -1,5 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { loadPeople } from '../people.svelte';
+  import People from '../components/People.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -44,6 +46,7 @@
     }
     try {
       await loadSheet(sheetInput.trim());
+      await loadPeople(session.sheet!);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     }
@@ -75,5 +78,6 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    {#key session.sheet}<People />{/key}
   {/if}
 {/if}
