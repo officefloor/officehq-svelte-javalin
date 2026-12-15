@@ -75,6 +75,12 @@
   function openEditor(c: Claim): void {
     formError = '';
     delete claimErrors[c.id];
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = c.status === 'OPEN'
+        ? 'An open claim cannot be edited: void it and add a new one.'
+        : `A ${c.status} claim cannot be edited.`;
+      return;
+    }
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -116,7 +122,8 @@
       reset();
     } catch (e) {
       formError = e instanceof HttpError && e.status === 409
-        ? 'The claim is dated inside a closed period.'
+        ? id === null ? 'The claim is dated inside a closed period.'
+          : 'The claim is dated inside a closed period, or is no longer a draft.'
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;

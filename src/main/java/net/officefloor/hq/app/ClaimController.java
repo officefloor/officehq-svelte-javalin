@@ -61,7 +61,7 @@ public final class ClaimController {
         }
     }
 
-    /** POST /api/sheets/{id}/claims/{claimId} with body {"amount", "date", "note"}: saves an edit. */
+    /** POST /api/sheets/{id}/claims/{claimId} with body {"amount", "date", "note"}: saves an edit of a DRAFT. */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
@@ -96,6 +96,11 @@ public final class ClaimController {
                     statedDue = money(rs.getBigDecimal(7));
                     refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
                 }
+            }
+            // Only a DRAFT may be edited: an OPEN claim is changed by voiding it and adding a new one.
+            if (!status.equals("DRAFT")) {
+                c.rollback();
+                throw new ConflictResponse("a " + status + " claim cannot be edited");
             }
             refuseIfClosed(c, sheet, date);
             Rollup.Snapshot before = Rollup.take(c, sheet);
@@ -154,12 +159,8 @@ public final class ClaimController {
             }
             Rollup.Snapshot before = Rollup.take(c, sheet);
             String openedBy = to.equals("OPEN") ? user : claim.openedBy();
-            // Opening takes the sheet's next number; voiding clears it; settling keeps it.
-            Long number = switch (to) {
-                case "OPEN" -> null; // assigned below, once the status change has gone through
-                case "VOID" -> null;
-                default -> claim.number();
-            };
+            // Opening takes the sheet's next number; voiding and settling keep it (never reused).
+            Long number = to.equals("OPEN") ? null : claim.number(); // OPEN's is assigned below
             // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
             // when no rate applies.
             // A claim bound by a statement is settled at its bound figure.
@@ -188,9 +189,7 @@ public final class ClaimController {
                     ps.executeUpdate();
                 }
             }
-            // A VOIDED line carries the number the claim had.
-            Long audited = to.equals("VOID") ? claim.number() : number;
-            String[] fields = withNumber(audited,
+            String[] fields = withNumber(number,
                     "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
                     "date", claim.date());
             if (to.equals("SETTLED")) {
@@ -354,7 +353,7 @@ public final class ClaimController {
 
     /**
      * A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and
-     * its number on the sheet (null for a draft or a voided claim), and the due fixed when it was
+     * its number on the sheet (null for a draft, and for a claim voided while a draft), and the due fixed when it was
      * settled (null unless settled while its grade had a rate), and the user who opened it (null
      * when never opened), and whether its person's last statement bound it (stated) with the due
      * it was bound to (null when it had none).

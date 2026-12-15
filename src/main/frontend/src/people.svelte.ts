@@ -16,7 +16,7 @@ export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 /**
  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
- * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
+ * `number` is its number on the sheet, given when opened (null for a draft, and for a claim voided while a draft; a voided claim keeps its number).
  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
  * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
  * (null when never opened); that user cannot settle it. `stated` is whether the person's last
