@@ -883,7 +883,7 @@
   </label>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>From sheet</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shownPeople as p (p.id)}
         {@const aged = agedFor(p)}
@@ -922,6 +922,9 @@
           <td data-testid="person-retired-from">{p.retiredFrom ?? ''}</td>
           <td><ul data-testid="person-retirements">
             {#each p.retirements ?? [] as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
+          </ul></td>
+          <td><ul data-testid="person-snapshots">
+            {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
           </ul></td>
           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>

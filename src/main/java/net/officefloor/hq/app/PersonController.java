@@ -37,50 +37,55 @@ public final class PersonController {
     record Person(long id, String name, String grade, int version, StatementController.Summary statements,
             String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds,
             boolean watched, String terms, String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, String tags) {
+            List<Retirement> retirements, String tags, List<String> snapshots) {
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
                 String retiredFrom, boolean held, List<Long> patrons, List<Grades.Shown> grades, List<Holds.Shown> holds) {
-            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null);
+            this(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, false, null, null, List.of(), false, null, List.of(), null, List.of());
         }
 
         /** The person with the sheet they were transferred from ({@code null}: none). */
         Person withOrigin(String o) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, o, retirements, tags, snapshots);
         }
 
         /** The person with their aliases, sorted as names are compared. */
         Person withAliases(List<String> a) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, a, clashing, origin, retirements, tags, snapshots);
         }
 
         /** The person flagged as clashing: their name or an alias is used on another sheet of their sheet's tree. */
         Person withClashing(boolean x) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, x, origin, retirements, tags, snapshots);
         }
 
         Person withWatched(boolean w) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, w, terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         /** The person with their contact ({@code null}: none). */
         Person withContact(String k) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, k, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         /** The person with their own terms in days ({@code null}: none). */
         Person withTerms(Integer t) {
             return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched,
-                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags);
+                    t == null ? null : String.valueOf(t), contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         /** The person with their tags, sorted and comma separated ("" for none). */
         Person withTags(String t) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, t == null ? "" : t, snapshots);
         }
 
         /** The person with their past retirements, oldest first. */
         Person withRetirements(List<Retirement> r) {
-            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags);
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, r, tags, snapshots);
+        }
+
+        /** The person with their snapshot lines, oldest first: the day being left and their due-total then. */
+        Person withSnapshots(List<String> l) {
+            return new Person(id, name, grade, version, statements, retiredFrom, held, patrons, grades, holds, watched, terms, contact, aliases, clashing, origin, retirements, tags, l);
         }
 
         Person(long id, String name, String grade, int version, StatementController.Summary statements,
@@ -150,6 +155,7 @@ public final class PersonController {
             Set<Long> watched = Watches.byUser(c, sheet, ctx.queryParam("user"));
             Map<Long, List<String>> aliases = aliasesOfSheet(c, sheet);
             Map<Long, List<Retirement>> retirements = retirementsOfSheet(c, sheet);
+            Map<Long, List<String>> snapshots = snapshotsOfSheet(c, sheet);
             Set<String> inTree = keysInTree(c, sheet, null);
             for (Person p : people) {
                 List<String> own = aliases.getOrDefault(p.id(), List.of());
@@ -158,7 +164,8 @@ public final class PersonController {
                         p.retiredFrom(), holds.getOrDefault(p.id(), Holds.NONE), patrons(c, p.id()), g.shown())
                         .withWatched(watched.contains(p.id())).withTerms(p.terms() == null ? null : Integer.valueOf(p.terms()))
                         .withContact(p.contact()).withAliases(own).withClashing(clashes(inTree, p.name(), own)).withOrigin(p.origin())
-                        .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags()));
+                        .withRetirements(retirements.getOrDefault(p.id(), List.of())).withTags(p.tags())
+                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())));
             }
         }
         ctx.json(shown);
@@ -441,16 +448,18 @@ public final class PersonController {
         List<String> aliases;
         String origin;
         List<Retirement> retirements;
+        List<String> snapshots;
         try (Connection c = Database.dataSource().getConnection()) {
             watched = Watches.watches(c, id, body.user());
             aliases = aliasesOf(c, id);
             origin = originOf(c, id);
             retirements = retirementsOf(c, id);
+            snapshots = snapshotsOf(c, id);
         }
         ctx.json(new Person(id, body.name(), after.on(today), body.version() + 1,
                 StatementController.summary(body.sheet(), id), retired == null ? null : retired.toString(), held, patrons,
                 after.shown()).withWatched(watched).withTerms(body.termsDays()).withContact(body.contactOrNull()).withAliases(aliases).withOrigin(origin)
-                .withRetirements(retirements).withTags(tags));
+                .withRetirements(retirements).withTags(tags).withSnapshots(snapshots));
     }
 
     /** The sheet the person was transferred from; null when they were never transferred. */
@@ -1099,6 +1108,38 @@ public final class PersonController {
             }
         }
         return list;
+    }
+
+    /** The person's snapshot lines, oldest first: "<day left> <due-total>". */
+    static List<String> snapshotsOf(Connection c, long id) throws SQLException {
+        List<String> list = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT snapshot_day, due_total FROM person_snapshot WHERE person_id = ? ORDER BY id")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(rs.getDate(1).toLocalDate() + " " + StatementController.shown(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return list;
+    }
+
+    /** The snapshot lines of everyone on the sheet, by person, oldest first: "<day left> <due-total>". */
+    static Map<Long, List<String>> snapshotsOfSheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> map = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.person_id, s.snapshot_day, s.due_total FROM person_snapshot s JOIN person p ON p.id = s.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    map.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(rs.getDate(2).toLocalDate() + " " + StatementController.shown(rs.getBigDecimal(3)));
+                }
+            }
+        }
+        return map;
     }
 
     /** The past retirements of everyone on the sheet, by person, oldest first. */

@@ -157,9 +157,19 @@ public final class Rollup {
 
     /**
      * Audit one {@code SNAPSHOT} line per person (in list order) with their due-total as it stood in this
-     * snapshot, taken before the change: written when the sheet's today changes, for the day being left.
+     * snapshot, taken before the change: written when the sheet's today changes, for the day being left,
+     * and kept as each person's snapshot line ({@code dayLeft} null: the sheet had no today, none is kept).
      */
-    public void snapshot(String sheet, String user) {
+    public void snapshot(Connection c, String sheet, String user, LocalDate dayLeft) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_snapshot (person_id, snapshot_day, due_total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, Figures> e : dayLeft == null ? Map.<Long, Figures>of().entrySet() : before.entrySet()) {
+                ps.setLong(1, e.getKey());
+                ps.setDate(2, Date.valueOf(dayLeft));
+                ps.setBigDecimal(3, e.getValue().dueTotal());
+                ps.executeUpdate();
+            }
+        }
         for (Figures f : before.values()) {
             Audit.record("SNAPSHOT sheet=" + sheet + " by=" + user + " name=" + f.name() + " due-total=" + shown(f.dueTotal()));
         }

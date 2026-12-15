@@ -47,7 +47,10 @@ export type Person = { id: number; name: string; grade: Grade; grades: GradeFrom
   origin: string | null;
   /** The person's past retirements, oldest first: each from the date they were retired from to the
    *  sheet's today when they were unretired. A claim dated strictly within one is refused. */
-  retirements: Retirement[] };
+  retirements: Retirement[];
+  /** The person's snapshot lines, oldest first: one per SNAPSHOT written for them when the sheet's
+   *  today changed, as "<the day being left> <due-total>"; absent in a reply that does not report them. */
+  snapshots?: string[] };
 
 /** A past retirement: retired from `from`, unretired on `to`. */
 export type Retirement = { from: string; to: string };

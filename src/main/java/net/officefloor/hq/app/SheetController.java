@@ -78,6 +78,7 @@ public final class SheetController {
             try {
                 Rollup rollup = Rollup.of(c, id);
                 boolean changed = false;
+                LocalDate dayLeft = null;
                 // A change of today closes every claim editor: their locks are released.
                 try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
                     ps.setString(1, id);
@@ -85,6 +86,7 @@ public final class SheetController {
                         if (rs.next() && (rs.getDate(1) == null || !rs.getDate(1).toLocalDate().equals(today))) {
                             ClaimController.releaseLocks(c, id);
                             changed = true;
+                            dayLeft = rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate();
                         }
                     }
                 }
@@ -98,7 +100,7 @@ public final class SheetController {
                 // Each person's due-total as it stood on the day being left, before any period closes; the
                 // user acts for whom they acted for on that day.
                 if (changed) {
-                    rollup.snapshot(id, user);
+                    rollup.snapshot(c, id, user, dayLeft);
                 }
                 // The user acts as a steward by the new today.
                 DelegationController.noteActingFor(c, id, user);
