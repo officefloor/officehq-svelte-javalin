@@ -46,11 +46,15 @@ export type Claim = {
  * `held` is whether they are on hold: their OPEN claims then count in no live total (their own
  * claimed and due-total, the sheet's totals, a period's total); their SETTLED claims still do.
  * `patrons` is the ids of the other people on the sheet they named as patrons, each at most once.
+ * `grades` is their dated grades, the beginning of time first: the first grade they were given has
+ * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
+ * (see `gradeOn`); `grade` is the one the store found in force on its today when it sent them.
  */
 export type Person = {
   id: number;
   name: string;
-  grade: Grade;
+  grade: Grade | null;
+  grades: DatedGrade[];
   version: number;
   statementCount: number;
   statedTotal: string | null;
@@ -60,6 +64,8 @@ export type Person = {
   claims: Claim[];
   patrons: number[];
 };
+/** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
+export type DatedGrade = { grade: Grade; from: string | null };
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
 
@@ -113,10 +119,23 @@ export function periodDueCents(period: Period): number {
   let sum = 0;
   for (const p of people.list) {
     for (const c of p.claims) {
-      if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p.grade) ?? 0;
+      if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
     }
   }
   return sum;
+}
+
+/**
+ * The person's grade in force on `date` (yyyy-MM-dd): the one whose from-date is the latest on or
+ * before it, the first grade applying from the beginning of time; undefined when none applies.
+ */
+export function gradeOn(p: Person, date: string): Grade | undefined {
+  let best: DatedGrade | undefined;
+  for (const g of p.grades) {
+    if (g.from !== null && g.from > date) continue;
+    if (best === undefined || (best.from ?? '') < (g.from ?? '')) best = g;
+  }
+  return best?.grade;
 }
 
 /**
@@ -124,7 +143,8 @@ export function periodDueCents(period: Period): number {
  * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
  * applies.
  */
-export function rateOn(grade: Grade, date: string): string | undefined {
+export function rateOn(grade: Grade | undefined, date: string): string | undefined {
+  if (grade === undefined) return undefined;
   let best: Rate | undefined;
   for (const r of people.rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
@@ -176,24 +196,19 @@ function frozen(c: Claim): boolean {
   return c.status === 'SETTLED' && c.settledDue != null;
 }
 
-/** Whether a claim keeps a figure whatever the rates: fixed when settled, or bound by a statement. */
-function fixed(c: Claim): boolean {
-  return frozen(c) || (c.stated && c.statedDue != null);
-}
-
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
- * statement bound it to, otherwise its amount times its grade's rate in force on the claim's date,
- * raised to the sheet's floor; null when it has no figure (n/a).
+ * statement bound it to, otherwise its amount times the rate in force on the claim's date of the
+ * person's grade in force on that date, raised to the sheet's floor; null when it has no figure (n/a).
  */
-export function dueCents(c: Claim, grade: Grade): number | null {
+export function dueCents(c: Claim, p: Person): number | null {
   if (frozen(c)) return cents(c.settledDue!);
-  const figure = figureCents(c, grade);
+  const figure = figureCents(c, gradeOn(p, c.date));
   return figure === null ? null : figure + lateCents(c, figure);
 }
 
 /** A claim's figure before any late charge: bound by its statement, otherwise its floored live due. */
-function figureCents(c: Claim, grade: Grade): number | null {
+function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
   return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct), cents(people.settings.floor));
@@ -217,13 +232,15 @@ function lateCents(c: Claim, figure: number): number {
 
 /**
  * A person's due-total, in cents: the sum of the dues of their counted claims (those with a
- * figure). Null (n/a) when their grade has no rate on the sheet's today, unless a counted claim
- * keeps a fixed figure (settled, or bound by a statement).
+ * figure). Null (n/a) when their grade on the sheet's today has no rate then, unless a counted claim
+ * has a figure (fixed when settled or bound by a statement, or from the grade and rate in force on
+ * its own date).
  */
 export function personDueCents(p: Person): number | null {
   const counted = p.claims.filter((c) => countsLive(c, p));
-  if (rateOn(p.grade, session.today) === undefined && !counted.some(fixed)) return null;
-  return counted.reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
+  const dues = counted.map((c) => dueCents(c, p));
+  if (rateOn(gradeOn(p, session.today), session.today) === undefined && dues.every((d) => d === null)) return null;
+  return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
 }
 
 /** Cents shown with two decimals, or n/a when there is no value. */
@@ -250,7 +267,7 @@ export function overdueClaims(p: Person): Claim[] {
 
 /** The sum of the dues of a person's counted overdue claims (those with a figure), in cents. */
 export function overdueCents(p: Person): number {
-  return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
+  return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
 }
 
 /** A person's patrons on the sheet, sorted by name. */

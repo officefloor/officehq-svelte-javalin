@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, gradeOn, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -8,6 +8,8 @@
 
   let name = $state('');
   let grade = $state<Grade>('A');
+  /** The date the saved grade applies from; blank is the sheet's today. A new person's first grade applies from the beginning of time. */
+  let gradeFrom = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded: a save is refused if someone saved them since. */
   let editingVersion = 0;
@@ -30,6 +32,7 @@
     if (p) {
       p.name = saved.name;
       p.grade = saved.grade;
+      p.grades = saved.grades;
       p.version = saved.version;
       p.statementCount = saved.statementCount;
       p.statedTotal = saved.statedTotal;
@@ -86,6 +89,7 @@
   function reset(): void {
     name = '';
     grade = 'A';
+    gradeFrom = '';
     editingId = null;
   }
 
@@ -94,7 +98,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeOn(p, session.today) ?? 'A';
+    gradeFrom = '';
   }
 
   function cancel(): void {
@@ -115,10 +120,10 @@
     saving = true;
     try {
       if (id === null) {
-        const added = await postJson<Person>(base, { name, grade });
+        const added = await postJson<Person>(base, { name, grade, gradeFrom });
         people.list.push(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, version: editingVersion });
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, version: editingVersion });
         update(saved);
       }
       reset();
@@ -130,14 +135,16 @@
         if (editingId === id) {
           editingVersion = conflict.version;
           name = conflict.name;
-          grade = conflict.grade;
+          grade = gradeOn(conflict, session.today) ?? 'A';
         }
         formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
         return;
       }
       formError = e instanceof HttpError && e.status === 409
         ? 'That name is already in use.'
-        : id === null ? 'The person could not be added.' : 'The person could not be saved.';
+        : e instanceof HttpError && e.status === 400 && id !== null
+          ? 'The person could not be saved (check the grade from-date).'
+          : id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
     }
@@ -161,6 +168,10 @@
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (formError = '')}>
         {#each grades as g (g)}<option value={g}>{g}</option>{/each}
       </select>
+    </label>
+    <label>
+      Grade from
+      <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}

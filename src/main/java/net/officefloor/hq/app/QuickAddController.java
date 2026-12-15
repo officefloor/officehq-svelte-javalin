@@ -8,7 +8,6 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,17 +57,7 @@ public final class QuickAddController {
             if (personId == null) {
                 name = typed;
                 before.add(Rollup.take(c, sheet));
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, 'A')",
-                        Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name);
-                    PersonController.executeUnique(ps);
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        keys.next();
-                        personId = keys.getLong(1);
-                    }
-                }
+                personId = PersonController.insert(c, sheet, name, "A");
                 entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
             }
             PersonController.refuseIfRetired(c, sheet, personId, today);

@@ -48,7 +48,7 @@ public final class Rollup {
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     boolean held = rs.getBoolean(3);
-                    boolean fixed = false;
+                    boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         if (!PersonController.countsLive(claim, held)) {
                             continue;
@@ -57,12 +57,12 @@ public final class Rollup {
                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                         if (d != null) {
                             due = due.add(d);
+                            figured = true;
                         }
-                        fixed = fixed || (claim.status().equals("SETTLED") && claim.settledDue() != null)
-                                || (claim.stated() && claim.statedDue() != null);
                     }
-                    // n/a when the grade has no rate today, unless a counted claim keeps a fixed figure.
-                    boolean na = RateController.inForce(c, sheet, id, today) == null && !fixed;
+                    // n/a when the grade in force today has no rate today, unless a counted claim has
+                    // a figure (fixed, or from a grade or rate in force on its own date).
+                    boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
                         dueTotal = dueTotal.add(due);

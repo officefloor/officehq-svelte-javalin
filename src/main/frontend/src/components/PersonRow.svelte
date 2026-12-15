@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, backingCents, claimedCents, dueBy, dueCents, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+  import { AMOUNT, backingCents, claimedCents, dueBy, dueCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -219,7 +219,7 @@
 <tbody data-testid="person-row-{person.id}">
   <tr>
     <td data-testid="person-name">{person.name}</td>
-    <td data-testid="person-grade">{person.grade}</td>
+    <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
     <td data-testid="person-overdue-count">{overdueCount}</td>
@@ -294,7 +294,7 @@
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
-      <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
+      <td data-testid="claim-due">{moneyOrNa(dueCents(c, person))}</td>
       <td data-testid="claim-due-by">{dueBy(c)}</td>
       <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-status">{c.status}</td>

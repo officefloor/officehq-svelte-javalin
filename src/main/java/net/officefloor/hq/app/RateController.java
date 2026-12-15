@@ -100,18 +100,24 @@ public final class RateController {
     }
 
     /**
-     * The percent of the person's grade in force on {@code date}: the rate whose from-date is the
+     * The percent of the person's grade in force on {@code date} (their grade whose from-date is the
+     * latest on or before it) in force on that date: the rate whose from-date is the
      * latest on or before it (a rate with no from-date applies from the beginning of time); null
      * when none applies.
      */
     public static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                "SELECT r.pct FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
+                        + "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                        + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                        + " ORDER BY g.from_date DESC NULLS LAST LIMIT 1)"
+                        + " AND (r.from_date IS NULL OR r.from_date <= ?)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
-            ps.setLong(1, personId);
+            ps.setString(1, sheet);
             ps.setString(2, sheet);
-            ps.setDate(3, Date.valueOf(date));
+            ps.setLong(3, personId);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setDate(5, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }
