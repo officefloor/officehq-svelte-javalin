@@ -2,7 +2,7 @@
   import { figure } from '../locale.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, pasteClaims } from '../claims.svelte';
   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -228,6 +228,20 @@
       delete transferTo[p.id];
     } catch {
       rowError = { id: p.id, message: 'The person could not be transferred (a steward transfers a person who is not retired, to another sheet without their name, aliases or contact).' };
+    } finally {
+      transferring = false;
+    }
+  }
+
+  async function transferUndo(p: Person): Promise<void> {
+    if (transferring) return;
+    rowError = null;
+    patronError = null;
+    transferring = true;
+    try {
+      await undoTransfer(p.id);
+    } catch {
+      rowError = { id: p.id, message: 'The transfer could not be undone (a steward undoes the transfer that brought a person here, on the day they arrived).' };
     } finally {
       transferring = false;
     }
@@ -1003,6 +1017,7 @@
             <label>Transfer to sheet
               <input data-testid="person-transfer-to" bind:value={transferTo[p.id]} oninput={() => clearRowError(p)} /></label>
             <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
+            <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(p)}>Undo transfer</button>
             {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
             {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           </td>

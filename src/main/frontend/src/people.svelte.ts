@@ -257,6 +257,17 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }
 
+/** Undo the transfer that brought the person to this sheet (a steward only, on the sheet-today they
+ *  arrived): they are transferred back to the sheet they came from, so the sheet's people, claims, pools
+ *  and periods are re-read. Refused (rejects) on a later day, for anyone but a steward, or for a person
+ *  who did not arrive by transfer. */
+export async function undoTransfer(id: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`/api/people/${id}/transfer-undo`, { sheet, user: session.user });
+  if (people.sheet !== sheet || !sheet) return;
+  await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
+}
+
 /** Import pasted lines of name,grade[,terms[,contact]]: a line naming someone on the sheet (by name or
  *  alias) updates them as the person form would, any other adds a person; all or none: a refusal
  *  rejects. The sheet's people are re-read. Resolves to how many were added and how many updated. */
