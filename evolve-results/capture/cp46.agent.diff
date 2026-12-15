@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index a796a82d..fdcc49ca 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -128,6 +128,17 @@ export async function changeStatus(id: number, action: ClaimAction, reason = '')
+   }
+ }
+ 
++/** Ask the store to re-settle a SETTLED claim (a steward only, outside closed periods): its due is frozen again
++ *  at today's figure as an open claim bound by no statement. A refused re-settle rejects. */
++export async function resettleClaim(id: number): Promise<void> {
++  const sheet = session.sheet;
++  const c = await postJson<Claim>(`/api/claims/${id}/resettle`, { sheet, user: session.user });
++  if (claims.sheet === sheet) {
++    const i = claims.list.findIndex((x) => x.id === id);
++    if (i >= 0) claims.list[i] = c;
++  }
++}
++
+ /** Ask the store to move a claim to another person (a steward only; DRAFT, OPEN or PENDING); it comes back
+  *  unbound by any statement and is listed as its new person's newest claim. A refused move rejects. */
+ export async function reassignClaim(id: number, personId: number): Promise<void> {
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index c87f01c5..cf6fd5b9 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -5,6 +5,7 @@
+     updateClaim,
+     changeStatus,
+     reassignClaim,
++    resettleClaim,
+     isSelected,
+     setSelected,
+     money,
+@@ -123,6 +124,29 @@
+     }
+   }
+ 
++  async function resettle(c: Claim): Promise<void> {
++    actionError = null;
++    if (c.status !== 'SETTLED') {
++      actionError = { id: c.id, message: `A ${c.status} claim cannot be re-settled.` };
++      return;
++    }
++    const closed = closedPeriodOf(c.date);
++    if (closed) {
++      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
++      return;
++    }
++    try {
++      await resettleClaim(c.id);
++    } catch (e) {
++      const refused = e instanceof HttpError && e.status === 409;
++      actionError = {
++        id: c.id,
++        message: refused ? 'The claim cannot be re-settled: only a steward may re-settle a settled claim.'
++          : 'The claim could not be re-settled.',
++      };
++    }
++  }
++
+   // The person picked to move each claim to, by claim id.
+   let reassignTo = $state<Record<number, string>>({});
+ 
+@@ -228,6 +252,7 @@
+       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>
+       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
++      <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
+       <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
+       <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason"
+         value={rejectReasons[c.id] ?? ''}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 5dc2e27e..e1268d7a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -50,6 +50,7 @@ public class Application {
+             config.routes.post("/api/claims/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
++            config.routes.post("/api/claims/{id}/resettle", ClaimController::resettle);
+             config.routes.post("/api/claims/{id}", ClaimController::update);
+             config.routes.post("/api/claims/{id}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 5032f6c6..2308cda9 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -312,6 +312,79 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * POST /api/claims/{id}/resettle {sheet, user} -> the claim. Only a steward re-settles a SETTLED claim outside
++     * every closed period: its due is frozen again at the figure it would have today as an OPEN claim bound by no
++     * statement (the rates, grades, floor and late charge in force now). The status log gains a SETTLED line.
++     * A re-settle not allowed is refused (409) and writes nothing.
++     */
++    public static void resettle(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        ChangeStatus body = ctx.bodyAsClass(ChangeStatus.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup rollup = Rollup.of(c, sheet);
++            Claim claim;
++            String personName;
++            LocalDate roundDate;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, "
++                            + Rollup.ROUND_DATE + ", c.due_by FROM claim c "
++                            + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, id);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("No such claim on this sheet");
++                    }
++                    claim = new Claim(id, rs.getLong(1), money(rs.getBigDecimal(2)),
++                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
++                            rs.getString(7), moneyOrNull(rs.getBigDecimal(8)), rs.getString(9),
++                            rs.getBoolean(10), moneyOrNull(rs.getBigDecimal(11)), rs.getString(12),
++                            rs.getDate(14).toLocalDate().toString(), List.of());
++                    personName = rs.getString(6);
++                    roundDate = rs.getDate(13).toLocalDate();
++                }
++            }
++            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
++                c.rollback();
++                throw new ConflictResponse("Only a steward can re-settle a claim");
++            }
++            if (!claim.status().equals("SETTLED")) {
++                c.rollback();
++                throw new ConflictResponse("A " + claim.status() + " claim cannot be re-settled");
++            }
++            LocalDate date = LocalDate.parse(claim.date());
++            PeriodController.refuseIfClosed(c, sheet, date);
++            BigDecimal old = Rollup.claimDue(c, sheet, id);
++            // The figure as an OPEN claim bound by no statement: the grade and rate in force on its date, the floor, then its late charge by today.
++            RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
++            String grade = Grades.of(c, claim.personId(), sheet).on(date);
++            BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode);
++            due = Rollup.Late.of(c, sheet).withCharge(due, "OPEN", LocalDate.parse(claim.dueBy()), mode);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setBigDecimal(1, due);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++            ClaimLog.write(c, sheet, id, "SETTLED", user);
++            Audit.record("CLAIM_RESETTLED sheet=" + sheet + " by=" + user + " person=" + personName
++                    + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
++                    + " old=" + StatementController.shown(old) + " new=" + StatementController.shown(due));
++            rollup.audit(c, sheet, user);
++            c.commit();
++            ctx.json(new Claim(id, claim.personId(), claim.amount(), claim.date(), claim.note(), claim.status(), claim.number(),
++                    moneyOrNull(due), claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(),
++                    ClaimLog.of(c, sheet, id)));
++        }
++    }
++
+     /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
+     record BulkOpen(String sheet, String user, List<Long> ids) {
+     }
