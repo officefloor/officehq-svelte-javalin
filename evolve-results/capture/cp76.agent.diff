@@ -1,0 +1,51 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 62302bd1..18fe301c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -85,6 +85,16 @@ public final class Rollup {
+         return new Rollup(figures(c, sheet));
+     }
+ 
++    /**
++     * Audit one {@code SNAPSHOT} line per person (in list order) with their due-total as it stood in this
++     * snapshot, taken before the change: written when the sheet's today changes, for the day being left.
++     */
++    public void snapshot(String sheet, String user) {
++        for (Figures f : before.values()) {
++            Audit.record("SNAPSHOT sheet=" + sheet + " by=" + user + " name=" + f.name() + " due-total=" + shown(f.dueTotal()));
++        }
++    }
++
+     /** Audit how the change moved the sheet's figures since this snapshot; nothing when none moved. */
+     public void audit(Connection c, String sheet, String user) throws SQLException {
+         Map<Long, Figures> after = figures(c, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 0b7d96d4..06262d02 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -57,12 +57,14 @@ public final class SheetController {
+             c.setAutoCommit(false);
+             try {
+                 Rollup rollup = Rollup.of(c, id);
++                boolean changed = false;
+                 // A change of today closes every claim editor: their locks are released.
+                 try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+                     ps.setString(1, id);
+                     try (ResultSet rs = ps.executeQuery()) {
+                         if (rs.next() && (rs.getDate(1) == null || !rs.getDate(1).toLocalDate().equals(today))) {
+                             ClaimController.releaseLocks(c, id);
++                            changed = true;
+                         }
+                     }
+                 }
+@@ -75,6 +77,10 @@ public final class SheetController {
+                 }
+                 // The user acts as a steward by the new today.
+                 DelegationController.noteActingFor(c, id, user);
++                // Each person's due-total as it stood on the day being left, before any period closes.
++                if (changed) {
++                    rollup.snapshot(id, user);
++                }
+                 // With grace days set, the periods now past their grace are closed, as by hand.
+                 PeriodController.autoClose(c, id, user, today);
+                 // Changing today has no line of its own; only the figures it moves are audited.
