@@ -18,8 +18,10 @@ import java.util.regex.Pattern;
 
 /**
  * A claim's shares: other people on the sheet who each hold a percent (two decimals, more than 0.00) of the claim's
- * due. A holder's due-total counts their part, the claim's due times their share divided by 100 rounded half to even;
- * the claim's own person's due-total counts the claim's due less the holders' parts. The claim's own person, a person
+ * due. A holder's due-total counts their part: the claim's amount times their share divided by 100, times the rate of
+ * the holder's own grade in force on the claim's date divided by 100, rounded like the claim (0.00 when that grade has
+ * no rate); a SETTLED claim's parts stay frozen, its settled due times each share divided by 100 rounded half to even.
+ * The claim's own person's due-total counts the claim's due less the holders' parts. The claim's own person, a person
  * already holding a share, or shares totalling more than 100.00 are refused, as is a SETTLED, VOID or DELETED claim.
  */
 public final class ClaimShareController {
@@ -74,6 +76,16 @@ public final class ClaimShareController {
     /** A holder's part of a claim's due: the due times the share divided by 100, rounded half to even to two decimals. */
     static BigDecimal part(BigDecimal due, BigDecimal share) {
         return due.multiply(share).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a live claim: the claim's amount times their share divided by 100, times the rate of the
+     * holder's own grade in force on the claim's date divided by 100, rounded like the claim; null when that grade
+     * has no rate (the part is then 0.00).
+     */
+    static BigDecimal part(List<Rollup.Rate> rates, String holderGrade, java.time.LocalDate date, BigDecimal amount,
+            BigDecimal share, RoundingMode mode, long claimId) {
+        return Rollup.dueOn(rates, holderGrade, date, amount.multiply(share).movePointLeft(2), mode, claimId);
     }
 
     /**

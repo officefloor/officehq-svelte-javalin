@@ -122,6 +122,25 @@ export function dueCents(amountCents: number, grade: Grade, date: string | null,
   return rounded(amountCents * hundredths(pct), 10000, rounding);
 }
 
+/**
+ * A holder's part of a live (not SETTLED) shared claim, in cents: the claim's amount times their `share` divided by
+ * 100, times the rate of the holder's own grade (of `holderGrades`) in force on the claim's date divided by 100,
+ * rounded like the claim; null when that grade has no rate there (the part is then 0.00).
+ */
+export function holderPartCents(c: Claim, holderGrades: GradeFrom[], share: string): number | null {
+  const pct = rateOn(gradeOn(holderGrades, c.date), c.date, c.id);
+  if (pct === undefined) return null;
+  // cents × hundredths of the share × hundredths of the rate / 10^8 = cents, worked in BigInt to stay exact
+  const num = BigInt(cents(c.amount)) * BigInt(hundredths(share)) * BigInt(hundredths(pct));
+  const den = 100_000_000n;
+  const a = num < 0n ? -num : num;
+  const q = a / den;
+  const r = a - q * den;
+  const up = r * 2n > den || (r * 2n === den && (roundingOf(c) === 'half-up' || q % 2n === 1n));
+  const m = Number(up ? q + 1n : q);
+  return num < 0n ? -m : m;
+}
+
 /** `cents` raised to the sheet's floor in force on `date` when below it; a correction (a negative amount) has no floor. */
 function floored(amountCents: number, cents: number, date: string | null): number {
   return amountCents < 0 ? cents : Math.max(cents, hundredths(floorOn(date)));

@@ -515,9 +515,17 @@ public final class Rollup {
                             BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
-                            // a shared claim's holders each take their part of its due; its own person the rest
+                            // a shared claim's holders each take their part (at their own grade's rate; a settled
+                            // claim's parts frozen with its due); its own person the rest
                             for (Map.Entry<Long, BigDecimal> sh : shares.getOrDefault(r.id(), Map.of()).entrySet()) {
-                                BigDecimal part = ClaimShareController.part(shownDue, sh.getValue());
+                                Grades holderGrade = grades.get(sh.getKey());
+                                BigDecimal part = r.settledDue() != null ? ClaimShareController.part(shownDue, sh.getValue())
+                                        : ClaimShareController.part(rates, holderGrade == null ? null : holderGrade.on(r.date()),
+                                                r.date(), r.amount(), sh.getValue(), mode, r.id());
+                                if (part == null) {
+                                    // the holder's grade has no rate on the claim's date: their part is 0.00
+                                    continue;
+                                }
                                 due = due.subtract(part);
                                 heldParts.merge(sh.getKey(), part, BigDecimal::add);
                                 moves.merge(id, part.negate(), BigDecimal::add);
