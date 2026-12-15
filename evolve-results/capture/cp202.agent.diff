@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/SnapshotCompare.svelte b/src/main/frontend/src/components/SnapshotCompare.svelte
+new file mode 100644
+index 00000000..6ec442f8
+--- /dev/null
++++ b/src/main/frontend/src/components/SnapshotCompare.svelte
+@@ -0,0 +1,74 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { people, loadPeople, type Person } from '../people.svelte';
++  import { money } from '../claims.svelte';
++  import { dueTotalOf } from '../totals.svelte';
++  import { figure } from '../locale.svelte';
++  import { NA } from '../rates.svelte';
++
++  // Compare two snapshot dates: per person, in list order, the due-total of the snapshot written when
++  // the sheet's today was changed away from each date (the latest one, when there are several), or the
++  // due-total now when the to-date is blank. It records nothing.
++  const DATE = /^\d{4}-\d{2}-\d{2}$/;
++  let from = $state('');
++  let to = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let run = 0; // only the answer to the latest press is shown
++
++  /** The due-total of the person's last snapshot of the day left on `day`; '' when there is none. */
++  function snapshotOn(p: Person, day: string): string {
++    let found = '';
++    for (const line of p.snapshots ?? []) {
++      const at = line.indexOf(' ');
++      if (line.slice(0, at) === day) found = line.slice(at + 1);
++    }
++    return found;
++  }
++
++  function shownDue(d: number | null): string {
++    return d === null ? NA : money(d);
++  }
++
++  async function compare(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    const sheet = session.sheet;
++    if (!sheet) return;
++    const mine = ++run;
++    error = '';
++    lines = [];
++    const f = from.trim() || (session.today ?? '');
++    const t = to.trim();
++    if (!DATE.test(f) || (t !== '' && !DATE.test(t))) {
++      error = 'Type a date as YYYY-MM-DD.';
++      return;
++    }
++    try {
++      // The snapshots are re-read from the store: a change of today writes new ones.
++      await loadPeople(sheet);
++      if (mine !== run || session.sheet !== sheet) return;
++      lines = people.list.map((p) => {
++        const then = snapshotOn(p, f);
++        const now = t === '' ? shownDue(dueTotalOf(p)) : snapshotOn(p, t);
++        return [p.name, figure(then), figure(now)].join(' ').trim();
++      });
++    } catch {
++      if (mine === run) error = 'The snapshots could not be read.';
++    }
++  }
++</script>
++
++<section data-testid="snapshot">
++  <h2>Compare snapshots</h2>
++  <form onsubmit={compare}>
++    <label>From <input data-testid="snapshot-from" bind:value={from} oninput={() => (error = '')} placeholder="YYYY-MM-DD" /></label>
++    <label>To <input data-testid="snapshot-to" bind:value={to} oninput={() => (error = '')} placeholder="YYYY-MM-DD (blank: now)" /></label>
++    <button type="submit" data-testid="snapshot-compare">Compare</button>
++  </form>
++  {#if error}<p data-testid="snapshot-error" role="alert">{error}</p>{/if}
++  <ul data-testid="snapshot-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="snapshot-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index f3138161..b089e65d 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -31,6 +31,7 @@
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import Activity from '../components/Activity.svelte';
+   import Duplicates from '../components/Duplicates.svelte';
++  import SnapshotCompare from '../components/SnapshotCompare.svelte';
+   import { asOf } from '../asof.svelte';
+   import { LOCALES, locale, saveLocale, type Locale } from '../locale.svelte';
+ 
+@@ -263,6 +264,6 @@
+       <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+       Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+     </form>
+-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity /><Duplicates />{/key}
++    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><Notes /><VoidReasons /><Templates /><Pools /><Crews /><Periods /><People /><Summary /><Dashboard /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare />{/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Holds.java b/src/main/java/net/officefloor/hq/app/Holds.java
+index 41fe87e6..ac8f2c7a 100644
+--- a/src/main/java/net/officefloor/hq/app/Holds.java
++++ b/src/main/java/net/officefloor/hq/app/Holds.java
+@@ -121,14 +121,15 @@ public record Holds(List<Hold> list) {
+     /** Everyone's holds on the sheet as they apply to live totals (see {@link #live}), by person id (a
+      *  person with none is absent). */
+     static Map<Long, Holds> liveOfSheet(Connection c, String sheet) throws SQLException {
+-        Map<Long, Holds> holds = ofSheet(c, sheet);
++        // A person's own holds take nothing out of a live total: only a retirement in force does.
++        Map<Long, Holds> holds = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT p.id, p.retired_from, s.today FROM person p JOIN sheet s ON s.id = p.sheet_id"
+                         + " WHERE p.sheet_id = ? AND p.retired_from IS NOT NULL")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    Holds live = holds.getOrDefault(rs.getLong(1), NONE).live(date(rs.getDate(2)), date(rs.getDate(3)));
++                    Holds live = NONE.live(date(rs.getDate(2)), date(rs.getDate(3)));
+                     if (live.any()) {
+                         holds.put(rs.getLong(1), live);
+                     }
