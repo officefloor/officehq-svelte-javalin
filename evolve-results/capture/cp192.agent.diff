@@ -1,0 +1,129 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index d536320c..e7e8602e 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -4,6 +4,13 @@
+   import { people } from '../people.svelte';
+   import { money } from '../claims.svelte';
+   import { pools } from '../pools.svelte';
++  import { shownName } from '../rates.svelte';
++
++  /** The crew's lead as the screen shows a name (with their grade in force today); the plain name when not listed. */
++  function leadName(crew: Crew): string {
++    const p = people.list.find((x) => x.id === crew.leadId);
++    return p ? shownName(p) : (crew.lead ?? '');
++  }
+ 
+   let name = $state('');
+   let lead = $state('');
+@@ -98,7 +105,7 @@
+     {#each crews.list as crew (crew.name)}
+       <li data-testid="crew-row-{crew.name}">
+         <strong data-testid="crew-name">{crew.name}</strong>
+-        Lead <span data-testid="crew-lead">{people.list.find((p) => p.id === crew.leadId)?.name ?? crew.lead ?? ''}</span>
++        Lead <span data-testid="crew-lead">{leadName(crew)}</span>
+         Due-total <span data-testid="crew-due-total">{figure(money(crewDueCents(crew)))}</span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 930ea429..4273537d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -5,7 +5,7 @@
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
+   import { voidReasons, countVoided } from '../voidReasons.svelte';
+-  import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
++  import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
+   import { DAYS } from '../settings.svelte';
+@@ -159,7 +159,7 @@
+   /** The patrons cell: each patron as `<name> <share>`, sorted by name. */
+   function patronsText(p: Person): string {
+     const shares = sharesOf(p);
+-    return patronsOf(p).map((x) => `${x.name} ${money(shares.get(x.id) ?? 0)}`).join(', ');
++    return patronsOf(p).map((x) => `${shownName(x)} ${money(shares.get(x.id) ?? 0)}`).join(', ');
+   }
+ 
+   /** The person's backing in cents: over their patrons, each patron's settled figure (SETTLED claims dated within
+@@ -990,7 +990,7 @@
+         <tr data-testid="person-row-{p.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {p.name}" bind:checked={selectedPeople[p.id]}
+             onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+-          <td data-testid="person-name" style="white-space: pre">{p.name}</td>
++          <td data-testid="person-name" style="white-space: pre">{shownName(p)}</td>
+           <td data-testid="person-grade">{gradeOn(p.grades, session.today)}</td>
+           {#if shows('terms')}<td data-testid="person-terms">{p.terms ?? ''}</td>{/if}
+           {#if shows('contact')}<td data-testid="person-contact">{p.contact ?? ''}</td>{/if}
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 6f872fb1..5f15d60d 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -54,6 +54,12 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
+   return grade;
+ }
+ 
++/** How the screen shows a person's name: `<name> (<grade in force on the sheet's today>)`. Exports, audit
++ *  lines, the import and paste boxes and name selects use the plain name instead. */
++export function shownName(p: { name: string; grades: GradeFrom[] }): string {
++  return `${p.name} (${gradeOn(p.grades, session.today)})`;
++}
++
+ /** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
+  *  parent, up to three levels up, then (for a clone) its source's and so on up its lineage; undefined when none applies. With `claimId`, the rate that claim uses: a
+  *  forward-only rate saved after the claim was added is left out (for it, the version before it, if any, stands). */
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 315fae43..265511c7 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -5,6 +5,7 @@ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.time.LocalDate;
+ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.List;
+@@ -20,7 +21,7 @@ public final class SearchController {
+     private SearchController() {
+     }
+ 
+-    /** One person found: their sheet, name and due-total as that sheet shows it ("n/a" when none). */
++    /** One person found: their sheet, name shown with the grade in force on that sheet's today, and due-total as that sheet shows it ("n/a" when none). */
+     record Found(String sheet, String name, String dueTotal) {
+     }
+ 
+@@ -41,10 +42,14 @@ public final class SearchController {
+             List<Found> found = new ArrayList<>();
+             for (String s : sheets) {
+                 Map<Long, List<String>> aliases = aliasesOf(c, s);
++                Map<Long, Grades> grades = Grades.ofSheet(c, s);
++                LocalDate today = todayOf(c, s);
+                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.figures(c, s).entrySet()) {
+                     Rollup.Figures f = e.getValue();
+                     if (matches(f.name(), needle) || aliases.getOrDefault(e.getKey(), List.of()).stream().anyMatch(a -> matches(a, needle))) {
+-                        found.add(new Found(s, f.name(), StatementController.shown(f.dueTotal())));
++                        Grades g = grades.get(e.getKey());
++                        String name = g == null ? f.name() : f.name() + " (" + g.on(today) + ")";
++                        found.add(new Found(s, name, StatementController.shown(f.dueTotal())));
+                     }
+                 }
+             }
+@@ -54,6 +59,16 @@ public final class SearchController {
+         }
+     }
+ 
++    /** The sheet's today; null when the sheet has no row. */
++    private static LocalDate todayOf(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
++            }
++        }
++    }
++
+     private static boolean matches(String value, String needle) {
+         return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
+     }
