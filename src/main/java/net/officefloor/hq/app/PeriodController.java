@@ -286,6 +286,68 @@ public final class PeriodController {
      */
     private static List<Period> generateMonths(String sheet, String user, YearMonth first, YearMonth last, Integer year)
             throws SQLException {
+        return generateSpans(sheet, user, c -> {
+            YearMonth start = first;
+            YearMonth end = last;
+            if (year != null) {
+                start = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+                end = start.plusMonths(11);
+            }
+            List<Span> spans = new ArrayList<>();
+            for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
+                spans.add(new Span(m.toString(), m.atDay(1), m.atEndOfMonth()));
+            }
+            return spans;
+        });
+    }
+
+    record GenerateQuarters(String sheet, String user, String year) {
+    }
+
+    /**
+     * POST /api/periods/generate-quarters {sheet, user, year} -> [period], the periods made: the four
+     * calendar quarters of {year}, named yyyy-Q1 to yyyy-Q4, each as the period form adds it and audited as
+     * PERIOD_ADDED. A quarter whose name is already a period on the sheet, or whose days overlap one, is
+     * left out. Refused (400) for a year that is not four digits.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        GenerateQuarters body = ctx.bodyAsClass(GenerateQuarters.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        String text = trimmed(body.year());
+        if (!text.matches("\\d{4}")) {
+            throw new BadRequestResponse("The year must be a year (YYYY)");
+        }
+        int year = Integer.parseInt(text);
+        SheetController.today(sheet); // the sheet must exist
+        ctx.json(generateSpans(sheet, user, c -> {
+            List<Span> spans = new ArrayList<>();
+            for (int q = 1; q <= 4; q++) {
+                YearMonth first = YearMonth.of(year, 3 * q - 2);
+                spans.add(new Span(year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth()));
+            }
+            return spans;
+        }));
+    }
+
+    /** A period to generate: its name and its first and last day. */
+    private record Span(String name, LocalDate from, LocalDate to) {
+    }
+
+    /** Works out the spans to generate, within the generator's transaction (after the sheet's row is locked). */
+    @FunctionalInterface
+    private interface Spans {
+        List<Span> of(Connection c) throws SQLException;
+    }
+
+    /**
+     * Adds each span as a period, in order, leaving out one whose name is taken or whose days overlap a
+     * period on the sheet (including one just made); each made is audited as PERIOD_ADDED.
+     */
+    private static List<Period> generateSpans(String sheet, String user, Spans spans) throws SQLException {
         List<Period> made = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -294,14 +356,10 @@ public final class PeriodController {
                     ps.setString(1, sheet);
                     ps.executeQuery().close();
                 }
-                if (year != null) {
-                    first = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
-                    last = first.plusMonths(11);
-                }
-                for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
-                    String name = m.toString();
-                    LocalDate start = m.atDay(1);
-                    LocalDate end = m.atEndOfMonth();
+                for (Span span : spans.of(c)) {
+                    String name = span.name();
+                    LocalDate start = span.from();
+                    LocalDate end = span.to();
                     try (PreparedStatement ps = c.prepareStatement(
                             "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
                         ps.setString(1, sheet);

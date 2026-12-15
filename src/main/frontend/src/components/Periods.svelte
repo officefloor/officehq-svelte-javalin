@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, importOpenings, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
   import { settings, fiscalYearOf } from '../settings.svelte';
@@ -126,6 +126,29 @@
     }
   }
 
+  // The quarter generator: its year as typed (the count and error are the month generator's).
+  let quarterYear = $state('');
+
+  async function generateQuarterly(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = quarterYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the year as YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateQuarters(y);
+    } catch {
+      genError = 'The quarters could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   const fiscalStart = $derived(Number(settings.fiscalStartMonth) || 1);
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -224,6 +247,11 @@
   <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
     <label>Fiscal year <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="period-generate-quarters-form" onsubmit={generateQuarterly}>
+    <label>Year <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="YYYY" bind:value={quarterYear} oninput={() => (genError = '')} /></label>
+    <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
   </form>
 
   <form data-testid="opening-form" onsubmit={submitOpenings}>

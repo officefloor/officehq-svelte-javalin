@@ -167,6 +167,18 @@ export async function generateFiscalYear(year: string): Promise<number> {
   return made.length;
 }
 
+/** Generate the four calendar quarters of `year`, named <yyyy>-Q1 to <yyyy>-Q4, each as the period form
+ * adds it (one whose name is taken or whose days overlap a period is left out); resolves to how many were
+ * made. Refused (rejects) for a bad year. */
+export async function generateQuarters(year: string): Promise<number> {
+  const sheet = session.sheet;
+  const made = await postJson<Period[]>('/api/periods/generate-quarters', { sheet, user: session.user, year });
+  if (periods.sheet === sheet) {
+    periods.list = [...periods.list, ...made].sort((a, b) => a.from.localeCompare(b.from));
+  }
+  return made.length;
+}
+
 /** Close a period (open or soft-closed), fixing its due-total afresh; refused (rejects) for a period already closed. */
 export async function closePeriod(id: number): Promise<void> {
   const sheet = session.sheet;
