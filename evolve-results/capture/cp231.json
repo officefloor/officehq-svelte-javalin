@@ -1,0 +1,64 @@
+{
+  "checkpoint": 231,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp231_period-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2f10b1cfe7b8f9b3df53768eedace3abcf65133a",
+  "reset_sha": "",
+  "preagent_sha": "f2560a2d0a70ebb038e4182057ad1517f6414c96",
+  "prev_sha": "f2560a2d0a70ebb038e4182057ad1517f6414c96",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1874752,
+    "input_tokens": 60,
+    "output_tokens": 15221,
+    "cache_read_tokens": 1588836,
+    "cache_creation_tokens": 70631,
+    "num_turns": 32,
+    "duration_ms": 764159,
+    "duration_api_ms": 185614,
+    "model": "claude-opus-5-5",
+    "session_id": "3aeefa85-8f47-4aaf-aa84-a2443f1f7dfa",
+    "stop_reason": "success",
+    "result_text": "I added the period export button, and all 4 tests in `bin/e2e` now pass.\n\n**The export:** a new \"Export periods CSV\" button (`data-testid=\"export-periods\"`) sits next to the existing people and claims exports in `src/main/frontend/src/components/People.svelte`. It downloads `periods-<sheet>.csv`:\n- The header line is `person,period,figure,carried`.\n- There is one line per person and period. People come in list order and periods in the order they were added.\n- The figure and carried values are the ones each person's row shows, and they stay fixed once a period is closed.\n- I wrote it the same way as the existing CSV exports, so a name like `Lee, Jo` gets quoted.\n\n**A second fix the test needed:** scenario 3 doesn't use the export, but it failed on its audit lines after merging one person into another. When Ben was merged into Ada, Ben's claims that his statement had bound to n/a were recalculated at Ada's grade, at 1.00 each. That raised her due-total to 3.00 and wrote a TOTALS line the test doesn't expect. The merge is supposed to keep any figure a statement bound, so in `PersonController.mergeRows` those moved claims now stay marked as bound to n/a. Taking a statement still works as before: claims with no rate are not locked to n/a until a merge happens.\n\nTo find the cause I ran a temporary debug spec under `e2e/specs/` and deleted it afterwards. Nothing protected was edited.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1874752,
+        "num_turns": 32,
+        "duration_ms": 764159,
+        "duration_api_ms": 185614,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp231.agent.jsonl",
+  "agent_diff_file": "cp231.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

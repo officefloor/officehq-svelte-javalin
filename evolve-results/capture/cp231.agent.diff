@@ -1,0 +1,48 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f499e215..1a76ee55 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -563,6 +563,16 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  /** Download each person's figure and carried figure for each period: people in list order,
++   *  periods in the order they were added, with the figures as each person's row shows them. */
++  function exportPeriods(): void {
++    const added = periods.list.slice().sort((a, b) => a.id - b.id);
++    const lines = [['person', 'period', 'figure', 'carried'],
++      ...people.list.flatMap((p) => added.map((per) => [
++        p.name, per.name, money(personPeriodDueCents(p, per)), money(personPeriodCarriedCents(p, per))]))];
++    downloadCsv(lines, `periods-${sheet}.csv`);
++  }
++
+   /** Download the person's statement: each claim their last statement bound, oldest first, with
+    *  the bound figure as the claim's row shows it. */
+   function exportStatement(p: Person): void {
+@@ -677,6 +687,7 @@
+   </fieldset>
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
++  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
+   {#if people.list.length === 0}
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 62fd4f9e..46cfc80d 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1321,6 +1321,14 @@ public final class PersonController {
+                 }
+             }
+         }
++        // a claim a statement bound with no figure (n/a) keeps n/a: it is not worked out afresh
++        // under the other's grades
++        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET stated_na = TRUE WHERE sheet_id = ?"
++                + " AND person_id = ? AND stated AND stated_due IS NULL AND settled_due IS NULL")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, fromId);
++            ps.executeUpdate();
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET person_id = ?, "
+                         + "list_order = NEXT VALUE FOR claim_list_order WHERE id = ? AND sheet_id = ?")) {
