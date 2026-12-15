@@ -86,6 +86,8 @@ public final class SettingsController {
     private static final java.util.regex.Pattern WHOLE = java.util.regex.Pattern.compile("-?\\d{1,9}");
     /** The review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is late (blank: none; undated). */
     static final String REVIEW_SLA = "review-sla";
+    /** The maximum of OPEN and PENDING claims a person may have: opening one more is refused (blank: none; undated). */
+    static final String MAX_OPEN = "max-open";
     /** The proof kinds: a comma separated list of the kinds a claim above the proof threshold needs a proof of each of
      *  before it can be settled or approved (blank: none; undated). */
     static final String PROOF_KINDS = "proof-kinds";
@@ -138,7 +140,7 @@ public final class SettingsController {
             String pot, String parent, String fiscalStartMonth, String alertThreshold,
             String rounding, List<DatedSettings.Entry> roundingDated,
             String reviewThreshold, List<DatedSettings.Entry> reviewThresholdDated, String escalateAfter, String reviewSla, String proofKinds,
-            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+            String defaultGrade, Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -186,7 +188,7 @@ public final class SettingsController {
                     reviewThreshold == null ? null : ClaimController.money(reviewThreshold), dated.series(REVIEW_THRESHOLD, ""), escalateAfterText(c, sheet), reviewSlaText(c, sheet),
                     String.join(",", proofKinds(c, sheet)), defaultGradeText(c, sheet), gradeOwn(dated, CLERK_LIMIT_PREFIX),
                     scoreText(c, sheet, "score_mid"), scoreText(c, sheet, "score_high"),
-                    scoreLog(c, sheet) ? "on" : ""));
+                    scoreLog(c, sheet) ? "on" : "", maxOpenText(c, sheet)));
         }
     }
 
@@ -292,6 +294,10 @@ public final class SettingsController {
         }
         if (REVIEW_SLA.equals(key)) {
             setReviewSla(ctx, sheet, user, text);
+            return;
+        }
+        if (MAX_OPEN.equals(key)) {
+            setMaxOpen(ctx, sheet, user, text);
             return;
         }
         if (key.startsWith(PERM_PREFIX) && PERM_DEFAULTS.containsKey(key.substring(PERM_PREFIX.length()))) {
@@ -888,6 +894,55 @@ public final class SettingsController {
                 return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
             }
         }
+    }
+
+    /**
+     * Sets the maximum of open claims per person: a whole number, 0 or more, or blank for none. It is not dated,
+     * and moves no figure the rollup audits.
+     */
+    private static void setMaxOpen(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+            throw new BadRequestResponse("The maximum of open claims must be a whole number, 0 or more, or blank");
+        }
+        Integer max = text.isEmpty() ? null : Integer.parseInt(text);
+        String shown = max == null ? "" : String.valueOf(max);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                if (max == null) {
+                    ps.setNull(1, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(1, max);
+                }
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + MAX_OPEN + " value=" + shown);
+            c.commit();
+        }
+        ctx.json(new Saved(sheet, user, MAX_OPEN, shown.isEmpty() ? null : shown, null, shown));
+    }
+
+    /** The sheet's maximum of open claims per person, or null when there is none. */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    private static String maxOpenText(Connection c, String sheet) throws SQLException {
+        Integer max = maxOpen(c, sheet);
+        return max == null ? "" : String.valueOf(max);
     }
 
     /** The sheet's review SLA as text: whole days, or blank when there is none. */

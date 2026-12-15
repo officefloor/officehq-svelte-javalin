@@ -2189,9 +2189,18 @@ public final class ClaimController {
             // A claim is numbered when it is settled or approved (below), not when it is opened. A voided claim
             // keeps the number it has; a number is never given out again.
             String number = claim.number();
-            if (opening && !toReview) {
+            if (opening) {
                 // Lock the sheet's row, so two opens for one person are counted one at a time.
                 lockSheet(c, sheet);
+                // The sheet's maximum of open claims: no more of a person's claims are opened once that many are OPEN or PENDING.
+                try {
+                    refuseIfAtMaxOpen(c, sheet, claim.personId());
+                } catch (HttpResponseException e) {
+                    c.rollback();
+                    throw e;
+                }
+            }
+            if (opening && !toReview) {
                 // A period with a cap opens no more of a person's claims due in it once that many are OPEN or PENDING.
                 try {
                     PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
@@ -2336,6 +2345,26 @@ public final class ClaimController {
      * shared by the sheets of a tree.
      */
     /** Lock the sheet's row within the caller's transaction. */
+    /** Refuse (409) opening a claim of the person when the sheet has a maximum of open claims and they already
+     *  have that many OPEN or PENDING; within the caller's transaction, after it has locked the sheet's row. */
+    private static void refuseIfAtMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getLong(1) >= max) {
+                    throw new ConflictResponse("The person already has " + max + " open claims, the sheet's maximum");
+                }
+            }
+        }
+    }
+
     private static void lockSheet(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
             ps.setString(1, sheet);
