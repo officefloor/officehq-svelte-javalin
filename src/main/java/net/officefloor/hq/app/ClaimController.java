@@ -175,7 +175,9 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED", null),
-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"));
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
+            "delete", new Transition(List.of("DRAFT"), "DELETED", "CLAIM_DELETED", null),
+            "restore", new Transition(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED", null));
 
     /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
     private static final int VOID_SETTLED_DAYS = 7;
@@ -845,7 +847,7 @@ public final class ClaimController {
                     personName = rs.getString(6);
                 }
             }
-            if (claim.status().equals("SETTLED") || claim.status().equals("VOID")) {
+            if (claim.status().equals("SETTLED") || claim.status().equals("VOID") || claim.status().equals("DELETED")) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot gain a proof");
             }
@@ -1456,6 +1458,20 @@ public final class ClaimController {
             if (t.to().equals("SETTLED") && user.equals(editedBy)) {
                 c.rollback();
                 throw new ConflictResponse("The user who last edited a claim cannot settle it");
+            }
+            // A DELETED claim is restored only on the sheet's today it was deleted (its status log's last DELETED date).
+            if (t.to().equals("DRAFT") && claim.status().equals("DELETED")) {
+                LocalDate deletedOn = null;
+                for (ClaimLog.Entry e : ClaimLog.of(c, sheet, id)) {
+                    if (e.status().equals("DELETED")) {
+                        deletedOn = LocalDate.parse(e.date());
+                    }
+                }
+                LocalDate today = sheetToday(c, sheet);
+                if (deletedOn == null || today == null || !today.equals(deletedOn)) {
+                    c.rollback();
+                    throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
+                }
             }
             // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of the sheet's today it was last
             // settled on (its status log's SETTLED date); it keeps its number and its frozen figure, which leaves every total.

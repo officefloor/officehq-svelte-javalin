@@ -156,11 +156,21 @@
     reject: ['PENDING'],
     // A SETTLED claim is voided only by a steward within 7 days of its settlement: the store decides.
     void: ['DRAFT', 'OPEN', 'PENDING', 'SETTLED'],
+    delete: ['DRAFT'],
+    restore: ['DELETED'],
   };
 
   const VERB: Record<ClaimAction, string> = {
     open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+    delete: 'deleted', restore: 'restored',
   };
+
+  /** The sheet's today a claim was last deleted on (its log's last DELETED line); null when never deleted. */
+  function deletedOn(c: Claim): string | null {
+    let on: string | null = null;
+    for (const l of c.log) if (l.status === 'DELETED') on = l.date;
+    return on;
+  }
 
   // The reason typed for rejecting each claim, by id.
   let rejectReasons = $state<Record<number, string>>({});
@@ -176,6 +186,10 @@
     const closed = closedPeriodOf(c.dueBy);
     if (closed) {
       actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    if (action === 'restore' && deletedOn(c) !== session.today) {
+      actionError = { id: c.id, message: 'A deleted claim can be restored only on the day it was deleted.' };
       return;
     }
     if (action === 'settle' && isDeferred(c)) {
@@ -225,6 +239,8 @@
           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
           : refused && (action === 'open' || action === 'void')
           ? `The claim cannot be ${VERB[action]}: your role may not ${action} a claim.`
+          : refused && action === 'restore'
+          ? 'A deleted claim can be restored only on the day it was deleted.'
           : 'The claim\'s status could not be changed.',
       };
     }
@@ -255,7 +271,7 @@
 
   async function proof(c: Claim): Promise<void> {
     actionError = null;
-    if (c.status === 'SETTLED' || c.status === 'VOID') {
+    if (c.status === 'SETTLED' || c.status === 'VOID' || c.status === 'DELETED') {
       actionError = { id: c.id, message: `A ${c.status} claim cannot gain a proof.` };
       return;
     }
@@ -618,6 +634,8 @@
         </select>
       {/if}
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+      <button type="button" data-testid="claim-delete" onclick={() => act(c, 'delete')}>Delete</button>
+      <button type="button" data-testid="claim-restore" onclick={() => act(c, 'restore')}>Restore</button>
       <select data-testid="claim-reassign-to" aria-label="Move to person" value={reassignTo[c.id] ?? ''}
         onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
         <option value="">Move to…</option>

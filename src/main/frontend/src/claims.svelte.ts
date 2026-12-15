@@ -2,8 +2,9 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN but stays live. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+/** PENDING: settled by a clerk above the clerk limit, awaiting a steward; it counts as OPEN but stays live.
+ *  DELETED: a deleted draft; it counts nowhere and can be restored to DRAFT on the sheet's today it was deleted. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** The sheet's number for the claim, given when it is opened and kept when it is voided; none for a draft. */
@@ -60,7 +61,7 @@ function kept(old: Claim, c: Claim): Claim {
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
 
 /** A status change a claim can be asked for. */
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
 
 /** Whether a claim counts as open: OPEN, or PENDING. */
 export function isOpen(c: Claim): boolean {

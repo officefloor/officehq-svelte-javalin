@@ -93,7 +93,7 @@ public final class HolidayController {
     private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
         List<Fixed> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? ORDER BY id FOR UPDATE")) {
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ? ORDER BY id FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {
