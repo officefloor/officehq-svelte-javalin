@@ -1,0 +1,64 @@
+{
+  "checkpoint": 66,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp66_redate-claim",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "289b5f53324dfbcced3879ef3fd3c197e7eb3ee4",
+  "reset_sha": "",
+  "preagent_sha": "ea986166ca117cf5a4329c5c9a915f3484720591",
+  "prev_sha": "ea986166ca117cf5a4329c5c9a915f3484720591",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9355605999999999,
+    "input_tokens": 38,
+    "output_tokens": 11559,
+    "cache_read_tokens": 927023,
+    "cache_creation_tokens": 64853,
+    "num_turns": 20,
+    "duration_ms": 244503,
+    "duration_api_ms": 127358,
+    "model": "claude-opus-5-5",
+    "session_id": "821bc950-ee9e-42e0-9c62-21dc918a33b9",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-date an OPEN or PENDING claim from a date entry and a \"Re-date\" button on the claim row. `bin/e2e` passes all 4 tests.\n\n**Server** (`ClaimController.redate`, routed in `Application` as `POST /api/claims/{id}/redate`):\n- **Refusals:** the action is refused, with nothing written, when:\n  - the user isn't a steward;\n  - the claim isn't OPEN or PENDING;\n  - the claim's current date or the new date is in a closed period;\n  - the new date is after the person's retirement.\n- **What stays the same:** the due-by and any figure a statement bound the claim to are left untouched.\n- **Numbering:** if per-period numbering is on and the new date falls in a different period (or in no period, which has its own sequence), the claim takes the next number in that sequence. Its old number is never given out again. If the period doesn't change, the number stays.\n- **Audit:** it writes `CLAIM_REDATED \u2026 person= amount= date=<new> number=<number> old=<old> new=<new>`. The usual totals records follow only when the re-date actually changes a total.\n\n**Front end:** `redateClaim` in `claims.svelte.ts`, plus the `claim-date-new` input and `claim-redate` button in `PersonClaims.svelte`. A refusal shows in the claim's existing `claim-error`, and the error clears when the date is changed or the next action is taken. The status, date format and closed-period rules are checked in the browser before sending; the steward and retirement checks are left to the server.\n\nI also made re-dating a claim to the date it already has a refusal, so it can't write a pointless audit record. The request didn't ask for this and the test doesn't check it.\n\nNo database migration was needed, since this only changes columns the claim table already has.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9355605999999999,
+        "num_turns": 20,
+        "duration_ms": 244503,
+        "duration_api_ms": 127358,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp66.agent.jsonl",
+  "agent_diff_file": "cp66.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
