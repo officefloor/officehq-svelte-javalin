@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueCents, overdueClaims, people, personDueCents, retired, selection, view, type Claim, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, personDueCents, retired, selection, sheetDueCents, sheetOverdueCents, view, type Claim, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -18,10 +18,10 @@
 
   const claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // A person whose grade has no rate (n/a) is skipped.
-  const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
+  const dueTotal = $derived(money(sheetDueCents()));
 
   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
-  const overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p), 0)));
+  const overdueTotal = $derived(money(sheetOverdueCents()));
 
   // Retired people are left out of the list unless show retired is on; their claims still count.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));

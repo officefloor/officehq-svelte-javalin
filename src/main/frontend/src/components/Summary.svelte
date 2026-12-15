@@ -1,9 +1,8 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { gradeOn, money, people, periodDueCents, personDueCents, retired, type Grade } from '../people.svelte';
+  import { gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
-  const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   // Per grade: the people not retired whose grade on the sheet's today is that grade, and their
   // due-totals added up (n/a skipped), the same figures their rows show.
@@ -20,10 +19,7 @@
 
   // Per status: every claim on the sheet, retired people's included.
   const byStatus = $derived(
-    statuses.map((s) => ({
-      status: s,
-      count: people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0),
-    })),
+    STATUSES.map((s) => ({ status: s, count: statusCount(s) })),
   );
 </script>
 

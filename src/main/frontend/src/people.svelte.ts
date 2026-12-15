@@ -360,3 +360,21 @@ export function patronsOf(p: Person): Person[] {
 export function backingCents(p: Person): number {
   return patronsOf(p).reduce((sum, x) => sum + (personDueCents(x) ?? 0), 0);
 }
+
+/** Every claim status, in the order the screen lists them. */
+export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** The number of claims on the sheet in a status, retired people's included. */
+export function statusCount(s: ClaimStatus): number {
+  return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+}
+
+/** The sheet's due-total in cents: every person's due-total added up, n/a skipped. */
+export function sheetDueCents(): number {
+  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+}
+
+/** The sheet's overdue-total in cents: every person's overdue claims' dues added up. */
+export function sheetOverdueCents(): number {
+  return people.list.reduce((sum, p) => sum + overdueCents(p), 0);
+}
