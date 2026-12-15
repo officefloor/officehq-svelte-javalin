@@ -48,8 +48,9 @@ import java.util.regex.Pattern;
  * period-numbering-from: a date yyyy-mm-dd, or blank for off. While it is a date and the sheet's today
  * is on or after it, a claim opened is numbered within its period (see ClaimController).
  * cap: the most a person's due-total can be, an amount 0.00 or more with up to two decimals (kept with
- * two); blank means no cap. A due-total above it shows the cap (n/a is not capped), and every sum of
- * due-totals adds the capped figure. Changing it moves the figures, so it records the rollup.
+ * two); blank means no cap. It covers a person's due-total plus their cut total: the due-total is held
+ * to the cap less the cut total (not below 0.00; n/a is not capped), and every sum of due-totals adds
+ * the capped figure; the excess is how far the due-total plus the cut total is above the cap. Changing it moves the figures, so it records the rollup.
  * <p>
  * The settings that carry a figure (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap) are dated:
  * a save records its value from a from-date (blank: the sheet's today), keeping the values already
@@ -632,9 +633,16 @@ public final class SettingController {
         return dated(c, sheet).cap(today(c, sheet));
     }
 
-    /** A due-total held to the cap; no cap (null) leaves it as it is. */
-    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
-        return cap == null ? dueTotal : dueTotal.min(cap);
+    /**
+     * A due-total held to the cap less the person's cut total (not below 0.00); no cap (null) leaves it
+     * as it is.
+     */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null) {
+            return dueTotal;
+        }
+        BigDecimal room = cap.subtract(cutTotal == null ? BigDecimal.ZERO : cutTotal).max(BigDecimal.ZERO);
+        return dueTotal.min(room);
     }
 
     /** The floor in force on a date: the least a claim of that date's live due can be (1.00 until set). */

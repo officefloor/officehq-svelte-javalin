@@ -27,7 +27,7 @@
 // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
 // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
 // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
-// cap: the most a person's due-total can be, two decimals; blank means no cap.
+// cap: the most a person's due-total plus their cut total can be, two decimals; blank means no cap.
 // proof-threshold: two decimals; blank means none. A claim whose due is above the threshold in force on its
 // date cannot be settled or approved while its proofs count is 0 (the server refuses it).
 // proof-threshold-A, proof-threshold-B, proof-threshold-C: a grade's own proof threshold, two decimals, or blank

@@ -45,7 +45,7 @@ public final class SnapshotCompareController {
             for (Map.Entry<Long, Rollup.Figures> e : now.people().entrySet()) {
                 String a = then.getOrDefault(e.getKey(), "");
                 String b = later == null ? e.getValue().dueTotal() : later.getOrDefault(e.getKey(), "");
-                out.add((e.getValue().name() + " " + a + " " + b).trim().replaceAll(" +", " "));
+                out.add((e.getValue().name() + " " + a + " " + b).trim());
             }
         }
         ctx.json(out);

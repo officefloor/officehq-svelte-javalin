@@ -8,6 +8,7 @@ import { addDays, claimDueCents, rateOn } from './rates.svelte';
 import { session } from './session.svelte';
 import { capCents } from './settings.svelte';
 import { descendants } from './consolidated.svelte';
+import { personCutCents } from './pools.svelte';
 
 /** The grade in force on the sheet's today. */
 export function gradeNow(p: Person): Grade {
@@ -31,18 +32,21 @@ export function isActive(p: Person): boolean {
   );
 }
 
-/** A person's due-total in cents, held to the sheet's cap (n/a is not capped). */
+/** A person's due-total in cents, held to the sheet's cap less their cut total, not below 0.00
+ *  (n/a is not capped). */
 export function personDueCents(p: Person): number | null {
   const sum = personUncappedDueCents(p);
   const cap = capCents();
-  return sum === null || cap === null ? sum : Math.min(sum, cap);
+  if (sum === null || cap === null) return sum;
+  return Math.min(sum, Math.max(0, cap - Number(personCutCents(p.id))));
 }
 
-/** How far the sum of a person's figures is above the cap, in cents (0 when it is not, or n/a). */
+/** How far a person's figures (their due-total plus their cut total) are above the cap, in cents
+ *  (0 when they are not, or n/a). */
 export function personExcessCents(p: Person): number {
   const sum = personUncappedDueCents(p);
   const cap = capCents();
-  return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
+  return sum === null || cap === null ? 0 : Math.max(0, sum + Number(personCutCents(p.id)) - cap);
 }
 
 /** A claim's figure in cents for its own person: its due less its holders' parts (null: n/a). */

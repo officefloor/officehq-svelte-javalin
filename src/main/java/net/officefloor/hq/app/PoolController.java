@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -489,6 +490,22 @@ public final class PoolController {
         java.util.Set<Long> held = new java.util.HashSet<>(held(c, sheet, today));
         for (Pool pool : list) {
             out.put(pool.name(), cutsOf(pool, list, pot, today, held, 0));
+        }
+        return out;
+    }
+
+    /**
+     * Each person's cut total as it stands now, by person id: their cuts across every pool they are a
+     * member of, added up (as personCutCents in pools.svelte.ts); a person with no cut is left out.
+     */
+    static Map<Long, BigDecimal> cutTotals(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (Map<String, BigDecimal> pool : cuts(c, sheet).values()) {
+            for (Map.Entry<String, BigDecimal> e : pool.entrySet()) {
+                if (!e.getKey().startsWith("pool-")) {
+                    out.merge(Long.valueOf(e.getKey()), e.getValue(), BigDecimal::add);
+                }
+            }
         }
         return out;
     }

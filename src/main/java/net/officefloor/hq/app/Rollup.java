@@ -178,6 +178,7 @@ public final class Rollup {
                 }
             }
         }
+        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : PoolController.cutTotals(c, sheet);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO;
         List<BigDecimal> dues = new ArrayList<>();
@@ -186,7 +187,8 @@ public final class Rollup {
             BigDecimal personClaimed = claimed.getOrDefault(p.id(), BigDecimal.ZERO);
             boolean rateToday = today != null && rates.on(gradeOn(gradesOf.get(p.id()), today), today) != null;
             BigDecimal personDue = !rateToday && !fixed.getOrDefault(p.id(), false) ? null
-                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap);
+                    : SettingController.capped(due.getOrDefault(p.id(), BigDecimal.ZERO), cap,
+                            cutTotals.get(p.id()));
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {
                 dues.add(personDue);
