@@ -4,6 +4,7 @@
     addClaim,
     updateClaim,
     changeStatus,
+    reassignClaim,
     isSelected,
     setSelected,
     money,
@@ -12,7 +13,7 @@
     type Claim,
     type ClaimAction,
   } from '../claims.svelte';
-  import type { GradeFrom } from '../people.svelte';
+  import { people, type GradeFrom } from '../people.svelte';
   import { session } from '../session.svelte';
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
@@ -122,6 +123,41 @@
     }
   }
 
+  // The person picked to move each claim to, by claim id.
+  let reassignTo = $state<Record<number, string>>({});
+
+  /** Everyone else on the sheet a claim can be moved to. */
+  const others = $derived(people.list.filter((p) => p.id !== personId));
+
+  async function reassign(c: Claim): Promise<void> {
+    actionError = null;
+    if (!['DRAFT', 'OPEN', 'PENDING'].includes(c.status)) {
+      actionError = { id: c.id, message: `A ${c.status} claim cannot be moved to another person.` };
+      return;
+    }
+    const to = Number(reassignTo[c.id] ?? '');
+    if (!to) {
+      actionError = { id: c.id, message: 'Pick the person to move the claim to.' };
+      return;
+    }
+    const closed = closedPeriodOf(c.date);
+    if (closed) {
+      actionError = { id: c.id, message: `The claim is in the closed period ${closed.name}.` };
+      return;
+    }
+    try {
+      await reassignClaim(c.id, to);
+      delete reassignTo[c.id];
+    } catch (e) {
+      const refused = e instanceof HttpError && e.status === 409;
+      actionError = {
+        id: c.id,
+        message: refused ? 'The claim cannot be moved: only a steward may move an open or draft claim.'
+          : 'The claim could not be moved.',
+      };
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (submitting) return;
@@ -198,6 +234,12 @@
         oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+      <select data-testid="claim-reassign-to" aria-label="Move to person" value={reassignTo[c.id] ?? ''}
+        onchange={(e) => { reassignTo[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }}>
+        <option value="">Move to…</option>
+        {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
       {:else}

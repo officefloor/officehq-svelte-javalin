@@ -64,13 +64,14 @@ public final class ClaimController {
     private record Valid(String sheet, String user, BigDecimal amount, LocalDate date, String note, String corrects) {
     }
 
-    /** GET /api/sheets/{sheet}/claims -> [{id, personId, amount, date, note, status, number, due, openedBy}], newest first. */
+    /** GET /api/sheets/{sheet}/claims -> [{id, personId, amount, date, note, status, number, due, openedBy}], newest first
+     *  (a reassigned claim counts as arriving when it was moved). */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("sheet");
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -212,6 +213,90 @@ public final class ClaimController {
         ctx.json(transition(sheet, user, id, t, reason));
     }
 
+    /** A reassignment asked for: who asks, on which sheet, and the person the claim moves to. */
+    record Reassign(String sheet, String user, Long personId) {
+    }
+
+    /**
+     * POST /api/claims/{id}/reassign {sheet, user, personId} -> the claim. Only a steward moves a DRAFT, OPEN or
+     * PENDING claim to another person on the sheet; it keeps its number and date, loses any figure a statement
+     * bound it to, and is listed as its new person's newest claim. A move not allowed is refused (409) and writes nothing.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        long id = ctx.pathParamAsClass("id", Long.class).get();
+        Reassign body = ctx.bodyAsClass(Reassign.class);
+        String sheet = trimmed(body.sheet());
+        String user = trimmed(body.user());
+        if (sheet.isEmpty() || user.isEmpty() || body.personId() == null) {
+            throw new BadRequestResponse("A sheet id, a signed-in user and the person to move to are required");
+        }
+        long toId = body.personId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup rollup = Rollup.of(c, sheet);
+            long fromId;
+            String fromName;
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.claim_number, c.settled_due, c.opened_by, c.corrects "
+                            + "FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    fromId = rs.getLong(1);
+                    fromName = rs.getString(2);
+                    claim = new Claim(id, toId, money(rs.getBigDecimal(3)), rs.getDate(4).toLocalDate().toString(),
+                            rs.getString(5), rs.getString(6), rs.getString(7), moneyOrNull(rs.getBigDecimal(8)),
+                            rs.getString(9), false, null, rs.getString(10));
+                }
+            }
+            String toName;
+            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, toId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new ConflictResponse("No such person on this sheet");
+                    }
+                    toName = rs.getString(1);
+                }
+            }
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                c.rollback();
+                throw new ConflictResponse("Only a steward can reassign a claim");
+            }
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be reassigned");
+            }
+            if (toId == fromId) {
+                c.rollback();
+                throw new ConflictResponse("The claim is already this person's");
+            }
+            LocalDate date = LocalDate.parse(claim.date());
+            PeriodController.refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, toId, sheet, date);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("CLAIM_REASSIGNED sheet=" + sheet + " by=" + user + " person=" + toName
+                    + " amount=" + claim.amount() + " date=" + claim.date() + numbered(claim.number())
+                    + " from=" + fromName + " to=" + toName);
+            rollup.audit(c, sheet, user);
+            c.commit();
+            ctx.json(claim);
+        }
+    }
+
     /** A bulk open asked for: who asks, on which sheet, and the claims selected. */
     record BulkOpen(String sheet, String user, List<Long> ids) {
     }
@@ -236,7 +321,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, listed DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
