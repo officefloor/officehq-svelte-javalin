@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index fdcc49ca..e81185ce 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -109,6 +109,15 @@ export async function addClaim(personId: number, f: ClaimInput): Promise<void> {
+   if (claims.sheet === sheet) claims.list.unshift(c);
+ }
+ 
++/** Paste lines of name,amount,date,note: the store adds a DRAFT claim per line, in order, or refuses
++ *  (rejects) the whole paste when any line fails the claim form's rules. Returns how many were added. */
++export async function pasteClaims(text: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ added: number; claims: Claim[] }>('/api/claims/paste', { sheet, user: session.user, text });
++  if (claims.sheet === sheet) claims.list.unshift(...[...r.claims].reverse());
++  return r.added;
++}
++
+ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
+   const sheet = session.sheet;
+   const c = await postJson<Claim>(`/api/claims/${id}`, { sheet, user: session.user, ...f });
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 08a5d1a4..1269e646 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, retirePerson, addHold, quickAdd, addPatron, GRADES, type Grade, type Person } from '../people.svelte';
+-  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle } from '../claims.svelte';
++  import { claimedOf, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, pasteClaims } from '../claims.svelte';
+   import { gradeOn, NA } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -280,6 +280,32 @@
+     }
+   }
+ 
++  // The paste box: lines of name,amount,date,note make DRAFT claims, all or none.
++  let pasteText = $state('');
++  let pasteAdded = $state<number | null>(null);
++  let pasteError = $state('');
++  let pasting = false; // a paste is waiting for its answer: a second press is dropped
++
++  async function submitPaste(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (pasting) return;
++    pasteAdded = null;
++    pasteError = '';
++    if (pasteText.trim() === '') {
++      pasteError = 'Paste at least one line of name,amount,date,note.';
++      return;
++    }
++    pasting = true;
++    try {
++      pasteAdded = await pasteClaims(pasteText);
++      pasteText = '';
++    } catch {
++      pasteError = 'Nothing was added: every line must name a person on the sheet and pass the claim form\'s rules.';
++    } finally {
++      pasting = false;
++    }
++  }
++
+   /** Someone else saved the person being edited: re-read the sheet and show their current values. */
+   async function showCurrent(): Promise<void> {
+     const id = editingId;
+@@ -326,6 +352,16 @@
+     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+   </form>
+ 
++  <form data-testid="paste-form" onsubmit={submitPaste}>
++    <label>
++      Paste claims (name,amount,date,note per line)
++      <textarea data-testid="paste-claims" bind:value={pasteText} rows="4" oninput={() => (pasteError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="paste-submit">Add claims</button>
++    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
++    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
++  </form>
++
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
+   <div data-testid="bulk-open-bar">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e1268d7a..1a3cc576 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,7 @@ public class Application {
+             config.routes.post("/api/people/{id}/claims", ClaimController::add);
+             config.routes.post("/api/people/{id}/statement", StatementController::take);
+             config.routes.post("/api/claims/bulk-open", ClaimController::bulkOpen);
++            config.routes.post("/api/claims/paste", ClaimController::paste);
+             config.routes.post("/api/claims/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/claims/{id}/reassign", ClaimController::reassign);
+             config.routes.post("/api/claims/{id}/resettle", ClaimController::resettle);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f9447d04..33027226 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -140,6 +140,104 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** A paste of claims: lines of name,amount,date,note. */
++    record Paste(String sheet, String user, String text) {
++    }
++
++    /** A pasted line checked: the claim and the person it is for. */
++    private record PastedClaim(Valid claim, long personId, String personName) {
++    }
++
++    /**
++     * POST /api/claims/paste {sheet, user, text} -> {added, claims}. Each non-blank line is
++     * name,amount,date,note (the note may hold commas; a blank date is the sheet's today; the note may be
++     * absent) and makes a DRAFT claim, in order, for the person of that name on the sheet (matched as names
++     * are: trimmed, without regard to case). Every line is checked first by the claim form's rules; if any
++     * fails, the paste is refused and nothing is written.
++     */
++    public static void paste(Context ctx) throws SQLException {
++        Paste body = ctx.bodyAsClass(Paste.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        List<String[]> lines = new ArrayList<>();
++        for (String line : (body.text() == null ? "" : body.text()).split("\\r?\\n")) {
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] fields = line.split(",", 4);
++            if (fields.length < 2) {
++                throw new BadRequestResponse("Each line must be name,amount,date,note");
++            }
++            lines.add(fields);
++        }
++        if (lines.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line of name,amount,date,note");
++        }
++        List<Claim> added = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup rollup = Rollup.of(c, sheet);
++                List<PastedClaim> checked = new ArrayList<>();
++                for (String[] f : lines) {
++                    Valid claim = valid(new SaveClaim(sheet, user, f[1], f.length > 2 ? f[2] : "",
++                            f.length > 3 ? f[3] : "", null));
++                    long personId;
++                    String personName;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, f[0].trim());
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (!rs.next()) {
++                                throw new ConflictResponse("No person named " + f[0].trim() + " on this sheet");
++                            }
++                            personId = rs.getLong(1);
++                            personName = rs.getString(2);
++                        }
++                    }
++                    PeriodController.refuseIfClosed(c, sheet, claim.date());
++                    PersonController.refuseIfRetired(c, personId, sheet, claim.date());
++                    refuseIfNotCorrecting(c, personId, claim);
++                    checked.add(new PastedClaim(claim, personId, personName));
++                }
++                for (PastedClaim p : checked) {
++                    Valid v = p.claim();
++                    LocalDate dueBy = SettingsController.dueBy(c, sheet, p.personId(), v.date());
++                    long id;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
++                            Statement.RETURN_GENERATED_KEYS)) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, p.personId());
++                        ps.setBigDecimal(3, v.amount());
++                        ps.setDate(4, Date.valueOf(v.date()));
++                        ps.setString(5, v.note());
++                        ps.setDate(6, Date.valueOf(dueBy));
++                        ps.executeUpdate();
++                        try (ResultSet keys = ps.getGeneratedKeys()) {
++                            keys.next();
++                            id = keys.getLong(1);
++                        }
++                    }
++                    ClaimLog.Entry drafted = ClaimLog.write(c, sheet, id, "DRAFT", user);
++                    audit("CLAIM_ADDED", v, p.personName(), null);
++                    added.add(new Claim(id, p.personId(), money(v.amount()), v.date().toString(), v.note(), "DRAFT",
++                            null, null, null, false, null, null, dueBy.toString(), List.of(drafted)));
++                }
++                rollup.audit(c, sheet, user);
++                c.commit();
++            } catch (SQLException | RuntimeException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("added", added.size(), "claims", added));
++    }
++
+     /** POST /api/claims/{id} {sheet, user, amount, date, note} -> the claim. */
+     public static void update(Context ctx) throws SQLException {
+         long id = ctx.pathParamAsClass("id", Long.class).get();
