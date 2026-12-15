@@ -1,0 +1,333 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index c2ede6d8..6fcae6c6 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -22,13 +22,16 @@
+   let adding = $state<Record<string, boolean>>({});
+ 
+   // The periods whose to-date is on or before the sheet's today, each showing every member's cut as
+-  // it stood at the end of the period.
++  // it stood at the end of the period, and the closed or soft-closed ones, each showing the cuts fixed
++  // when it was closed.
+   const ended = $derived(
+-    session.today === null ? [] : periods.list.filter((p) => p.to <= session.today!),
++    periods.list.filter((p) => p.closed || p.softClosed || (session.today !== null && p.to <= session.today)),
+   );
+-  // The past to-dates (before the sheet's today) whose pools are read as they stood then.
++  // The past to-dates (before the sheet's today) of the open ended periods, whose pools are read as
++  // they stood then.
+   const pastEnds = $derived(
+-    [...new Set(ended.filter((p) => p.to !== session.today).map((p) => p.to))].sort().join(','),
++    [...new Set(ended.filter((p) => !p.closed && !p.softClosed && p.to !== session.today).map((p) => p.to))]
++      .sort().join(','),
+   );
+ 
+   $effect(() => {
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index ddd33356..b2ebada0 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -3,7 +3,7 @@
+ // to the period whose dates contain its due-by (as fixed at its creation), or to none. A closed
+ // period's due-total was fixed when it was closed; no claim due by a date inside it can be added, edited, opened, settled or voided. A steward
+ // can reopen a closed period, making its due-total live again. A soft-closed period's figures are
+-// fixed as for a close, but its claims can still be changed; it can be closed (fixed afresh) or reopened.
++// fixed as for a close (its due-total, and every pool member's cut), but its claims can still be changed; it can be closed (fixed afresh) or reopened.
+ // A steward can lock a period, and unlock it; a locked period cannot be reopened.
+ // A period may cap how many OPEN or PENDING claims each person has in it: opening one more is refused.
+ import { getJson, postJson } from './api/http';
+@@ -12,10 +12,11 @@ import { loadOpenings } from './openings.svelte';
+ /** `from` and `to` are yyyy-mm-dd, both inclusive; `closedTotal` is the due-total fixed on closing (null while open);
+  *  `closedTotals` each person's due-total for it fixed then, by person id (empty while open; a person
+  *  added since has none, and shows 0.00); `closedCarried` each person's carried figure for it fixed then,
+- *  by person id, the same way. */
++ *  by person id, the same way; `closedCuts` every pool member's cut for it fixed then, by pool name and
++ *  member key (empty while open; a pool that showed no cuts has none). */
+ export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
+   closedTotals: Record<string, string>; softClosed: boolean; cap: number | null; closedCarried: Record<string, string>;
+-  locked: boolean };
++  locked: boolean; closedCuts: Record<string, Record<string, string>> };
+ 
+ export const periods = $state<{ sheet: string | null; list: Period[] }>({ sheet: null, list: [] });
+ 
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 85c78ad5..a3313ba6 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -174,13 +174,22 @@ export async function loadPoolHistory(sheet: string, dates: string[]): Promise<v
+   if (poolHistory.key === key) poolHistory.byDate = Object.fromEntries(list.map((h) => [h.on, h]));
+ }
+ 
+-/** A member's cut, by member key, at the end of each period whose to-date is on or before the
+- *  sheet's today — the pool, its members, the pot and the holds as they were then, with that day as
+- *  the sheet's today — by period name. A period ending on the sheet's today is worked out from the
+- *  sheet as it stands; one not yet read, or a pool that did not exist then, has no cuts. */
+-export function periodCuts(pool: Pool, periods: { name: string; to: string }[]): Map<string, Map<string, string>> {
++/** A member's cut, by member key, for each period, by period name. A closed or soft-closed period
++ *  shows the cuts fixed when it was closed (whenever that was; a pool that showed none, or did not
++ *  exist then, has none). Otherwise, for a period whose to-date is on or before the sheet's today:
++ *  the cuts at its end — the pool, its members, the pot and the holds as they were then, with that
++ *  day as the sheet's today. A period ending on the sheet's today is worked out from the sheet as it
++ *  stands; one not yet read, or a pool that did not exist then, has no cuts. */
++export function periodCuts(
++  pool: Pool,
++  periods: { name: string; to: string; closed: boolean; softClosed: boolean; closedCuts?: Record<string, Record<string, string>> }[],
++): Map<string, Map<string, string>> {
+   const out = new Map<string, Map<string, string>>();
+   for (const p of periods) {
++    if (p.closed || p.softClosed) {
++      out.set(p.name, new Map(Object.entries(p.closedCuts?.[pool.name] ?? {})));
++      continue;
++    }
+     if (session.today !== null && p.to === session.today) {
+       out.set(p.name, poolCuts(pool));
+       continue;
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 31f94eaa..60b294d5 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -29,7 +29,9 @@ import java.util.Map;
+  * again and its claims can be changed again. Closing also fixes each person's due-total for the
+  * period (the period's due-total is their sum); a person added later has 0.00 for it. A period can
+  * instead be soft-closed: its figures are fixed the same way, but its claims can still be changed; a
+- * claim added while it is soft-closed is a late entry. A soft-closed period can be closed (fixing the
++ * claim added while it is soft-closed is a late entry. Closing or soft-closing also fixes every pool
++ * member's cut for the period as it stands then (period_pool_cut); reopening drops them. A
++ * soft-closed period can be closed (fixing the
+  * figures afresh) or reopened.
+  */
+ public final class PeriodController {
+@@ -48,7 +50,14 @@ public final class PeriodController {
+      */
+     record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+             Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
+-            boolean locked) {
++            boolean locked, Map<String, Map<String, String>> closedCuts) {
++
++        Period(long id, String name, String from, String to, boolean closed, String closedTotal,
++                Map<Long, String> closedTotals, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
++                boolean locked) {
++            this(id, name, from, to, closed, closedTotal, closedTotals, softClosed, cap, closedCarried, locked,
++                    new LinkedHashMap<>());
++        }
+     }
+ 
+     /** GET /api/sheets/{id}/periods -> [{id, name, from, to, closed, closedTotal, closedTotals}] by from-date. */
+@@ -97,6 +106,22 @@ public final class PeriodController {
+                     }
+                 }
+             }
++            try (PreparedStatement cuts = c.prepareStatement(
++                    "SELECT t.period_id, t.pool_name, t.member_key, t.cut FROM period_pool_cut t"
++                            + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?")) {
++                cuts.setString(1, sheet);
++                try (ResultSet rs = cuts.executeQuery()) {
++                    while (rs.next()) {
++                        long periodId = rs.getLong(1);
++                        for (Period p : periods) {
++                            if (p.id() == periodId) {
++                                p.closedCuts().computeIfAbsent(rs.getString(2), k -> new LinkedHashMap<>())
++                                        .put(rs.getString(3), ClaimController.money(rs.getBigDecimal(4)));
++                            }
++                        }
++                    }
++                }
++            }
+         }
+         return periods;
+     }
+@@ -527,6 +552,7 @@ public final class PeriodController {
+             ps.setLong(1, periodId);
+             ps.executeUpdate();
+         }
++        Map<String, Map<String, String>> shownCuts = fixCuts(c, sheet, periodId);
+         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+         Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
+         // with each person's opening balance for the period
+@@ -560,7 +586,42 @@ public final class PeriodController {
+         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
+                 + " total=" + ClaimController.money(total) + (auto ? " auto=yes" : ""));
+         return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), shown, soft,
+-                capOf(c, periodId), shownCarried, lockedOf(c, periodId));
++                capOf(c, periodId), shownCarried, lockedOf(c, periodId), shownCuts);
++    }
++
++    /**
++     * Fixes every pool member's cut for a period as the cuts stand now (PoolController.cuts), dropping
++     * any fixed before; returns them as shown, by pool name and member key. A pool showing no cuts has
++     * none. The caller holds the Audit lock.
++     */
++    private static Map<String, Map<String, String>> fixCuts(Connection c, String sheet, long periodId)
++            throws SQLException {
++        dropCuts(c, periodId);
++        Map<String, Map<String, String>> shown = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO period_pool_cut (period_id, pool_name, member_key, cut) VALUES (?, ?, ?, ?)")) {
++            for (Map.Entry<String, Map<String, BigDecimal>> pool : PoolController.cuts(c, sheet).entrySet()) {
++                Map<String, String> cuts = new LinkedHashMap<>();
++                for (Map.Entry<String, BigDecimal> e : pool.getValue().entrySet()) {
++                    ps.setLong(1, periodId);
++                    ps.setString(2, pool.getKey());
++                    ps.setString(3, e.getKey());
++                    ps.setBigDecimal(4, e.getValue());
++                    ps.executeUpdate();
++                    cuts.put(e.getKey(), ClaimController.money(e.getValue()));
++                }
++                shown.put(pool.getKey(), cuts);
++            }
++        }
++        return shown;
++    }
++
++    /** Drops the cuts fixed for a period. */
++    private static void dropCuts(Connection c, long periodId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
++            ps.setLong(1, periodId);
++            ps.executeUpdate();
++        }
+     }
+ 
+     /**
+@@ -700,6 +761,7 @@ public final class PeriodController {
+                     ps.setLong(1, periodId);
+                     ps.executeUpdate();
+                 }
++                dropCuts(c, periodId);
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
+                     ps.setLong(1, periodId);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 16b95d83..a6134650 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -465,6 +465,101 @@ public final class PoolController {
+         return out;
+     }
+ 
++    /** A member's key within its pool: the person id, or pool-<name> for a pool (as the client keys it). */
++    static String memberKey(Member m) {
++        return m.memberPool() != null ? "pool-" + m.memberPool() : String.valueOf(m.personId());
++    }
++
++    /**
++     * Every pool's cuts as they stand now, by pool name, each by member key: worked out exactly as the
++     * client shows them live (see poolCuts in pools.svelte.ts) — the sheet's pot (or a parent pool's
++     * cut), the sheet's today, retired members and holds in force on today. A pool showing no cuts has
++     * an empty map.
++     */
++    static Map<String, Map<String, BigDecimal>> cuts(Connection c, String sheet) throws SQLException {
++        List<Pool> list = pools(c, sheet);
++        Map<String, Map<String, BigDecimal>> out = new LinkedHashMap<>();
++        if (list.isEmpty()) {
++            return out;
++        }
++        LocalDate today = today(c, sheet);
++        String potText = SettingController.value(c, sheet, SettingController.POT);
++        BigDecimal pot = potText == null || potText.isBlank() ? null : new BigDecimal(potText.trim()).setScale(2,
++                java.math.RoundingMode.HALF_EVEN);
++        java.util.Set<Long> held = new java.util.HashSet<>(held(c, sheet, today));
++        for (Pool pool : list) {
++            out.put(pool.name(), cutsOf(pool, list, pot, today, held, 0));
++        }
++        return out;
++    }
++
++    private static Map<String, BigDecimal> cutsOf(Pool pool, List<Pool> list, BigDecimal sheetPot, LocalDate today,
++            java.util.Set<Long> held, int depth) {
++        Map<String, BigDecimal> out = new LinkedHashMap<>();
++        Pool parent = null;
++        if (depth < 10) {
++            for (Pool p : list) {
++                if (p.members().stream().anyMatch(m -> pool.name().equals(m.memberPool()))) {
++                    parent = p;
++                    break;
++                }
++            }
++        }
++        BigDecimal pot = parent != null ? cutsOf(parent, list, sheetPot, today, held, depth + 1)
++                .get("pool-" + pool.name()) : sheetPot;
++        List<Member> present = pool.members().stream().filter(m -> m.on(today)).toList();
++        long shareTotal = present.stream().mapToLong(m -> cents(new BigDecimal(m.share()))).sum();
++        if (pot == null || shareTotal != 10000) {
++            return out;
++        }
++        if (!present.isEmpty() && present.stream().allMatch(m -> retired(m))) {
++            return out;
++        }
++        List<Member> cutting = present.stream()
++                .filter(m -> !retired(m) && !(m.memberPool() == null && held.contains(m.personId()))).toList();
++        Map<String, Long> raw = new LinkedHashMap<>();
++        for (Member m : present) {
++            raw.put(memberKey(m), 0L);
++        }
++        long potCents = cents(pot);
++        long shares = cutting.stream().mapToLong(m -> cents(new BigDecimal(m.share()))).sum();
++        long sum = 0;
++        Member smallest = null;
++        Member lastShared = null;
++        for (Member m : cutting) {
++            long share = cents(new BigDecimal(m.share()));
++            long n = potCents * share;
++            long q = n / shares; // truncating, as the client's bigint division
++            long r = n % shares;
++            if (r * 2 > shares || (r * 2 == shares && q % 2 == 1)) {
++                q += 1;
++            }
++            raw.put(memberKey(m), q);
++            sum += q;
++            if (share > 0) {
++                lastShared = m;
++            }
++            if (q != 0 && (smallest == null || q <= raw.get(memberKey(smallest)))) {
++                smallest = m;
++            }
++        }
++        Member top = smallest != null ? smallest : lastShared != null ? lastShared
++                : cutting.isEmpty() ? null : cutting.get(cutting.size() - 1);
++        if (top != null) {
++            raw.put(memberKey(top), raw.get(memberKey(top)) + (potCents - sum));
++        }
++        raw.forEach((k, v) -> out.put(k, BigDecimal.valueOf(v, 2)));
++        return out;
++    }
++
++    private static boolean retired(Member m) {
++        return m.memberPool() == null && m.retired();
++    }
++
++    private static long cents(BigDecimal amount) {
++        return amount.setScale(2, java.math.RoundingMode.DOWN).unscaledValue().longValueExact();
++    }
++
+     /** Each crew's pool members by crew name, in the order the crews were added. */
+     private static Map<String, List<Member>> crewPools(Connection c, String sheet) throws SQLException {
+         Map<String, List<Member>> out = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index f44903fe..df9c94c9 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -44,6 +44,7 @@ final class SheetHistory {
+             {"period", "sheet_id = ?"},
+             {"opening_balance", "sheet_id = ?"},
+             {"period_person_total", "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)"},
++            {"period_pool_cut", "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)"},
+             {"sheet_role", "sheet_id = ?"},
+             {"sheet_setting", "sheet_id = ?"},
+             {"sheet_setting_dated", "sheet_id = ?"},
+diff --git a/src/main/resources/db/migration/V98__period_pool_cut.sql b/src/main/resources/db/migration/V98__period_pool_cut.sql
+new file mode 100644
+index 00000000..76d82bff
+--- /dev/null
++++ b/src/main/resources/db/migration/V98__period_pool_cut.sql
+@@ -0,0 +1,11 @@
++-- Each pool member's cut for a period, fixed when the period was closed or soft-closed (the cuts as
++-- they stood at that moment, worked out as the pools show them live). member_key is the member's key
++-- within its pool: the person id, or pool-<name> for a pool. A pool showing no cuts then has no rows.
++-- Closing afresh replaces the period's rows; reopening drops them.
++CREATE TABLE period_pool_cut (
++    period_id  BIGINT         NOT NULL REFERENCES period (id),
++    pool_name  VARCHAR(600)   NOT NULL,
++    member_key VARCHAR(700)   NOT NULL,
++    cut        DECIMAL(19, 2) NOT NULL,
++    PRIMARY KEY (period_id, pool_name, member_key)
++);
