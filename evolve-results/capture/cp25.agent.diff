@@ -1,0 +1,308 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a86b64ab..2d53abcc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimedCents, money, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
++  import { AMOUNT, claimedCents, money, overdueCents, overdueClaims, people, personDueCents, retired, view, type Grade, type Person } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+@@ -18,6 +18,9 @@
+   // A person whose grade has no rate (n/a) is skipped.
+   const dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)));
+ 
++  const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
++  const overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p), 0)));
++
+   // Retired people are left out of the list unless show retired is on; their claims still count.
+   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
+ 
+@@ -144,6 +147,8 @@
+   <h2>People</h2>
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
++  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>,
++    totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
+ 
+   <form data-testid="person-form" onsubmit={submit}>
+     <label>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 1a54f134..2e639c85 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimedCents, dueCents, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
++  import { AMOUNT, claimedCents, dueBy, dueCents, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, personDueCents, retired, type Claim, type Person } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+   let { person, onEdit, onSaved }: {
+@@ -111,6 +111,8 @@
+ 
+   const claimed = $derived(money(claimedCents(person)));
+   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
++  const overdueCount = $derived(overdueClaims(person).length);
++  const overdueTotal = $derived(money(overdueCents(person)));
+ 
+   function reset(): void {
+     amount = '';
+@@ -184,6 +186,8 @@
+     <td data-testid="person-grade">{person.grade}</td>
+     <td data-testid="person-claimed">{claimed}</td>
+     <td data-testid="person-due-total">{dueTotal}</td>
++    <td data-testid="person-overdue-count">{overdueCount}</td>
++    <td data-testid="person-overdue-total">{overdueTotal}</td>
+     <td data-testid="person-statement-count">{person.statementCount}</td>
+     <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
+@@ -211,7 +215,7 @@
+     </td>
+   </tr>
+   <tr>
+-    <td colspan="15">
++    <td colspan="17">
+       <form data-testid="claim-form" onsubmit={submit}>
+         <label>
+           Amount
+@@ -245,6 +249,8 @@
+       <td data-testid="claim-note">{c.note}</td>
+       <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
++      <td data-testid="claim-due-by">{dueBy(c)}</td>
++      <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
+       <td data-testid="claim-status">{c.status}</td>
+       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index 57456594..278abd68 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -11,6 +11,8 @@
+   // The settings typed into since the last save: only those are saved.
+   let limitTouched = $state(false);
+   let floorTouched = $state(false);
++  let terms = $state('');
++  let termsTouched = $state(false);
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+ 
+@@ -28,8 +30,9 @@
+     const limit = clerkLimit.trim();
+     const least = floor.trim();
+     // With nothing typed into, the save sends both settings as they are typed.
+-    const both = !limitTouched && !floorTouched;
+-    const body: { clerkLimit?: string; floor?: string } = {};
++    const days = terms.trim();
++    const both = !limitTouched && !floorTouched && !termsTouched;
++    const body: { clerkLimit?: string; floor?: string; terms?: string } = {};
+     if (limitTouched || both) {
+       if (limit !== '' && !LIMIT.test(limit)) {
+         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
+@@ -44,11 +47,19 @@
+       }
+       body.floor = least;
+     }
++    if (termsTouched || (both && days !== '')) {
++      if (!/^\d{1,4}$/.test(days)) {
++        settingsError = 'Type the terms as a whole number of days, 0 or more.';
++        return;
++      }
++      body.terms = days;
++    }
+     savingSettings = true;
+     try {
+       people.settings = await postJson<Settings>(`${base()}/settings`, body);
+       limitTouched = false;
+       floorTouched = false;
++      termsTouched = false;
+     } catch {
+       settingsError = 'The settings could not be saved.';
+     } finally {
+@@ -96,6 +107,12 @@
+       <input data-testid="setting-floor" bind:value={floor}
+         oninput={() => { settingsError = ''; floorTouched = true; }} />
+     </label>
++    <p>Terms (days) <strong data-testid="setting-terms-current">{people.settings.terms}</strong></p>
++    <label>
++      Terms (days a claim is due within)
++      <input data-testid="setting-terms" bind:value={terms}
++        oninput={() => { settingsError = ''; termsTouched = true; }} />
++    </label>
+     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 8d7cd088..a51ae04b 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -73,15 +73,16 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
+ /**
+  * The sheet's settings: `clerkLimit` (two decimals; null for no limit) is the highest due a clerk
+  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
+- * the least a claim's live due can be, and `roles` the names given a role, by name.
++ * the least a claim's live due can be, `terms` the days a claim is due within (its due-by is its
++ * date plus the terms), and `roles` the names given a role, by name.
+  */
+-export type Settings = { clerkLimit: string | null; floor: string; roles: Role[] };
++export type Settings = { clerkLimit: string | null; floor: string; terms: number; roles: Role[] };
+ 
+ export const people = $state({
+   list: [] as Person[],
+   rates: [] as Rate[],
+   periods: [] as Period[],
+-  settings: { clerkLimit: null, floor: '1.00', roles: [] } as Settings,
++  settings: { clerkLimit: null, floor: '1.00', terms: 14, roles: [] } as Settings,
+ });
+ 
+ /**
+@@ -204,3 +205,25 @@ export function personDueCents(p: Person): number | null {
+ export function moneyOrNa(c: number | null): string {
+   return c === null ? 'n/a' : money(c);
+ }
++
++/** A claim's due-by (yyyy-MM-dd): its date plus the sheet's terms in days. */
++export function dueBy(c: Claim): string {
++  const d = new Date(`${c.date}T00:00:00Z`);
++  d.setUTCDate(d.getUTCDate() + people.settings.terms);
++  return d.toISOString().slice(0, 10);
++}
++
++/** Whether a claim is overdue: OPEN, with its due-by before the sheet's today. */
++export function overdue(c: Claim): boolean {
++  return c.status === 'OPEN' && dueBy(c) < session.today;
++}
++
++/** A person's overdue claims that count live (none while they are held). */
++export function overdueClaims(p: Person): Claim[] {
++  return p.claims.filter((c) => overdue(c) && countsLive(c, p));
++}
++
++/** The sum of the dues of a person's counted overdue claims (those with a figure), in cents. */
++export function overdueCents(p: Person): number {
++  return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p.grade) ?? 0), 0);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index d247ca96..4a2c11b5 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -16,18 +16,20 @@ import java.util.regex.Pattern;
+ /**
+  * The sheet's settings: its clerk limit (two decimals, or none), its floor (two decimals, the least
+  * a claim's live due can be; 1.00 to start) and the role of each user name
+- * (clerk, the default for any name, or steward).
++ * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start: a claim's
++ * due-by is its date plus the terms).
+  */
+ public final class SettingsController {
+ 
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
++    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+     private static final Set<String> ROLES = Set.of("clerk", "steward");
+ 
+     private SettingsController() {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor"}: saves each setting given
++     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms"}: saves each setting given
+      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
+      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
+      * and TOTALS lines for the figures it moved. Returns the settings.
+@@ -38,7 +40,8 @@ public final class SettingsController {
+         SettingsRequest req = ctx.bodyAsClass(SettingsRequest.class);
+         boolean setLimit = req != null && req.clerkLimit() != null;
+         boolean setFloor = req != null && req.floor() != null;
+-        if (!setLimit && !setFloor) {
++        boolean setTerms = req != null && req.terms() != null;
++        if (!setLimit && !setFloor && !setTerms) {
+             throw new BadRequestResponse("no setting was given");
+         }
+         BigDecimal limit = null;
+@@ -59,6 +62,14 @@ public final class SettingsController {
+             }
+             floor = new BigDecimal(text).setScale(2);
+         }
++        Integer terms = null;
++        if (setTerms) {
++            String text = req.terms().trim();
++            if (!TERMS.matcher(text).matches()) {
++                throw new BadRequestResponse("the terms must be a whole number of days, 0 or more");
++            }
++            terms = Integer.parseInt(text);
++        }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             SheetController.today(c, sheet); // 404 when the sheet was never loaded
+@@ -84,6 +95,16 @@ public final class SettingsController {
+                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                         "key", "floor", "value", floor.toPlainString()));
+             }
++            if (setTerms) {
++                before.add(Rollup.take(c, sheet));
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
++                    ps.setInt(1, terms);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
++                        "key", "terms", "value", Integer.toString(terms)));
++            }
+             Audit.commitSteps(c, sheet, user, before, entries);
+             ctx.json(view(c, sheet));
+         }
+@@ -117,7 +138,7 @@ public final class SettingsController {
+         }
+     }
+ 
+-    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "roles": [{user, role}] by name}. */
++    /** The sheet's settings: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "roles": [{user, role}] by name}. */
+     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
+         BigDecimal limit = clerkLimit(c, sheet);
+         List<Role> roles = new ArrayList<>();
+@@ -133,6 +154,7 @@ public final class SettingsController {
+         Map<String, Object> out = new java.util.HashMap<>();
+         out.put("clerkLimit", limit == null ? null : limit.toPlainString());
+         out.put("floor", floor(c, sheet).toPlainString());
++        out.put("terms", terms(c, sheet));
+         out.put("roles", roles);
+         return out;
+     }
+@@ -159,6 +181,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's terms in days (14 until they are changed). */
++    static int terms(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getInt(1) : 14;
++            }
++        }
++    }
++
+     /** A user name's role on the sheet: clerk unless they were made steward. */
+     static String role(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -176,7 +208,7 @@ public final class SettingsController {
+     }
+ 
+     /** Body of a settings change. */
+-    public record SettingsRequest(String clerkLimit, String floor) {
++    public record SettingsRequest(String clerkLimit, String floor, String terms) {
+     }
+ 
+     /** Body of a role assignment. */
+diff --git a/src/main/resources/db/migration/V20__sheet_terms.sql b/src/main/resources/db/migration/V20__sheet_terms.sql
+new file mode 100644
+index 00000000..791b06ef
+--- /dev/null
++++ b/src/main/resources/db/migration/V20__sheet_terms.sql
+@@ -0,0 +1,3 @@
++-- The sheet's terms: a whole number of days (starts at 14). A claim's due-by is its date plus the
++-- terms; an OPEN claim whose due-by is before the sheet's today is overdue.
++ALTER TABLE sheet ADD COLUMN terms INT DEFAULT 14 NOT NULL;
