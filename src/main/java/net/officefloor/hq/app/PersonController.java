@@ -685,8 +685,10 @@ public final class PersonController {
      * POST /api/grades/merge {sheet, user, from, into} -> {merged}. A steward merges grade {@code from}
      * into {@code into}: audited GRADE_MERGED, then every person whose grade in force on the sheet's today
      * is {@code from}, in list order, is given {@code into} from the sheet's today exactly as a save of the
-     * person form would (PERSON_EDITED, then the figures that save moved); then the figures the whole merge
-     * moved. Refused, storing nothing, for
+     * person form would (PERSON_EDITED, then the figures that save moved); then, retroactively, every grade
+     * record of each such person on {@code from} (their first grade included) becomes {@code into}, so all
+     * their claims, whatever their date, use {@code into}; then the figures the whole merge moved (frozen
+     * figures and figures bound by a statement are unchanged). Refused, storing nothing, for
      * anyone but a steward, the same grade twice, a bad grade, or a retired {@code into}.
      */
     public static void mergeGrade(Context ctx) throws SQLException {
@@ -736,6 +738,10 @@ public final class PersonController {
                 for (int i : chosen) {
                     gradeFromToday(c, Rollup.of(c, sheet), sheet, user, order.get(i), names.get(i), into, null, today);
                     merged++;
+                }
+                // retroactive: every grade record of a moved person on the merged grade becomes the other
+                for (int i : chosen) {
+                    Grades.regrade(c, order.get(i), sheet, from, into);
                 }
                 // then the figures the merge as a whole moved, since before it
                 whole.audit(c, sheet, user);

@@ -121,4 +121,27 @@ record Grades(String first, List<Dated> dated) {
             ps.executeUpdate();
         }
     }
+
+    /**
+     * Every grade record of the person on {@code from} becomes {@code into}: their first grade, and each dated
+     * grade (re-recorded, so the change is logged as made on the sheet's today).
+     */
+    static void regrade(Connection c, long personId, String sheet, String from, String into) throws SQLException {
+        Grades g = of(c, personId, sheet);
+        if (g == null) {
+            return;
+        }
+        if (from.equals(g.first())) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE person SET grade = ? WHERE id = ?")) {
+                ps.setString(1, into);
+                ps.setLong(2, personId);
+                ps.executeUpdate();
+            }
+        }
+        for (Dated d : g.dated()) {
+            if (from.equals(d.grade())) {
+                record(c, personId, d.from(), into);
+            }
+        }
+    }
 }
