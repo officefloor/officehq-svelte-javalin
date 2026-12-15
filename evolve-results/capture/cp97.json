@@ -1,0 +1,64 @@
+{
+  "checkpoint": 97,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp97_monthly-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c64e48cf6acbe07108f1f70ae08525677eb1dc2e",
+  "reset_sha": "",
+  "preagent_sha": "6e41b923b5f8fe0d9270e0cc9481f4cdedbe9b02",
+  "prev_sha": "6e41b923b5f8fe0d9270e0cc9481f4cdedbe9b02",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2659884,
+    "input_tokens": 16,
+    "output_tokens": 2683,
+    "cache_read_tokens": 191442,
+    "cache_creation_tokens": 21747,
+    "num_turns": 8,
+    "duration_ms": 120811,
+    "duration_api_ms": 36670,
+    "model": "claude-opus-5-5",
+    "session_id": "82a693b2-6cab-414a-a6be-5412920973c6",
+    "stop_reason": "success",
+    "result_text": "The sheet now shows a due-total for each calendar month that has a claim dated in it. All 4 acceptance tests pass under `bin/e2e`.\n\n- **What it shows:** each month (yyyy-mm) gets a line `month-<yyyy-mm>-due-total`, in month order. It adds up the due of that month's claims that count, by the same rules as the sheet's due-total and the per-tag totals. Claims that don't count, such as drafts, voided claims and claims within a person's hold, add nothing. A month whose only claims don't count still appears, showing `0.00`. A settled claim adds the due fixed when it was settled.\n- **Where:** the calculation is a new function, `monthDueTotals()`, at the end of `src/main/frontend/src/totals.svelte.ts`. The list is drawn in `src/main/frontend/src/components/People.svelte`, just below the tag totals.\n- **What didn't change:** only the front end changed. The figures come from claim data the screen already loads, so the stored data, server and audit file are untouched, and the test expects no new audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2659884,
+        "num_turns": 8,
+        "duration_ms": 120811,
+        "duration_api_ms": 36670,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp97.agent.jsonl",
+  "agent_diff_file": "cp97.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
