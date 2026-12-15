@@ -201,7 +201,11 @@ public final class ClaimController {
     }
 
     /** A status change asked for: who asks, on which sheet. */
-    record ChangeStatus(String sheet, String user, String reason) {
+    record ChangeStatus(String sheet, String user, String reason, String on) {
+    }
+
+    /** A settle as of a past day: the date, and the claim's due as it stood at the end of that day (null: n/a). */
+    private record SettleAsOf(LocalDate on, BigDecimal due) {
     }
 
     /** A status change: the statuses it may start from, the status it moves to and its audit event. */
@@ -770,7 +774,45 @@ public final class ClaimController {
         if (t.event().equals("CLAIM_REJECTED") && reason.isEmpty()) {
             throw new BadRequestResponse("A reason is required to reject a claim");
         }
-        ctx.json(transition(sheet, user, id, t, reason));
+        String on = trimmed(body.on());
+        SettleAsOf asOf = t.event().equals("CLAIM_SETTLED") && !on.isEmpty() ? settleAsOf(sheet, id, on) : null;
+        ctx.json(transition(sheet, user, id, t, reason, asOf));
+    }
+
+    /**
+     * The claim's due as it stood at the end of {@code text} (a date on or before the sheet's today), as the as-of
+     * view works it out; a date after today, or a claim that did not exist then, is refused (409).
+     */
+    private static SettleAsOf settleAsOf(String sheet, long id, String text) throws SQLException {
+        LocalDate on;
+        try {
+            on = LocalDate.parse(text);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("The settle date must be a date (YYYY-MM-DD)");
+        }
+        LocalDate today;
+        try (Connection c = Database.dataSource().getConnection()) {
+            today = sheetToday(c, sheet);
+        }
+        if (today == null || on.isAfter(today)) {
+            throw new ConflictResponse("A claim cannot be settled as of a date after the sheet's today");
+        }
+        Object[] found = AsOfView.read(sheet, on, c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                }
+            }
+            return new Object[] {Rollup.claimDue(c, sheet, id)};
+        });
+        if (found == null) {
+            throw new ConflictResponse("The claim did not exist as of " + on);
+        }
+        return new SettleAsOf(on, (BigDecimal) found[0]);
     }
 
     /** A reassignment asked for: who asks, on which sheet, and the person the claim moves to. */
@@ -1892,10 +1934,15 @@ public final class ClaimController {
      * not allow is refused (an HTTP error response) and writes nothing.
      */
     private static Claim transition(String sheet, String user, long id, Transition t, String reason) throws SQLException {
+        return transition(sheet, user, id, t, reason, null);
+    }
+
+    /** As {@link #transition(String, String, long, Transition, String)}, a settle made as of {@code asOf} when given. */
+    private static Claim transition(String sheet, String user, long id, Transition t, String reason, SettleAsOf asOf) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup rollup = Rollup.of(c, sheet);
-            Claim moved = move(c, sheet, user, id, t, reason);
+            Claim moved = move(c, sheet, user, id, t, reason, null, asOf);
             rollup.audit(c, sheet, user);
             if (DRY_RUN.get()) {
                 c.rollback();
@@ -1923,6 +1970,12 @@ public final class ClaimController {
 
     /** As {@link #move(Connection, String, String, long, Transition, String)}, judged on {@code judge} when given. */
     private static Claim move(Connection c, String sheet, String user, long id, Transition t, String reason, Judge judge) throws SQLException {
+        return move(c, sheet, user, id, t, reason, judge, null);
+    }
+
+    /** As {@link #move(Connection, String, String, long, Transition, String, Judge)}; a settle with {@code asOf}
+     *  freezes the claim's due as it stood at the end of that day, and its CLAIM_SETTLED line ends with on=. */
+    private static Claim move(Connection c, String sheet, String user, long id, Transition t, String reason, Judge judge, SettleAsOf asOf) throws SQLException {
         {
             Claim claim;
             String personName;
@@ -2128,11 +2181,12 @@ public final class ClaimController {
             // A PENDING claim bound by a statement is approved at its bound figure, like any bound claim.
             BigDecimal due = voidingSettled ? (claim.due() == null ? null : new BigDecimal(claim.due()))
                     : !settling ? null
+                    : asOf != null ? asOf.due()
                     : claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
                     : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode, claim.id());
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due; a bound
             // figure already carries its late charge and settles as it is.
-            if (settling && due != null && !claim.stated()) {
+            if (settling && due != null && !claim.stated() && asOf == null) {
                 LocalDate claimDate = LocalDate.parse(claim.date());
                 due = Rollup.Late.of(c, sheet).liveDue(claim.id(), due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, claimDate),
                         claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
@@ -2184,7 +2238,8 @@ public final class ClaimController {
                     + (settling ? " due=" + (due == null ? "n/a" : money(due)) : "")
                     + (rejecting ? " reason=" + reason : "")
                     + (voidingSettled ? " reversed=" + (due == null ? "n/a" : money(due)) : "")
-                    + (voidReason != null ? " reason=" + voidReason : ""));
+                    + (voidReason != null ? " reason=" + voidReason : "")
+                    + (settling && asOf != null ? " on=" + asOf.on() : ""));
             if (settling) {
                 Watches.notify(c, sheet, user, claim.personId(), personName, number);
             }

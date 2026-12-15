@@ -290,10 +290,11 @@ export async function unlockClaim(id: number): Promise<void> {
   await postJson(`/api/claims/${id}/unlock`, { sheet, user: session.user });
 }
 
-/** Ask the store to move a claim's status on; a change it does not allow is refused (rejects). */
-export async function changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
+/** Ask the store to move a claim's status on; a change it does not allow is refused (rejects). A settle with `on`
+ *  (a date, blank for none) freezes the claim's due as it stood at the end of that day. */
+export async function changeStatus(id: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
   const sheet = session.sheet;
-  const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason });
+  const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason, on });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
     if (i >= 0) claims.list[i] = kept(claims.list[i], c);

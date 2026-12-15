@@ -228,8 +228,14 @@
       actionError = { id: c.id, message: 'Choose a reason to void the claim.' };
       return;
     }
+    const on = action === 'settle' ? (settleDates[c.id] ?? '').trim() : '';
+    if (on !== '' && session.today && on > session.today) {
+      actionError = { id: c.id, message: `A claim cannot be settled as of a date after today (${session.today}).` };
+      return;
+    }
     try {
-      await changeStatus(c.id, action, reason);
+      await changeStatus(c.id, action, reason, on);
+      if (action === 'settle') settleDates[c.id] = '';
       if (action === 'reject') rejectReasons[c.id] = '';
       if (action === 'void') {
         if (reason !== '') countVoided(reason);
@@ -245,6 +251,8 @@
           ? 'The claim cannot be opened: its due is above the note threshold and its note is empty.'
           : refused && action === 'void' && c.status === 'SETTLED'
           ? 'The claim cannot be voided: only a steward may void a settled claim, within 7 days of its settlement.'
+          : refused && action === 'settle' && on !== ''
+          ? `The claim cannot be settled as of ${on}: it did not exist then, or you opened or last edited it, or your role may not settle.`
           : refused && action === 'settle'
           ? 'The claim cannot be settled: you opened or last edited it, or your role may not settle.'
           : refused && (action === 'approve' || action === 'reject')
@@ -378,6 +386,8 @@
 
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
+  /** The date typed beside each claim's settle button: settle as of that day (blank: as of today). */
+  let settleDates = $state<Record<number, string>>({});
 
   async function defer(c: Claim): Promise<void> {
     actionError = null;
@@ -772,6 +782,8 @@
       <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-review" onclick={() => act(c, 'review')}>Review</button>
+      <input type="date" data-testid="claim-settle-date" aria-label="Settle as of" value={settleDates[c.id] ?? ''}
+        oninput={(e) => { settleDates[c.id] = e.currentTarget.value; if (actionError?.id === c.id) actionError = null; }} />
       <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
