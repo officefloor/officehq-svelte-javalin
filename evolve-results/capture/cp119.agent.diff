@@ -1,0 +1,289 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ad8ba813..a9c7c41c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,6 +6,7 @@
+   import { session } from '../session.svelte';
+   import { DAYS } from '../settings.svelte';
+   import PersonClaims from './PersonClaims.svelte';
++  import { money as cutMoney, personCutCents, sheetCutCents } from '../cuts.svelte';
+   import { periods, personPeriodDueCents } from '../periods.svelte';
+   import { agedFor, dueTotalOf, excessOf, isActive, overdueFor, recentSettledCents, sheetClaimedCents, sheetDueCents, sheetOverdue, sheetSplitTotals, splitTotalsOf, tagDueTotals, monthDueTotals } from '../totals.svelte';
+ 
+@@ -690,7 +691,7 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut total</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Periods</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Watched</th><th>Active</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shownPeople as p (p.id)}
+         {@const aged = agedFor(p)}
+@@ -709,6 +710,7 @@
+           <td data-testid="person-settled-total">{money(own.settled)}</td>
+           <td data-testid="person-open-total">{money(own.open)}</td>
+           <td data-testid="person-excess">{money(excessOf(p))}</td>
++          <td data-testid="person-cut-total">{cutMoney(personCutCents(p.id))}</td>
+           <td data-testid="person-overdue-count">{overdueFor(p).count}</td>
+           <td data-testid="person-overdue-total">{money(overdueFor(p).cents)}</td>
+           <td data-testid="person-aged-0-30">{money(aged.d0to30)}</td>
+@@ -780,6 +782,7 @@
+   <p>Due total <strong data-testid="rollup-due-total">{money(dueTotal)}</strong></p>
+   <p>Settled total <strong data-testid="rollup-settled-total">{money(split.settled)}</strong></p>
+   <p>Open total <strong data-testid="rollup-open-total">{money(split.open)}</strong></p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{cutMoney(sheetCutCents())}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdue.count}</strong>,
+     overdue total <strong data-testid="rollup-overdue-total">{money(overdue.cents)}</strong></p>
+   {#if tagTotals.length > 0}
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index dcf86d57..f186a2a6 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { pools, addPool, addPoolMember, type Pool, type PoolMember } from '../pools.svelte';
+   import { people } from '../people.svelte';
+-  import { settings } from '../settings.svelte';
++  import { key as cutKey, poolCutsOf, retired, totalCents } from '../cuts.svelte';
+ 
+   let name = $state('');
+   let formError = $state('');
+@@ -68,98 +68,14 @@
+     }
+   }
+ 
+-  /** Whether a member is retired: as the people list holds them now, else as the pool was read. A pool never is. */
+-  function retired(m: PoolMember): boolean {
+-    if (m.personId === null) return false;
+-    const p = people.list.find((x) => x.id === m.personId);
+-    return p ? p.retiredFrom !== null : m.retired;
+-  }
+-
+-  /** The pool's total share in cents, a retired member's share counting as 0.00. */
+-  function totalCents(pool: Pool): number {
+-    return pool.members.reduce((t, m) => t + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+-  }
+-
+-  /** An amount of two decimals as text in cents. */
+-  function cents(text: string): bigint {
+-    const [whole, frac = ''] = text.trim().split('.');
+-    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+-  }
+-
+-  /** Cents as an amount of two decimals. */
+-  function money(c: bigint): string {
+-    const neg = c < 0n;
+-    const a = neg ? -c : c;
+-    return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+-  }
+-
+   /** A member's key among its pool's members: the person's id, or pool:<name> for a member pool. */
+-  function key(m: PoolMember): string {
+-    return m.personId !== null ? String(m.personId) : `pool:${m.pool}`;
+-  }
++  const key = cutKey;
+ 
+   /** The data-testid suffix of a member: the person's id, or pool-<name> for a member pool. */
+   function testKey(m: PoolMember): string {
+     return m.personId !== null ? String(m.personId) : `pool-${m.pool}`;
+   }
+ 
+-  /**
+-   * Each pool's member cuts (by member key). A pool in no pool takes the sheet's pot; a pool that is a member
+-   * of another takes its cut there as its pot, so it has none when the pool above has no cuts.
+-   */
+-  const allCuts = $derived.by(() => {
+-    const byName = new Map(pools.list.map((p) => [p.name, p]));
+-    const parent = new Map<string, string>();
+-    for (const p of pools.list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p.name);
+-    const out = new Map<string, Map<string, string>>();
+-    const resolve = (name: string, seen: Set<string>): Map<string, string> => {
+-      const done = out.get(name);
+-      if (done) return done;
+-      const pool = byName.get(name)!;
+-      let pot: string | null = null;
+-      const above = parent.get(name);
+-      if (above === undefined || !byName.has(above)) pot = settings.pot;
+-      else if (!seen.has(above)) pot = resolve(above, new Set([...seen, name])).get(`pool:${name}`) ?? null;
+-      const c = cuts(pool, pot);
+-      out.set(name, c);
+-      return c;
+-    };
+-    for (const p of pools.list) resolve(p.name, new Set([p.name]));
+-    return out;
+-  });
+-
+-  /**
+-   * Each member's cut of `potText` (by member key), when the pool is balanced and has a pot: the pot
+-   * times their share divided by 100, rounded half to even to the cent; a retired member cuts 0.00. What the
+-   * cuts leave of the pot goes to the member with the largest share (the earliest added on a tie), so the cuts
+-   * add up to exactly the pot. Otherwise no member has a cut.
+-   */
+-  function cuts(pool: Pool, potText: string | null): Map<string, string> {
+-    const out = new Map<string, string>();
+-    if (potText === null || totalCents(pool) !== 10000) return out;
+-    const pot = cents(potText);
+-    const each = new Map<string, bigint>();
+-    let sum = 0n;
+-    let largest: PoolMember | null = null;
+-    for (const m of pool.members) {
+-      if (retired(m)) {
+-        each.set(key(m), 0n);
+-        continue;
+-      }
+-      const share = cents(m.share);
+-      const n = pot * share; // the cut in 1/10000 of a cent
+-      let q = n / 10000n;
+-      const twice = (n % 10000n) * 2n;
+-      if (twice > 10000n || (twice === 10000n && q % 2n === 1n)) q += 1n;
+-      each.set(key(m), q);
+-      sum += q;
+-      if (largest === null || share > cents(largest.share)) largest = m;
+-    }
+-    if (largest !== null) each.set(key(largest), each.get(key(largest))! + pot - sum);
+-    for (const [id, c] of each) out.set(id, money(c));
+-    return out;
+-  }
+-
+   function clearRow(pool: string): void {
+     if (rowError?.pool === pool) rowError = null;
+   }
+@@ -174,7 +90,7 @@
+   </form>
+   <ul data-testid="pools-list">
+     {#each pools.list as pool (pool.name)}
+-      {@const poolCuts = allCuts.get(pool.name) ?? new Map<string, string>()}
++      {@const poolCuts = poolCutsOf(pool.name)}
+       <li data-testid="pool-row-{pool.name}">
+         <strong data-testid="pool-name">{pool.name}</strong>
+         Total share <span data-testid="pool-total-share">{(totalCents(pool) / 100).toFixed(2)}</span>
+diff --git a/src/main/frontend/src/cuts.svelte.ts b/src/main/frontend/src/cuts.svelte.ts
+new file mode 100644
+index 00000000..c242ad89
+--- /dev/null
++++ b/src/main/frontend/src/cuts.svelte.ts
+@@ -0,0 +1,124 @@
++// Each pool member's cut of the pot, and each person's cut total across every pool they are a member of.
++// A pool in no pool takes the sheet's pot; a pool that is a member of another takes its cut there as its pot.
++import { pools, type Pool, type PoolMember } from './pools.svelte';
++import { people } from './people.svelte';
++import { settings } from './settings.svelte';
++
++/** Whether a member is retired: as the people list holds them now, else as the pool was read. A pool never is. */
++export function retired(m: PoolMember): boolean {
++  if (m.personId === null) return false;
++  const p = people.list.find((x) => x.id === m.personId);
++  return p ? p.retiredFrom !== null : m.retired;
++}
++
++/** The pool's total share in cents, a retired member's share counting as 0.00. */
++export function totalCents(pool: Pool): number {
++  return pool.members.reduce((t, m) => t + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
++}
++
++/** An amount of two decimals as text in cents. */
++function cents(text: string): bigint {
++  const [whole, frac = ''] = text.trim().split('.');
++  return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
++}
++
++/** Cents as an amount of two decimals. */
++export function money(c: bigint): string {
++  const neg = c < 0n;
++  const a = neg ? -c : c;
++  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
++}
++
++/** A member's key among its pool's members: the person's id, or pool:<name> for a member pool. */
++export function key(m: PoolMember): string {
++  return m.personId !== null ? String(m.personId) : `pool:${m.pool}`;
++}
++
++/**
++ * Each member's cut of `potText` in cents (by member key), when the pool is balanced and has a pot: the pot
++ * times their share divided by 100, rounded half to even to the cent; a retired member cuts 0.00. What the
++ * cuts leave of the pot goes to the member with the largest share (the earliest added on a tie), so the cuts
++ * add up to exactly the pot. Otherwise no member has a cut.
++ */
++function cuts(pool: Pool, potText: string | null): Map<string, bigint> {
++  const each = new Map<string, bigint>();
++  if (potText === null || totalCents(pool) !== 10000) return each;
++  const pot = cents(potText);
++  let sum = 0n;
++  let largest: PoolMember | null = null;
++  for (const m of pool.members) {
++    if (retired(m)) {
++      each.set(key(m), 0n);
++      continue;
++    }
++    const share = cents(m.share);
++    const n = pot * share; // the cut in 1/10000 of a cent
++    let q = n / 10000n;
++    const twice = (n % 10000n) * 2n;
++    if (twice > 10000n || (twice === 10000n && q % 2n === 1n)) q += 1n;
++    each.set(key(m), q);
++    sum += q;
++    if (largest === null || share > cents(largest.share)) largest = m;
++  }
++  if (largest !== null) each.set(key(largest), each.get(key(largest))! + pot - sum);
++  return each;
++}
++
++/** Each pool's member cuts in cents (by pool name, then member key). */
++const allCuts = $derived.by(() => {
++  const byName = new Map(pools.list.map((p) => [p.name, p]));
++  const parent = new Map<string, string>();
++  for (const p of pools.list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p.name);
++  const out = new Map<string, Map<string, bigint>>();
++  const resolve = (name: string, seen: Set<string>): Map<string, bigint> => {
++    const done = out.get(name);
++    if (done) return done;
++    const pool = byName.get(name)!;
++    let pot: string | null = null;
++    const above = parent.get(name);
++    if (above === undefined || !byName.has(above)) pot = settings.pot;
++    else if (!seen.has(above)) {
++      const c = resolve(above, new Set([...seen, name])).get(`pool:${name}`);
++      pot = c === undefined ? null : money(c);
++    }
++    const c = cuts(pool, pot);
++    out.set(name, c);
++    return c;
++  };
++  for (const p of pools.list) resolve(p.name, new Set([p.name]));
++  return out;
++});
++
++/** Each person's cut total in cents (by person id): their cuts across every pool they are a member of. */
++const personTotals = $derived.by(() => {
++  const out = new Map<number, bigint>();
++  for (const p of pools.list) {
++    const c = allCuts.get(p.name);
++    if (!c) continue;
++    for (const m of p.members) {
++      if (m.personId === null) continue;
++      const v = c.get(key(m));
++      if (v !== undefined) out.set(m.personId, (out.get(m.personId) ?? 0n) + v);
++    }
++  }
++  return out;
++});
++
++/** The member cuts of the pool named `name`, as amounts of two decimals (by member key). */
++export function poolCutsOf(name: string): Map<string, string> {
++  const out = new Map<string, string>();
++  for (const [k, v] of allCuts.get(name) ?? []) out.set(k, money(v));
++  return out;
++}
++
++/** A person's cut total in cents: 0 when no pool shows them a cut. */
++export function personCutCents(personId: number): bigint {
++  return personTotals.get(personId) ?? 0n;
++}
++
++/** The sheet's cut total in cents: everyone's cut totals added up. */
++export function sheetCutCents(): bigint {
++  let t = 0n;
++  for (const v of personTotals.values()) t += v;
++  return t;
++}
