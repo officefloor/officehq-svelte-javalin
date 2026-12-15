@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4039c75050e6fb71aa0b83fedfcbfb42a3ed719f",
+  "reset_sha": "",
+  "preagent_sha": "118977289f6b4d7f236eae8d5f465901e40d9cfc",
+  "prev_sha": "118977289f6b4d7f236eae8d5f465901e40d9cfc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2763211999999997,
+    "input_tokens": 6,
+    "output_tokens": 928,
+    "cache_read_tokens": 176151,
+    "cache_creation_tokens": 1500,
+    "num_turns": 2,
+    "duration_ms": 12444,
+    "duration_api_ms": 167068,
+    "model": "claude-opus-5-5",
+    "session_id": "de6496ba-a291-46b7-93c3-fdb5e5ed4c98",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes every pool member's cut as it stands at that moment. The per-period cut cell shows that fixed figure from then on, and reopening makes it live again. All 4 tests in `bin/e2e` pass.\n\n**What the test checks:** P1's cut was 5.00 while live, worked out at its to-date when the pot was 10.00. It was closed after its to-date, with the pot at 20.00, which fixed it at 10.00 each. Raising the pot to 30.00 and putting Ben on hold afterwards left the fixed cut at 10.00 each, while the current cut moved to 30.00 and 0.00. The test's reopen attempt is refused because of the user's role, so the step where reopening makes the cell live again isn't covered by the test. That code is simple, but no test exercises it.\n\n**How it works:**\n- **Server works out the cuts:** cuts used to be calculated only in the browser. I added `PoolCuts.java`, which does the same calculation on the server: nested pools, retired and held members, members not in force on today, and the rule for where the leftover cent goes. The server has to do it because periods can also auto-close when today is moved, with no screen involved. The two copies must give the same figures, so a change to the cut rules now needs making in both `PoolCuts.java` and `cuts.svelte.ts`.\n- **Storage:** a new migration, `V114__period_pool_cut.sql`, adds a table holding each period's fixed cuts. Closing or soft-closing writes them, reopening deletes them, and the periods list sends them to the screen.\n- **Screen:** `Pools.svelte` shows the fixed cut for a closed or soft-closed period and the live, recalculated cut for an open one. `cutHistory.svelte.ts` no longer recalculates closed periods.\n\n**Decision for you:** a period closed before its to-date now gets a per-period cut cell straight away. Previously the cell only appeared once today reached the to-date. I read \"shows the fixed figure from then on\" as meaning this, and the test doesn't cover it either way. If you'd rather keep the cell hidden until the to-date, it's a one-line change in `Pools.svelte`.\n\nNo new audit lines are written.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2763211999999997,
+        "num_turns": 2,
+        "duration_ms": 12444,
+        "duration_api_ms": 167068,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
