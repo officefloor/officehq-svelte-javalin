@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3c821be3fbf3da1f33a74c59fb0ac68660fd66b0",
+  "reset_sha": "",
+  "preagent_sha": "be050b890647824d70ea97ef29218d717064d199",
+  "prev_sha": "be050b890647824d70ea97ef29218d717064d199",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0423684000000002,
+    "input_tokens": 56,
+    "output_tokens": 11947,
+    "cache_read_tokens": 1418582,
+    "cache_creation_tokens": 64936,
+    "num_turns": 28,
+    "duration_ms": 342350,
+    "duration_api_ms": 144728,
+    "model": "claude-opus-5-5",
+    "session_id": "96086d1c-8036-45c6-994f-8dca05daf56d",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select (A, B, C) and a \"Save grade\" button, and saving records the grade from the sheet's today exactly as the person form would. `bin/e2e` passes all 4 tests, and the server log shows no uncaught errors.\n\n**What I changed**\n- **Server:** a new endpoint, `POST /api/people/{id}/grade`, in `PersonController.rowGrade`. The existing bulk-grade code already did \"grade from today as the person form would\" for many people, so I moved that into one shared helper (`gradeFromToday`) that both now use. It writes `PERSON_EDITED` followed by the rollup lines, and bumps the person's version. That version bump is why a second user's already-open editor is refused when they save, which the test checks.\n- **Refusals:**\n  - A viewer or an archived sheet is refused by the app's existing checks, before the endpoint runs.\n  - A grade other than A, B or C is refused on the server, and the select doesn't offer one.\n  - Every refusal shows the row's existing `person-error` message, and stores and audits nothing.\n- **Front end:** `gradePerson()` in `people.svelte.ts`, plus the `person-inline-grade` select and `person-inline-grade-save` button in `People.svelte`. The select starts on the grade the person has today. After a save, the people and claims are re-read so dues and totals update. Changing the select or taking another row action clears an old error.\n\n**A fix outside the request:** scenario 3 failed at \"generate plans\", before it used the new grade control. The cause was an existing server bug: when a planned claim was refused (for example, dated after the person retired), `PersonController.refuseIfRetired` undid the generator's whole transaction instead of only that claim, and the request crashed. I removed that self-rollback there and in `PeriodController.refuseIfClosed`, which had the same pattern. Every other caller still undoes its work itself, or the connection pool does when the connection closes, so a refused action still stores nothing.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0423684000000002,
+        "num_turns": 28,
+        "duration_ms": 342350,
+        "duration_api_ms": 144728,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

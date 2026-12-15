@@ -1,0 +1,227 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3edaa4fa..d6ad2110 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { csvValue, downloadCsv } from '../csv';
+   import { HttpError } from '../api/http';
+-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
++  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, importPeople, addAlias, mergePerson, transferPerson, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
+   import { claimDueCents, gradeOn, NA, rounded } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -255,6 +255,26 @@
+     }
+   }
+ 
++  // The grade chosen in each person's row select; unset shows the grade they have today.
++  let rowGrades = $state<Record<number, Grade>>({});
++  let rowGrading = false; // a row grade save is waiting for its answer: a second press is dropped
++
++  async function saveRowGrade(p: Person): Promise<void> {
++    if (rowGrading) return;
++    rowError = null;
++    patronError = null;
++    const chosen = rowGrades[p.id] ?? gradeOn(p.grades, session.today);
++    rowGrading = true;
++    try {
++      await gradePerson(p.id, chosen);
++      delete rowGrades[p.id];
++    } catch {
++      rowError = { id: p.id, message: 'The grade could not be saved.' };
++    } finally {
++      rowGrading = false;
++    }
++  }
++
+   let moving = false; // a move is waiting for its answer: a second press is dropped
+ 
+   async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+@@ -874,6 +894,12 @@
+           <td>
+             <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
+             <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
++            <label>Grade
++              <select data-testid="person-inline-grade" value={rowGrades[p.id] ?? gradeOn(p.grades, session.today)}
++                onchange={(e) => { rowGrades[p.id] = e.currentTarget.value as Grade; clearRowError(p); }}>
++                {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++              </select></label>
++            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveRowGrade(p)}>Save grade</button>
+             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+             <label>Statement as of <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)"
+               bind:value={statementAsOf[p.id]} oninput={() => clearRowError(p)} /></label>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index fe047ad5..c6f6e4db 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -193,6 +193,14 @@ export async function watchPerson(id: number, on: boolean): Promise<void> {
+   if (p) p.watched = r.watched;
+ }
+ 
++/** Give the person `grade` from the sheet's today, as the person form would; a refusal rejects. The
++ *  sheet's people and claims are re-read, since dues move with grades. */
++export async function gradePerson(id: number, grade: Grade): Promise<void> {
++  const sheet = session.sheet;
++  await postJson<{ grade: Grade }>(`/api/people/${id}/grade`, { sheet, user: session.user, grade });
++  if (people.sheet === sheet && sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
++}
++
+ /** Give the people `ids` `grade` from `from` (blank: the sheet's today), each as the person form would;
+  *  all or none: a refusal rejects. The sheet's people and claims are re-read, since dues move with grades.
+  *  Resolves to how many were changed. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 5e36a43c..7917adb7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -71,6 +71,7 @@ public class Application {
+             config.routes.post("/api/people/bulk-retire", PersonController::bulkRetire);
+             config.routes.post("/api/people/import", PersonController::importPeople);
+             config.routes.post("/api/people/{id}", PersonController::update);
++            config.routes.post("/api/people/{id}/grade", PersonController::rowGrade);
+             config.routes.post("/api/people/{id}/retire", PersonController::retire);
+             config.routes.post("/api/people/{id}/unretire", PersonController::unretire);
+             config.routes.post("/api/people/{id}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 78c05dcd..d1816c3a 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -454,7 +454,7 @@ public final class PeriodController {
+             ps.setDate(3, Date.valueOf(date));
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (rs.next()) {
+-                    c.rollback();
++                    // no rollback here: the caller undoes its work (a plan generator only to its savepoint)
+                     throw new ConflictResponse("The claim's due-by is in the closed period " + rs.getString(1));
+                 }
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f7fb12f9..dda48ef7 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -463,6 +463,83 @@ public final class PersonController {
+         }
+     }
+ 
++    /** The grade chosen on a person's row. */
++    record RowGrade(String sheet, String user, String grade) {
++    }
++
++    /**
++     * POST /api/people/{id}/grade {sheet, user, grade} -> {grade}. The person's row grade save: the
++     * person is given {@code grade} from the sheet's today exactly as a save of the person form would:
++     * PERSON_EDITED, then the figures that save moved. A bad grade or an unknown person is refused and
++     * nothing is stored (a viewer, or an archived sheet, is refused before this runs).
++     */
++    public static void rowGrade(Context ctx) throws SQLException {
++        long id = ctx.pathParamAsClass("id", Long.class).get();
++        RowGrade body = ctx.bodyAsClass(RowGrade.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String grade = trimmed(body.grade());
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("The grade must be A, B or C");
++        }
++        String shown;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup rollup = Rollup.of(c, sheet); // takes the sheet's lock
++                LocalDate today = SheetController.today(sheet);
++                String name = null;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            name = rs.getString(1);
++                        }
++                    }
++                }
++                if (name == null) {
++                    throw new NotFoundResponse("No such person on this sheet");
++                }
++                shown = gradeFromToday(c, rollup, sheet, user, id, name, grade, null, today);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("grade", shown));
++    }
++
++    /**
++     * Gives the person {@code grade} from {@code from} (null: today) as a save of the person form would:
++     * a new version, the grade recorded (unless it is already theirs today with no from-date),
++     * PERSON_EDITED, then the figures {@code rollup} (taken before) sees moved. Returns the grade today.
++     */
++    private static String gradeFromToday(Connection c, Rollup rollup, String sheet, String user, long id, String name,
++            String grade, LocalDate from, LocalDate today) throws SQLException {
++        Grades before = Grades.of(c, id, sheet);
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        }
++        // as the person form: a grade from its from-date (blank: today), except the grade
++        // the person already has today with no from-date, which records nothing
++        if (from != null || !grade.equals(before.on(today))) {
++            Grades.record(c, id, from != null ? from : today, grade);
++        }
++        Grades after = Grades.of(c, id, sheet);
++        Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + name + " grade=" + after.on(today));
++        rollup.audit(c, sheet, user);
++        return after.on(today);
++    }
++
+     /** {@code ids} the selected people; {@code from} blank is the sheet's today. */
+     record BulkGrade(String sheet, String user, List<Long> ids, String grade, String from) {
+     }
+@@ -520,23 +597,7 @@ public final class PersonController {
+                 }
+                 for (int i = 0; i < order.size(); i++) {
+                     long id = order.get(i);
+-                    Rollup rollup = Rollup.of(c, sheet);
+-                    Grades before = Grades.of(c, id, sheet);
+-                    try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+-                        ps.setLong(1, id);
+-                        ps.setString(2, sheet);
+-                        ps.executeUpdate();
+-                    }
+-                    // as the person form: a grade from its from-date (blank: today), except the grade
+-                    // the person already has today with no from-date, which records nothing
+-                    if (from != null || !grade.equals(before.on(today))) {
+-                        Grades.record(c, id, from != null ? from : today, grade);
+-                    }
+-                    Grades after = Grades.of(c, id, sheet);
+-                    Audit.record("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + names.get(i)
+-                            + " grade=" + after.on(today));
+-                    rollup.audit(c, sheet, user);
++                    gradeFromToday(c, Rollup.of(c, sheet), sheet, user, id, names.get(i), grade, from, today);
+                     graded++;
+                 }
+                 c.commit();
+@@ -1005,7 +1066,7 @@ public final class PersonController {
+     static void refuseIfRetired(Connection c, long id, String sheet, LocalDate date) throws SQLException {
+         LocalDate retired = retiredFrom(c, id, sheet);
+         if (retired != null && date.isAfter(retired)) {
+-            c.rollback();
++            // no rollback here: the caller undoes its work (a plan generator only to its savepoint)
+             throw new ConflictResponse("The person is retired from " + retired + "; a claim cannot be dated after it");
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -1019,7 +1080,6 @@ public final class PersonController {
+                 if (rs.next()) {
+                     LocalDate from = rs.getDate(1).toLocalDate();
+                     LocalDate to = rs.getDate(2).toLocalDate();
+-                    c.rollback();
+                     throw new ConflictResponse("The person was retired from " + from + " to " + to + "; a claim cannot be dated within it");
+                 }
+             }
