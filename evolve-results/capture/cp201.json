@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "69e139f58d992c949adf1094866c75e1a9d4771d",
+  "reset_sha": "",
+  "preagent_sha": "d0b1c7d3851420bd3e34602dd70153d8428116f0",
+  "prev_sha": "d0b1c7d3851420bd3e34602dd70153d8428116f0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5570746,
+    "input_tokens": 32,
+    "output_tokens": 6938,
+    "cache_read_tokens": 507813,
+    "cache_creation_tokens": 39578,
+    "num_turns": 16,
+    "duration_ms": 220904,
+    "duration_api_ms": 71803,
+    "model": "claude-opus-5-5",
+    "session_id": "9854cbd8-9f02-42d1-9f15-6da600f5e785",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now show, for each grade and each status, totals added up over the sheet and all its descendants. `bin/e2e` passes all 4 scenarios in the spec.\n\n- **Per grade** (`consolidated-grade-{A|B|C}-due-total`): adds up the due-totals of the people on that grade on each sheet's own today. Retired people are left out, and a person whose due-total is n/a is skipped. Each sheet counts the same way its Summary panel does.\n- **Per status** (`consolidated-status-{DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW}-count`): the number of claims in each status across the tree.\n\nHow it's built:\n- **Server:** I added `Rollup.breakdown(c, sheet)` in `Rollup.java`, which works out one sheet's figures per grade and per status. `GET /api/sheets/{sheet}/descendants` in `ConsolidatedController.java` now adds these up over the descendants and returns them in two new fields, `gradeDueTotals` and `statusCounts`. With an as-of date set, each descendant is read as it stood on that day, the same way the existing totals are.\n- **Front end:** `consolidated.svelte.ts` has the two new fields, and `Consolidated.svelte` adds the sheet's own figures to the descendants' and shows them in two tables.\n\nThere was no schema change and nothing new is written to the audit file.\n\nThe per-grade totals are a plain sum, the same as the Summary panel's per-grade figures. Unlike the sheet's headline due-total, they don't drop the highest and lowest person when there are three or more. So the three grade figures won't always add up to the consolidated due-total.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5570746,
+        "num_turns": 16,
+        "duration_ms": 220904,
+        "duration_api_ms": 71803,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

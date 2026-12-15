@@ -1,0 +1,194 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index c17dbf72..61b6ddfb 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,9 +1,11 @@
+ <script lang="ts">
+   import { figure } from '../locale.svelte';
+   // The consolidated figures: the sheet's own (as its header shows them) plus those of all its descendants.
+-  import { people } from '../people.svelte';
++  import { people, GRADES } from '../people.svelte';
++  import { gradeOn } from '../rates.svelte';
++  import { session } from '../session.svelte';
+   import { cents, money } from '../claims.svelte';
+-  import { sheetDueCents, sheetOverdue } from '../totals.svelte';
++  import { dueTotalOf, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
+   import { descendants } from '../consolidated.svelte';
+ 
+   // Viewed as of a date, the sheet's own figures (as its header shows them) and its descendants' are all as of that date.
+@@ -11,6 +13,16 @@
+   const peopleCount = $derived(people.list.length + below.people);
+   const dueTotal = $derived(sheetDueCents() + cents(below.dueTotal));
+   const overdueTotal = $derived(sheetOverdue().cents + cents(below.overdueTotal));
++
++  // Per grade: the sheet's own due-totals of the people on it (retired left out, as its summary shows them)
++  // plus the descendants'; per status: the sheet's own claims in it plus the descendants'.
++  const byGrade = $derived(GRADES.map((g) => {
++    const own = people.list
++      .filter((p) => p.retiredFrom === null && gradeOn(p.grades, session.today) === g)
++      .reduce((sum, p) => sum + (dueTotalOf(p) ?? 0), 0);
++    return { grade: g, due: own + cents(below.gradeDueTotals[g] ?? '0.00') };
++  }));
++  const byStatus = $derived(statusCounts().map((s) => ({ status: s.status, count: s.count + (below.statusCounts[s.status] ?? 0) })));
+ </script>
+ 
+ <section data-testid="consolidated">
+@@ -20,4 +32,26 @@
+     Due total <strong data-testid="consolidated-due-total">{figure(money(dueTotal))}</strong>
+     Overdue total <strong data-testid="consolidated-overdue-total">{figure(money(overdueTotal))}</strong>
+   </p>
++  <table>
++    <thead><tr><th>Grade</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each byGrade as g (g.grade)}
++        <tr>
++          <td>{g.grade}</td>
++          <td data-testid="consolidated-grade-{g.grade}-due-total">{figure(money(g.due))}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table>
++    <thead><tr><th>Status</th><th>Claims</th></tr></thead>
++    <tbody>
++      {#each byStatus as s (s.status)}
++        <tr>
++          <td>{s.status}</td>
++          <td data-testid="consolidated-status-{s.status}-count">{s.count}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
+ </section>
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 0f13d821..3d446619 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -7,9 +7,18 @@ import { session } from './session.svelte';
+ 
+ /** The descendants' figures added up; while an as-of date is set, each descendant as it stood at the end of
+  *  that day, with that date as its today (the tree is the one the sheets name now). */
+-export type Descendants = { sheets: number; people: number; dueTotal: string; overdueTotal: string };
++export type Descendants = {
++  sheets: number;
++  people: number;
++  dueTotal: string;
++  overdueTotal: string;
++  /** Per grade: the due-totals of the people on it (retired left out), added up over the descendants. */
++  gradeDueTotals: Record<string, string>;
++  /** Per status: how many of the descendants' claims are in it. */
++  statusCounts: Record<string, number>;
++};
+ 
+-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
++const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
+ 
+ export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 895c789a..61a3f349 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -16,7 +16,8 @@ public final class ConsolidatedController {
+     }
+ 
+     /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals. */
+-    record Descendants(int sheets, int people, String dueTotal, String overdueTotal) {
++    record Descendants(int sheets, int people, String dueTotal, String overdueTotal,
++            java.util.Map<String, String> gradeDueTotals, java.util.Map<String, Integer> statusCounts) {
+     }
+ 
+     /**
+@@ -37,20 +38,33 @@ public final class ConsolidatedController {
+             int people = 0;
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++            java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
++            for (String g : Rollup.GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++            java.util.Map<String, Integer> statusCount = new java.util.LinkedHashMap<>();
++            for (String st : Rollup.STATUSES) statusCount.put(st, 0);
+             for (String child : sheets) {
+                 Rollup.SheetTotals t;
++                Rollup.Breakdown b;
+                 if (asof == null) {
+                     try (Connection c = Database.store().getConnection()) {
+                         t = Rollup.totals(c, child);
++                        b = Rollup.breakdown(c, child);
+                     }
+                 } else {
+-                    t = AsOfView.read(child, asof, c -> Rollup.totals(c, child));
++                    Object[] both = AsOfView.read(child, asof, c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child)});
++                    t = (Rollup.SheetTotals) both[0];
++                    b = (Rollup.Breakdown) both[1];
+                 }
++                b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
++                b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
+                 people += t.people();
+                 due = due.add(t.dueTotal());
+                 overdue = overdue.add(t.overdueTotal());
+             }
+-            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue)));
++            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue),
++                    gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
++                            e -> ClaimController.money(e.getValue()), (a, x) -> a, java.util.LinkedHashMap::new)),
++                    statusCount));
+         } finally {
+             Database.useScratch(scratch);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index bd5d4e1c..eab84537 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -344,6 +344,52 @@ public final class Rollup {
+         return new SheetTotals(figures.size(), dueTotal(figures), overdueTotal(figures));
+     }
+ 
++    /** A sheet's figures per grade and per status: due-totals of the people on each grade, and claims in each status. */
++    record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
++    }
++
++    static final List<String> GRADES = List.of("A", "B", "C");
++    static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
++
++    /**
++     * The sheet's figures as its summary shows them: per grade, the due-totals (n/a skipped) of the people on it on
++     * the sheet's today, retired people left out; per status, how many of its claims are in it.
++     */
++    static Breakdown breakdown(Connection c, String sheet) throws SQLException {
++        Map<Long, Figures> figures = figures(c, sheet);
++        LocalDate today = DatedSettings.of(c, sheet).today();
++        Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
++        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++        for (String g : GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, grade, retired_from FROM person WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long id = rs.getLong(1);
++                    if (rs.getDate(3) != null) continue;
++                    String on = grades.getOrDefault(id, new Grades(rs.getString(2), List.of())).on(today);
++                    Figures f = figures.get(id);
++                    if (on == null || !gradeDue.containsKey(on) || f == null || f.dueTotal() == null) continue;
++                    gradeDue.merge(on, f.dueTotal(), BigDecimal::add);
++                }
++            }
++        }
++        Map<String, Integer> statusCount = new LinkedHashMap<>();
++        for (String st : STATUSES) statusCount.put(st, 0);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    int count = rs.getInt(2);
++                    statusCount.computeIfPresent(rs.getString(1), (k, v) -> v + count);
++                }
++            }
++        }
++        return new Breakdown(gradeDue, statusCount);
++    }
++
+     /** The sheet's children: the sheets naming it as their parent, in id order. */
+     static List<String> childrenOf(Connection c, String sheet) throws SQLException {
+         List<String> children = new ArrayList<>();
