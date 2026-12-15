@@ -227,3 +227,14 @@ export async function importOpenings(text: string): Promise<number> {
   if (sheet && periods.sheet === sheet) await loadPeriods(sheet);
   return r.added;
 }
+
+/** Roll fiscal year FY`year` over (a steward only): generates FY`year+1`'s twelve periods as the fiscal year
+ * generator does and carries each person's open figure at the old year's end into the new year's first
+ * period as an opening balance. Resolves to how many periods were made; refused (rejects) for a bad year,
+ * a year with no periods or a user who is not a steward. */
+export async function rolloverYear(year: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ made: number }>('/api/periods/rollover', { sheet, user: session.user, year });
+  if (sheet && periods.sheet === sheet) await loadPeriods(sheet);
+  return r.made;
+}

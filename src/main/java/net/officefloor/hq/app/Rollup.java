@@ -519,8 +519,29 @@ public final class Rollup {
         return carried;
     }
 
+    /**
+     * Every person's open figure at the end of {@code end}: the figures (as for {@link #periodDue}) of their claims
+     * due by a date in a period of the sheet starting from {@code yearFrom} to {@code yearTo} (a fiscal year's
+     * periods), that counted at the end of {@code end} and were then still OPEN or PENDING by their status log.
+     * One entry per person on the sheet, in the order they were added (0.00 when none is open).
+     */
+    static Map<Long, BigDecimal> yearEndOpenByPerson(Connection c, String sheet, LocalDate yearFrom, LocalDate yearTo,
+            LocalDate end) throws SQLException {
+        return periodFigures(c, sheet, yearFrom, end, true, yearTo);
+    }
+
     private static Map<Long, BigDecimal> periodFigures(Connection c, String sheet, LocalDate from, LocalDate to, boolean carried)
             throws SQLException {
+        return periodFigures(c, sheet, from, to, carried, null);
+    }
+
+    /**
+     * As {@link #periodDueByPerson} ({@code carried} false) or {@link #periodCarriedByPerson} ({@code carried} true);
+     * given a {@code yearTo}, the carried claims are instead those in a period starting from {@code from} to
+     * {@code yearTo}, taken at the end of {@code to}.
+     */
+    private static Map<Long, BigDecimal> periodFigures(Connection c, String sheet, LocalDate from, LocalDate to, boolean carried,
+            LocalDate yearTo) throws SQLException {
         List<Rate> rates = rates(c, sheet);
         DatedSettings dated = DatedSettings.of(c, sheet);
         Late late = Late.of(c, sheet, dated.today(), dated);
@@ -540,13 +561,18 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, p.id, " + ROUND_DATE + ", c.due_by, " + DEFERRED + ", c.id, c.held FROM claim c "
                         + "JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? AND "
-                        + (carried
+                        + (yearTo != null
+                                ? "EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND c.due_by >= q.from_date"
+                                        + " AND c.due_by <= q.to_date AND q.from_date >= ? AND q.from_date <= ?)"
+                                : carried
                                 ? "EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND c.due_by >= q.from_date"
                                         + " AND c.due_by <= q.to_date AND q.to_date < ?)"
                                 : "c.due_by >= ? AND c.due_by <= ?"))) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
-            if (!carried) {
+            if (yearTo != null) {
+                ps.setDate(3, Date.valueOf(yearTo));
+            } else if (!carried) {
                 ps.setDate(3, Date.valueOf(to));
             }
             try (ResultSet rs = ps.executeQuery()) {
