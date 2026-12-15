@@ -169,10 +169,20 @@ export function splitTotalsOf(p: Person): { settled: number; open: number } {
   return split;
 }
 
-/** A person's score: their settled figure (the due of their SETTLED claims that count) divided by 100, minus 5
- *  for every overdue claim of theirs that counts, rounded half to even to a whole number. */
+/** A person's score's settled figure in cents: the due of their SETTLED claims that count and correct nothing. */
+function scoreSettledCents(p: Person): number {
+  const holds = liveHolds(p);
+  let settled = 0;
+  for (const c of claimsOf(p.id)) {
+    if (c.status === 'SETTLED' && !c.corrects && counts(c, holds)) settled += claimDueCents(c, p.grades) ?? 0;
+  }
+  return settled;
+}
+
+/** A person's score: their settled figure (the due of their SETTLED claims that count, corrections left out)
+ *  divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number. */
 export function scoreOf(p: Person): number {
-  const settled = splitTotalsOf(p).settled; // cents: the figure divided by 100 is cents / 10 000
+  const settled = scoreSettledCents(p); // cents: the figure divided by 100 is cents / 10 000
   let q = Math.floor(settled / 10_000);
   const r = settled - q * 10_000;
   if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q += 1;

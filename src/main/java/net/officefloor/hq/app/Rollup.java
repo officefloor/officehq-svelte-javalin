@@ -30,7 +30,8 @@ public final class Rollup {
     /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
             int overdueCount) {
-        /** The person's score as the screen shows it: their settled figure divided by 100, minus 5 for every
+        /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
+         *  nothing) divided by 100, minus 5 for every
          *  overdue claim that counts, rounded half to even to a whole number. */
         long score() {
             return settled.movePointLeft(2).setScale(0, RoundingMode.HALF_EVEN).longValue() - 5L * overdueCount;
@@ -490,7 +491,8 @@ public final class Rollup {
                             BigDecimal shownDue = r.settledDue() != null || boundBy(r.status(), r.stated()) ? figure
                                     : late.liveDue(r.id(), figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(), grade.on(r.date()), mode);
                             due = due.add(shownDue);
-                            if (r.status().equals("SETTLED")) {
+                            // the score's settled figure leaves out corrections
+                            if (r.status().equals("SETTLED") && !r.correction()) {
                                 settled = settled.add(shownDue);
                             }
                             // overdue: an open claim whose due-by (plus its grade's grace) is before today
