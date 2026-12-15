@@ -76,6 +76,7 @@ public class Application {
             config.routes.post("/api/periods", PeriodController::add);
             config.routes.post("/api/periods/generate", PeriodController::generate);
             config.routes.post("/api/periods/{id}/close", PeriodController::close);
+            config.routes.post("/api/periods/{id}/soft-close", PeriodController::softClose);
             config.routes.post("/api/periods/{id}/reopen", PeriodController::reopen);
             config.routes.get("/api/sheets/{sheet}/settings", SettingsController::get);
             config.routes.post("/api/roles", SettingsController::setRole);

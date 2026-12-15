@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { money } from '../claims.svelte';
   import { DATE } from '../rates.svelte';
 
@@ -25,9 +25,22 @@
     }
   }
 
+  async function softClose(p: Period): Promise<void> {
+    actionError = null;
+    if (p.closed || p.soft) {
+      actionError = { id: p.id, message: p.closed ? 'The period is already closed.' : 'The period is already soft-closed.' };
+      return;
+    }
+    try {
+      await softClosePeriod(p.id);
+    } catch {
+      actionError = { id: p.id, message: 'The period could not be soft-closed: your role may not close a period.' };
+    }
+  }
+
   async function reopen(p: Period): Promise<void> {
     actionError = null;
-    if (!p.closed) {
+    if (!p.closed && !p.soft) {
       actionError = { id: p.id, message: 'The period is not closed.' };
       return;
     }
@@ -139,9 +152,10 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
-          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>
             <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+            <button type="button" data-testid="period-soft-close" onclick={() => softClose(p)}>Soft-close</button>
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
           </td>

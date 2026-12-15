@@ -29,7 +29,15 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The number of the claim this one was split off; null for a claim not split off another. */
   splitFrom?: string | null;
   /** The user whose open editor locks the claim for everyone else; null (or absent) while unlocked. */
-  lockedBy?: string | null };
+  lockedBy?: string | null;
+  /** Whether the claim was added while the period containing its date was soft-closed; null (or absent)
+   *  in a reply that does not report it. */
+  lateEntry?: boolean | null };
+
+/** A claim from a reply, keeping the late entry `old` had when the reply does not report it. */
+function kept(old: Claim, c: Claim): Claim {
+  return c.lateEntry == null ? { ...c, lateEntry: old.lateEntry ?? false } : c;
+}
 
 /** A status a claim had: who set it, the sheet's today then (YYYY-MM-DD), and its due as computed then (two decimals, or n/a). */
 export type ClaimLogEntry = { status: ClaimStatus; by: string; date: string; due: string };
@@ -137,7 +145,7 @@ export async function updateClaim(id: number, f: ClaimInput): Promise<void> {
   const c = await postJson<Claim>(`/api/claims/${id}`, { sheet, user: session.user, ...f });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -166,7 +174,7 @@ export async function changeStatus(id: number, action: ClaimAction, reason = '')
   const c = await postJson<Claim>(`/api/claims/${id}/${action}`, { sheet, user: session.user, reason });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -176,7 +184,7 @@ export async function addProof(id: number): Promise<void> {
   const c = await postJson<Claim>(`/api/claims/${id}/proof`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -186,7 +194,7 @@ export async function deferClaim(id: number, until: string): Promise<void> {
   const c = await postJson<Claim>(`/api/claims/${id}/defer`, { sheet, user: session.user, until });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -197,7 +205,7 @@ export async function resettleClaim(id: number): Promise<void> {
   const c = await postJson<Claim>(`/api/claims/${id}/resettle`, { sheet, user: session.user });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -209,7 +217,7 @@ export async function redateClaim(id: number, date: string): Promise<void> {
   const c = await postJson<Claim>(`/api/claims/${id}/redate`, { sheet, user: session.user, date });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = c;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], c);
   }
 }
 
@@ -220,7 +228,7 @@ export async function splitClaim(id: number, amount: string): Promise<void> {
   const r = await postJson<{ claim: Claim; split: Claim }>(`/api/claims/${id}/split`, { sheet, user: session.user, amount });
   if (claims.sheet === sheet) {
     const i = claims.list.findIndex((x) => x.id === id);
-    if (i >= 0) claims.list[i] = r.claim;
+    if (i >= 0) claims.list[i] = kept(claims.list[i], r.claim);
     claims.list.unshift(r.split);
   }
 }
@@ -231,7 +239,8 @@ export async function reassignClaim(id: number, personId: number): Promise<void>
   const sheet = session.sheet;
   const c = await postJson<Claim>(`/api/claims/${id}/reassign`, { sheet, user: session.user, personId });
   if (claims.sheet === sheet) {
-    claims.list = [c, ...claims.list.filter((x) => x.id !== id)];
+    const old = claims.list.find((x) => x.id === id);
+    claims.list = [old ? kept(old, c) : c, ...claims.list.filter((x) => x.id !== id)];
   }
 }
 
@@ -257,7 +266,7 @@ async function bulkChange(path: string): Promise<{ done: number; refused: number
   if (claims.sheet === sheet) {
     for (const c of r.claims) {
       const i = claims.list.findIndex((x) => x.id === c.id);
-      if (i >= 0) claims.list[i] = c;
+      if (i >= 0) claims.list[i] = kept(claims.list[i], c);
     }
   }
   selection.ids = selection.ids.filter((x) => !ids.includes(x));

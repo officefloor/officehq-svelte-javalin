@@ -438,6 +438,7 @@
       <span data-testid="claim-note" style="white-space: pre">{c.note}</span>
       <span data-testid="claim-corrects">{c.corrects ?? ''}</span>
       <span data-testid="claim-split-from">{c.splitFrom ?? ''}</span>
+      <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{c.status}</span>
       <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span>

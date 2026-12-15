@@ -9,7 +9,10 @@ import { claimDueCents } from './rates.svelte';
 export type Period = { id: number; name: string; from: string; to: string;
   /** Whether the period is closed: no claim dated in it can be added, edited or have its status changed. */
   closed: boolean;
-  /** The due-total fixed when the period was closed (two decimals); null while it is open. */
+  /** Whether the period is soft-closed: its figures are fixed as for a close, but claims dated in it can
+   * still be added, edited and have their status changed (`closed` is then false). */
+  soft: boolean;
+  /** The due-total fixed when the period was closed or soft-closed (two decimals); null while it is open. */
   total: string | null;
   /** Each person's due-total fixed when the period was closed (by person id, two decimals); a person
    * not in it (added later) has 0.00. Empty while the period is open. */
@@ -45,9 +48,9 @@ export function countsAt(c: Claim, day: string, holds: Hold[]): boolean {
 
 /** A person's due-total for a period in cents: the figures (as shown now) of their claims whose date
  * falls in it and that counted at the end of its last day; for a closed period, the figure fixed when
- * it was closed (0 for a person added later). */
+ * it was closed or soft-closed (0 for a person added later). */
 export function personPeriodDueCents(person: Person, p: Period): number {
-  if (p.closed) {
+  if (p.closed || p.soft) {
     const fixed = p.people?.[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
@@ -103,7 +106,7 @@ export async function generatePeriods(from: string, to: string): Promise<number>
   return made.length;
 }
 
-/** Close a period, fixing its due-total; refused (rejects) for a period already closed. */
+/** Close a period (open or soft-closed), fixing its due-total afresh; refused (rejects) for a period already closed. */
 export async function closePeriod(id: number): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Period>(`/api/periods/${id}/close`, { sheet, user: session.user });
@@ -112,7 +115,17 @@ export async function closePeriod(id: number): Promise<void> {
   if (i >= 0) periods.list[i] = p;
 }
 
-/** Reopen a closed period, making its due-total live again; refused (rejects) for a user who is not a
+/** Soft-close a period, fixing its due-total and each person's figure while claims dated in it stay
+ * changeable; refused (rejects) for a role that may not close, or a period already closed or soft-closed. */
+export async function softClosePeriod(id: number): Promise<void> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`/api/periods/${id}/soft-close`, { sheet, user: session.user });
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((x) => x.id === id);
+  if (i >= 0) periods.list[i] = p;
+}
+
+/** Reopen a closed or soft-closed period, making its due-total live again; refused (rejects) for a user who is not a
  * steward, or a period not closed. */
 export async function reopenPeriod(id: number): Promise<void> {
   const sheet = session.sheet;

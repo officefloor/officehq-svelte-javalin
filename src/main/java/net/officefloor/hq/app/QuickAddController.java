@@ -86,15 +86,17 @@ public final class QuickAddController {
                     rollup = Rollup.of(c, sheet);
                 }
                 long claimId;
+                boolean late = PeriodController.softClosed(c, sheet, date);
                 LocalDate dueBy = SettingsController.dueBy(c, sheet, person.id(), date);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, person.id());
                     ps.setBigDecimal(3, amount);
                     ps.setDate(4, Date.valueOf(date));
                     ps.setDate(5, Date.valueOf(dueBy));
+                    ps.setBoolean(6, late);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -104,10 +106,14 @@ public final class QuickAddController {
                 ClaimLog.Entry drafted = ClaimLog.write(c, sheet, claimId, "DRAFT", user);
                 Audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + user + " person=" + person.name()
                         + " amount=" + ClaimController.money(amount) + " date=" + date);
+                if (late) {
+                    Audit.record("LATE_ENTRY sheet=" + sheet + " by=" + user + " person=" + person.name()
+                            + " amount=" + ClaimController.money(amount) + " date=" + date);
+                }
                 rollup.audit(c, sheet, user);
                 c.commit();
                 ctx.json(new Added(person, personAdded, new ClaimController.Claim(claimId, person.id(),
-                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString(), java.util.List.of(drafted))));
+                        ClaimController.money(amount), date.toString(), "", "DRAFT", null, null, null, false, null, null, dueBy.toString(), java.util.List.of(drafted)).withLateEntry(late)));
             } catch (SQLException e) {
                 c.rollback();
                 if ("23505".equals(e.getSQLState())) {
