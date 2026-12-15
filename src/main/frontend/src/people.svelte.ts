@@ -54,8 +54,12 @@ export type Person = {
 /** A grade's rate from a from-date (null: from the beginning of time). */
 export type Rate = { grade: Grade; from: string | null; pct: string };
 
-/** A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap. */
-export type Period = { name: string; from: string; to: string };
+/**
+ * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
+ * `closedTotal` is the due-total fixed when it was closed (two decimals; null while open). No claim
+ * dated inside a closed period can be added, edited or have its status changed.
+ */
+export type Period = { name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
 
 export const people = $state({ list: [] as Person[], rates: [] as Rate[], periods: [] as Period[] });
 
@@ -64,8 +68,12 @@ export function periodOf(date: string): Period | undefined {
   return people.periods.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total, in cents: the dues of the counted claims whose date falls in it. */
+/**
+ * A period's due-total, in cents: the figure fixed when it was closed, otherwise the dues of the
+ * counted claims whose date falls in it.
+ */
 export function periodDueCents(period: Period): number {
+  if (period.closed && period.closedTotal != null) return cents(period.closedTotal);
   let sum = 0;
   for (const p of people.list) {
     for (const c of p.claims) {

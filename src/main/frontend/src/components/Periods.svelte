@@ -10,6 +10,25 @@
   let to = $state('');
   let formError = $state('');
   let saving = $state(false);
+  /** The error of the last close refused, by period name. */
+  let periodErrors = $state<Record<string, string>>({});
+  let closing = $state<string | null>(null);
+
+  async function close(p: Period): Promise<void> {
+    if (closing !== null) return; // a second press before the first has answered
+    delete periodErrors[p.name];
+    closing = p.name;
+    try {
+      people.periods = await postJson<Period[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/close`, {});
+    } catch (e) {
+      periodErrors[p.name] = e instanceof HttpError && e.status === 409
+        ? 'This period is already closed.'
+        : 'The period could not be closed.';
+    } finally {
+      closing = null;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -52,7 +71,7 @@
 <section data-testid="periods">
   <h2>Periods</h2>
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each people.periods as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -60,6 +79,13 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td>
+            {#if !p.closed}
+              <button type="button" data-testid="period-close" disabled={closing !== null} onclick={() => close(p)}>Close</button>
+            {/if}
+            {#if periodErrors[p.name]}<span data-testid="period-error">{periodErrors[p.name]}</span>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>

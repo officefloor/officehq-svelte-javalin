@@ -39,6 +39,7 @@ public final class ClaimController {
             LocalDate date = date(c, sheet, req);
             String person = personName(c, sheet, personId);
             String note = note(req);
+            refuseIfClosed(c, sheet, date);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -79,7 +80,7 @@ public final class ClaimController {
             boolean stated;
             String statedDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -93,8 +94,10 @@ public final class ClaimController {
                     openedBy = rs.getString(5);
                     stated = rs.getBoolean(6);
                     statedDue = money(rs.getBigDecimal(7));
+                    refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
                 }
             }
+            refuseIfClosed(c, sheet, date);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
@@ -139,6 +142,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim = find(c, sheet, claimId);
+            refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
             if (!List.of(from).contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("a " + claim.status() + " claim cannot become " + to);
@@ -198,6 +202,14 @@ public final class ClaimController {
             Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue()));
+        }
+    }
+
+    /** A 409 (writing nothing) when {@code date} falls inside a closed period. */
+    private static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        if (PeriodController.closedOn(c, sheet, date)) {
+            c.rollback();
+            throw new ConflictResponse("the claim's date is inside a closed period");
         }
     }
 

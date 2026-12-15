@@ -37,7 +37,7 @@
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
         ? 'You opened this claim, so someone else must settle it.'
         : e instanceof HttpError && e.status === 409
-        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, or was changed by someone else).`
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';
     } finally {
       changing = null;
@@ -114,8 +114,10 @@
         if (list && i >= 0) list[i] = saved;
       }
       reset();
-    } catch {
-      formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } catch (e) {
+      formError = e instanceof HttpError && e.status === 409
+        ? 'The claim is dated inside a closed period.'
+        : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
     }
