@@ -2,7 +2,7 @@
   import { HttpError } from '../api/http';
   import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, addHold, quickAdd, addPatron, watchPerson, bulkGrade, addAlias, mergePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimsOf, liveHolds, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, pasteClaims } from '../claims.svelte';
-  import { gradeOn, NA } from '../rates.svelte';
+  import { gradeOn, NA, rounded } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { DAYS } from '../settings.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -114,10 +114,31 @@
     return people.list.filter((x) => p.patrons.includes(x.id)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
-  /** The person's backing in cents: their patrons' settled figures (SETTLED claims dated within the 90 days
-   *  up to and including the sheet's today, each at its frozen due) added up. */
+  /** Each patron's share of 100.00, in hundredths, keyed by patron id: 100.00 split equally among the patrons
+   *  in the order they were named, each rounded half to even to two decimals, the remainder going to the first-named. */
+  function sharesOf(p: Person): Map<number, number> {
+    const shares = new Map<number, number>();
+    const n = p.patrons.length;
+    if (n === 0) return shares;
+    const each = rounded(10000, n, 'half-even');
+    p.patrons.forEach((id) => shares.set(id, each));
+    shares.set(p.patrons[0], 10000 - each * (n - 1));
+    return shares;
+  }
+
+  /** The patrons cell: each patron as `<name> <share>`, sorted by name. */
+  function patronsText(p: Person): string {
+    const shares = sharesOf(p);
+    return patronsOf(p).map((x) => `${x.name} ${money(shares.get(x.id) ?? 0)}`).join(', ');
+  }
+
+  /** The person's backing in cents: over their patrons, each patron's settled figure (SETTLED claims dated within
+   *  the 90 days up to and including the sheet's today, each at its frozen due) times their share / 100, added up
+   *  and rounded half to even. */
   function backingOf(p: Person): number {
-    return patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x), 0);
+    const shares = sharesOf(p);
+    const sum = patronsOf(p).reduce((s, x) => s + recentSettledCents(x) * (shares.get(x.id) ?? 0), 0);
+    return rounded(sum, 10000, 'half-even');
   }
 
   // The patron chosen on each person's row, and the row whose last patron add was refused.
@@ -632,7 +653,7 @@
           <td data-testid="person-hold">{p.held ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{p.watched ? 'yes' : 'no'}</td>
           <td data-testid="person-active">{isActive(p) ? 'yes' : 'no'}</td>
-          <td data-testid="person-patrons">{patronsOf(p).map((x) => x.name).join(', ')}</td>
+          <td data-testid="person-patrons">{patronsText(p)}</td>
           <td data-testid="person-backing">{money(backingOf(p))}</td>
           <td>
             <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>

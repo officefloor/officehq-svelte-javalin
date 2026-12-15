@@ -91,7 +91,7 @@ function floored(amountCents: number, cents: number, date: string | null): numbe
 }
 
 /** `num / den` (integers, `den` positive) rounded by `rounding`, symmetrically about zero. */
-function rounded(num: number, den: number, rounding: Rounding): number {
+export function rounded(num: number, den: number, rounding: Rounding): number {
   const a = Math.abs(num);
   const q = Math.floor(a / den);
   const r = a - q * den;

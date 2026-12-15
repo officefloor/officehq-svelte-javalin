@@ -561,7 +561,7 @@ public final class PersonController {
     static List<Long> patrons(Connection c, long id) throws SQLException {
         List<Long> ids = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pp.patron_id FROM person_patron pp WHERE pp.person_id = ? ORDER BY pp.patron_id")) {
+                "SELECT pp.patron_id FROM person_patron pp WHERE pp.person_id = ? ORDER BY pp.named_seq, pp.patron_id")) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -899,19 +899,23 @@ public final class PersonController {
                 }
                 update(c, "DELETE FROM person_patron WHERE person_id = ?", id);
                 // anyone naming the merged person as patron names the other instead
-                List<Long> naming = new ArrayList<>();
-                try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM person_patron WHERE patron_id = ?")) {
+                // (in the merged person's place in their naming order)
+                List<long[]> naming = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, named_seq FROM person_patron WHERE patron_id = ?")) {
                     ps.setLong(1, id);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            naming.add(rs.getLong(1));
+                            naming.add(new long[] { rs.getLong(1), rs.getLong(2) });
                         }
                     }
                 }
                 update(c, "DELETE FROM person_patron WHERE patron_id = ?", id);
-                for (long person : naming) {
+                for (long[] named : naming) {
+                    long person = named[0];
                     if (person != into && !patrons(c, person).contains(into)) {
-                        update(c, "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", person, into);
+                        update(c, "INSERT INTO person_patron (person_id, patron_id, named_seq) VALUES (?, ?, ?)",
+                                person, into, named[1]);
                     }
                 }
                 // pool memberships move; shares are added where the other is already a member
