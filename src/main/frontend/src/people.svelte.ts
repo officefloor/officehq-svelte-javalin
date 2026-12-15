@@ -17,7 +17,8 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
  * A claim; `amount` is a decimal string with two decimals ("10.00"), `date` is yyyy-MM-dd, and
  * `number` is its number on the sheet, given when opened (null for a draft or a voided claim).
  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
- * while its grade had a rate, and then its due stays live.
+ * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
+ * (null when never opened); that user cannot settle it.
  */
 export type Claim = {
   id: number;
@@ -28,6 +29,7 @@ export type Claim = {
   status: ClaimStatus;
   number: number | null;
   settledDue: string | null;
+  openedBy: string | null;
 };
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 /** A grade's rate from a from-date (null: from the beginning of time). */

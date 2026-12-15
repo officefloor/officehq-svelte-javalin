@@ -28,7 +28,9 @@
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
     } catch (e) {
-      claimErrors[c.id] = e instanceof HttpError && e.status === 409
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'You opened this claim, so someone else must settle it.'
+        : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, or was changed by someone else).`
         : 'The status could not be changed.';
     } finally {
@@ -138,6 +140,7 @@
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person.grade))}</td>
       <td data-testid="claim-status">{c.status}</td>
+      <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
