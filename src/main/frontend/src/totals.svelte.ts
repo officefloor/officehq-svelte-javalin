@@ -147,3 +147,19 @@ export function tagDueTotals(): { tag: string; cents: number }[] {
   }
   return [...totals].map(([tag, cents]) => ({ tag, cents }));
 }
+
+/** The due-total of every calendar month (YYYY-MM) any claim on the sheet is dated in, sorted by month: the due
+ *  of the claims dated in it that count, in cents (a claim with no figure adds 0). */
+export function monthDueTotals(): { month: string; cents: number }[] {
+  const totals = new Map<string, number>();
+  for (const c of claims.list) totals.set(c.date.slice(0, 7), 0);
+  for (const p of people.list) {
+    const holds = liveHolds(p);
+    for (const c of claimsOf(p.id)) {
+      if (!counts(c, holds)) continue;
+      const month = c.date.slice(0, 7);
+      totals.set(month, (totals.get(month) ?? 0) + (claimDueCents(c, p.grades) ?? 0));
+    }
+  }
+  return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([month, cents]) => ({ month, cents }));
+}
