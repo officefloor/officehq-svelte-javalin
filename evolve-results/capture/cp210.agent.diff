@@ -1,0 +1,197 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b284730c..4e03d94a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,6 +12,7 @@
+   import { refreshPools, personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import { refreshCrews, crewmateIds } from '../crews.svelte';
+   import { roles } from '../roles.svelte';
++  import { scoreBand } from '../settings.svelte';
+   import { gradeNow, shownName, isActive, personPeriodCarriedCents, personPeriodDueCents, personDueCents, personExcessCents, personOverdue, personAged, personSplit, personScore, sheetAged, sheetDueCents, sheetOverdue, sheetSplit } from '../figures.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+@@ -677,7 +678,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Score</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Came from</th>{#if shown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if shown('terms')}<th>Terms</th>{/if}{#if shown('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shown('claimed')}<th>Claimed</th>{/if}{#if shown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th><th>Score</th><th>Band</th>{#each periods.list as per (per.id)}<th>{per.name}</th><th>{per.name} carried</th>{/each}{#if shown('excess')}<th>Excess</th>{/if}<th>Cut total</th>{#if shown('overdue-count')}<th>Overdue</th>{/if}{#if shown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if shown('statement-count')}<th>Statements</th>{/if}{#if shown('stated-total')}<th>Last stated</th>{/if}{#if shown('statement-date')}<th>Stated on</th>{/if}<th>Statement lines</th>{#if shown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th>{#if shown('hold')}<th>Hold</th>{/if}<th>Flag</th><th>Approver</th><th>Watched</th>{#if shown('patrons')}<th>Patrons</th>{/if}{#if shown('backing')}<th>Backing</th>{/if}<th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each shownPeople as p (p.id)}
+@@ -704,6 +705,7 @@
+             <td data-testid="person-settled-total">{fig(money(personSplit(p).settled))}</td>
+             <td data-testid="person-open-total">{fig(money(personSplit(p).open))}</td>
+             <td data-testid="person-score">{personScore(p)}</td>
++            <td data-testid="person-band">{scoreBand(personScore(p)) ?? ''}</td>
+             {#each periods.list as per (per.id)}
+               <td data-testid="person-period-{per.name}-due-total">{fig(money(personPeriodDueCents(p, per)))}</td>
+               <td data-testid="person-period-{per.name}-carried">{fig(money(personPeriodCarriedCents(p, per)))}</td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 49e0717b..a731c58d 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -6,9 +6,9 @@
+ 
+   // Each field starts at the value in force on the sheet's today; saving writes only the keys whose
+   // value or from-date was typed into since. A dated key's from-date starts blank (the sheet's today).
+-  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
++  let inputs = $state<Record<SettingKey, string>>({ 'clerk-limit': '', floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': DEFAULT_LATE_PCT, 'policy-date': '', rounding: '', 'period-numbering-from': '', 'entry-date': '', 'grace-days': '', 'escalate-after': '', 'review-sla': '', 'score-mid': '', 'score-high': '', 'fiscal-start-month': DEFAULT_FISCAL_START_MONTH, cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', pot: '', 'alert-threshold': '', 'proof-kinds': '', 'default-grade': '', parent: '', 'perm-open': '', 'perm-settle': '', 'perm-void': '', 'perm-reassign': '', 'perm-close': '', 'perm-reopen': '' });
+   let froms = $state<Record<DatedKey, string>>({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' });
+-  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
++  let edited = $state<Record<SettingKey, boolean>>({ 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'score-mid': false, 'score-high': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false });
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -29,6 +29,8 @@
+     'grace-days': 'Grace days are a whole number of days, 0 or more, or blank for off.',
+     'escalate-after': 'An escalation gap is a whole number of days, 0 or more, or blank for off.',
+     'review-sla': 'A review SLA is a whole number of days, 0 or more, or blank for none.',
++    'score-mid': 'A mid score threshold is a whole number, or blank for none.',
++    'score-high': 'A high score threshold is a whole number, or blank for none.',
+     'fiscal-start-month': 'A fiscal year start month is a whole number 1 to 12.',
+     cap: 'A cap is an amount 0.00 or more with up to two decimals, or blank for no cap.',
+     'proof-threshold': 'A proof threshold is an amount 0.00 or more with up to two decimals, or blank for none.',
+@@ -60,6 +62,7 @@
+     'entry-date': '',
+     'grace-days': '',
+     'escalate-after': '', 'review-sla': '',
++    'score-mid': '', 'score-high': '',
+     'fiscal-start-month': DEFAULT_FISCAL_START_MONTH,
+     cap: '',
+     'proof-threshold': '',
+@@ -87,7 +90,7 @@
+     for (const k of Object.keys(DEFAULTS) as SettingKey[]) next[k] = shownValue(k);
+     inputs = next;
+     froms = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+-    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
++    edited = { 'clerk-limit': false, floor: false, terms: false, 'terms-A': false, 'terms-B': false, 'terms-C': false, 'grace-A': false, 'grace-B': false, 'grace-C': false, 'late-pct': false, 'policy-date': false, rounding: false, 'period-numbering-from': false, 'entry-date': false, 'grace-days': false, 'escalate-after': false, 'review-sla': false, 'score-mid': false, 'score-high': false, 'fiscal-start-month': false, cap: false, 'proof-threshold': false, 'proof-threshold-A': false, 'proof-threshold-B': false, 'proof-threshold-C': false, 'clerk-limit-A': false, 'clerk-limit-B': false, 'clerk-limit-C': false, 'note-threshold': false, 'review-threshold': false, pot: false, 'alert-threshold': false, 'proof-kinds': false, 'default-grade': false, parent: false, 'perm-open': false, 'perm-settle': false, 'perm-void': false, 'perm-reassign': false, 'perm-close': false, 'perm-reopen': false };
+   });
+ 
+   function typed(key: SettingKey): void {
+@@ -239,6 +242,18 @@
+       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={inputs['review-sla']}
+         oninput={() => typed('review-sla')} onkeydown={(e) => erasing(e, 'review-sla')} />
+     </label>
++    <label>
++      Mid score threshold (with both thresholds set, a person at or above it is MID)
++      <span data-testid="setting-score-mid-current">{fig(current('score-mid') ?? '')}</span>
++      <input data-testid="setting-score-mid" inputmode="numeric" placeholder="blank: none" bind:value={inputs['score-mid']}
++        oninput={() => typed('score-mid')} onkeydown={(e) => erasing(e, 'score-mid')} />
++    </label>
++    <label>
++      High score threshold (with both thresholds set, a person at or above it is HIGH)
++      <span data-testid="setting-score-high-current">{fig(current('score-high') ?? '')}</span>
++      <input data-testid="setting-score-high" inputmode="numeric" placeholder="blank: none" bind:value={inputs['score-high']}
++        oninput={() => typed('score-high')} onkeydown={(e) => erasing(e, 'score-high')} />
++    </label>
+     <label>
+       Fiscal year start month (1 to 12)
+       <span data-testid="setting-fiscal-start-month-current">{fig(current('fiscal-start-month') ?? DEFAULT_FISCAL_START_MONTH)}</span>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 5a7db003..7a2f9ebd 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -18,6 +18,8 @@
+ // reminder was at least that many days before the sheet's today escalates it (ESCALATE), once per claim ever.
+ // review-sla: a whole number of days, or blank for none. Not dated. A REVIEW claim whose review day (the
+ // sheet's today when it went to REVIEW) plus the SLA is before the sheet's today is review-late.
++// score-mid, score-high: whole numbers (they may be negative), or blank for none. Not dated. While both are
++// set, each person shows a band by their score (see scoreBand).
+ // grace-A, grace-B, grace-C: a grade's grace days, a whole number, or blank for none (dated). A claim whose
+ // person's grade in force on its date has a grace in force on that date is overdue only when its due-by plus
+ // the grace is before the sheet's today, and its late charge's 30-day boundaries count from there.
+@@ -60,7 +62,7 @@ import { session } from './session.svelte';
+ import { loadInherited } from './rates.svelte';
+ 
+ export const SETTING_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'policy-date', 'rounding',
+-  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
++  'period-numbering-from', 'entry-date', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'fiscal-start-month', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C', 'note-threshold', 'review-threshold', 'pot', 'alert-threshold', 'proof-kinds', 'default-grade', 'parent', 'perm-open', 'perm-settle', 'perm-void', 'perm-reassign', 'perm-close',
+   'perm-reopen'] as const;
+ /** The permission matrix: for each action, the roles that may take it (comma separated); blank keeps the
+  *  standing rule (open, settle, void and close by clerk and steward; reassign and reopen by steward).
+@@ -211,8 +213,9 @@ export function validSetting(key: SettingKey, text: string): boolean {
+   if (key === 'proof-kinds') return t === '' || t.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k.trim()));
+   if (key === 'rounding') return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
+   if (key === 'fiscal-start-month') return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 12;
+-  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key) || isGradeClerkLimit(key);
++  if (t === '') return key === 'clerk-limit' || key === 'cap' || key === 'proof-threshold' || key === 'note-threshold' || key === 'review-threshold' || key === 'pot' || key === 'alert-threshold' || key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || key === 'score-mid' || key === 'score-high' || isGradeTerms(key) || isGradeGrace(key) || isGradeProofThreshold(key) || isGradeClerkLimit(key);
+   if (key === 'policy-date' || key === 'period-numbering-from' || key === 'entry-date') return validDate(t);
++  if (key === 'score-mid' || key === 'score-high') return /^-?\d{1,9}$/.test(t);
+   if (key === 'terms' || key === 'grace-days' || key === 'escalate-after' || key === 'review-sla' || isGradeTerms(key) || isGradeGrace(key)) return /^\d{1,5}$/.test(t);
+   return /^\d{1,10}(\.\d{1,2})?$/.test(t);
+ }
+@@ -265,6 +268,17 @@ export function reviewSla(): number | null {
+   return v === null || v === '' ? null : Number(v);
+ }
+ 
++/** A person's band for a score: HIGH at or above score-high, MID at or above score-mid, else LOW;
++ *  null while either threshold is blank. */
++export function scoreBand(score: number): 'HIGH' | 'MID' | 'LOW' | null {
++  const mid = current('score-mid');
++  const high = current('score-high');
++  if (mid === null || mid === '' || high === null || high === '') return null;
++  if (score >= Number(high)) return 'HIGH';
++  if (score >= Number(mid)) return 'MID';
++  return 'LOW';
++}
++
+ /** The month a fiscal year starts in, 1 to 12; 1 unless set. */
+ export const DEFAULT_FISCAL_START_MONTH = '1';
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 0a309431..52f84c2a 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -66,6 +66,9 @@ import java.util.regex.Pattern;
+  * after the REMIND line, once per claim ever (see ClaimController.remind).
+  * review-sla (not dated): a whole number of days 0 or more; blank means none. A REVIEW claim whose review
+  * day (the sheet's today when it went to REVIEW) plus the SLA days is before the sheet's today is review-late.
++ * score-mid, score-high (not dated): a whole number (it may be negative); blank means none. While both are
++ * set, each person is shown a band: HIGH when their score is at or above score-high, MID when at or above
++ * score-mid, else LOW (the front end works it out).
+  * grace-A, grace-B, grace-C (dated): a grade's grace days, a whole number 0 or more; blank means none.
+  * A claim whose person's grade in force on the claim's date has a grace in force on that date is
+  * overdue only when its due-by plus the grace days is before the sheet's today, and its late charge's
+@@ -136,6 +139,9 @@ public final class SettingController {
+     static final String ESCALATE_AFTER = "escalate-after";
+     /** The review SLA, in days, after a claim's review day (not dated); blank means none. */
+     static final String REVIEW_SLA = "review-sla";
++    /** The score thresholds (not dated): whole numbers, blank means none; both set shows each person's band. */
++    static final String SCORE_MID = "score-mid";
++    static final String SCORE_HIGH = "score-high";
+     static final String FISCAL_START_MONTH = "fiscal-start-month";
+     static final int DEFAULT_FISCAL_START_MONTH = 1;
+     /** The per-grade grace keys: grace-A, grace-B, grace-C (dated). */
+@@ -175,6 +181,7 @@ public final class SettingController {
+             PROOF_THRESHOLD + "-A", PROOF_THRESHOLD + "-B", PROOF_THRESHOLD + "-C", ROUNDING,
+             CLERK_LIMIT + "-A", CLERK_LIMIT + "-B", CLERK_LIMIT + "-C");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
++    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+     private SettingController() {
+@@ -209,6 +216,8 @@ public final class SettingController {
+             values.put(GRACE_DAYS, value(c, sheet, GRACE_DAYS));
+             values.put(ESCALATE_AFTER, value(c, sheet, ESCALATE_AFTER));
+             values.put(REVIEW_SLA, value(c, sheet, REVIEW_SLA));
++            values.put(SCORE_MID, value(c, sheet, SCORE_MID));
++            values.put(SCORE_HIGH, value(c, sheet, SCORE_HIGH));
+             values.put(ENTRY_DATE, value(c, sheet, ENTRY_DATE));
+             values.put(POT, value(c, sheet, POT));
+             values.put(ALERT_THRESHOLD, value(c, sheet, ALERT_THRESHOLD));
+@@ -266,6 +275,14 @@ public final class SettingController {
+             } else {
+                 throw new BadRequestResponse(key + " must be a whole number of days, 0 or more, or blank");
+             }
++        } else if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
++            if (text.isEmpty()) {
++                value = null;
++            } else if (WHOLE.matcher(text).matches()) {
++                value = String.valueOf(Integer.parseInt(text));
++            } else {
++                throw new BadRequestResponse(key + " must be a whole number, or blank");
++            }
+         } else if (FISCAL_START_MONTH.equals(key)) {
+             int month = DAYS.matcher(text).matches() && text.length() <= 2 ? Integer.parseInt(text) : 0;
+             if (month < 1 || month > 12) {
