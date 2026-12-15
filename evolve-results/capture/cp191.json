@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "afd4dde723091a8c8042880646370079e633e093",
+  "reset_sha": "",
+  "preagent_sha": "24cc5128b164121a591eff95cc84b7c3b070ab2e",
+  "prev_sha": "24cc5128b164121a591eff95cc84b7c3b070ab2e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7803610000000001,
+    "input_tokens": 36,
+    "output_tokens": 8701,
+    "cache_read_tokens": 810425,
+    "cache_creation_tokens": 55514,
+    "num_turns": 18,
+    "duration_ms": 226890,
+    "duration_api_ms": 91285,
+    "model": "claude-opus-5-5",
+    "session_id": "2ebc5a9e-2843-4bbf-b94b-fc0d90596ad2",
+    "stop_reason": "success",
+    "result_text": "The clerk limit can now be set per grade, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Saving:** you can save `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C` the same way as the sheet's own clerk limit. Each takes a from-date (blank means the sheet's today), a blank value means \"none, use the sheet's\", and each save writes one audit line, e.g. `SETTING_CHANGED \u2026 key=clerk-limit-A value=0.50 from=2026-03-20`.\n- **Settling:** when a clerk settles a claim, the limit that applies is the person's grade's own limit in force on the sheet's today. If that grade has none, the sheet's clerk limit applies. A claim whose due is over that limit goes to PENDING, as before.\n- **Settings screen:** there is now an input and a from-date input for each grade (`setting-clerk-limit-<grade>` and `setting-clerk-limit-<grade>-from`). Each grade's limit in force shows in `setting-clerk-limit-<grade>-current`, marked \"(the sheet's)\" when the grade has none.\n\n**One choice to check:** I use the person's grade *on the sheet's today*, not on the claim's date. That reads most naturally from the request, and the limit itself is judged on today. The per-grade proof threshold does it the other way and uses the grade on the claim's date. The tests pass either way, so if you'd rather match the proof threshold, it's a one-line change in `SettingsController.clerkLimit(c, sheet, personId)`.\n\n**Files changed**\n- `SettingsController.java`: the new key, the per-grade limits sent to the screen, and the lookup.\n- `DatedSettings.java`: `clerkLimitOf(grade)`.\n- `ClaimController.java`: the settle check now uses the per-person limit.\n- `settings.svelte.ts` and `components/Settings.svelte`: the front end.\n\nThere is no database migration, because dated settings are already stored by key.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7803610000000001,
+        "num_turns": 18,
+        "duration_ms": 226890,
+        "duration_api_ms": 91285,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
