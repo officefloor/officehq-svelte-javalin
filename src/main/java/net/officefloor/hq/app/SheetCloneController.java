@@ -179,6 +179,7 @@ public final class SheetCloneController {
         for (int i = 0; i < claims.size(); i++) {
             claimIds.put(((Number) claims.get(i).get("ID")).longValue(), madeClaims.get(i));
         }
+        forwardRates(c, to, claimIds);
         Function<Map<String, Object>, Object> claim = r -> claimIds.get(((Number) r.get("CLAIM_ID")).longValue());
         String ofClaims = "claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)";
         insertAll(c, "claim_log", rows(c, "claim_log", "sheet_id = ?", List.of(from), "id"), Set.of("ID"),
@@ -217,6 +218,56 @@ public final class SheetCloneController {
                 up.setString(1, corrects == null ? null : numbers.getOrDefault(corrects.toString(), corrects.toString()));
                 up.setString(2, splitFrom == null ? null : numbers.getOrDefault(splitFrom.toString(), splitFrom.toString()));
                 up.setLong(3, claimIds.get(((Number) r.get("ID")).longValue()));
+                up.executeUpdate();
+            }
+        }
+    }
+
+    /**
+     * A forward-only rate names the highest claim id when it was saved; on the clone it names the highest new id of
+     * the claims that were on the sheet then, so the cloned claims it left be still are (none then: below them all).
+     */
+    private static void forwardRates(Connection c, String to, Map<Long, Long> claimIds) throws SQLException {
+        long below;
+        try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM claim");
+                ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            below = rs.getLong(1);
+        }
+        for (long made : claimIds.values()) {
+            below = Math.min(below, made - 1);
+        }
+        for (String table : List.of("rate", "rate_version", "rate_log")) {
+            Map<Long, Long> remap = new HashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT DISTINCT forward_after FROM " + table + " WHERE sheet_id = ? AND forward_after IS NOT NULL")) {
+                ps.setString(1, to);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long old = rs.getLong(1);
+                        long now = below;
+                        for (Map.Entry<Long, Long> e : claimIds.entrySet()) {
+                            if (e.getKey() <= old) {
+                                now = Math.max(now, e.getValue());
+                            }
+                        }
+                        remap.put(old, now);
+                    }
+                }
+            }
+            try (PreparedStatement up = c.prepareStatement(
+                    "UPDATE " + table + " SET forward_after = ? WHERE sheet_id = ? AND forward_after = ?")) {
+                // set negated first, so a new value equal to an old one still to be remapped is not remapped again
+                for (long old : remap.keySet()) {
+                    up.setLong(1, -1 - remap.get(old));
+                    up.setString(2, to);
+                    up.setLong(3, old);
+                    up.executeUpdate();
+                }
+            }
+            try (PreparedStatement up = c.prepareStatement(
+                    "UPDATE " + table + " SET forward_after = -1 - forward_after WHERE sheet_id = ? AND forward_after < 0")) {
+                up.setString(1, to);
                 up.executeUpdate();
             }
         }

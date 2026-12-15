@@ -37,11 +37,23 @@ public final class Rollup {
 
     /**
      * A rate of a grade; {@code level} is the sheet it is kept on: 0 the sheet itself, 1 its parent, 2 the
-     * parent's parent, 3 the one above that.
+     * parent's parent, 3 the one above that. {@code forward} is, for a forward-only rate (saved with a from-date on or
+     * after the sheet's today), the highest claim id when it was saved: it applies only to claims with a greater id;
+     * null when it applies to every claim. A list of rates holds every version of a grade and from-date, oldest
+     * first, so the last one that applies to a claim is the one it uses.
      */
-    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level, Long forward) {
         Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-            this(grade, pct, from, to, 0);
+            this(grade, pct, from, to, 0, null);
+        }
+
+        Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+            this(grade, pct, from, to, level, null);
+        }
+
+        /** Whether the rate applies to claim {@code claimId}; a null claim asks for the rate in force regardless. */
+        boolean appliesTo(Long claimId) {
+            return forward == null || claimId == null || claimId > forward;
         }
     }
 
@@ -94,14 +106,19 @@ public final class Rollup {
 
     private static List<Rate> ownRates(Connection c, String sheet, int level) throws SQLException {
         List<Rate> rates = new ArrayList<>();
+        // every version, the one in force (in rate) last for its grade and from-date
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                "SELECT grade, pct, from_date, to_date, forward_after, from_key, version FROM rate WHERE sheet_id = ?"
+                        + " UNION ALL SELECT grade, pct, from_date, to_date, forward_after, from_key, version FROM rate_version WHERE sheet_id = ?"
+                        + " ORDER BY 1, 6, 7")) {
             ps.setString(1, sheet);
+            ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date f = rs.getDate(3);
+                    Long forward = rs.getObject(5) == null ? null : rs.getLong(5);
                     rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), f == null ? null : f.toLocalDate(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), level));
+                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), level, forward));
                 }
             }
         }
@@ -109,11 +126,12 @@ public final class Rollup {
     }
 
     private record ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, boolean correction) {
+            boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, boolean correction,
+            Long id) {
         /** {@code correction}: the claim corrects another, so it counts in no one's claimed (its due still counts). */
         ClaimRow(long personId, BigDecimal amount, LocalDate date, String status, BigDecimal settledDue,
-                boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred) {
-            this(personId, amount, date, status, settledDue, stated, statedDue, roundDate, dueBy, deferred, false);
+                boolean stated, BigDecimal statedDue, LocalDate roundDate, LocalDate dueBy, boolean deferred, long id) {
+            this(personId, amount, date, status, settledDue, stated, statedDue, roundDate, dueBy, deferred, false, id);
         }
 
         /** Whether the claim counts in a live total: a deferred claim does not, nor does an OPEN claim dated
@@ -326,12 +344,12 @@ public final class Rollup {
         Map<Long, List<ClaimRow>> claims = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL FROM claim c WHERE c.sheet_id = ?")) {
+                        + ", c.due_by, " + DEFERRED + ", c.corrects IS NOT NULL, c.id FROM claim c WHERE c.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11));
+                            rs.getString(4), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getBoolean(11), rs.getLong(12));
                     claims.computeIfAbsent(r.personId(), k -> new ArrayList<>()).add(r);
                 }
             }
@@ -361,7 +379,7 @@ public final class Rollup {
                         RoundingMode mode = policy.mode(r.roundDate());
                         BigDecimal figure = r.settledDue() != null ? r.settledDue()
                                 : boundBy(r.status(), r.stated()) ? r.statedDue()
-                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), mode);
+                                : dueOn(rates, grade.on(r.date()), r.date(), r.amount(), mode, r.id());
                         if (figure != null) {
                             // a claim priced at a grade in force on its own date has a figure too
                             kept = true;
@@ -421,7 +439,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(0, rs.getBigDecimal(1), rs.getDate(2).toLocalDate(), rs.getString(3),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getLong(11));
                     String then = statusAt(logs.getOrDefault(rs.getLong(11), List.of()), r.status(), to);
                     // A hold keeps out only a claim still open now: one since settled or voided counts by its status then.
                     Holds held = isOpen(r.status()) ? holds.getOrDefault(rs.getLong(7), Holds.NONE) : Holds.NONE;
@@ -431,7 +449,7 @@ public final class Rollup {
                     RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal figure = r.settledDue() != null ? r.settledDue()
                             : boundBy(r.status(), r.stated()) ? r.statedDue()
-                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode);
+                            : dueOn(rates, grades.get(rs.getLong(7)).on(r.date()), r.date(), r.amount(), mode, r.id());
                     if (figure != null) {
                         BigDecimal shown = r.settledDue() != null ? figure
                                 : late.liveDue(figure, r.amount(), dated.floorOn(r.date()), r.status(), r.dueBy(), r.date(),
@@ -466,22 +484,24 @@ public final class Rollup {
         BigDecimal diff = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.status, c.settled_due, c.stated, c.stated_due, " + ROUND_DATE
-                        + ", c.due_by, " + DEFERRED + ", p.grade FROM claim c JOIN person p ON p.id = c.person_id"
+                        + ", c.due_by, " + DEFERRED + ", p.grade, c.id FROM claim c JOIN person p ON p.id = c.person_id"
                         + " WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'PENDING') ORDER BY c.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimRow r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
                             rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(),
-                            rs.getDate(9).toLocalDate(), rs.getBoolean(10));
+                            rs.getDate(9).toLocalDate(), rs.getBoolean(10), rs.getLong(12));
                     String on = grades.getOrDefault(r.personId(), new Grades(rs.getString(11), List.of())).on(r.date());
                     if (!on.equals(grade) || r.settledDue() != null || boundBy(r.status(), r.stated())) {
                         continue;
                     }
                     RoundingMode mode = policy.mode(r.roundDate());
                     BigDecimal floor = dated.floorOn(r.date());
-                    BigDecimal now = liveDue(late, r, dueOn(rates, on, r.date(), r.amount(), mode), floor, on, mode);
-                    BigDecimal then = liveDue(late, r, dueOn(candidate, on, r.date(), r.amount(), mode), floor, on, mode);
+                    // now: the due the claim shows (a forward-only rate saved after it was added leaves it be); then: the
+                    // candidate on every date, for every claim
+                    BigDecimal now = liveDue(late, r, dueOn(rates, on, r.date(), r.amount(), mode, r.id()), floor, on, mode);
+                    BigDecimal then = liveDue(late, r, dueOn(candidate, on, r.date(), r.amount(), mode, r.id()), floor, on, mode);
                     if (Objects.equals(now, then) || (now != null && then != null && now.compareTo(then) == 0)) {
                         continue;
                     }
@@ -536,7 +556,7 @@ public final class Rollup {
                     return null;
                 }
                 r = new ClaimRow(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4),
-                        rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10));
+                        rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getDate(8).toLocalDate(), rs.getDate(9).toLocalDate(), rs.getBoolean(10), claimId);
             }
         }
         RoundingMode mode = Policy.of(c, sheet).mode(r.roundDate());
@@ -548,7 +568,7 @@ public final class Rollup {
             figure = r.statedDue();
         } else {
             List<Rate> rates = rates(c, sheet);
-            figure = dueOn(rates, grade, r.date(), r.amount(), mode);
+            figure = dueOn(rates, grade, r.date(), r.amount(), mode, claimId);
         }
         if (r.settledDue() != null || figure == null) {
             return figure;
@@ -559,10 +579,19 @@ public final class Rollup {
                 : Late.of(c, sheet).liveDue(figure, r.amount(), floor, r.status(), r.dueBy(), r.date(), grade, mode);
     }
 
+    /** The grade's rate in force on the date, without regard to any rate being forward-only. */
     static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
+        return rateOn(rates, grade, date, (Long) null);
+    }
+
+    /**
+     * The grade's rate on the date for claim {@code claimId}: as in force, leaving out the forward-only rates saved
+     * after the claim was added (null: the rate in force, leaving none out).
+     */
+    static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date, Long claimId) {
         // The sheet's own rate in force on the date; when it has none, its parent's, then the parent's parent ...
         for (int level = 0; level <= PARENT_LEVELS; level++) {
-            BigDecimal pct = rateOn(rates, grade, date, level);
+            BigDecimal pct = rateOn(rates, grade, date, level, claimId);
             if (pct != null) {
                 return pct;
             }
@@ -571,10 +600,11 @@ public final class Rollup {
     }
 
     /** The rate of one level in force on the date: the one whose from-date is the latest on or before it; none when that one ended before it. */
-    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date, int level) {
+    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date, int level, Long claimId) {
         Rate found = null;
         for (Rate r : rates) {
-            if (r.level() == level && r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date))) {
+            if (r.level() == level && r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date))
+                    && r.appliesTo(claimId)) {
                 found = r;
             }
         }
@@ -582,8 +612,8 @@ public final class Rollup {
     }
 
     /** The rate figure on {@code amount}: amount x rate / 100, rounded by {@code mode}; no floor; null when no rate applies. */
-    static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, RoundingMode mode) {
-        BigDecimal pct = rateOn(rates, grade, date);
+    static BigDecimal dueOn(List<Rate> rates, String grade, LocalDate date, BigDecimal amount, RoundingMode mode, Long claimId) {
+        BigDecimal pct = rateOn(rates, grade, date, claimId);
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 

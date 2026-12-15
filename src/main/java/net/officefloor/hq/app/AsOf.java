@@ -63,20 +63,21 @@ final class AsOf {
 
     /** One sheet's own rates at the end of {@code day}, as kept on {@code level} (see {@link Rollup.Rate}). */
     static List<Rollup.Rate> rates(Connection c, String sheet, LocalDate day, int level) throws SQLException {
-        Map<String, Rollup.Rate> latest = new LinkedHashMap<>();
+        // every version set by then, oldest first (the sort below keeps that order within a grade and from-date)
+        List<Rollup.Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
+                "SELECT grade, pct, from_date, to_date, forward_after FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(day));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     LocalDate from = date(rs.getDate(3));
-                    latest.put(rs.getString(1) + "|" + from, new Rollup.Rate(rs.getString(1), rs.getBigDecimal(2), from,
-                            date(rs.getDate(4)), level));
+                    Long forward = rs.getObject(5) == null ? null : rs.getLong(5);
+                    rates.add(new Rollup.Rate(rs.getString(1), rs.getBigDecimal(2), from,
+                            date(rs.getDate(4)), level, forward));
                 }
             }
         }
-        List<Rollup.Rate> rates = new ArrayList<>(latest.values());
         rates.sort(Comparator.comparing(Rollup.Rate::grade)
                 .thenComparing(Rollup.Rate::from, Comparator.nullsFirst(Comparator.naturalOrder())));
         return rates;

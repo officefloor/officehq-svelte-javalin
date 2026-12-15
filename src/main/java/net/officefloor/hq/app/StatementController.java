@@ -109,7 +109,7 @@ public final class StatementController {
             }
             // The due-total as the screen shows it: the sum of the counting claims' figures; n/a (null)
             // when the grade in force on today has no rate and no counting claim has a figure.
-            boolean rateToday = ClaimController.dueNow(c, sheet, grades.on(today), today, BigDecimal.ONE, RoundingMode.HALF_EVEN) != null;
+            boolean rateToday = ClaimController.dueNow(c, sheet, grades.on(today), today, BigDecimal.ONE, RoundingMode.HALF_EVEN, null) != null;
             boolean kept = false;
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             int count = 0;
@@ -292,7 +292,7 @@ public final class StatementController {
                         RoundingMode mode = policy.mode(roundDates.getOrDefault(id, r.date()));
                         figure = r.settledDue() != null ? r.settledDue()
                                 : Rollup.boundBy(r.status(), r.stated()) ? r.statedDue()
-                                : Rollup.dueOn(rates, grades.on(r.date()), r.date(), r.amount(), mode);
+                                : Rollup.dueOn(rates, grades.on(r.date()), r.date(), r.amount(), mode, id);
                         if (figure != null) {
                             kept = true;
                             total = total.add(r.settledDue() != null ? figure
@@ -333,7 +333,7 @@ public final class StatementController {
         if (Rollup.boundBy(r.status(), r.stated())) {
             return r.statedDue();
         }
-        return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount(), mode);
+        return ClaimController.dueNow(c, sheet, grade, r.date(), r.amount(), mode, r.id());
     }
 
     /**

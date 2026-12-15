@@ -9,8 +9,12 @@ import { cents, claims, counts, isDeferred, isOpen, type Claim } from './claims.
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
 
 /** `version` counts the rate's versions for its grade and from-date (the newest, in force, is the rate shown);
- *  an inherited rate carries none. */
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number | null };
+ *  an inherited rate carries none. `forward` is, for a forward-only rate (saved with a from-date on or after the
+ *  sheet's today), the highest claim id when it was saved: it applies only to claims with a greater id (null or
+ *  absent: to every claim). `prior` holds the versions it replaced, oldest first, which a claim the newer ones do
+ *  not apply to still uses. */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number | null;
+  forward?: number | null; prior?: Rate[] | null };
 
 /** `list` is ordered by grade, then from-date (the one with none first). `inherited` holds the rates of the
  *  sheet's parent, its parent's parent and the one above (nearest first), each ordered as `list`. */
@@ -51,20 +55,30 @@ export function gradeOn(grades: GradeFrom[], date: string | null): Grade {
 }
 
 /** `grade`'s rate in force on `date` (YYYY-MM-DD): the sheet's own, else its parent's, then the parent's
- *  parent, up to three levels up; undefined when none applies. */
-export function rateOn(grade: Grade, date: string | null): string | undefined {
+ *  parent, up to three levels up; undefined when none applies. With `claimId`, the rate that claim uses: a
+ *  forward-only rate saved after the claim was added is left out (for it, the version before it, if any, stands). */
+export function rateOn(grade: Grade, date: string | null, claimId: number | null = null): string | undefined {
   for (const list of [rates.list, ...rates.inherited]) {
-    const pct = rateIn(list, grade, date);
+    const pct = rateIn(list, grade, date, claimId);
     if (pct !== undefined) return pct;
   }
   return undefined;
 }
 
-/** `grade`'s rate in force on `date` among the rates of one sheet; undefined when none applies. */
-function rateIn(list: Rate[], grade: Grade, date: string | null): string | undefined {
+/** Whether rate version `r` applies to claim `claimId` (null: any rate in force applies). */
+function appliesTo(r: Rate, claimId: number | null): boolean {
+  return r.forward == null || claimId === null || claimId > r.forward;
+}
+
+/** `grade`'s rate in force on `date` among the rates of one sheet (for `claimId`, see {@link rateOn}); undefined when none applies. */
+function rateIn(list: Rate[], grade: Grade, date: string | null, claimId: number | null): string | undefined {
   let found: Rate | undefined;
   for (const r of list) {
-    if (r.grade === grade && (r.from === null || (date !== null && r.from <= date))) found = r;
+    if (r.grade !== grade || !(r.from === null || (date !== null && r.from <= date))) continue;
+    // the newest version that applies to the claim
+    for (const v of [...(r.prior ?? []), r]) {
+      if (appliesTo(v, claimId)) found = v;
+    }
   }
   if (found === undefined || (found.to !== null && date !== null && found.to < date)) return undefined;
   return found.pct;
@@ -94,8 +108,9 @@ export function roundingOf(c: Claim): Rounding {
  * rounded to two decimals by `rounding` — before the late charge and the floor (see {@link claimDueCents});
  * null when no rate applies.
  */
-export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even'): number | null {
-  const pct = rateOn(grade, date);
+export function dueCents(amountCents: number, grade: Grade, date: string | null, rounding: Rounding = 'half-even',
+  claimId: number | null = null): number | null {
+  const pct = rateOn(grade, date, claimId);
   if (pct === undefined) return null;
   // cents × hundredths-of-a-percent / 10000 = cents; all integers stay well within 2^53.
   return rounded(amountCents * hundredths(pct), 10000, rounding);
@@ -154,7 +169,7 @@ export function claimDueCents(c: Claim, grades: GradeFrom[]): number | null {
   if (c.due !== null) return cents(c.due);
   // a PENDING claim is not bound by a statement: it shows its live figure
   const figure = c.stated && c.status !== 'PENDING' ? (c.statedDue === null ? null : cents(c.statedDue))
-    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c));
+    : dueCents(cents(c.amount), gradeOn(grades, c.date), c.date, roundingOf(c), c.id);
   return figure === null ? null : floored(cents(c.amount), figure + lateCents(c, figure), c.date);
 }
 
@@ -223,6 +238,8 @@ export async function setRate(grade: Grade, pct: string, from: string | null, to
   if (rates.sheet !== sheet) return;
   const others = rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from));
   rates.list = [...others, r].sort(byGradeAndFrom);
+  // the reply does not carry whether it is forward-only, nor the versions it replaced: re-read them
+  if (sheet !== null) await loadRates(sheet);
 }
 
 /** A rate preview: how many OPEN and PENDING claims at `grade` would show a different due at `pct`, and the

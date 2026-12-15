@@ -912,7 +912,7 @@ public final class ClaimController {
             // The figure as an OPEN claim bound by no statement: the grade and rate in force on its date, the floor, then its late charge by today.
             RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
             String grade = Grades.of(c, claim.personId(), sheet).on(date);
-            BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode);
+            BigDecimal due = dueNow(c, sheet, grade, date, new BigDecimal(claim.amount()), mode, id);
             due = Rollup.Late.of(c, sheet).liveDue(due, new BigDecimal(claim.amount()), Rollup.floor(c, sheet, date), "OPEN",
                     LocalDate.parse(claim.dueBy()), date, grade, mode);
             try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
@@ -1755,7 +1755,7 @@ public final class ClaimController {
             BigDecimal due = voidingSettled ? (claim.due() == null ? null : new BigDecimal(claim.due()))
                     : !settling ? null
                     : claim.stated() && !approving ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
-                    : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode);
+                    : dueNow(c, sheet, grade, LocalDate.parse(claim.date()), new BigDecimal(claim.amount()), mode, claim.id());
             // Settling freezes the late charge the claim has gathered by the sheet's today into its due.
             if (settling && due != null) {
                 LocalDate claimDate = LocalDate.parse(claim.date());
@@ -1822,7 +1822,7 @@ public final class ClaimController {
         LocalDate claimDate = LocalDate.parse(claim.date());
         RoundingMode mode = Rollup.Policy.of(c, sheet).mode(roundDate);
         BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
-                : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), mode);
+                : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), mode, claim.id());
         return Rollup.Late.of(c, sheet).liveDue(figure, new BigDecimal(claim.amount()),
                 Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, grade, mode);
     }
@@ -1845,27 +1845,17 @@ public final class ClaimController {
      * grade's rate rows are locked so they cannot change between being read and the settle being committed.
      */
     static BigDecimal dueNow(Connection c, String sheet, String grade, LocalDate date, BigDecimal amount,
-            RoundingMode mode) throws SQLException {
-        BigDecimal pct = null;
+            RoundingMode mode, Long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct, from_date, to_date FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
+                "SELECT pct FROM rate WHERE sheet_id = ? AND grade = ? ORDER BY from_key FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(2);
-                    if (from == null || !from.toLocalDate().isAfter(date)) {
-                        Date to = rs.getDate(3);
-                        // a rate applies through its to-date; past it, with no later rate, there is none
-                        pct = to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
-                    }
-                }
-            }
+            ps.executeQuery().close();
         }
-        if (pct == null) {
-            // none in force on the sheet: its parent's, then the parent's parent ... (up to three levels)
-            pct = Rollup.rateOn(Rollup.ancestorRates(c, sheet), grade, date);
-        }
+        // a rate applies through its to-date; past it, with no later rate, there is none. None in force on the sheet:
+        // its parent's, then the parent's parent ... (up to three levels). For claim {@code claimId}, a forward-only rate
+        // saved after it was added is left out (null: the rate in force).
+        BigDecimal pct = Rollup.rateOn(Rollup.rates(c, sheet), grade, date, claimId);
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
