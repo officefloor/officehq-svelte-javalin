@@ -1,0 +1,35 @@
+diff --git a/src/main/frontend/src/components/Counters.svelte b/src/main/frontend/src/components/Counters.svelte
+index 2eeaeee2..e1265f6c 100644
+--- a/src/main/frontend/src/components/Counters.svelte
++++ b/src/main/frontend/src/components/Counters.svelte
+@@ -3,7 +3,7 @@
+   import { claims, money } from '../claims.svelte';
+   import { gradeFigures, personDueCents, personOverdue, sheetDueCents, sheetOverdue, statusCounts, trimmedSum } from '../figures.svelte';
+   import { dueText } from '../rates.svelte';
+-  import { people } from '../people.svelte';
++  import { people, watches } from '../people.svelte';
+   import { descendants, distinctPeople } from '../consolidated.svelte';
+   import { session } from '../session.svelte';
+   import { crews, crewDueCents } from '../crews.svelte';
+@@ -32,6 +32,13 @@
+     if (led.length === 0) return null;
+     return led.reduce((sum, w) => sum + crewDueCents(w), 0);
+   });
++  /** The due-totals of the people the signed-in user watches, added up (n/a skipped; 0 when
++   *  watching no one). */
++  const watchedDue = $derived(
++    people.list
++      .filter((p) => watches.ids.includes(p.id))
++      .reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0),
++  );
+   /** How many REVIEW claims of the sheet are assigned to the signed-in user. */
+   const myReviews = $derived.by(() => {
+     const user = session.user?.trim();
+@@ -74,6 +81,7 @@
+   <span>My due <strong data-testid="my-due-total">{fig(me ? dueText(personDueCents(me)) : '')}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{fig(me ? money(personOverdue(me).total) : '')}</strong></span>
+   <span>My crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</strong></span>
++  <span>Watched due <strong data-testid="watched-due-total">{fig(money(watchedDue))}</strong></span>
+   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ <p data-testid="consolidated-figures">
