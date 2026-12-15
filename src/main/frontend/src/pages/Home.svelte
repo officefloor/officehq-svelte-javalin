@@ -15,6 +15,7 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
   import { asOf } from '../asof.svelte';
 
   let name = $state('');
@@ -189,6 +190,6 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
-    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Periods /><People /><Summary />{/key}
+    {#key `${session.sheet}|${asOf.date ?? ""}`}<Settings /><Rates /><Holidays /><VoidReasons /><Periods /><People /><Summary /><AuditViewer />{/key}
   {/if}
 {/if}
