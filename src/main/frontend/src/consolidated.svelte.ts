@@ -7,9 +7,18 @@ import { session } from './session.svelte';
 
 /** The descendants' figures added up; while an as-of date is set, each descendant as it stood at the end of
  *  that day, with that date as its today (the tree is the one the sheets name now). */
-export type Descendants = { sheets: number; people: number; dueTotal: string; overdueTotal: string };
+export type Descendants = {
+  sheets: number;
+  people: number;
+  dueTotal: string;
+  overdueTotal: string;
+  /** Per grade: the due-totals of the people on it (retired left out), added up over the descendants. */
+  gradeDueTotals: Record<string, string>;
+  /** Per status: how many of the descendants' claims are in it. */
+  statusCounts: Record<string, number>;
+};
 
-const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
 
 export const descendants = $state<{ sheet: string | null; figures: Descendants }>({ sheet: null, figures: NONE });
 

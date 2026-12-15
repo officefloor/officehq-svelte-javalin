@@ -344,6 +344,52 @@ public final class Rollup {
         return new SheetTotals(figures.size(), dueTotal(figures), overdueTotal(figures));
     }
 
+    /** A sheet's figures per grade and per status: due-totals of the people on each grade, and claims in each status. */
+    record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCount) {
+    }
+
+    static final List<String> GRADES = List.of("A", "B", "C");
+    static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /**
+     * The sheet's figures as its summary shows them: per grade, the due-totals (n/a skipped) of the people on it on
+     * the sheet's today, retired people left out; per status, how many of its claims are in it.
+     */
+    static Breakdown breakdown(Connection c, String sheet) throws SQLException {
+        Map<Long, Figures> figures = figures(c, sheet);
+        LocalDate today = DatedSettings.of(c, sheet).today();
+        Map<Long, Grades> grades = Grades.ofSheet(c, sheet);
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        for (String g : GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, grade, retired_from FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    if (rs.getDate(3) != null) continue;
+                    String on = grades.getOrDefault(id, new Grades(rs.getString(2), List.of())).on(today);
+                    Figures f = figures.get(id);
+                    if (on == null || !gradeDue.containsKey(on) || f == null || f.dueTotal() == null) continue;
+                    gradeDue.merge(on, f.dueTotal(), BigDecimal::add);
+                }
+            }
+        }
+        Map<String, Integer> statusCount = new LinkedHashMap<>();
+        for (String st : STATUSES) statusCount.put(st, 0);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int count = rs.getInt(2);
+                    statusCount.computeIfPresent(rs.getString(1), (k, v) -> v + count);
+                }
+            }
+        }
+        return new Breakdown(gradeDue, statusCount);
+    }
+
     /** The sheet's children: the sheets naming it as their parent, in id order. */
     static List<String> childrenOf(Connection c, String sheet) throws SQLException {
         List<String> children = new ArrayList<>();

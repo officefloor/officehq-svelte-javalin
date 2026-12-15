@@ -16,7 +16,8 @@ public final class ConsolidatedController {
     }
 
     /** The descendants' figures added up: how many sheets, people, and their due-totals and overdue-totals. */
-    record Descendants(int sheets, int people, String dueTotal, String overdueTotal) {
+    record Descendants(int sheets, int people, String dueTotal, String overdueTotal,
+            java.util.Map<String, String> gradeDueTotals, java.util.Map<String, Integer> statusCounts) {
     }
 
     /**
@@ -37,20 +38,33 @@ public final class ConsolidatedController {
             int people = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
+            for (String g : Rollup.GRADES) gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+            java.util.Map<String, Integer> statusCount = new java.util.LinkedHashMap<>();
+            for (String st : Rollup.STATUSES) statusCount.put(st, 0);
             for (String child : sheets) {
                 Rollup.SheetTotals t;
+                Rollup.Breakdown b;
                 if (asof == null) {
                     try (Connection c = Database.store().getConnection()) {
                         t = Rollup.totals(c, child);
+                        b = Rollup.breakdown(c, child);
                     }
                 } else {
-                    t = AsOfView.read(child, asof, c -> Rollup.totals(c, child));
+                    Object[] both = AsOfView.read(child, asof, c -> new Object[] {Rollup.totals(c, child), Rollup.breakdown(c, child)});
+                    t = (Rollup.SheetTotals) both[0];
+                    b = (Rollup.Breakdown) both[1];
                 }
+                b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+                b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
                 people += t.people();
                 due = due.add(t.dueTotal());
                 overdue = overdue.add(t.overdueTotal());
             }
-            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue)));
+            ctx.json(new Descendants(sheets.size(), people, ClaimController.money(due), ClaimController.money(overdue),
+                    gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
+                            e -> ClaimController.money(e.getValue()), (a, x) -> a, java.util.LinkedHashMap::new)),
+                    statusCount));
         } finally {
             Database.useScratch(scratch);
         }
