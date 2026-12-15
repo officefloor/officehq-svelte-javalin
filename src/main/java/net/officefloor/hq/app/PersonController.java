@@ -1463,9 +1463,12 @@ public final class PersonController {
      * this sheet entirely: their patron links (both ways), pool memberships, holds, watches and closed
      * periods' figures are dropped. Audited PERSON_TRANSFERRED on each sheet, each followed by the figures
      * it moved there. Refused (409, nothing written) for anyone but a steward, a retired person, this
-     * sheet's own id, an archived sheet, or when the person's name, an alias or their contact is already on the
-     * other sheet or (as names are compared) on another sheet of its tree. A sheet id never used starts an empty
-     * sheet, as loading it would.
+     * sheet's own id, an archived sheet, when the person's contact is already on the other sheet, or when their
+     * name or an alias is (as names are compared) on another sheet of the other sheet's tree. When their name or
+     * an alias is already on the other sheet, the arriving person is merged into that person, as a merge does
+     * (claims listed after theirs, name and aliases joined to theirs, grades, contact and bound figures lost),
+     * audited PERSON_MERGED after PERSON_TRANSFERRED there; refused when that person is retired or the names
+     * belong to more than one person there. A sheet id never used starts an empty sheet, as loading it would.
      */
     public static void transfer(Context ctx) throws SQLException {
         long id = ctx.pathParamAsClass("id", Long.class).get();
@@ -1516,19 +1519,30 @@ public final class PersonController {
                     throw new ConflictResponse("The other sheet is archived");
                 }
                 // the name, aliases and contact must all be free on the other sheet
+                // a name or alias already on the other sheet names the one person the arriving one merges into
                 List<String> names = new ArrayList<>();
                 names.add(name);
                 names.addAll(aliasesOf(c, id));
+                Long into = null;
                 for (String n : names) {
-                    if (findByNameOrAlias(c, to, n) != null) {
-                        throw new ConflictResponse("The name " + n + " is already in use on the other sheet");
+                    Long hit = findByNameOrAlias(c, to, n);
+                    if (hit != null) {
+                        if (into != null && !into.equals(hit)) {
+                            throw new ConflictResponse("The names are in use by more than one person on the other sheet");
+                        }
+                        into = hit;
                     }
                     // nor used on another sheet of the other sheet's tree (the person themselves, leaving, aside)
                     if (usedInTree(c, to, n, id)) {
                         throw new ConflictResponse("The name " + n + " is already in use in the other sheet's tree");
                     }
                 }
-                String contact = contactOf(c, id, sheet);
+                String intoName = into == null ? null : nameOf(c, into, to);
+                if (into != null && retiredFrom(c, into, to) != null) {
+                    throw new ConflictResponse("A retired person cannot be merged");
+                }
+                // a merge drops the arriving person's contact, so only a person arriving on their own needs it free
+                String contact = into == null ? contactOf(c, id, sheet) : null;
                 if (contact != null) {
                     try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE sheet_id = ? AND contact = ?")) {
                         ps.setString(1, to);
@@ -1566,19 +1580,37 @@ public final class PersonController {
                         }
                     }
                 }
-                // the person moves, with their grades (kept by person) and aliases
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1, list_position = NEXT VALUE FOR person_position_seq WHERE id = ? AND sheet_id = ?")) {
-                    ps.setString(1, to);
-                    ps.setString(2, sheet);
-                    ps.setLong(3, id);
-                    ps.setString(4, sheet);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?")) {
-                    ps.setString(1, to);
-                    ps.setLong(2, id);
-                    ps.executeUpdate();
+                if (into == null) {
+                    // the person moves, with their grades (kept by person) and aliases
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1, list_position = NEXT VALUE FOR person_position_seq WHERE id = ? AND sheet_id = ?")) {
+                        ps.setString(1, to);
+                        ps.setString(2, sheet);
+                        ps.setLong(3, id);
+                        ps.setString(4, sheet);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?")) {
+                        ps.setString(1, to);
+                        ps.setLong(2, id);
+                        ps.executeUpdate();
+                    }
+                } else {
+                    // merged, as a merge does: their name and aliases become the other's aliases
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person_alias SET sheet_id = ?, person_id = ? WHERE person_id = ?")) {
+                        ps.setString(1, to);
+                        ps.setLong(2, into);
+                        ps.setLong(3, id);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                        ps.setString(1, to);
+                        ps.setLong(2, into);
+                        ps.setString(3, name);
+                        ps.executeUpdate();
+                    }
                 }
                 // the claims move: no statement binding, no reference, no settle batch of this sheet's
                 for (long claimId : claimIds) {
@@ -1605,6 +1637,20 @@ public final class PersonController {
                         ps.executeUpdate();
                     }
                 }
+                if (into != null) {
+                    // their claims, in the order they were added, are listed after the other's
+                    List<Long> added = new ArrayList<>(claimIds);
+                    java.util.Collections.sort(added);
+                    for (long claimId : added) {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE claim SET person_id = ?, listed = NEXT VALUE FOR claim_listed_seq WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, into);
+                            ps.setLong(2, claimId);
+                            ps.setString(3, to);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
                 for (long claimId : claimIds) {
                     ClaimLog.version(c, to, claimId);
                 }
@@ -1624,9 +1670,19 @@ public final class PersonController {
                 update(c, "DELETE FROM person_hold WHERE person_id = ?", id);
                 update(c, "DELETE FROM statement WHERE person_id = ?", id);
                 update(c, "DELETE FROM period_person_total WHERE person_id = ?", id);
+                if (into != null) {
+                    // the rest of the merged person goes
+                    update(c, "DELETE FROM person_grade WHERE person_id = ?", id);
+                    update(c, "DELETE FROM grade_log WHERE person_id = ?", id);
+                    update(c, "DELETE FROM person WHERE id = ?", id);
+                    update(c, "UPDATE person SET version = version + 1 WHERE id = ?", into);
+                }
                 Audit.record("PERSON_TRANSFERRED sheet=" + sheet + " by=" + user + " name=" + name + " to=" + to);
                 fromRollup.audit(c, sheet, user);
                 Audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + user + " name=" + name + " from=" + sheet);
+                if (into != null) {
+                    Audit.record("PERSON_MERGED sheet=" + to + " by=" + user + " from=" + name + " into=" + intoName);
+                }
                 toRollup.audit(c, to, user);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
