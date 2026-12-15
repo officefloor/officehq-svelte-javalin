@@ -1,0 +1,184 @@
+diff --git a/src/main/frontend/src/components/Grades.svelte b/src/main/frontend/src/components/Grades.svelte
+index ee7a1b88..a488ff3d 100644
+--- a/src/main/frontend/src/components/Grades.svelte
++++ b/src/main/frontend/src/components/Grades.svelte
+@@ -1,10 +1,33 @@
+ <script lang="ts">
+   import { GRADES, type Grade } from '../people.svelte';
+-  import { grades, isRetired, retireGrade } from '../grades.svelte';
++  import { grades, isRetired, retireGrade, mergeGrade } from '../grades.svelte';
+ 
+   let grade = $state<Grade>('A');
+   let error = $state('');
+   let submitting = false; // a retire is waiting for its answer: a second one is dropped
++  let mergeFrom = $state<Grade>('A');
++  let mergeInto = $state<Grade>('B');
++  let merged = $state<number | null>(null); // how many people the last merge moved; cleared while one runs
++  let merging = false;
++
++  async function merge(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (merging) return;
++    error = '';
++    merged = null;
++    if (mergeFrom === mergeInto) {
++      error = 'A grade cannot be merged into itself.';
++      return;
++    }
++    merging = true;
++    try {
++      merged = await mergeGrade(mergeFrom, mergeInto);
++    } catch {
++      error = 'The grade could not be merged.';
++    } finally {
++      merging = false;
++    }
++  }
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -45,6 +68,20 @@
+       </select>
+     </label>
+     <button type="submit" data-testid="grade-retire">Retire grade</button>
+-    {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
+   </form>
++  <form data-testid="grade-merge-form" onsubmit={merge}>
++    <label>Merge
++      <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>into
++      <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="grade-merge">Merge grade</button>
++    <span data-testid="grade-merged">{merged ?? ''}</span>
++  </form>
++  {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
+ </section>
+diff --git a/src/main/frontend/src/grades.svelte.ts b/src/main/frontend/src/grades.svelte.ts
+index 6250d2f4..35bded1e 100644
+--- a/src/main/frontend/src/grades.svelte.ts
++++ b/src/main/frontend/src/grades.svelte.ts
+@@ -2,7 +2,8 @@
+ // in an edit (the server refuses it); people already on it keep it.
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+-import type { Grade } from './people.svelte';
++import { loadPeople, type Grade } from './people.svelte';
++import { loadClaims } from './claims.svelte';
+ 
+ export type GradeRow = { grade: Grade; retired: boolean };
+ 
+@@ -37,3 +38,13 @@ export async function retireGrade(grade: Grade): Promise<void> {
+   const row = grades.list.find((g) => g.grade === grade);
+   if (row) row.retired = true;
+ }
++
++/** Merge grade `from` into `into` (a steward only): everyone on `from` today is given `into` from the
++ *  sheet's today; a refusal rejects. The sheet's people and claims are re-read, since dues move with
++ *  grades. Resolves to how many people were moved. */
++export async function mergeGrade(from: Grade, into: Grade): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ merged: number }>('/api/grades/merge', { sheet, user: session.user, from, into });
++  if (sheet && session.sheet === sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
++  return r.merged;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 454878f6..617233bf 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -132,6 +132,7 @@ public class Application {
+             config.routes.post("/api/plans/{id}/amount", PlanController::changeAmount);
+             config.routes.get("/api/sheets/{sheet}/grades", GradeController::list);
+             config.routes.post("/api/grades/retire", GradeController::retire);
++            config.routes.post("/api/grades/merge", PersonController::mergeGrade);
+             config.routes.get("/api/sheets/{sheet}/rates", RateController::list);
+             config.routes.post("/api/rates", RateController::set);
+             config.routes.post("/api/rates/import", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 1c37b5a7..5bf9a2b9 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -682,6 +682,78 @@ public final class PersonController {
+         ctx.json(Map.of("graded", graded));
+     }
+ 
++    /** A grade merged into another. */
++    record MergeGrade(String sheet, String user, String from, String into) {
++    }
++
++    /**
++     * POST /api/grades/merge {sheet, user, from, into} -> {merged}. A steward merges grade {@code from}
++     * into {@code into}: audited GRADE_MERGED, then every person whose grade in force on the sheet's today
++     * is {@code from}, in list order, is given {@code into} from the sheet's today exactly as a save of the
++     * person form would (PERSON_EDITED, then the figures that save moved); then the figures the whole merge
++     * moved. Refused, storing nothing, for
++     * anyone but a steward, the same grade twice, a bad grade, or a retired {@code into}.
++     */
++    public static void mergeGrade(Context ctx) throws SQLException {
++        MergeGrade body = ctx.bodyAsClass(MergeGrade.class);
++        String sheet = trimmed(body.sheet());
++        String user = trimmed(body.user());
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String from = trimmed(body.from());
++        String into = trimmed(body.into());
++        if (!GRADES.contains(from) || !GRADES.contains(into)) {
++            throw new BadRequestResponse("The grade must be A, B or C");
++        }
++        if (from.equals(into)) {
++            throw new BadRequestResponse("A grade cannot be merged into itself");
++        }
++        int merged = 0;
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup whole = Rollup.of(c, sheet); // takes the sheet's lock; the figures before the merge
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("Only a steward may merge grades");
++                }
++                LocalDate today = SheetController.today(sheet);
++                List<Long> order = new ArrayList<>();
++                List<String> names = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            order.add(rs.getLong(1));
++                            names.add(rs.getString(2));
++                        }
++                    }
++                }
++                List<Integer> chosen = new ArrayList<>();
++                for (int i = 0; i < order.size(); i++) {
++                    Grades g = Grades.of(c, order.get(i), sheet);
++                    if (g != null && from.equals(g.on(today))) {
++                        GradeController.refuseChoice(c, sheet, order.get(i), into, null, today);
++                        chosen.add(i);
++                    }
++                }
++                Audit.record("GRADE_MERGED sheet=" + sheet + " by=" + user + " from=" + from + " into=" + into);
++                for (int i : chosen) {
++                    gradeFromToday(c, Rollup.of(c, sheet), sheet, user, order.get(i), names.get(i), into, null, today);
++                    merged++;
++                }
++                // then the figures the merge as a whole moved, since before it
++                whole.audit(c, sheet, user);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++        ctx.json(Map.of("merged", merged));
++    }
++
+     /** {@code ids} the selected people; {@code date} blank is the sheet's today. */
+     record BulkRetire(String sheet, String user, List<Long> ids, String date) {
+     }
