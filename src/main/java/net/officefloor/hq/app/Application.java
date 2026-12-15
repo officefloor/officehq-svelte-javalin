@@ -148,6 +148,7 @@ public class Application {
             config.routes.post("/api/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{sheet}/pools", PoolController::list);
             config.routes.get("/api/sheets/{sheet}/descendants", ConsolidatedController::descendants);
+            config.routes.get("/api/sheets/{sheet}/tree-people", ConsolidatedController::treePeople);
             config.routes.get("/api/sheets/{sheet}/compare", CompareController::compare);
             config.routes.get("/api/sheets/{sheet}/search", SearchController::search);
             config.routes.post("/api/pools", PoolController::add);

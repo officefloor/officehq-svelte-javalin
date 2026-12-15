@@ -30,7 +30,7 @@ public final class Rollup {
 
     /** One person's figures: claimed (two decimals), due-total (null when n/a) and overdue-total (two decimals). */
     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, BigDecimal settled,
-            int overdueCount) {
+            int overdueCount, String grade) {
         /** The person's score as the screen shows it: their settled figure (SETTLED claims that correct
          *  nothing) divided by 100, minus 5 for every
          *  overdue claim that counts, rounded half to even to a whole number. */
@@ -473,7 +473,7 @@ public final class Rollup {
         Map<Long, Map<Long, BigDecimal>> shares = ClaimShareController.ofSheet(c, sheet);
         // each person's figures before the cap, then the parts of shared claims they hold
         record Raw(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled, int overdueCount,
-                boolean shown) {
+                boolean shown, String grade) {
         }
         Map<Long, Raw> raw = new LinkedHashMap<>();
         Map<Long, BigDecimal> heldParts = new HashMap<>();
@@ -532,7 +532,7 @@ public final class Rollup {
                         }
                     }
                     boolean rateToday = today != null && rateOn(rates, grade.on(today), today) != null;
-                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept));
+                    raw.put(id, new Raw(rs.getString(2), claimed, due, overdue, settled, overdueCount, rateToday || kept, grade.on(today)));
                 }
             }
         }
@@ -543,7 +543,7 @@ public final class Rollup {
             BigDecimal part = heldParts.get(e.getKey());
             BigDecimal due = part == null ? f.due() : f.due().add(part);
             figures.put(e.getKey(), new Figures(f.name(), f.claimed(), f.shown() || part != null ? capped(due, lessCut(cap, cutTotals.get(e.getKey()))) : null,
-                    f.overdue(), f.settled(), f.overdueCount()));
+                    f.overdue(), f.settled(), f.overdueCount(), f.grade()));
         }
         return figures;
     }

@@ -23,9 +23,11 @@ public final class ConsolidatedController {
 
     /**
      * One descendant person's figures, for the screen to trim once over the whole tree and count each person once:
-     * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total.
+     * their name and aliases in comparison form, their due-total (null when n/a) and overdue-total; and, for the
+     * tree export, their sheet, name and grade in force on that sheet's today. Each sheet's people come in list order.
      */
-    record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal) {
+    record PersonFigures(java.util.List<String> keys, String dueTotal, String overdueTotal, String sheet, String name,
+            String grade) {
     }
 
     /** Every person's figures on the sheet, with their name and aliases in comparison form (trimmed, lower-cased). */
@@ -48,7 +50,7 @@ public final class ConsolidatedController {
             keys.addAll(aliases.getOrDefault(e.getKey(), java.util.List.of()));
             BigDecimal due = e.getValue().dueTotal();
             out.add(new PersonFigures(keys, due == null ? null : ClaimController.money(due),
-                    ClaimController.money(e.getValue().overdueTotal())));
+                    ClaimController.money(e.getValue().overdueTotal()), sheet, e.getValue().name(), e.getValue().grade()));
         }
         return out;
     }
@@ -114,6 +116,50 @@ public final class ConsolidatedController {
                     gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                             e -> ClaimController.money(e.getValue()), (a, x) -> a, java.util.LinkedHashMap::new)),
                     statusCount, persons, overdueCount[0]));
+        } finally {
+            Database.useScratch(scratch);
+        }
+    }
+
+    /**
+     * GET /api/sheets/{sheet}/tree-people -> PersonFigures[]: the people of every other sheet of the sheet's whole
+     * tree (its root, found by following parents, and all the root's descendants), sheet by sheet in id order, each
+     * sheet's people in list order. With an as-of date (or a preview), each sheet as it stood then, as
+     * {@link #descendants} takes them.
+     */
+    public static void treePeople(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("sheet");
+        LocalDate asof = AsOfView.of(ctx);
+        LocalDate preview = AsOfView.previewOf(ctx);
+        boolean scratch = Database.usingScratch();
+        Database.useScratch(false);
+        try {
+            java.util.List<String> sheets = new java.util.ArrayList<>();
+            try (Connection c = Database.store().getConnection()) {
+                // the root: follow parents until a sheet names none (or the chain comes round again)
+                String root = sheet;
+                java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheet));
+                for (String p = Rollup.parentOf(c, root); p != null && seen.add(p); p = Rollup.parentOf(c, p)) {
+                    root = p;
+                }
+                java.util.Set<String> tree = new java.util.TreeSet<>(Rollup.descendants(c, root));
+                tree.add(root);
+                tree.remove(sheet);
+                sheets.addAll(tree);
+            }
+            int[] overdueCount = {0};
+            java.util.List<PersonFigures> persons = new java.util.ArrayList<>();
+            for (String other : sheets) {
+                if (asof == null && preview == null) {
+                    try (Connection c = Database.store().getConnection()) {
+                        persons.addAll(persons(c, other, overdueCount));
+                    }
+                } else {
+                    AsOfView.Read<java.util.List<PersonFigures>> read = c -> persons(c, other, overdueCount);
+                    persons.addAll(asof != null ? AsOfView.read(other, asof, read) : AsOfView.readPreview(other, preview, read));
+                }
+            }
+            ctx.json(persons);
         } finally {
             Database.useScratch(scratch);
         }

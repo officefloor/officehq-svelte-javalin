@@ -11,6 +11,7 @@
   import { crews } from '../crews.svelte';
   import { COLUMNS, columns, setColumn, shows, type Column } from '../columns.svelte';
   import { DAYS } from '../settings.svelte';
+  import { treePeople } from '../consolidated.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { generatePlans } from '../plans.svelte';
@@ -409,6 +410,24 @@
       lines.push([p.name, gradeOn(p.grades, shownToday()), p.retiredFrom ?? '', shownDue(dueTotalOf(p))].map(csvValue).join(','));
     }
     downloadCsv(`people-${session.sheet ?? 'sheet'}.csv`, lines);
+  }
+
+  /** Download the people of the whole tree as CSV: this sheet's people first in list order (as the
+   *  people export shows them), then those of the tree's other sheets, sheet by sheet in id order, each in list order. */
+  async function exportTree(): Promise<void> {
+    await previewSettled();
+    const sheet = session.sheet;
+    if (sheet === null) return;
+    const others = await treePeople(sheet);
+    if (session.sheet !== sheet) return;
+    const lines = ['sheet,name,grade,due-total'];
+    for (const p of people.list) {
+      lines.push([sheet, p.name, gradeOn(p.grades, shownToday()), shownDue(dueTotalOf(p))].map(csvValue).join(','));
+    }
+    for (const p of others) {
+      lines.push([p.sheet, p.name, p.grade, p.dueTotal ?? NA].map(csvValue).join(','));
+    }
+    downloadCsv(`tree-${sheet}.csv`, lines);
   }
 
   /** Download the claims as CSV: people in list order, retired people included, each person's
@@ -937,6 +956,7 @@
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
+  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
 
   <div data-testid="plan-generate-bar">
     <button type="button" data-testid="plan-generate" onclick={generateFromPlans}>Generate claims from plans</button>

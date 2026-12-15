@@ -23,8 +23,16 @@ export type Descendants = {
 };
 
 /** One descendant person: their name and aliases in comparison form (trimmed, lower-cased), due-total (null
- *  when n/a) and overdue-total. */
-export type PersonFigures = { keys: string[]; dueTotal: string | null; overdueTotal: string };
+ *  when n/a) and overdue-total; and their sheet, plain name and grade in force on that sheet's today. Each
+ *  sheet's people come in list order. */
+export type PersonFigures = {
+  keys: string[];
+  dueTotal: string | null;
+  overdueTotal: string;
+  sheet: string;
+  name: string;
+  grade: string;
+};
 
 const NONE: Descendants = { sheets: 0, people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, persons: [], overdueCount: 0 };
 
@@ -41,4 +49,10 @@ export async function loadDescendants(sheet: string): Promise<void> {
     descendants.sheet = sheet;
     descendants.figures = figures;
   }
+}
+
+/** The people of every other sheet of `sheet`'s whole tree (from its root down), sheet by sheet in id order,
+ *  each sheet's people in list order, read from the store now. */
+export function treePeople(sheet: string): Promise<PersonFigures[]> {
+  return getJson<PersonFigures[]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`);
 }
