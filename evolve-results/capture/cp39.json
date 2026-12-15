@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9265a2b2300079fca90c1ba4556e524b10e2987d",
+  "reset_sha": "",
+  "preagent_sha": "250cbc0b780f0ac39211e8009e7634827e22d5c4",
+  "prev_sha": "250cbc0b780f0ac39211e8009e7634827e22d5c4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8059135999999999,
+    "input_tokens": 28,
+    "output_tokens": 8912,
+    "cache_read_tokens": 641448,
+    "cache_creation_tokens": 62409,
+    "num_turns": 15,
+    "duration_ms": 153301,
+    "duration_api_ms": 91723,
+    "model": "claude-opus-5-5",
+    "session_id": "093f6e57-dfa4-42c8-b32b-e881bb8cf8b1",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and `bin/e2e` passes all 4 tests in the spec.\n\nEach claim row has a list of `claim-log-line` entries, oldest first, in the form `DRAFT by uma on 2026-03-10 due=2.00`. The due is \"n/a\" when the claim had no figure at that moment.\n\n**How it works:**\n- **Stored data:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each row holds the claim, its new status, who made the change, the sheet's today at the time, and the due.\n- **Server:**\n  - A new `ClaimLog` class writes and reads these rows.\n  - A new `Rollup.claimDue` works out the claim's due exactly as the screen shows it, including late charges.\n  - A line is written whenever a claim is added (normal add and quick-add both write the DRAFT line), and on every status change: open, settle (or PENDING when it goes above the clerk limit), approve, reject and void. Bulk open uses the same path, so it logs too.\n  - The line is written after the claim's row is updated, so the due recorded is the one in effect right after the change.\n  - Every claim the server returns now includes its log.\n- **Front end:** `claims.svelte.ts` gains the log on the claim type, and `PersonClaims.svelte` renders the list.\n\nEditing a draft or moving a claim to another person adds no line, since neither changes the status; the spec expects it this way. A refused action writes no line because it is rolled back with everything else. Claims created before this change have no log history, because there was nothing recorded to rebuild it from.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8059135999999999,
+        "num_turns": 15,
+        "duration_ms": 153301,
+        "duration_api_ms": 91723,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
