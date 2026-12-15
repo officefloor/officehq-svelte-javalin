@@ -313,6 +313,17 @@ export async function undoTransfer(id: number): Promise<void> {
   await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }
 
+/** Undo the last merge into the person (the steward who made it, on the sheet-today it was made): the
+ *  merged person is back at the end of the list with the claims that came from them and their own aliases,
+ *  so the sheet's people, claims, pools and periods are re-read. Refused (rejects) on a later day, for
+ *  anyone else, or for a person with no merge to undo. */
+export async function undoMerge(id: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`/api/people/${id}/merge-undo`, { sheet, user: session.user });
+  if (people.sheet !== sheet || !sheet) return;
+  await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadPeriods(sheet)]);
+}
+
 /** Import pasted lines of name,grade[,terms[,contact]]: a line naming someone on the sheet (by name or
  *  alias) updates them as the person form would, any other adds a person; all or none: a refusal
  *  rejects. The sheet's people are re-read. Resolves to how many were added and how many updated. */

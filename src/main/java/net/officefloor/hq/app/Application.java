@@ -85,6 +85,7 @@ public class Application {
             config.routes.post("/api/people/{id}/move", PersonController::move);
             config.routes.post("/api/people/{id}/aliases", PersonController::addAlias);
             config.routes.post("/api/people/{id}/merge", PersonController::merge);
+            config.routes.post("/api/people/{id}/merge-undo", PersonController::mergeUndo);
             config.routes.post("/api/people/{id}/transfer", PersonController::transfer);
             config.routes.post("/api/people/{id}/transfer-undo", PersonController::transferUndo);
             config.routes.post("/api/quick-add", QuickAddController::add);

@@ -3,7 +3,7 @@
   import { csvValue, downloadCsv } from '../csv';
   import { previewSettled } from '../preview.svelte';
   import { HttpError } from '../api/http';
-  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, bulkHold, importPeople, addAlias, mergePerson, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
+  import { people, view, loadPeople, addPerson, updatePerson, takeStatement, cancelStatement, retirePerson, unretirePerson, addHold, flagPerson, setApprover, quickAdd, addPatron, watchPerson, movePerson, gradePerson, bulkGrade, bulkRetire, bulkHold, importPeople, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, personTagsOf, GRADES, SORT_KEYS, type Grade, type Person } from '../people.svelte';
   import { claims, claimedOf, claimedHolds, claimsOf, money, AMOUNT, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid, pasteClaims } from '../claims.svelte';
   import { voidReasons, countVoided } from '../voidReasons.svelte';
   import { claimDueCents, gradeOn, NA, rounded, shownName } from '../rates.svelte';
@@ -249,6 +249,20 @@
       delete mergeChoice[p.id];
     } catch {
       rowError = { id: p.id, message: 'The person could not be merged (a steward merges two people, neither retired).' };
+    } finally {
+      merging = false;
+    }
+  }
+
+  async function mergeUndo(p: Person): Promise<void> {
+    if (merging) return;
+    rowError = null;
+    patronError = null;
+    merging = true;
+    try {
+      await undoMerge(p.id);
+    } catch {
+      rowError = { id: p.id, message: 'The merge could not be undone (the steward who merged undoes the last merge into a person, on the day it was made).' };
     } finally {
       merging = false;
     }
@@ -1223,6 +1237,7 @@
                 {#each people.list as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
               </select></label>
             <button type="button" data-testid="person-merge" onclick={() => mergeInto(p)}>Merge</button>
+            <button type="button" data-testid="person-merge-undo" onclick={() => mergeUndo(p)}>Undo merge</button>
             <label>Transfer to sheet
               <input data-testid="person-transfer-to" bind:value={transferTo[p.id]} oninput={() => clearRowError(p)} /></label>
             <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
