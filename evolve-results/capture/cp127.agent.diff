@@ -1,0 +1,57 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 76983e3f..26fcfe7b 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -2,11 +2,20 @@
+   // The header counters: each repeats a figure shown elsewhere, drawn from the same helpers.
+   import { people } from '../people.svelte';
+   import { money } from '../claims.svelte';
+-  import { sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
++  import { NA } from '../rates.svelte';
++  import { dueTotalOf, myPerson, overdueFor, sheetDueCents, sheetOverdue, statusCounts } from '../totals.svelte';
+ 
+   const byStatus = $derived(statusCounts());
+   const dueTotal = $derived(sheetDueCents());
+   const overdue = $derived(sheetOverdue());
++  // The signed-in user's own figures, when a person on the sheet has their name (or alias).
++  const me = $derived(myPerson());
++  const myDue = $derived.by(() => {
++    if (me === null) return '';
++    const d = dueTotalOf(me);
++    return d === null ? NA : money(d);
++  });
++  const myOverdue = $derived(me === null ? '' : money(overdueFor(me).cents));
+ </script>
+ 
+ <header data-testid="header">
+@@ -16,6 +25,8 @@
+   {/each}
+   <span>Due total <strong data-testid="header-due-total">{money(dueTotal)}</strong></span>
+   <span>Overdue total <strong data-testid="header-overdue-total">{money(overdue.cents)}</strong></span>
++  <span>My due total <strong data-testid="my-due-total">{myDue}</strong></span>
++  <span>My overdue total <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 199f4240..ff9b7e00 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -163,3 +163,17 @@ export function monthDueTotals(): { month: string; cents: number }[] {
+   }
+   return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([month, cents]) => ({ month, cents }));
+ }
++
++/** The comparison form of a name or alias, as the store compares names (trimmed, lower-cased). */
++function nameKey(text: string): string {
++  return text.trim().toLowerCase();
++}
++
++/** The person on the sheet whose name or an alias is, as names are compared, the signed-in user's name;
++ *  null when there is no such person. */
++export function myPerson(): Person | null {
++  const user = session.user;
++  if (user === null) return null;
++  const key = nameKey(user);
++  return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
++}
