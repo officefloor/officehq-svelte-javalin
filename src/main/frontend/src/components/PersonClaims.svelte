@@ -15,7 +15,9 @@
 
   let { personId, grade }: { personId: number; grade: Grade } = $props();
 
+  /** A claim's due: the one fixed when it was settled, else live at the person's grade rate. */
   function dueOf(c: Claim): string {
+    if (c.due !== null) return c.due;
     const d = dueCents(cents(c.amount), grade);
     return d === null ? NA : money(d);
   }
