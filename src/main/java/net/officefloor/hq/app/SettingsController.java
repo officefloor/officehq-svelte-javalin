@@ -42,6 +42,8 @@ public final class SettingsController {
     static final String CAP = "cap";
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof to be settled (blank: none). */
     static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The note threshold: a claim whose due is above the one in force on its date cannot be opened with an empty note (blank: none). */
+    static final String NOTE_THRESHOLD = "note-threshold";
     static final String TERMS = "terms";
     /** The key prefix of a grade's own terms: terms-A, terms-B, terms-C. */
     static final String TERMS_PREFIX = "terms-";
@@ -89,7 +91,8 @@ public final class SettingsController {
     record Settings(String clerkLimit, String floor, String cap, String terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
             Map<String, String> gradeTerms, List<DatedSettings.Entry> floorDated, List<DatedSettings.Entry> latePctDated,
             String proofThreshold, List<DatedSettings.Entry> proofThresholdDated, Map<String, String> permissions,
-            String graceDays, List<DelegationController.Delegation> delegations) {
+            String graceDays, List<DelegationController.Delegation> delegations,
+            String noteThreshold, List<DatedSettings.Entry> noteThresholdDated) {
     }
 
     record SetRole(String sheet, String user, String name, String role) {
@@ -121,13 +124,15 @@ public final class SettingsController {
             BigDecimal limit = dated.clerkLimitToday();
             BigDecimal cap = dated.capToday();
             BigDecimal threshold = dated.proofThresholdToday();
+            BigDecimal noteThreshold = dated.noteThresholdOn(today);
             ctx.json(new Settings(limit == null ? null : ClaimController.money(limit),
                     ClaimController.money(dated.floorOn(today)),
                     cap == null ? null : ClaimController.money(cap), String.valueOf(dated.termsOn(today)),
                     ClaimController.money(dated.latePctOn(today)), policyDate(c, sheet), periodNumberingFrom(c, sheet), roles,
                     gradeTerms(dated), dated.series(FLOOR, "1.00"), dated.series(LATE_PCT, "0.00"),
                     threshold == null ? null : ClaimController.money(threshold), dated.series(PROOF_THRESHOLD, ""),
-                    permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet)));
+                    permissions(c, sheet), graceDaysText(c, sheet), DelegationController.list(c, sheet),
+                    noteThreshold == null ? null : ClaimController.money(noteThreshold), dated.series(NOTE_THRESHOLD, "")));
         }
     }
 
@@ -197,7 +202,7 @@ public final class SettingsController {
         }
         boolean gradeTerms = key.startsWith(TERMS_PREFIX) && GRADES.contains(key.substring(TERMS_PREFIX.length()));
         if (!gradeTerms && !CLERK_LIMIT.equals(key) && !FLOOR.equals(key) && !CAP.equals(key) && !TERMS.equals(key)
-                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key)) {
+                && !LATE_PCT.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
             throw new NotFoundResponse("No such setting");
         }
         String shown;
@@ -236,8 +241,8 @@ public final class SettingsController {
             Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value=" + shown
                     + (given == null ? "" : " from=" + given));
             // The terms fix the due-by only of claims created later, so they move no figure the rollup audits.
-            // Nor does the proof threshold: it only decides whether a claim may be settled.
-            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key)) {
+            // Nor do the proof and note thresholds: they only decide whether a claim may be settled or opened.
+            if (!gradeTerms && !TERMS.equals(key) && !PROOF_THRESHOLD.equals(key) && !NOTE_THRESHOLD.equals(key)) {
                 rollup.audit(c, sheet, user);
             }
             DatedSettings dated = DatedSettings.of(c, sheet);

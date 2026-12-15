@@ -28,7 +28,7 @@
   import { HttpError } from '../api/http';
   import { claimDueCents, dueBy, isOverdue, NA } from '../rates.svelte';
   import { periodOf, closedPeriodOf } from '../periods.svelte';
-  import { proofThresholdOn } from '../settings.svelte';
+  import { proofThresholdOn, noteThresholdOn } from '../settings.svelte';
 
   let { personId, grades }: { personId: number; grades: GradeFrom[] } = $props();
 
@@ -45,6 +45,13 @@
     const threshold = proofThresholdOn(c.date);
     const d = claimDueCents(c, grades);
     return c.proofs === 0 && threshold !== null && d !== null && d > cents(threshold);
+  }
+
+  /** Whether a claim has an empty note while its due is above the note threshold in force on its date. */
+  function needsNote(c: Claim): boolean {
+    const threshold = noteThresholdOn(c.date);
+    const d = claimDueCents(c, grades);
+    return (c.note ?? '').trim() === '' && threshold !== null && d !== null && d > cents(threshold);
   }
 
   let editingId = $state<number | null>(null);
@@ -182,6 +189,8 @@
         id: c.id,
         message: refused && (action === 'settle' || action === 'approve') && needsProof(c)
           ? `The claim cannot be ${VERB[action]}: its due is above the proof threshold and it has no proof.`
+          : refused && action === 'open' && needsNote(c)
+          ? 'The claim cannot be opened: its due is above the note threshold and its note is empty.'
           : refused && action === 'void' && c.status === 'SETTLED'
           ? 'The claim cannot be voided: only a steward may void a settled claim, within 7 days of its settlement.'
           : refused && action === 'settle'

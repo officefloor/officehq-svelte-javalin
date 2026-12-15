@@ -1194,6 +1194,22 @@ public final class ClaimController {
                 throw new ConflictResponse("The user who opened a claim cannot approve it");
             }
             boolean opening = t.event().equals("CLAIM_OPENED");
+            // A claim whose live due is above the note threshold in force on its date is not opened with an empty note.
+            if (opening && (claim.note() == null || claim.note().isBlank())) {
+                LocalDate claimDate = LocalDate.parse(claim.date());
+                BigDecimal threshold = DatedSettings.of(c, sheet).noteThresholdOn(claimDate);
+                if (threshold != null) {
+                    RoundingMode noteMode = Rollup.Policy.of(c, sheet).mode(roundDate);
+                    BigDecimal figure = claim.stated() ? (claim.statedDue() == null ? null : new BigDecimal(claim.statedDue()))
+                            : dueNow(c, sheet, grade, claimDate, new BigDecimal(claim.amount()), noteMode);
+                    BigDecimal live = Rollup.Late.of(c, sheet).liveDue(figure, new BigDecimal(claim.amount()),
+                            Rollup.floor(c, sheet, claimDate), claim.status(), LocalDate.parse(claim.dueBy()), claimDate, noteMode);
+                    if (live != null && live.compareTo(threshold) > 0) {
+                        c.rollback();
+                        throw new ConflictResponse("The claim's due is above the note threshold: add a note first");
+                    }
+                }
+            }
             String openedBy = opening ? user : claim.openedBy();
             // Opening takes the sheet's next number; the sheet row is locked so two claims opened
             // at once get consecutive numbers. A voided claim keeps its number; it is never given out again.

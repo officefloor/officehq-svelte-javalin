@@ -200,6 +200,12 @@ final class DatedSettings {
         return proofThresholdOn(today);
     }
 
+    /** The note threshold in force on {@code date} (a claim's date); null for none. */
+    BigDecimal noteThresholdOn(LocalDate date) {
+        String v = on(SettingsController.NOTE_THRESHOLD, date);
+        return v == null ? null : new BigDecimal(v);
+    }
+
     private static String text(BigDecimal d) {
         return d == null ? "" : d.setScale(2).toPlainString();
     }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
+  import { settings, loadSettings, setRole, setClerkLimit, setFloor, setCap, setTerms, setLatePct, setPolicyDate, setPeriodNumberingFrom, setGraceDays, setGradeTerms, setProofThreshold, setNoteThreshold, setPermission, delegate, PERM_ACTIONS, PERM_DEFAULTS, PERM_ROLES, PERM_ROLE_NAMES, ROLES, LIMIT, DAYS, POLICY_DATE, type Role } from '../settings.svelte';
   import { GRADES } from '../people.svelte';
 
   let limit = $state('');
@@ -8,11 +8,12 @@
   let terms = $state('');
   let latePct = $state('');
   let proofThreshold = $state('');
+  let noteThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
   let graceDays = $state('');
   // The from-date each dated setting is saved from, as typed; blank means the sheet's today.
-  let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '' });
+  let from = $state({ limit: '', floor: '', cap: '', terms: '', latePct: '', proofThreshold: '', noteThreshold: '' });
   let gradeFrom = $state<Record<string, string>>({});
   // Each grade's own terms as typed; blank means the grade uses the sheet's terms.
   let gradeTerms = $state<Record<string, string>>({});
@@ -41,7 +42,7 @@
     };
   }
   // The settings typed into since the last save: only these are saved, so saving one leaves the other as it is.
-  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+  const edited = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
   // Each input shows the value in force until it is typed into.
   $effect(() => {
     const current = settings.clerkLimit ?? '';
@@ -66,6 +67,10 @@
   $effect(() => {
     const current = settings.proofThreshold ?? '';
     if (!edited.proofThreshold) proofThreshold = current;
+  });
+  $effect(() => {
+    const current = settings.noteThreshold ?? '';
+    if (!edited.noteThreshold) noteThreshold = current;
   });
   $effect(() => {
     const current = settings.policyDate;
@@ -135,6 +140,11 @@
       settingsError = 'Type a proof threshold of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
     }
+    const noteThresholdValue = noteThreshold.trim();
+    if (edited.noteThreshold && noteThresholdValue !== '' && !LIMIT.test(noteThresholdValue)) {
+      settingsError = 'Type a note threshold of 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
     const policyDateValue = policyDate.trim();
     if (edited.policyDate && policyDateValue !== '' && !POLICY_DATE.test(policyDateValue)) {
       settingsError = 'Type a policy date as YYYY-MM-DD, or leave it blank for the sheet\'s today.';
@@ -150,7 +160,7 @@
       settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave it blank for off.';
       return;
     }
-    const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold'] as const;
+    const datedKeys = ['limit', 'floor', 'cap', 'terms', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
     for (const k of datedKeys) {
       const f = from[k].trim();
       if (edited[k] && f !== '' && !POLICY_DATE.test(f)) {
@@ -223,6 +233,12 @@
         edited.proofThreshold = false;
         from.proofThreshold = '';
         proofThreshold = settings.proofThreshold ?? ''; // the input shows the value now in force
+      }
+      if (edited.noteThreshold) {
+        await setNoteThreshold(noteThresholdValue, from.noteThreshold.trim());
+        edited.noteThreshold = false;
+        from.noteThreshold = '';
+        noteThreshold = settings.noteThreshold ?? ''; // the input shows the value now in force
       }
       if (edited.policyDate) {
         await setPolicyDate(policyDateValue);
@@ -384,6 +400,14 @@
       <input data-testid="setting-proof-threshold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.proofThreshold} oninput={() => ((settingsError = ''), (edited.proofThreshold = true))} onkeydown={editKey('proofThreshold')} />
     </label>
     <label>
+      Note threshold
+      <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="blank: none" bind:value={noteThreshold} oninput={() => ((settingsError = ''), (edited.noteThreshold = true))} onkeydown={editKey('noteThreshold')} />
+    </label>
+    <label>
+      Note threshold from
+      <input data-testid="setting-note-threshold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from.noteThreshold} oninput={() => ((settingsError = ''), (edited.noteThreshold = true))} onkeydown={editKey('noteThreshold')} />
+    </label>
+    <label>
       Policy date
       <input data-testid="setting-policy-date" placeholder="YYYY-MM-DD (blank: today)" bind:value={policyDate} oninput={() => ((settingsError = ''), (edited.policyDate = true))} onkeydown={editKey('policyDate')} />
     </label>
@@ -421,6 +445,8 @@
   <p>Late percent in force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong>{#if settings.proofThreshold === null} (none){/if}</p>
   <p>A claim whose due is above the proof threshold in force on its date cannot be settled or approved until it has a proof.</p>
+  <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong>{#if settings.noteThreshold === null} (none){/if}</p>
+  <p>A claim whose due is above the note threshold in force on its date cannot be opened while its note is empty.</p>
   <p>Policy date: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong>{#if settings.policyDate === ''} (the sheet's today){/if}</p>
   <p>A claim dated before the policy date rounds half up; on or after it, half to even.</p>
   <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong>{#if settings.periodNumberingFrom === ''} (off){/if}</p>

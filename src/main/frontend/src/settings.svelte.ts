@@ -61,6 +61,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   floorDated: DatedValue[]; latePctDated: DatedValue[];
   /** The proof threshold in force on the sheet's today (two decimals as text; null means none), and its values by from-date. */
   proofThreshold: string | null; proofThresholdDated: DatedValue[];
+  /** The note threshold in force on the sheet's today (null means none), and its values by from-date. */
+  noteThreshold: string | null; noteThresholdDated: DatedValue[];
   /** The permission matrix entries set, by action (comma separated roles); an action absent keeps its standing rule. */
   permissions: Partial<Record<PermAction, string>>;
   /** The delegations of the steward role, in the order they were made. */
@@ -80,6 +82,8 @@ export const settings = $state<{ sheet: string | null; clerkLimit: string | null
   latePctDated: [{ from: null, value: DEFAULT_LATE_PCT }],
   proofThreshold: null,
   proofThresholdDated: [],
+  noteThreshold: null,
+  noteThresholdDated: [],
   permissions: {},
   delegations: [],
 });
@@ -111,6 +115,12 @@ export function proofThresholdOn(date: string | null): string | null {
   return v === '' ? null : v;
 }
 
+/** The note threshold in force on `date` (a claim's date); null for none. */
+export function noteThresholdOn(date: string | null): string | null {
+  const v = inForce(settings.noteThresholdDated, date, '');
+  return v === '' ? null : v;
+}
+
 /** A clerk limit the form accepts: 0.00 or more, up to two decimals (or blank, for no limit). */
 export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 
@@ -138,12 +148,15 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = [{ from: null, value: DEFAULT_LATE_PCT }];
     settings.proofThreshold = null;
     settings.proofThresholdDated = [];
+    settings.noteThreshold = null;
+    settings.noteThresholdDated = [];
     settings.permissions = {};
     settings.delegations = [];
   }
   const s = await getJson<{ clerkLimit: string | null; floor: string; cap: string | null; terms: string; latePct: string; policyDate: string; periodNumberingFrom: string; roles: RoleRow[]; gradeTerms: Partial<Record<Grade, string>>;
     floorDated: DatedValue[]; latePctDated: DatedValue[]; proofThreshold: string | null; proofThresholdDated: DatedValue[];
-    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[] }>(
+    permissions: Partial<Record<PermAction, string>>; graceDays: string | null; delegations: Delegation[];
+    noteThreshold: string | null; noteThresholdDated: DatedValue[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/settings`,
   );
   if (session.sheet === sheet) {
@@ -162,6 +175,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePctDated = sortedByFrom(s.latePctDated, DEFAULT_LATE_PCT);
     settings.proofThreshold = s.proofThreshold ?? null;
     settings.proofThresholdDated = sortedByFrom(s.proofThresholdDated, '');
+    settings.noteThreshold = s.noteThreshold ?? null;
+    settings.noteThresholdDated = sortedByFrom(s.noteThresholdDated, '');
     settings.permissions = s.permissions ?? {};
     settings.delegations = s.delegations ?? [];
   }
@@ -184,7 +199,7 @@ export async function setRole(name: string, role: Role): Promise<void> {
 }
 
 /** A dated setting's key: the clerk limit, the floor, the cap, the terms, a grade's terms and the late percent. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | `terms-${Grade}`;
+export type DatedKey = 'clerk-limit' | 'floor' | 'cap' | 'terms' | 'late-pct' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}`;
 
 /**
  * Save a dated setting's `value` from the date `from` (blank: the sheet's today), keeping the values
@@ -214,6 +229,15 @@ export async function setProofThreshold(value: string, from = ''): Promise<void>
   const sheet = session.sheet;
   const current = await saveDated('proof-threshold', value, from);
   if (settings.sheet === sheet) settings.proofThreshold = current;
+}
+
+/** Set the note threshold (blank: none) from `from`; the values by from-date are re-read so claims see it. */
+export async function setNoteThreshold(value: string, from = ''): Promise<void> {
+  const sheet = session.sheet;
+  const current = await saveDated('note-threshold', value, from);
+  if (settings.sheet !== sheet) return;
+  settings.noteThreshold = current;
+  if (sheet) await loadSettings(sheet);
 }
 
 /** Set the floor, the least a claim's live due can be, from `from`. */
