@@ -320,6 +320,17 @@ export async function deferClaim(sheet: string, claimId: number, until: string):
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
 
+/** Give an OPEN or PENDING claim a new date (blank takes the sheet's today); the server refuses anyone
+ *  but a steward, a date after the person's retirement, and a claim in, or a date inside, a closed
+ *  period. Its due-by and any bound figure stay; its number may change with its period. */
+export async function redateClaim(sheet: string, claimId: number, date: string): Promise<void> {
+  const d = date.trim();
+  if (d && !DATE.test(d)) throw new Error('Enter the new date as YYYY-MM-DD.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/redate`, { date: d });
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
 /** Split an amount (more than 0.00, less than the claim's) off an OPEN claim: the claim keeps the
  *  rest and loses any figure a statement bound it to; the new OPEN claim is listed as its person's
  *  newest. The server refuses a claim not OPEN, deferred or in a closed period, and a user whose role

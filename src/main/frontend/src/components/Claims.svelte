@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -53,6 +53,23 @@
 
   // The date typed to defer each claim until.
   let deferUntil = $state<Record<number, string>>({});
+
+  // The new date typed to re-date each claim.
+  let redateTo = $state<Record<number, string>>({});
+
+  async function redate(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await redateClaim(sheet, c.id, redateTo[c.id] ?? '');
+      delete redateTo[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
 
   async function defer(c: Claim): Promise<void> {
     if (acting === c.id) return;
@@ -187,6 +204,8 @@
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
       <label>Defer until <input data-testid="claim-defer-date" placeholder="YYYY-MM-DD" bind:value={deferUntil[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
+      <label>New date <input data-testid="claim-date-new" placeholder="YYYY-MM-DD" bind:value={redateTo[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-redate" disabled={acting === c.id} onclick={() => redate(c)}>Re-date</button>
       <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
