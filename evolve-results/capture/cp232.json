@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e5353fe545e3bd27eeecf57b630273ea68e92067",
+  "reset_sha": "",
+  "preagent_sha": "fa052716a6dc024c597c803e2d3920d0807d170e",
+  "prev_sha": "fa052716a6dc024c597c803e2d3920d0807d170e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3614382,
+    "input_tokens": 22,
+    "output_tokens": 3852,
+    "cache_read_tokens": 311231,
+    "cache_creation_tokens": 27758,
+    "num_turns": 11,
+    "duration_ms": 177905,
+    "duration_api_ms": 49031,
+    "model": "claude-opus-5-5",
+    "session_id": "4d26a9e3-b5d7-430c-a92e-67762ed14eb6",
+    "stop_reason": "success",
+    "result_text": "Grade merges are now retroactive, and all 4 tests in `bin/e2e` pass, including the three scenario tests.\n\n**What changed** (`GradeController.merge`):\n- The merge still picks the same people as before: those whose grade on the sheet's today is the merged grade. It regrades each of them from today, as it did.\n- Then, in the same change, every grade record those people have on the merged grade is switched to the other grade (`person_grade`), whatever its from-date. Their older claims, and any future-dated record on the merged grade, now use the other grade's rates, terms and thresholds.\n- Frozen figures and figures bound by a statement are left as they are. I didn't change that logic; the tests cover it and pass.\n- The merge's response now returns those people as they're stored after the switch.\n\n**Audit file:** the record order matches what the tests expect:\n1. `GRADE_MERGED`.\n2. For each person, `PERSON_EDITED` and the `ROLLUP`/`TOTALS` lines for regrading them from today.\n3. A final `ROLLUP`/`TOTALS` pair for the whole merge, which includes the effect of the retroactive switch.\n\nIn the first test this shows as Ada's due-total going to 4.00 after the regrade from today, then to 6.00 once her older claim moves to grade C.\n\nOn the front end, the only change is the comment on the merge function in `Rates.svelte`, updated to describe the new behaviour. The screen needed no other change, since it already reloads after a merge.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3614382,
+        "num_turns": 11,
+        "duration_ms": 177905,
+        "duration_api_ms": 49031,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

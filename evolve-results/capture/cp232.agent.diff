@@ -1,0 +1,57 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 8881bf44..e10dbfc1 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -143,7 +143,7 @@
+     gradeError = '';
+   }
+ 
+-  /** Merges a grade into another: everyone on it today is given the other from the sheet's today. */
++  /** Merges a grade into another, retroactively: everyone on it today is given the other, and all their records on the merged grade become the other. */
+   async function merge(): Promise<void> {
+     if (merging) return;
+     gradeError = '';
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index 2e2f26bc..6c411085 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -143,7 +143,10 @@ public final class GradeController {
+      * the other from the sheet's today, in list order, exactly as the person form would. Writes
+      * GRADE_MERGED, then each person's PERSON_EDITED line followed by the ROLLUP and TOTALS lines
+      * for the figures their regrade moved, then the ROLLUP and TOTALS lines for the figures the
+-     * whole merge moved, all in one change. Refused (400) for a grade not of
++     * whole merge moved, all in one change. The merge is retroactive: every grade record of each
++     * moved person on the merged grade then becomes the other grade, whatever its from-date, so
++     * the whole merge's figures include all their claims at the other grade's rates (frozen
++     * figures and those bound by a statement unchanged). Refused (400) for a grade not of
+      * the sheet or the same grade twice, (403) for anyone but a steward. Returns how many people
+      * were regraded and those people as stored.
+      */
+@@ -190,6 +193,27 @@ public final class GradeController {
+                 group.add(Audit.line("PERSON_EDITED", sheet, user, "name", after.name(), "grade", after.grade()));
+                 groups.add(group);
+             }
++            // Retroactive: every grade record of each moved person on the merged grade becomes the
++            // other grade, so all their claims, whatever their date, use it from then on.
++            if (!saved.isEmpty()) {
++                befores.add(Rollup.take(c, sheet)); // the last person's regrade ends here
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?")) {
++                    for (PersonController.Person p : saved) {
++                        ps.setString(1, into);
++                        ps.setString(2, sheet);
++                        ps.setLong(3, p.id());
++                        ps.setString(4, from);
++                        ps.addBatch();
++                    }
++                    ps.executeBatch();
++                }
++                List<PersonController.Person> reread = new ArrayList<>();
++                for (PersonController.Person p : saved) {
++                    reread.add(PersonController.find(c, sheet, p.id()));
++                }
++                saved = reread;
++            }
+             if (groups.isEmpty()) {
+                 Audit.commit(c, merged);
+             } else {
