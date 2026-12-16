@@ -186,7 +186,8 @@ public final class ClaimController {
         } else if (t == Transition.VOID) {
             number = null;
         }
-        // Settling fixes the claim's due at the rate its person's grade has now (none without a rate).
+        // Settling fixes the claim's due at the rate its person's grade has for the claim's date
+        // (none when no rate applies on that date).
         BigDecimal due = t == Transition.SETTLE ? currentDue(c, sheet, claimId) : null;
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ?")) {
@@ -217,13 +218,16 @@ public final class ClaimController {
     }
 
     /**
-     * The claim's due at its person's grade's current rate: amount × rate ÷ 100, rounded half up to
-     * the cent; null when the grade has no rate.
+     * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
+     * the latest from-date on or before it; an undated rate applies from the beginning of time):
+     * amount × rate ÷ 100, rounded half up to the cent; null when no rate applies.
      */
     private static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, r.pct FROM claim c JOIN person p ON p.id = c.person_id"
-                        + " LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade"
+                "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = p.grade"
+                        + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1)"
+                        + " FROM claim c JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);

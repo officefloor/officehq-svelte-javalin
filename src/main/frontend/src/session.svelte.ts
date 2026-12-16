@@ -20,7 +20,7 @@ export function signIn(name: string): void {
   session.sheet = null;
   session.today = null;
   people.list = [];
-  rates.byGrade = {};
+  rates.list = [];
 }
 
 /** Load a sheet by id; an id never used before starts an empty sheet. */

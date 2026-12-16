@@ -1,47 +1,68 @@
-// The active sheet's rate for each grade (a percent with two decimals), and the dues they give.
+// The active sheet's rates for each grade (a percent with two decimals, each with an optional
+// from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
 import { GRADES, cents, claimedCents, type Claim, type Grade, type Person } from './people.svelte';
 
-export type Rate = { grade: Grade; pct: string };
+/** A rate; `from` is null for a rate that applies from the beginning of time. */
+export type Rate = { grade: Grade; pct: string; from: string | null };
 
-export const rates = $state<{ byGrade: Partial<Record<Grade, string>> }>({ byGrade: {} });
+/** Every rate of the sheet, by grade then from-date (the undated one first). */
+export const rates = $state<{ list: Rate[] }>({ list: [] });
 
 const PCT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/rates`;
 }
 
-/** Re-read the sheet's rates from the store. */
-export async function loadRates(sheet: string): Promise<void> {
-  const list = await getJson<Rate[]>(base(sheet));
-  rates.byGrade = Object.fromEntries(list.map((r) => [r.grade, r.pct]));
+function ordered(list: Rate[]): Rate[] {
+  return [...list].sort((a, b) =>
+    a.grade !== b.grade ? a.grade.localeCompare(b.grade) : (a.from ?? '').localeCompare(b.from ?? ''));
 }
 
-export async function setRate(sheet: string, grade: string, pct: string): Promise<void> {
+/** Re-read the sheet's rates from the store. */
+export async function loadRates(sheet: string): Promise<void> {
+  rates.list = ordered(await getJson<Rate[]>(base(sheet)));
+}
+
+/** Set a grade's rate from a date (blank: from the beginning of time), replacing the grade's rate for that from-date. */
+export async function setRate(sheet: string, grade: string, pct: string, from: string): Promise<void> {
   const p = pct.trim();
+  const f = from.trim();
   if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
   if (!p) throw new Error('Enter a rate.');
   if (!PCT.test(p)) throw new Error('Enter a rate of 0.00 or more, with up to two decimals.');
-  const saved = await postJson<Rate>(base(sheet), { grade, pct: p });
-  rates.byGrade[saved.grade] = saved.pct;
+  if (f && !DATE.test(f)) throw new Error('Enter the from-date as YYYY-MM-DD.');
+  const saved = await postJson<Rate>(base(sheet), { grade, pct: p, from: f });
+  rates.list = ordered([...rates.list.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved]);
+}
+
+/** The grade's rate in force on the date: the one with the latest from-date on or before it; undefined with none. */
+export function rateOn(grade: Grade, date: string | null): string | undefined {
+  let best: Rate | undefined;
+  for (const r of rates.list) {
+    if (r.grade !== grade) continue;
+    if (r.from !== null && (date === null || r.from > date)) continue;
+    if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.pct;
 }
 
 /** An amount (in cents) times a rate, divided by 100, rounded half up, in cents; null with no rate. */
-function dueCents(amountCents: number, grade: Grade): number | null {
-  const pct = rates.byGrade[grade];
+function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
   const exact = BigInt(amountCents) * BigInt(cents(pct));
   return Number((exact + 5000n) / 10000n);
 }
 
-/** A claim's due, in cents: the figure fixed when it was settled, else live at its person's grade's rate; null with neither. */
+/** A claim's due, in cents: the figure fixed when it was settled, else live at the rate its person's grade has on the claim's date; null with neither. */
 export function claimDue(c: Claim, grade: Grade): number | null {
-  return c.due !== null ? cents(c.due) : dueCents(cents(c.amount), grade);
+  return c.due !== null ? cents(c.due) : dueCents(cents(c.amount), rateOn(grade, c.date));
 }
 
-/** A person's due-total: their claimed times their grade's rate, in cents; null with no rate. */
-export function personDue(p: Person): number | null {
-  return dueCents(claimedCents(p), p.grade);
+/** A person's due-total: their claimed times their grade's rate in force on the sheet's today, in cents; null with no rate. */
+export function personDue(p: Person, today: string | null): number | null {
+  return dueCents(claimedCents(p), rateOn(p.grade, today));
 }
