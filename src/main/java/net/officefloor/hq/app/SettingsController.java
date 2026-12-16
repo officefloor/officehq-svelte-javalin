@@ -95,6 +95,7 @@ public final class SettingsController {
         boolean setCap = req != null && req.cap() != null;
         boolean setPot = req != null && req.pot() != null;
         boolean setAlert = req != null && req.alertThreshold() != null;
+        boolean setEscalate = req != null && req.escalateAfter() != null;
         boolean setParent = req != null && req.parent() != null;
         boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
@@ -120,7 +121,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -333,6 +334,16 @@ public final class SettingsController {
                 }
             }
         }
+        Integer escalateAfter = null;
+        if (setEscalate) {
+            String text = req.escalateAfter().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("the escalation gap must be a whole number of days, 0 or more, or blank");
+                }
+                escalateAfter = Integer.parseInt(text);
+            }
+        }
         Integer graceDays = null;
         if (setGrace) {
             String text = req.graceDays().trim();
@@ -464,6 +475,20 @@ public final class SettingsController {
                 }
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "alert-threshold", "value", alertThreshold == null ? "" : alertThreshold.toPlainString()));
+            }
+            if (setEscalate) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET escalate_after = ? WHERE id = ?")) {
+                    if (escalateAfter == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, escalateAfter);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "escalate-after", "value", escalateAfter == null ? "" : escalateAfter.toString()));
             }
             if (setFiscal) {
                 before.add(Rollup.take(c, sheet));
@@ -598,6 +623,8 @@ public final class SettingsController {
         out.put("pot", pot == null ? null : pot.toPlainString());
         BigDecimal alert = alertThreshold(c, sheet);
         out.put("alertThreshold", alert == null ? null : alert.toPlainString());
+        Integer escalate = escalateAfter(c, sheet);
+        out.put("escalateAfter", escalate == null ? "" : escalate.toString());
         String parent = parent(c, sheet);
         out.put("parent", parent == null ? "" : parent);
         out.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
@@ -934,6 +961,20 @@ public final class SettingsController {
         return entry == null ? today : entry;
     }
 
+    /** The sheet's escalation gap in days: null when blank (off). */
+    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int days = rs.getInt(1);
+                return rs.wasNull() ? null : days;
+            }
+        }
+    }
+
     /** The sheet's grace days: null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -1119,7 +1160,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold, String reviewThreshold) {
+            String alertThreshold, String reviewThreshold, String escalateAfter) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

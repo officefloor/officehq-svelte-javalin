@@ -1150,6 +1150,8 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/remind: reminds an OPEN or PENDING claim, once per
      * sheet-today, and writes REMIND naming the claim. Its reminded date becomes the sheet's today.
+     * When the sheet's escalation gap is set and the previous reminder was at least that many days
+     * before the sheet's today, ESCALATE naming the claim follows the REMIND line, once per claim.
      * Refused (409) for a claim in any other status, or one already reminded on the sheet's today.
      */
     public static void remind(Context ctx) throws SQLException {
@@ -1168,6 +1170,11 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("this claim was already reminded today");
             }
+            // Escalated when the previous reminder was at least the sheet's escalation gap before today,
+            // once per claim ever.
+            Integer gap = SettingsController.escalateAfter(c, sheet);
+            boolean escalate = gap != null && claim.reminded() != null && !escalated(c, sheet, claimId)
+                    && java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(claim.reminded()), today) >= gap;
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')"
@@ -1184,8 +1191,30 @@ public final class ClaimController {
             String[] fields = withNumber(claim.number(),
                     "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
                     "date", claim.date());
-            Audit.commit(c, sheet, user, before, Audit.line("REMIND", sheet, user, fields));
+            if (escalate) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.commit(c, sheet, user, before, java.util.List.of(Audit.line("REMIND", sheet, user, fields),
+                        Audit.line("ESCALATE", sheet, user, fields)));
+            } else {
+                Audit.commit(c, sheet, user, before, Audit.line("REMIND", sheet, user, fields));
+            }
             ctx.json(find(c, sheet, claimId));
+        }
+    }
+
+    /** Whether the claim was ever escalated. */
+    private static boolean escalated(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalated FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
         }
     }
 
