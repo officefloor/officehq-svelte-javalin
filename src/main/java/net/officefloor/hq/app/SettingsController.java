@@ -64,6 +64,8 @@ public final class SettingsController {
         m.put("reassign", List.of("steward"));
         m.put("close", List.of("clerk", "steward"));
         m.put("reopen", List.of("steward"));
+        // Changing the sheet's today: anyone but a viewer.
+        m.put("today", List.of("clerk", "steward", "restricted"));
         return java.util.Collections.unmodifiableMap(m);
     }
 

@@ -236,9 +236,10 @@ export type Dated = { from: string; value: string | null };
 /**
  * The actions of the permission matrix. `permissions` holds, for each, the roles that may take it
  * as a comma separated list; '' keeps the standing rule (open, settle, void and close by clerk and
- * steward; reassign and reopen by steward). Not dated.
+ * steward; reassign and reopen by steward;
+ * today by anyone but a viewer). Not dated.
  */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 

@@ -121,11 +121,11 @@
   // typed into (blanking an already blank field types nothing).
   const STANDING: Record<PermAction, string> = {
     open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
-    reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
+    reassign: 'steward', close: 'clerk and steward', reopen: 'steward', today: 'anyone but a viewer',
   };
-  const blankPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+  const blankPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
   let perms = $state(blankPerms());
-  let permTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let permTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
   let permFocused = $state<PermAction | null>(null);
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -533,7 +533,7 @@
       graceTouched = false;
       entryTouched = false;
       lastFocused = null;
-      permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+      permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false };
       permFocused = null;
     } catch {
       settingsError = 'The settings could not be saved.';
@@ -899,10 +899,10 @@
     </label>
     <h3>Permissions</h3>
     {#each PERM_ACTIONS as a (a)}
-      <p>May {a} <strong data-testid="setting-perm-{a}-current">{people.settings.permissions?.[a] ?? ''}</strong>
+      <p>May {a === 'today' ? "change the sheet's today" : a} <strong data-testid="setting-perm-{a}-current">{people.settings.permissions?.[a] ?? ''}</strong>
         {#if !people.settings.permissions?.[a]}(standing rule: {STANDING[a]}){/if}</p>
       <label>
-        Roles that may {a} (comma separated; blank for the standing rule)
+        Roles that may {a === 'today' ? "change the sheet's today" : a} (comma separated; blank for the standing rule)
         <input data-testid="setting-perm-{a}" bind:value={perms[a]}
           onfocus={() => { permFocused = a; lastFocused = null; }}
           oninput={() => { settingsError = ''; permTouched[a] = true; }} />

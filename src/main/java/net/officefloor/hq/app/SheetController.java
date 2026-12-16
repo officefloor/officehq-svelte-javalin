@@ -86,6 +86,9 @@ public final class SheetController {
         LocalDate was;
         try (Connection c = Database.dataSource().getConnection()) {
             was = today(c, id); // 404 when the sheet was never loaded
+            if (!SettingsController.allowed(c, id, user, "today")) {
+                throw new io.javalin.http.ForbiddenResponse("your role may not change the sheet's today");
+            }
         }
         if (!today.equals(was)) {
             AsOf.take(id, was);
