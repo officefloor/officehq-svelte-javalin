@@ -4,6 +4,7 @@
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
+  import Summary from '../components/Summary.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -85,6 +86,7 @@
       <Settings sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
+      <Summary />
     {/key}
   {/if}
 {/if}
