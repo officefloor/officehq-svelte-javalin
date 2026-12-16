@@ -201,6 +201,67 @@
     }
   }
 
+  /** The line typed for each claim (label, quantity, unit amount), by claim id. */
+  let lineInputs = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineInput(id: number): { label: string; qty: string; unit: string } {
+    return lineInputs[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function typeLine(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
+    lineInputs[id] = { ...lineInput(id), [key]: value };
+    delete claimErrors[id];
+  }
+
+  /** Adds the line typed for a draft claim: its amount becomes its lines' total. */
+  async function addLine(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    const { label, qty, unit } = lineInput(c.id);
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = `Lines are added only to a draft; this claim is ${c.status}.`;
+      return;
+    }
+    if (label.trim() === '') {
+      claimErrors[c.id] = 'Type a label for the line.';
+      return;
+    }
+    if (!/^\d+$/.test(qty.trim()) || Number(qty.trim()) < 1) {
+      claimErrors[c.id] = "A line's quantity is a whole number, at least 1.";
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(unit.trim())) {
+      claimErrors[c.id] = "Type the line's unit amount with up to two decimals.";
+      return;
+    }
+    changing = c.id;
+    try {
+      const res = await postJson<{ claim: Claim; lines: string[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/lines`,
+        { label: label.trim(), qty: qty.trim(), unit: unit.trim() });
+      people.lines[c.id] = res.lines;
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = res.claim;
+      if (editingId === c.id) amount = res.claim.amount;
+      delete lineInputs[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 423
+        ? 'Someone else is editing this claim: try again once they save or cancel.'
+        : e instanceof HttpError && e.status === 403
+        ? 'Your role may not edit a claim on this sheet.'
+        : e instanceof HttpError && e.status === 409
+        ? "Lines are added only to a draft whose due-by is outside a closed period and whose person had not retired by its date."
+        : e instanceof HttpError && e.status === 400
+        ? 'Type a label, a whole quantity of at least 1 and a unit amount with up to two decimals.'
+        : 'The line could not be added.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim to, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -1185,6 +1246,34 @@
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
         </ol>
+      </td>
+      <td>
+        <ol class="claim-lines">
+          {#each people.lines[c.id] ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
+        </ol>
+        <input
+          data-testid="claim-line-label"
+          placeholder="Line"
+          value={lineInput(c.id).label}
+          oninput={(e) => typeLine(c.id, 'label', e.currentTarget.value)}
+        />
+        <input
+          data-testid="claim-line-qty"
+          placeholder="Qty"
+          inputmode="numeric"
+          size="4"
+          value={lineInput(c.id).qty}
+          oninput={(e) => typeLine(c.id, 'qty', e.currentTarget.value)}
+        />
+        <input
+          data-testid="claim-line-unit"
+          placeholder="Unit"
+          inputmode="decimal"
+          size="6"
+          value={lineInput(c.id).unit}
+          oninput={(e) => typeLine(c.id, 'unit', e.currentTarget.value)}
+        />
+        <button type="button" data-testid="claim-line-add" disabled={changing === c.id} onclick={() => addLine(c)}>Add line</button>
       </td>
       <td>
         <ol class="claim-comments">

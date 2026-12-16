@@ -259,6 +259,8 @@ public final class TransferController {
                         + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
                 execute(c, "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN "
                         + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
+                execute(c, "DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN "
+                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
                 execute(c, "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)",
                         sheet, personId, personId);

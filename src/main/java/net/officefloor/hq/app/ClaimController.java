@@ -169,6 +169,12 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("a " + status + " claim cannot be edited");
             }
+            // A claim with lines has their total as its amount: an edit may not type another.
+            if (LineController.hasLines(c, sheet, claimId)
+                    && new BigDecimal(find(c, sheet, claimId).amount()).compareTo(amount) != 0) {
+                c.rollback();
+                throw new ConflictResponse("a claim with lines has their total as its amount");
+            }
             // Its due-by (and so its period) stays as fixed at creation, whatever the new date.
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseUnlessCorrectable(c, sheet, personId, corrects);
@@ -284,7 +290,7 @@ public final class ClaimController {
     }
 
     /** Refuses (423) a claim whose lock is held by a user other than {@code user}. */
-    private static void refuseIfLockedByOther(Connection c, String lockedBy, String user) throws SQLException {
+    static void refuseIfLockedByOther(Connection c, String lockedBy, String user) throws SQLException {
         if (lockedBy != null && !lockedBy.equals(user)) {
             c.rollback();
             throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the claim is being edited by " + lockedBy);
@@ -1520,7 +1526,7 @@ public final class ClaimController {
     }
 
     /** One claim on the sheet; a 404 when there is no such claim. */
-    private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+    static Claim find(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, batch FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);

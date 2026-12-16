@@ -227,6 +227,8 @@ export const people = $state({
   pools: [] as Pool[],
   /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
   comments: {} as Record<number, string[]>,
+  /** Each claim's lines by claim id, oldest first: `<label> <qty> x <unit>`. */
+  lines: {} as Record<number, string[]>,
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
