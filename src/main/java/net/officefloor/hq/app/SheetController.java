@@ -53,7 +53,9 @@ public final class SheetController {
             try (Connection c = Database.dataSource().getConnection()) {
                 String parent = SettingsController.parent(c, id);
                 settings.put("parent", parent == null ? "" : parent);
-                view.put("descendants", descendants(c, id));
+                // The consolidated figures are not dated either: the sheet's own as it stands now,
+                // with every descendant's.
+                view.put("descendants", withSelf(c, id, descendants(c, id)));
             }
             view.put("settings", settings);
             ctx.json(view);
@@ -210,6 +212,20 @@ public final class SheetController {
             queue.addAll(children(c, at));
         }
         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString());
+    }
+
+    /**
+     * The descendants' figures with the sheet's own, as the store holds it now, added in;
+     * {@code withSelf} marks them so the screen does not add the sheet's own again.
+     */
+    static Map<String, Object> withSelf(Connection c, String id, Map<String, Object> descendants) throws SQLException {
+        Rollup.Snapshot own = Rollup.take(c, id);
+        return Map.of("people", (Integer) descendants.get("people") + own.people().size(),
+                "dueTotal", new java.math.BigDecimal((String) descendants.get("dueTotal"))
+                        .add(new java.math.BigDecimal(own.dueTotal())).toPlainString(),
+                "overdueTotal", new java.math.BigDecimal((String) descendants.get("overdueTotal"))
+                        .add(new java.math.BigDecimal(own.overdueTotal())).toPlainString(),
+                "withSelf", true);
     }
 
     /** The ids of the sheets naming the sheet as their parent. */

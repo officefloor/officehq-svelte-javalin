@@ -450,6 +450,44 @@
     }
   }
 
+  /** The id of the sheet to transfer this person to. */
+  let transferTo = $state('');
+  let transferring = $state(false);
+
+  /** Transfers this person to another sheet by id (a steward only); on success this row leaves the list. */
+  async function transfer(): Promise<void> {
+    if (transferring) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    const to = transferTo.trim();
+    if (to === '') {
+      personError = 'Type the id of the sheet to transfer this person to.';
+      return;
+    }
+    transferring = true;
+    try {
+      const r = await postJson<{ people: Person[]; pools: Pool[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/transfer`, { toSheet: to });
+      const gone = person.id;
+      people.watched = people.watched.filter((id) => id !== gone);
+      selection.people = selection.people.filter((id) => id !== gone);
+      selection.claims = [];
+      transferTo = '';
+      people.pools = r.pools;
+      people.list = r.people;
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may transfer people.'
+        : e instanceof HttpError && e.status === 404
+        ? 'There is no sheet with that id.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This person cannot be transferred there: not a retired person, not to this sheet, nor when their name, an alias or their contact is already on that sheet.'
+        : 'The person could not be transferred.';
+    } finally {
+      transferring = false;
+    }
+  }
+
   /** Whether the claim's row shows it deferred: deferred now, or voided while its deferral still ran
    *  (a void keeps the deferral it had; a settled claim was never deferred past the sheet's today). */
   function deferralShown(c: Claim): boolean {
@@ -879,6 +917,15 @@
         {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
       </select>
       <button type="button" data-testid="person-merge" disabled={merging} onclick={merge}>Merge</button>
+    </td>
+    <td>
+      <input
+        data-testid="person-transfer-to"
+        placeholder="Sheet id"
+        bind:value={transferTo}
+        oninput={() => (personError = '')}
+      />
+      <button type="button" data-testid="person-transfer" disabled={transferring} onclick={transfer}>Transfer</button>
     </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>

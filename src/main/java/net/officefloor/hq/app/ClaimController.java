@@ -1181,7 +1181,7 @@ public final class ClaimController {
      * holding the date, {@code <period name>-<n>}, or {@code X-<n>} when no period holds it;
      * otherwise the sheet's next number.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from == null || SheetController.today(c, sheet).isBefore(from)) {
             return Long.toString(nextSheetNumber(c, sheet));

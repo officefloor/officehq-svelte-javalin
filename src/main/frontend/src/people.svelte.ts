@@ -175,7 +175,9 @@ export type PoolMember = { personId: number; name: string; share: string };
 export type Pool = { name: string; members: PoolMember[] };
 
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
-export type Descendants = { people: number; dueTotal: string; overdueTotal: string };
+/** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
+ *  date: the consolidated figures are not dated). */
+export type Descendants = { people: number; dueTotal: string; overdueTotal: string; withSelf?: boolean };
 
 export const people = $state({
   list: [] as Person[],

@@ -84,6 +84,26 @@ public final class Audit {
     }
 
     /**
+     * Commits a change that writes to two sheets in one transaction and appends, for each sheet in
+     * turn, its record followed by the ROLLUP and TOTALS lines for the figures it moved there.
+     */
+    public static synchronized void commitTwo(java.sql.Connection c, String user,
+            String sheet, Rollup.Snapshot before, String entry,
+            String other, Rollup.Snapshot otherBefore, String otherEntry) throws java.sql.SQLException {
+        Rollup.Snapshot after = Rollup.take(c, sheet);
+        Rollup.Snapshot otherAfter = Rollup.take(c, other);
+        c.commit();
+        record(entry);
+        for (String line : Rollup.lines(sheet, user, before, after)) {
+            record(line);
+        }
+        record(otherEntry);
+        for (String line : Rollup.lines(other, user, otherBefore, otherAfter)) {
+            record(line);
+        }
+    }
+
+    /**
      * Commits a change made of several steps in one transaction and appends, for each step in
      * order, its record followed by the ROLLUP and TOTALS lines for the figures that step moved.
      * {@code before} holds the snapshot taken before each step wrote anything; the figures after

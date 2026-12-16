@@ -109,7 +109,7 @@ public final class PersonController {
     }
 
     /** Refuses (409) a contact another person on the sheet already has; none (null) is always free. */
-    private static void requireContactFree(Connection c, String sheet, String contact, Long exceptId)
+    static void requireContactFree(Connection c, String sheet, String contact, Long exceptId)
             throws SQLException {
         if (contact == null) {
             return;
@@ -1024,7 +1024,7 @@ public final class PersonController {
     }
 
     /** Refuses (409) a name that equals, as names are compared, an alias on the sheet. */
-    private static void requireNotAlias(Connection c, String sheet, String name) throws SQLException {
+    static void requireNotAlias(Connection c, String sheet, String name) throws SQLException {
         if (aliasOwner(c, sheet, name) != null) {
             throw new ConflictResponse("that name is already in use");
         }
@@ -1214,7 +1214,7 @@ public final class PersonController {
     }
 
     /** Refuses (409) a name another person on the sheet already has, ignoring case. */
-    private static void requireNameFree(Connection c, String sheet, String name, Long exceptId)
+    static void requireNameFree(Connection c, String sheet, String name, Long exceptId)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ?")) {
