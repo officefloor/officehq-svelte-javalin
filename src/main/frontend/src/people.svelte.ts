@@ -419,7 +419,7 @@ function addDays(date: string, days: number): string {
 /**
  * An overdue claim's late charge on its figure, in cents: for every full 30 days past its due-by,
  * the sheet's late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the
- * figure, rounded like a due, the charges added up (a boundary at 0.00 adds nothing); 0 when it is
+ * figure plus the charges of the boundaries before it (compounding), rounded like a due, the charges added up (a boundary at 0.00 adds nothing); 0 when it is
  * not overdue. Never bound by a statement: it follows the sheet's today until the claim is settled.
  */
 function lateCents(c: Claim, figure: number): number {
@@ -429,7 +429,7 @@ function lateCents(c: Claim, figure: number): number {
   let charge = 0;
   for (let k = 1; k <= periods; k++) {
     const pct = settingOn('late-pct', addDays(start, 30 * k), '0.00') ?? '0.00';
-    if (cents(pct) !== 0) charge += applyRate(figure, pct, roundsHalfUp(c));
+    if (cents(pct) !== 0) charge += applyRate(figure + charge, pct, roundsHalfUp(c));
   }
   return charge;
 }

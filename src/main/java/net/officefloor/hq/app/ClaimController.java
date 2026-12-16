@@ -1088,8 +1088,8 @@ public final class ClaimController {
     /**
      * {@code figure} plus the late charge of an overdue claim: for every full 30 days past its due-by
      * (fixed when it was created) plus its grade's grace days on the sheet's today, the sheet's late percent in force on that
-     * boundary date (due-by plus grace plus 30, 60, 90 ... days) of the figure, rounded to cents by the claim's
-     * rounding, the charges added up (a boundary at 0.00 adds nothing); the figure as it is when
+     * boundary date (due-by plus grace plus 30, 60, 90 ... days) of the figure plus the charges of the
+     * boundaries before it (compounding), rounded to cents by the claim's rounding, the charges added up (a boundary at 0.00 adds nothing); the figure as it is when
      * there is none (null stays null).
      */
     private static BigDecimal withLateCharge(Connection c, String sheet, Claim claim, BigDecimal figure)
@@ -1112,7 +1112,8 @@ public final class ClaimController {
             if (pct.signum() == 0) {
                 continue;
             }
-            charge = charge.add(due(figure, pct, mode));
+            // Compounding: the percent applies to the figure plus the charges before it.
+            charge = charge.add(due(figure.add(charge), pct, mode));
         }
         return figure.add(charge);
     }
