@@ -1,11 +1,12 @@
 // The active sheet's plans: each a person's amount, start date, every N days or monthly on a day
 // of the month (1 to 31), and end date.
 // Generating makes the plans' DRAFT claims for the plan dates up to the end and the sheet's today
-// that a plan has not made yet; each plan counts how many claims it has made so far.
+// that a plan has not made yet; each plan counts how many claims it has made so far, and lists its
+// next dates: its first five plan dates after the sheet's today and on or before its end.
 import { getJson, postJson } from './api/http';
 import { loadPeople } from './people.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[] };
 
 export const plans = $state<{ list: Plan[] }>({ list: [] });
 

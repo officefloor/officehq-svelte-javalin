@@ -46,7 +46,8 @@
           every <span data-testid="plan-every">{pl.every}</span> days
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
-        made <span data-testid="plan-generated">{pl.generated}</span>
+        made <span data-testid="plan-generated">{pl.generated}</span>;
+        next <span data-testid="plan-next-dates">{pl.nextDates.join(', ')}</span>
       </li>
     {/each}
   </ul>

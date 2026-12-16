@@ -37,9 +37,24 @@ public final class PlanController {
     private PlanController() {
     }
 
-    /** One plan as the screen shows it; {@code generated} is how many claims it has made so far. */
+    /**
+     * One plan as the screen shows it; {@code generated} is how many claims it has made so far, and
+     * {@code nextDates} its first five plan dates after the sheet's today and on or before its end.
+     */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated) {
+            int generated, List<String> nextDates) {
+
+        Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+                int generated, LocalDate today) {
+            this(id, personId, amount, start, every, day, end, generated,
+                    next(start, every, day, end, today));
+        }
+
+        private static List<String> next(String start, Integer every, Integer day, String end, LocalDate today) {
+            Plan shape = new Plan(0, 0, "", start, every, day, end, 0, List.of());
+            return shape.dates(LocalDate.parse(end)).stream().filter(d -> d.isAfter(today)).limit(5)
+                    .map(LocalDate::toString).toList();
+        }
 
         /** The plan dates from the start up to and including {@code last}. */
         List<LocalDate> dates(LocalDate last) {
@@ -134,7 +149,7 @@ public final class PlanController {
                     "amount=" + ClaimController.money(amount), "start=" + start,
                     day != null ? "day=" + day : "every=" + every, "end=" + end);
             ctx.status(201).json(new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day,
-                    end.toString(), 0));
+                    end.toString(), 0, today));
         }
     }
 
@@ -236,6 +251,7 @@ public final class PlanController {
     /** The sheet's plans of people still on it, in the order they were added. */
     static List<Plan> plans(Connection c, String sheet) throws SQLException {
         List<Plan> out = new ArrayList<>();
+        LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pl.id, pl.person_id, pl.amount, pl.start_date, pl.every_days, pl.month_day, pl.end_date,"
                         + " (SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = pl.id)"
@@ -246,7 +262,7 @@ public final class PlanController {
                 while (rs.next()) {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
+                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), today));
                 }
             }
         }

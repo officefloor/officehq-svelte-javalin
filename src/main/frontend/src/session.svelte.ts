@@ -80,8 +80,8 @@ export async function setToday(date: string): Promise<void> {
   const value = date.trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Enter today as a date (YYYY-MM-DD).');
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
-  // A new today may have auto closed periods past their grace days.
-  await loadPeriods(session.sheet);
+  // A new today may have auto closed periods past their grace days, and moves the plans' next dates.
+  await Promise.all([loadPeriods(session.sheet), loadPlans(session.sheet)]);
   if (res.today !== session.today) releaseClaimLocks();
   session.today = res.today;
 }
