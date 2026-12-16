@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
+  import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
   import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -1082,36 +1083,36 @@
       </select>
       <button type="button" data-testid="person-inline-grade-save" disabled={grading} onclick={saveInlineGrade}>Save grade</button>
     </td>
-    <td data-testid="person-terms">{person.terms ?? ''}</td>
-    <td data-testid="person-contact">{person.contact ?? ''}</td>
+    {#if shows('terms')}<td data-testid="person-terms">{person.terms ?? ''}</td>{/if}
+    {#if shows('contact')}<td data-testid="person-contact">{person.contact ?? ''}</td>{/if}
     <td data-testid="person-tags">{showTags(person)}</td>
-    <td data-testid="person-aliases">{aliasNames}</td>
+    {#if shows('aliases')}<td data-testid="person-aliases">{aliasNames}</td>{/if}
     <td data-testid="person-origin">{person.origin ?? ''}</td>
     <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
     <td>
       <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-alias-add" disabled={addingAlias} onclick={addAlias}>Add alias</button>
     </td>
-    <td data-testid="person-claimed">{fig(claimed)}</td>
-    <td data-testid="person-due-total">{fig(dueTotal)}</td>
+    {#if shows('claimed')}<td data-testid="person-claimed">{fig(claimed)}</td>{/if}
+    {#if shows('due-total')}<td data-testid="person-due-total">{fig(dueTotal)}</td>{/if}
     <td data-testid="person-periods">
       {#each people.periods as period (period.name)}
         <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span></span>
       {/each}
     </td>
-    <td data-testid="person-excess">{fig(excess)}</td>
+    {#if shows('excess')}<td data-testid="person-excess">{fig(excess)}</td>{/if}
     <td data-testid="person-cut-total">{fig(cutTotal)}</td>
     <td data-testid="person-settled-total">{fig(settledTotal)}</td>
     <td data-testid="person-open-total">{fig(openTotal)}</td>
-    <td data-testid="person-overdue-count">{overdueCount}</td>
-    <td data-testid="person-overdue-total">{fig(overdueTotal)}</td>
+    {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueCount}</td>{/if}
+    {#if shows('overdue-total')}<td data-testid="person-overdue-total">{fig(overdueTotal)}</td>{/if}
     <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{fig(money(aged.d0to30))}</td>
     <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{fig(money(aged.d31to60))}</td>
     <td data-testid="person-aged-61" title="Open dues aged 61 days or more">{fig(money(aged.d61))}</td>
-    <td data-testid="person-statement-count">{person.statementCount}</td>
-    <td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>
-    <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
-    <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
+    {#if shows('statement-count')}<td data-testid="person-statement-count">{person.statementCount}</td>{/if}
+    {#if shows('stated-total')}<td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>{/if}
+    {#if shows('statement-date')}<td data-testid="person-statement-date">{person.statementDate ?? ''}</td>{/if}
+    {#if shows('retired')}<td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>{/if}
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
     <td>
       <ul>
@@ -1129,12 +1130,14 @@
     </td>
     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
     <td>
-      <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
-      <ul>
-        {#each person.holds as h, i (i)}
-          <li data-testid="person-hold-line">{h.from} – {h.to ?? 'no end'}</li>
-        {/each}
-      </ul>
+      {#if shows('hold')}
+        <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+        <ul>
+          {#each person.holds as h, i (i)}
+            <li data-testid="person-hold-line">{h.from} – {h.to ?? 'no end'}</li>
+          {/each}
+        </ul>
+      {/if}
       <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
@@ -1143,8 +1146,8 @@
       <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>
       <button type="button" data-testid="person-watch" disabled={watching} onclick={toggleWatch}>{watched ? 'Unwatch' : 'Watch'}</button>
     </td>
-    <td data-testid="person-patrons">{patronNames}</td>
-    <td data-testid="person-backing">{fig(backing)}</td>
+    {#if shows('patrons')}<td data-testid="person-patrons">{patronNames}</td>{/if}
+    {#if shows('backing')}<td data-testid="person-backing">{fig(backing)}</td>{/if}
     <td>
       <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
         <option value="">Patron…</option>

@@ -3,6 +3,7 @@
   import { session } from '../session.svelte';
   import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
+  import ColumnChooser from './ColumnChooser.svelte';
   import { HttpError, postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
@@ -727,6 +728,8 @@
       <option value="due-total">due-total</option>
     </select>
   </label>
+
+  <ColumnChooser />
 
   {#if shown.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>

@@ -3,6 +3,7 @@
   import { postJson } from '../api/http';
   import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
   import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
+  import { loadColumns } from '../columns.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -198,6 +199,7 @@
       clonedTo = '';
       const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
       await refreshLocale();
+      await loadColumns(sheet.id);
       show(sheet);
     } catch {
       sheetError = 'The sheet could not be loaded.';
