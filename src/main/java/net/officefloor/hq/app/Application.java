@@ -64,6 +64,10 @@ public class Application {
             config.routes.get("/api/sheets/{id}/templates", AsOf.view(TemplateController::get));
             // Not Rollup.tracked: a template moves no figure.
             config.routes.post("/api/sheets/{id}/templates", change(TemplateController::save));
+            config.routes.get("/api/sheets/{id}/plans", AsOf.view(PlanController::list));
+            // Not Rollup.tracked: a plan moves no figure until its claims are generated.
+            config.routes.post("/api/sheets/{id}/people/{personId}/plans", change(PlanController::create));
+            config.routes.post("/api/sheets/{id}/plans/generate", change(Rollup.tracked(PlanController::generate)));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.

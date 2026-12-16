@@ -1,0 +1,45 @@
+// The active sheet's plans: each a person's amount, start date, every N days and end date.
+// Generating makes the plans' DRAFT claims for the plan dates up to the end and the sheet's today
+// that a plan has not made yet; each plan counts how many claims it has made so far.
+import { getJson, postJson } from './api/http';
+import { loadPeople } from './people.svelte';
+
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+
+export const plans = $state<{ list: Plan[] }>({ list: [] });
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+export async function loadPlans(sheet: string): Promise<void> {
+  plans.list = await getJson<Plan[]>(`${base(sheet)}/plans`);
+}
+
+export function clearPlans(): void {
+  plans.list = [];
+}
+
+export function plansOf(personId: number): Plan[] {
+  return plans.list.filter((p) => p.personId === personId);
+}
+
+export type PlanFields = { amount: string; start: string; every: string; end: string };
+
+/** Add a plan to the person; the server refuses a bad amount or interval and an end before the start. */
+export async function addPlan(sheet: string, personId: number, f: PlanFields): Promise<void> {
+  const created = await postJson<Plan>(`${base(sheet)}/people/${personId}/plans`, {
+    amount: f.amount.trim(),
+    start: f.start.trim(),
+    every: f.every.trim(),
+    end: f.end.trim(),
+  });
+  plans.list.push(created);
+}
+
+/** Generate every plan's due claims: answers how many were made. */
+export async function generatePlans(sheet: string): Promise<number> {
+  const res = await postJson<{ made: number }>(`${base(sheet)}/plans/generate`, {});
+  await Promise.all([loadPeople(sheet), loadPlans(sheet)]);
+  return res.made;
+}

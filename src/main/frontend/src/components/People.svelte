@@ -9,6 +9,8 @@
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
   import ImportPeople from './ImportPeople.svelte';
+  import Plans from './Plans.svelte';
+  import PlanGenerate from './PlanGenerate.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -590,6 +592,8 @@
     {#if bulkRetireError}<p role="alert" data-testid="person-error">{bulkRetireError}</p>{/if}
   </div>
 
+  <PlanGenerate {sheet} />
+
   <ul data-testid="person-list">
     {#each shown as p (p.id)}
       {@const aged = agedCents(p, session.today)}
@@ -700,6 +704,7 @@
         <button type="button" data-testid="person-transfer" disabled={transferring === p.id} onclick={() => transfer(p)}>Transfer</button>
         {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
+        <Plans {sheet} person={p} />
         <Claims {sheet} person={p} />
       </li>
     {/each}
