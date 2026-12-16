@@ -390,8 +390,19 @@ public final class SettingsController {
         }
     }
 
-    /** The user's role on the sheet: clerk unless they were made a steward or a viewer. */
+    /**
+     * The role the user acts in on the sheet: steward while a delegation of the steward role to
+     * them holds the sheet's today, otherwise their own role.
+     */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+        if (DelegationController.delegatorOf(c, sheet, user) != null) {
+            return STEWARD;
+        }
+        return ownRoleOf(c, sheet, user);
+    }
+
+    /** The user's own role on the sheet: clerk unless they were made a steward or a viewer. */
+    static String ownRoleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);

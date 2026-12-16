@@ -36,6 +36,11 @@ public class Application {
             // REST endpoints. Every change to a sheet's data is Rollup.tracked: its audit lines
             // are followed by the figures it moved. Every change is Viewer.guard-ed: a viewer is
             // refused it (the bulk actions instead go through with every selected item refused).
+            // A change made under a delegation of the steward role names whom it was made for.
+            config.routes.before("/api/sheets/{id}/*", DelegationController.BEFORE);
+            config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
+            config.routes.get("/api/sheets/{id}/delegations", DelegationController::get);
+            config.routes.post("/api/sheets/{id}/delegations", Viewer.guard(DelegationController::create));
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", Viewer.guard(Rollup.tracked(SheetController::setToday)));
             config.routes.get("/api/sheets/{id}/people", PersonController::list);

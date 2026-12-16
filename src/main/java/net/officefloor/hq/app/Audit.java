@@ -27,6 +27,21 @@ public final class Audit {
     private Audit() {
     }
 
+    /** Events that only report figures: they never carry {@code for=}. */
+    private static final java.util.Set<String> FIGURES_ONLY = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /** For the request on this thread: {sheet, user, steward they act for}; null when none. */
+    private static final ThreadLocal<String[]> ACTING_FOR = new ThreadLocal<>();
+
+    /** The request's user acts on the sheet under a delegation from the steward. */
+    static void actingFor(String sheet, String user, String steward) {
+        ACTING_FOR.set(new String[] {sheet, user, steward});
+    }
+
+    static void clearActingFor() {
+        ACTING_FOR.remove();
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
         try {
@@ -53,6 +68,10 @@ public final class Audit {
                 .append(" by=").append(user);
         for (String field : fields) {
             line.append(' ').append(field);
+        }
+        String[] acting = ACTING_FOR.get();
+        if (acting != null && acting[0].equals(sheet) && acting[1].equals(user) && !FIGURES_ONLY.contains(event)) {
+            line.append(" for=").append(acting[2]);
         }
         record(line.toString());
     }

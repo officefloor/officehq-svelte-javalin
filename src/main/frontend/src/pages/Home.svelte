@@ -4,6 +4,7 @@
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
+  import Delegations from '../components/Delegations.svelte';
   import Summary from '../components/Summary.svelte';
 
   let name = $state('');
@@ -84,6 +85,7 @@
     {#key session.sheet}
       <Rates sheet={session.sheet} />
       <Settings sheet={session.sheet} />
+      <Delegations sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />
