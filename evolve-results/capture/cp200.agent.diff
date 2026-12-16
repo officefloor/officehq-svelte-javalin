@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 4962b6ae..74fc6c3b 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -749,12 +749,11 @@ export function counts(c: Claim): boolean {
+   return isOpen(c) || c.status === 'SETTLED';
+ }
+ 
+-/** Whether a claim is held itself or dated within one of its person's holds; once the sheet's today reaches the
+- *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
++/** Whether a claim is left out of the live totals as held: once the sheet's today reaches the person's
++ *  retirement date, every claim of theirs is. A hold (the person's or the claim's own) leaves nothing out
++ *  of any total; it only takes the person's cut from the pools (see `memberHeld`). */
+ export function withinHold(c: Claim, p: Person): boolean {
+-  if (c.held) return true;
+-  if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
+-  return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
++  return p.retiredFrom != null && p.retiredFrom <= session.today;
+ }
+ 
+ /** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 446fd3e9..fa841500 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -969,8 +969,8 @@ public final class PersonController {
+             }
+         }
+         LocalDate today = SheetController.today(c, sheet);
+-        // An OPEN claim dated within one of the person's holds counts in no live total, so a
+-        // statement neither counts nor binds it (whatever an earlier statement bound).
++        // A held person's (or held) claims count as any other; only a reached retirement leaves an
++        // OPEN claim out of the live totals, so a statement neither counts nor binds it then.
+         List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
+         // A reached retirement leaves out no claim a statement bound (as in the live totals): a
+         // stated claim is left out only by one of the person's own holds.
+@@ -1667,15 +1667,19 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** Whether the claim is held itself, or dated within one of the holds. */
++    /**
++     * Whether the claim is dated within one of the counting holds (see {@link #countingHoldsBySheet}:
++     * only a reached retirement). A hold on the person or the claim itself no longer leaves a claim
++     * out of any total; it only takes the person's cut from the pools.
++     */
+     static boolean withinHold(ClaimController.Claim claim, List<Hold> holds) {
+-        return claim.held() || holds.stream().anyMatch(h -> h.covers(claim.date()));
++        return holds.stream().anyMatch(h -> h.covers(claim.date()));
+     }
+ 
+     /**
+-     * Whether a claim counts in the live totals: SETTLED, or OPEN/PENDING unless it is dated within
+-     * one of its person's holds and not bound by a statement (a stated claim counts whatever its date),
+-     * or deferred (its deferred-until date after the sheet's today).
++     * Whether a claim counts in the live totals: SETTLED, or OPEN/PENDING unless its person's reached
++     * retirement leaves it out and no statement bound it, or deferred (its deferred-until date after
++     * the sheet's today). A hold (the person's or the claim's) leaves nothing out of the totals.
+      */
+     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
+         return claim.status().equals("SETTLED")
+@@ -1739,12 +1743,13 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * Each person's holds as the live totals apply them, by person id: their own holds, plus, for a
+-     * person whose retirement date the sheet's today has reached, a hold over every date (their OPEN
++     * The holds the live totals apply, by person id: for a person whose retirement date the sheet's
++     * today has reached, a hold over every date (their own holds leave nothing out of any total) (their OPEN
+      * and PENDING claims not bound by a statement leave the live totals, as a hold's would).
+      */
+     static Map<Long, List<Hold>> countingHoldsBySheet(Connection c, String sheet) throws SQLException {
+-        Map<Long, List<Hold>> out = holdsBySheet(c, sheet);
++        // A person's own holds (and a claim's) count in every total: only a reached retirement leaves claims out.
++        Map<Long, List<Hold>> out = new java.util.HashMap<>();
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 66e0b7e2..911d958e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -63,7 +63,7 @@ public final class Rollup {
+                     List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                     boolean figured = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+-                        // A hold leaves a claim in claimed; only its due leaves the totals.
++                        // A hold leaves a claim in every total; only a reached retirement leaves it out.
+                         if (claim.corrects() == null // a correction is left out of claimed, not of due
+                                 && PersonController.countsClaimed(claim, held)) {
+                             claimed = claimed.add(new BigDecimal(claim.amount()));
