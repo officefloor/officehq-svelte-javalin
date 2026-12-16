@@ -5,6 +5,8 @@
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const ROLES = ['clerk', 'steward'];
+  // The roles a user name may be given: those of the permission matrix, and viewer (changes nothing).
+  const ASSIGNABLE = [...ROLES, 'viewer'];
 
   let clerkLimit = $state('');
   let floor = $state('');
@@ -241,8 +243,8 @@
       roleError = 'Type a user name.';
       return;
     }
-    if (!ROLES.includes(role)) {
-      roleError = 'The role must be clerk or steward.';
+    if (!ASSIGNABLE.includes(role)) {
+      roleError = 'The role must be clerk, steward or viewer.';
       return;
     }
     savingRole = true;
@@ -392,7 +394,7 @@
     <label>
       Role (clerk or steward)
       <input data-testid="role-form-role" list="role-options" bind:value={roleValue} oninput={() => (roleError = '')} />
-      <datalist id="role-options">{#each ROLES as r (r)}<option value={r}></option>{/each}</datalist>
+      <datalist id="role-options">{#each ASSIGNABLE as r (r)}<option value={r}></option>{/each}</datalist>
     </label>
     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
     {#if roleError}<p data-testid="role-form-error">{roleError}</p>{/if}

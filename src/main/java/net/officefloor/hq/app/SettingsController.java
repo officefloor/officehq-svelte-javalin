@@ -35,6 +35,9 @@ public final class SettingsController {
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Set<String> ROLES = Set.of("clerk", "steward");
+
+    /** The roles a user name may be assigned: those of the permission matrix, and viewer, who may change nothing. */
+    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
     private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
@@ -305,8 +308,8 @@ public final class SettingsController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("a user name is required");
         }
-        if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("role must be clerk or steward");
+        if (!ASSIGNABLE.contains(role)) {
+            throw new BadRequestResponse("role must be clerk, steward or viewer");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -510,7 +513,7 @@ public final class SettingsController {
         return stored == null ? SheetController.today(c, sheet) : stored;
     }
 
-    /** A user name's role on the sheet: clerk unless they were made steward. */
+    /** A user name's role on the sheet: clerk unless they were made steward or viewer. */
     static String role(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
