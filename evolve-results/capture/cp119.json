@@ -1,0 +1,64 @@
+{
+  "checkpoint": 119,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp119_cut-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9f1ee4ecd4b20b16dc321966a8a2641ff0f70517",
+  "reset_sha": "",
+  "preagent_sha": "cf693b6b22b39a8e12e89463ea60daee4217c7b2",
+  "prev_sha": "cf693b6b22b39a8e12e89463ea60daee4217c7b2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4337776,
+    "input_tokens": 18,
+    "output_tokens": 3206,
+    "cache_read_tokens": 270168,
+    "cache_creation_tokens": 39444,
+    "num_turns": 9,
+    "duration_ms": 134091,
+    "duration_api_ms": 39174,
+    "model": "claude-opus-5-5",
+    "session_id": "97a2c1cb-be5b-4557-a9c6-24f1df2b47e1",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their cut total, and the sheet shows a cut total for everyone. All 4 tests in `bin/e2e` pass.\n\nThe app already worked out each member's cut of a pool on the front end, so this was a front-end-only change. No server, schema or audit changes were needed, and the test doesn't expect any new audit records.\n\n- **The sums:** in `src/main/frontend/src/people.svelte.ts`, `personCutCents` adds up a person's cut in every pool they belong to. An unbalanced pool, or one with no pot, adds nothing. `sheetCutCents` adds up everyone's totals.\n- **Totals match the screen:** they are built from the same rounded cents shown in each pool, so they always equal the visible cuts. For example, Ada gets 0.51 + 0.34 = 0.85.\n- **Per person:** a new `person-cut-total` column in `PersonRow.svelte`, with a \"Cut total\" header in `People.svelte`.\n- **For the sheet:** `rollup-cut-total`, shown next to the other sheet totals in `People.svelte`.\n\nThe sheet total counts every person on the sheet, including retired and held people.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4337776,
+        "num_turns": 9,
+        "duration_ms": 134091,
+        "duration_api_ms": 39174,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp119.agent.jsonl",
+  "agent_diff_file": "cp119.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

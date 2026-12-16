@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 27718d63..769b91a9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
++  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+@@ -26,6 +26,7 @@
+ 
+   const settledTotal = $derived(money(sheetSettledCents()));
+   const openTotal = $derived(money(sheetOpenCents()));
++  const cutTotal = $derived(money(sheetCutCents()));
+ 
+   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
+   const overdueTotal = $derived(money(sheetOverdueCents()));
+@@ -397,6 +398,7 @@
+     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
+   <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
+     open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{cutTotal}</strong></p>
+   {#if claimMonths().length > 0}
+     <p data-testid="month-totals">Due by month:
+       {#each claimMonths() as month (month)}
+@@ -548,7 +550,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 07292d56..f000b633 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Pool } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Pool } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -645,6 +645,7 @@
+   const claimed = $derived(money(claimedCents(person)));
+   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
+   const excess = $derived(money(excessCents(person)));
++  const cutTotal = $derived(money(personCutCents(person)));
+   const settledTotal = $derived(money(settledTotalCents(person)));
+   const openTotal = $derived(money(openTotalCents(person)));
+   const overdueCount = $derived(overdueClaims(person).length);
+@@ -917,6 +918,7 @@
+       {/each}
+     </td>
+     <td data-testid="person-excess">{excess}</td>
++    <td data-testid="person-cut-total">{cutTotal}</td>
+     <td data-testid="person-settled-total">{settledTotal}</td>
+     <td data-testid="person-open-total">{openTotal}</td>
+     <td data-testid="person-overdue-count">{overdueCount}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e8813f69..1ab1bad9 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -301,6 +301,25 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
+   return out;
+ }
+ 
++/**
++ * A person's cut total in cents: their cut in every pool they are a member of, added up; a pool
++ * that shows no cuts (unbalanced, or no pot) adds nothing.
++ */
++export function personCutCents(person: Person): number {
++  const key = String(person.id);
++  let sum = 0n;
++  for (const pool of people.pools) {
++    if (!pool.members.some((m) => m.pool == null && m.personId === person.id)) continue;
++    sum += poolCuts(pool)?.get(key) ?? 0n;
++  }
++  return Number(sum);
++}
++
++/** The sheet's cut total in cents: everyone's cut total, added up. */
++export function sheetCutCents(): number {
++  return people.list.reduce((sum, p) => sum + personCutCents(p), 0);
++}
++
+ /** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */
+ export function periodOf(date: string): Period | undefined {
+   return people.periods.find((p) => p.from <= date && date <= p.to);
