@@ -20,11 +20,12 @@ import java.util.Set;
 
 /**
  * People on a sheet: each has a name (required, stored trimmed, unique on the sheet without regard
- * to case) and a grade (A, B or C), listed with their claims.
+ * to case), a grade (A, B or C) and optionally their own terms in days, listed with their claims.
  */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,5}");
 
     private PersonController() {
     }
@@ -44,17 +45,21 @@ public final class PersonController {
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
+                ps.setObject(4, termsOf(body), java.sql.Types.INTEGER);
                 executeUnique(ps);
-                Audit.change("PERSON_ADDED", sheet, Audit.user(ctx),
-                        "name=" + body.name(), "grade=" + body.grade());
+                List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
+                if (termsOf(body) != null) {
+                    fields.add("terms=" + termsOf(body));
+                }
+                Audit.change("PERSON_ADDED", sheet, Audit.user(ctx), fields.toArray(String[]::new));
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of(), List.of(), List.of(), List.of()));
+                    ctx.status(201).json(person(c, sheet, keys.getLong(1)));
                 }
             }
         }
@@ -82,15 +87,19 @@ public final class PersonController {
             c.setAutoCommit(false);
             Person out;
             String shownGrade;
+            Integer terms = termsOf(body);
+            Integer termsBefore;
             try {
                 LocalDate today = SheetController.today(c, sheet);
+                termsBefore = termsOf(c, sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                     ps.setString(1, body.name());
-                    ps.setLong(2, personId);
-                    ps.setString(3, sheet);
-                    ps.setInt(4, version);
+                    ps.setObject(2, terms, java.sql.Types.INTEGER);
+                    ps.setLong(3, personId);
+                    ps.setString(4, sheet);
+                    ps.setInt(5, version);
                     if (executeUnique(ps) == 0) {
                         if (exists(c, sheet, personId)) {
                             throw new ConflictResponse(
@@ -111,9 +120,32 @@ public final class PersonController {
             } finally {
                 c.setAutoCommit(true);
             }
-            Audit.change("PERSON_EDITED", sheet, Audit.user(ctx),
-                    "name=" + body.name(), "grade=" + shownGrade);
+            List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + shownGrade));
+            if (!java.util.Objects.equals(terms, termsBefore)) {
+                fields.add("terms=" + (terms == null ? "" : terms));
+            }
+            Audit.change("PERSON_EDITED", sheet, Audit.user(ctx), fields.toArray(String[]::new));
             ctx.json(out);
+        }
+    }
+
+    /** The terms the form gave, in days; null when left blank. */
+    private static Integer termsOf(PersonRequest body) {
+        return body.terms() == null || body.terms().isEmpty() ? null : Integer.parseInt(body.terms());
+    }
+
+    /** The person's own terms, in days; null when they have none. */
+    static Integer termsOf(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
         }
     }
 
@@ -208,7 +240,11 @@ public final class PersonController {
                 throw new BadRequestResponse("Enter the grade's from-date as YYYY-MM-DD.");
             }
         }
-        return new PersonRequest(name, grade, body.version(), from);
+        String terms = body.terms() == null ? "" : body.terms().trim();
+        if (!terms.isEmpty() && !TERMS.matcher(terms).matches()) {
+            throw new BadRequestResponse("Enter the terms as a whole number of days, 0 or more, or leave them blank.");
+        }
+        return new PersonRequest(name, grade, body.version(), from, terms.isEmpty() ? "" : String.valueOf(Integer.parseInt(terms)));
     }
 
     /**
@@ -546,7 +582,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms FROM person";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -601,14 +637,16 @@ public final class PersonController {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
+        int t = rs.getInt(9);
+        Integer terms = rs.wasNull() ? null : t;
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.getOrDefault(id, List.of()).isEmpty(),
                 holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()),
-                watchers.getOrDefault(id, List.of()));
+                watchers.getOrDefault(id, List.of()), terms);
     }
 
-    public record PersonRequest(String name, String grade, Integer version, String gradeFrom) {
+    public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms) {
     }
 
     /** A grade recorded for the person from a date. */
@@ -641,9 +679,12 @@ public final class PersonController {
      * {@code grade} is the first grade the person was given, in force from the beginning of time;
      * {@code grades} the grades recorded since, each in force from its from-date, in from-date order.
      * {@code watchers}: the users watching the person, in the order they started watching.
+     * {@code terms}: the person's own terms in days, used in place of their grade's and the sheet's
+     * when a claim's due-by is fixed; null when they have none.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers) {
+            List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
+            Integer terms) {
     }
 }

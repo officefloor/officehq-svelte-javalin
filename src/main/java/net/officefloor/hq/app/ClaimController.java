@@ -931,10 +931,14 @@ public final class ClaimController {
 
     /**
      * The due-by of a claim of the person dated {@code claimDate}, fixed when the claim is created:
-     * its date plus the terms of the person's grade in force on that date (the grade's own terms,
-     * else the sheet's).
+     * its date plus the first of: the person's own terms, the terms of the person's grade in force
+     * on that date, the sheet's terms in force on that date.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+        Integer own = PersonController.termsOf(c, sheet, personId);
+        if (own != null) {
+            return claimDate.plusDays(own);
+        }
         String grade = PersonController.gradeOn(c, personId, claimDate);
         return claimDate.plusDays(SettingsController.termsFor(c, sheet, grade, claimDate));
     }
