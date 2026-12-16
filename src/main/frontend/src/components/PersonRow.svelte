@@ -23,6 +23,8 @@
   /** The error of the last status change refused, by claim id. */
   let claimErrors = $state<Record<number, string>>({});
   let changing = $state<number | null>(null);
+  /** The template chosen in this row's template select; '' for none. */
+  let templateName = $state('');
 
   /** Adds this person to the bulk selection, or takes them out. */
   function togglePersonSelected(on: boolean): void {
@@ -674,6 +676,32 @@
     }
   }
 
+  /** Adds a DRAFT claim with the chosen template's amount and note as the store holds them now. */
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    patronError = '';
+    formError = '';
+    if (templateName === '') {
+      formError = 'Choose a template to add a claim from.';
+      return;
+    }
+    saving = true;
+    try {
+      const added = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/claims/from-template`, { name: templateName });
+      people.list.find((p) => p.id === person.id)?.claims.unshift(added);
+      useTags(added);
+    } catch (e) {
+      formError = e instanceof HttpError && e.status === 404
+        ? 'That template is no longer on the sheet.'
+        : e instanceof HttpError && e.status === 409
+        ? "The claim's due-by is inside a closed period, or its date is after the person retired."
+        : 'The claim could not be added from the template.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -856,6 +884,18 @@
         </button>
         {#if formError}<p data-testid="claim-form-error">{formError}</p>{/if}
       </form>
+      <label>
+        Template
+        <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (formError = '')}>
+          <option value="">(choose)</option>
+          {#each people.templates as t (t.name)}
+            <option value={t.name}>{t.name}</option>
+          {/each}
+        </select>
+      </label>
+      <button type="button" data-testid="claim-template-add" disabled={saving || editingId !== null} onclick={addFromTemplate}>
+        Add from template
+      </button>
     </td>
   </tr>
   {#each person.claims as c (c.id)}

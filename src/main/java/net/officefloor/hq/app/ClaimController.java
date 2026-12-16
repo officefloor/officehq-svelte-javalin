@@ -36,7 +36,14 @@ public final class ClaimController {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        ClaimRequest req = ctx.bodyAsClass(ClaimRequest.class);
+        add(ctx, sheet, user, personId, ctx.bodyAsClass(ClaimRequest.class));
+    }
+
+    /**
+     * Adds a DRAFT claim for the person by every rule of the claim form, writing CLAIM_ADDED as the
+     * form does, and answers with the claim as stored.
+     */
+    static void add(Context ctx, String sheet, String user, long personId, ClaimRequest req) throws SQLException {
         BigDecimal amount = signedAmount(req);
         String corrects = corrects(req, amount);
         try (Connection c = Database.dataSource().getConnection()) {

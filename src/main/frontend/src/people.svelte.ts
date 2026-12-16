@@ -166,6 +166,9 @@ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
 
+/** A claim template: a name, an amount (two decimals) and a note. A claim made from it copies them. */
+export type Template = { name: string; amount: string; note: string };
+
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
@@ -175,6 +178,8 @@ export const people = $state({
   tags: [] as string[],
   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
   voidReasons: [] as VoidReason[],
+  /** The sheet's claim templates, in the order first saved. */
+  templates: [] as Template[],
   /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
   comments: {} as Record<number, string[]>,
   periods: [] as Period[],
