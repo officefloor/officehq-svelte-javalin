@@ -86,6 +86,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/open", ClaimController::open);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle", ClaimController::settle);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/void", ClaimController::voidClaim);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/delete", ClaimController::delete);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/restore", ClaimController::restore);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/approve", ClaimController::approve);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reject", ClaimController::reject);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);

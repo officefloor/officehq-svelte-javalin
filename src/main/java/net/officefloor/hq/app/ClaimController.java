@@ -274,6 +274,22 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/delete: a DRAFT claim becomes DELETED (counted nowhere,
+     * not edited, opened or voided). Refused (409) for any other status or a closed period.
+     */
+    public static void delete(Context ctx) throws SQLException {
+        changeStatus(ctx, "DELETED", "CLAIM_DELETED", "DRAFT");
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/restore: a DELETED claim becomes a DRAFT again, only on
+     * the sheet's today it was deleted (its log's latest DELETED date); refused (409) otherwise.
+     */
+    public static void restore(Context ctx) throws SQLException {
+        changeStatus(ctx, "DRAFT", "CLAIM_RESTORED", "DELETED");
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/settle: an OPEN claim becomes SETTLED, or PENDING when
      * a clerk settles it while its due is above the clerk limit.
      */
@@ -544,6 +560,14 @@ public final class ClaimController {
             if (to.equals("SETTLED") && user.equals(editedBy(c, sheet, claimId))) {
                 c.rollback();
                 throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
+            }
+            // A deleted claim is restored only on the sheet's today it was deleted.
+            if (claim.status().equals("DELETED")) {
+                LocalDate deletedOn = loggedOn(c, sheet, claimId, "DELETED");
+                if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                    c.rollback();
+                    throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
+                }
             }
             boolean steward = SettingsController.role(c, sheet, user).equals("steward");
             // Only a steward voids a SETTLED claim, and only within days of its settlement.
@@ -1031,7 +1055,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim = find(c, sheet, claimId);
-            if (claim.status().equals("SETTLED") || claim.status().equals("VOID")) {
+            if (claim.status().equals("SETTLED") || claim.status().equals("VOID") || claim.status().equals("DELETED")) {
                 c.rollback();
                 throw new ConflictResponse("a " + claim.status() + " claim cannot gain a proof");
             }
@@ -1503,10 +1527,16 @@ public final class ClaimController {
 
     /** The date of a claim's latest SETTLED status log line, or null when it has none. */
     private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
+        return loggedOn(c, sheet, claimId, "SETTLED");
+    }
+
+    /** The date of a claim's latest status log line for {@code status}, or null when it has none. */
+    private static LocalDate loggedOn(Connection c, String sheet, long claimId, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED' ORDER BY id DESC LIMIT 1")) {
+                "SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setLong(2, claimId);
+            ps.setString(3, status);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getDate(1).toLocalDate() : null;
             }
