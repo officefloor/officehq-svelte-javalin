@@ -1,0 +1,374 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 58fad727..9a45cf56 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -92,7 +92,7 @@
+       genError = 'Type the to-date as yyyy-mm-dd.';
+       return;
+     }
+-    if (t < (f === '' ? session.today : f)) {
++    if (t < (f === '' ? session.realToday : f)) {
+       genError = 'The to-date must be on or after the from-date.';
+       return;
+     }
+@@ -335,7 +335,7 @@
+     </label>
+     <label>
+       From (yyyy-mm-dd)
+-      <input data-testid="period-form-from" placeholder={session.today} bind:value={from} oninput={() => (formError = '')} />
++      <input data-testid="period-form-from" placeholder={session.realToday} bind:value={from} oninput={() => (formError = '')} />
+     </label>
+     <label>
+       To (yyyy-mm-dd)
+@@ -362,7 +362,7 @@
+   <form data-testid="period-generate-form" onsubmit={generate}>
+     <label>
+       From (yyyy-mm-dd)
+-      <input data-testid="period-generate-from" placeholder={session.today} bind:value={genFrom} oninput={() => (genError = '')} />
++      <input data-testid="period-generate-from" placeholder={session.realToday} bind:value={genFrom} oninput={() => (genError = '')} />
+     </label>
+     <label>
+       To (yyyy-mm-dd)
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 5313178f..18f7201e 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -968,7 +968,7 @@
+       personError = 'Type a date as yyyy-mm-dd.';
+       return;
+     }
+-    if (to !== '' && to < (from === '' ? session.today : from)) {
++    if (to !== '' && to < (from === '' ? session.realToday : from)) {
+       personError = 'A hold cannot end before it starts.';
+       return;
+     }
+@@ -1134,7 +1134,7 @@
+     planError = '';
+     planActionErrors = {};
+     const a = planAmount.trim();
+-    const start = planStart.trim() || session.today;
++    const start = planStart.trim() || session.realToday;
+     const every = planEvery.trim();
+     const day = planDay.trim();
+     const end = planEnd.trim();
+@@ -1521,14 +1521,14 @@
+           {/each}
+         </ul>
+       {/if}
+-      <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
++      <input data-testid="person-hold-from" placeholder={session.realToday} bind:value={holdFrom} oninput={() => (personError = '')} />
+       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
+       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
+     </td>
+     <td>
+       <span data-testid="person-flag-shown">{person.flag ?? ''}</span>
+       <input data-testid="person-flag-reason" placeholder="reason" bind:value={flagReason} oninput={() => (personError = '')} />
+-      <input data-testid="person-flag-until" placeholder={session.today} bind:value={flagUntil} oninput={() => (personError = '')} />
++      <input data-testid="person-flag-until" placeholder={session.realToday} bind:value={flagUntil} oninput={() => (personError = '')} />
+       <button type="button" data-testid="person-flag" disabled={flagging} onclick={addFlag}>Flag</button>
+     </td>
+     <td>
+@@ -1585,7 +1585,7 @@
+       </table>
+       <form data-testid="plan-form" onsubmit={addPlan}>
+         <input data-testid="plan-form-amount" placeholder="Amount" aria-label="Plan amount" bind:value={planAmount} oninput={() => (planError = '')} />
+-        <input data-testid="plan-form-start" placeholder={session.today} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
++        <input data-testid="plan-form-start" placeholder={session.realToday} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
+         <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
+         <input data-testid="plan-form-day" placeholder="Or day of month" aria-label="Plan day of the month" bind:value={planDay} oninput={() => (planError = '')} />
+         <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
+@@ -1615,7 +1615,7 @@
+     <td>
+       <input
+         data-testid="person-statement-asof"
+-        placeholder={session.today}
++        placeholder={session.realToday}
+         bind:value={statementAsOf}
+         oninput={() => (personError = '')}
+       />
+@@ -1626,7 +1626,7 @@
+     <td>
+       <input
+         data-testid="person-retire-date"
+-        placeholder={session.today}
++        placeholder={session.realToday}
+         bind:value={retireDate}
+         oninput={() => (personError = '')}
+       />
+@@ -1646,7 +1646,7 @@
+           Date
+           <input
+             data-testid="claim-form-date"
+-            placeholder={session.today}
++            placeholder={session.realToday}
+             bind:value={date}
+             oninput={() => (formError = '')}
+           />
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 95f10293..254c35ce 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -40,6 +40,9 @@
+   let asOfInput = $state('');
+   let asOfError = $state('');
+   let settingAsOf = $state(false);
++  let previewInput = $state('');
++  let previewError = $state('');
++  let settingPreview = $state(false);
+   let localeInput = $state<Locale>('en');
+   let localeError = $state('');
+   let savingLocale = $state(false);
+@@ -68,11 +71,13 @@
+     }
+   }
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; preview?: string | null; lastBatch: number | null; descendants?: Descendants };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+-    session.today = sheet.today;
++    session.realToday = sheet.today;
++    // While a preview is set, every figure is shown as if the sheet's today were that date.
++    session.today = sheet.preview || sheet.today;
+     session.archived = sheet.archived;
+     todayInput = sheet.today;
+     people.list = sheet.people;
+@@ -180,6 +185,34 @@
+     }
+   }
+ 
++  /** Shows the loaded sheet's figures as if its today were a date ('' clears it): re-reads it. */
++  async function showPreview(date: string): Promise<void> {
++    if (settingPreview) return; // a second press before the first has answered
++    previewError = '';
++    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      previewError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    const was = session.preview;
++    settingPreview = true;
++    session.preview = date;
++    try {
++      sheetActionError = '';
++      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/load`, {}));
++      if (date === '') previewInput = '';
++    } catch {
++      session.preview = was;
++      previewError = 'The sheet could not be previewed on that date.';
++    } finally {
++      settingPreview = false;
++    }
++  }
++
++  function setPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    void showPreview(previewInput.trim());
++  }
++
+   function setAsOf(event: SubmitEvent): void {
+     event.preventDefault();
+     void showAsOf(asOfInput.trim());
+@@ -258,7 +291,7 @@
+   {#if session.sheet !== ''}
+     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+     <form data-testid="sheet-today-form" onsubmit={saveToday}>
+-      <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
++      <p>Today <strong data-testid="sheet-today">{session.realToday}</strong></p>
+       <label>
+         Change today
+         <input
+@@ -298,6 +331,21 @@
+       <button type="button" data-testid="asof-clear" disabled={settingAsOf} onclick={() => showAsOf('')}>Clear as of</button>
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
++    <form data-testid="preview-form" onsubmit={setPreview}>
++      <p>Preview <strong data-testid="sheet-preview">{session.preview}</strong></p>
++      <label>
++        Preview the figures on
++        <input
++          data-testid="preview-date"
++          placeholder="yyyy-mm-dd"
++          bind:value={previewInput}
++          oninput={() => (previewError = '')}
++        />
++      </label>
++      <button type="submit" data-testid="preview-set" disabled={settingPreview}>Set preview</button>
++      <button type="button" data-testid="preview-clear" disabled={settingPreview} onclick={() => showPreview('')}>Clear preview</button>
++      {#if previewError}<p data-testid="preview-error">{previewError}</p>{/if}
++    </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+     {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Notes /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare /><SheetCompare /><TreeSearch />{/key}
+   {:else}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 5f696a4f..f9816dd8 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -3,16 +3,25 @@
+ //   import { session } from './session.svelte';
+ //   session.user    // '' until someone signs in
+ //   session.sheet   // '' until a sheet is loaded
+-//   session.today   // the loaded sheet's today (yyyy-MM-dd): every date decision and default
+-//                   // date uses it, never the real clock
++//   session.today   // the day every figure on this screen is shown at (yyyy-MM-dd): the loaded
++//                   // sheet's today, or the preview date while one is set; never the real clock
++//   session.realToday // the loaded sheet's today as the store holds it: every change and every
++//                   // default date uses it, whatever the preview
+ //   session.archived // whether the loaded sheet is archived: every change on it is refused
+ //   session.asOf    // the as-of date this user's screen shows the sheet at ('' when none): while
+ //                   // set, every figure is as it stood at the end of that date, today is that
+ //                   // date, and every change is refused. It is this screen's own, kept across loads.
++//   session.preview // the preview date this user's screen shows the figures at ('' when none):
++//                   // while set, every figure is as if the sheet's today were that date, over the
++//                   // sheet's current records; changes still go through on the real today. It is
++//                   // this screen's own, kept across loads.
+ 
+-export const session = $state({ user: '', sheet: '', today: '', archived: false, asOf: '' });
++export const session = $state({ user: '', sheet: '', today: '', realToday: '', preview: '', archived: false, asOf: '' });
+ 
+-/** Headers that carry the signed-in user, and the as-of date their screen shows, to the server. */
++/** Headers that carry the signed-in user, and the as-of and preview dates their screen shows, to the server. */
+ export function userHeaders(): Record<string, string> {
+-  return session.asOf === '' ? { 'X-User': session.user } : { 'X-User': session.user, 'X-As-Of': session.asOf };
++  const headers: Record<string, string> = { 'X-User': session.user };
++  if (session.asOf !== '') headers['X-As-Of'] = session.asOf;
++  if (session.preview !== '') headers['X-Preview'] = session.preview;
++  return headers;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 48776ed4..0ad20bbf 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -986,19 +986,28 @@ public final class PersonController {
+         // A reached retirement leaves out no claim a statement bound (as in the live totals): a
+         // stated claim is left out only by one of the person's own holds.
+         List<Hold> ownHolds = holds.stream().filter(h -> h != RETIRED).toList();
+-        List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
++        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
++        List<ClaimController.Claim> counted = claims
+                 .getOrDefault(personId, List.of()).stream()
+                 .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
+                         || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, x.stated() ? ownHolds : holds))).toList();
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         boolean figured = false;
++        // Shared claims count as in the live totals: the parts the person holds of others' claims
++        // are added in, and the parts others hold of the person's own claims are left out.
++        Rollup.Shared shared = Rollup.shared(c, sheet, claims, countingHoldsBySheet(c, sheet));
++        BigDecimal parts = shared.held().get(personId);
++        if (parts != null) {
++            total = total.add(parts);
++            figured = true;
++        }
+         List<Bound> bound = new ArrayList<>();
+         for (ClaimController.Claim claim : counted) {
+             // The total includes any late charge; the claim is bound to its due as shown, late
+             // charge included (a bound claim's figure stays as it is while bound).
+             BigDecimal due = ClaimController.dueNow(c, sheet, claim);
+             if (due != null) {
+-                total = total.add(due);
++                total = total.add(due.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO)));
+                 figured = true;
+             }
+             bound.add(new Bound(claim.id(), due));
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 1c2ea237..9f860cf8 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -48,7 +48,7 @@ public final class SheetController {
+         }
+         String asOf = ctx.header(AsOfGuard.HEADER);
+         if (asOf == null || asOf.isBlank()) {
+-            ctx.json(view(id, user));
++            ctx.json(view(id, user, preview(ctx)));
+         } else {
+             LocalDate day = parseDate(asOf);
+             Map<String, Object> view = new java.util.HashMap<>(AsOf.view(id, day, (c, rows) -> view(c, rows, user)));
+@@ -138,7 +138,7 @@ public final class SheetController {
+             entries.addAll(PeriodController.autoClose(c, id, user));
+             Audit.commit(c, id, user, before, entries);
+         }
+-        ctx.json(view(id, user));
++        ctx.json(view(id, user, preview(ctx)));
+     }
+ 
+     /**
+@@ -168,7 +168,7 @@ public final class SheetController {
+             }
+             Audit.commit(c, Audit.line("SHEET_ARCHIVED", id, user));
+         }
+-        ctx.json(view(id, user));
++        ctx.json(view(id, user, preview(ctx)));
+     }
+ 
+     /** Whether the sheet is archived, as the store holds it now; 404 when it was never loaded. */
+@@ -209,11 +209,66 @@ public final class SheetController {
+         }
+     }
+ 
+-    private static Map<String, Object> view(String id, String user) throws SQLException {
++    /** The header carrying the preview date the signed-in user's screen shows (absent or blank: none set). */
++    public static final String PREVIEW_HEADER = "X-Preview";
++
++    /** The preview date the request's screen shows, or null when none is set; a 400 when not a date. */
++    static LocalDate preview(Context ctx) {
++        String text = ctx.header(PREVIEW_HEADER);
++        return text == null || text.isBlank() ? null : parseDate(text);
++    }
++
++    /**
++     * The sheet as the store holds it now; with a {@code preview} date, every figure is as if the
++     * sheet's today (and each descendant's) were that date, over the records as they are now. The
++     * preview is read in a transaction that is rolled back, so nothing is written and nothing a
++     * change of today does (snapshots, scores, auto-closing) happens. {@code today} stays the
++     * sheet's real today and the user's role is the one in force on it; {@code preview} is the date.
++     */
++    private static Map<String, Object> view(String id, String user, LocalDate preview) throws SQLException {
++        if (preview == null) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                Map<String, Object> out = view(c, id, user);
++                out.put("descendants", descendants(c, id));
++                out.put("preview", null);
++                return out;
++            }
++        }
++        LocalDate today;
++        String role;
+         try (Connection c = Database.dataSource().getConnection()) {
+-            Map<String, Object> out = view(c, id, user);
+-            out.put("descendants", descendants(c, id));
+-            return out;
++            today = today(c, id); // 404 when the sheet was never loaded
++            role = SettingsController.role(c, id, user);
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                java.util.Set<String> tree = new java.util.LinkedHashSet<>();
++                java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
++                while (!queue.isEmpty()) {
++                    String at = queue.poll();
++                    if (tree.add(at)) {
++                        queue.addAll(children(c, at));
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                    for (String at : tree) {
++                        ps.setDate(1, Date.valueOf(preview));
++                        ps.setString(2, at);
++                        ps.addBatch();
++                    }
++                    ps.executeBatch();
++                }
++                Map<String, Object> out = view(c, id, user);
++                out.put("descendants", descendants(c, id));
++                out.put("today", today.toString());
++                out.put("role", role);
++                out.put("preview", preview.toString());
++                return out;
++            } finally {
++                c.rollback();
++                c.setAutoCommit(true);
++            }
+         }
+     }
+ 
