@@ -38,6 +38,12 @@
 
   function openEditor(c: Claim): void {
     delete claimErrors[c.id];
+    // Only a draft can be edited: to change an open claim, void it and add a new one.
+    if (c.status !== 'DRAFT') {
+      if (editingId === c.id) reset();
+      claimErrors[c.id] = 'Only a draft claim can be edited; void an open claim and add a new one instead.';
+      return;
+    }
     editingId = c.id;
     amount = c.amount;
     date = c.date;

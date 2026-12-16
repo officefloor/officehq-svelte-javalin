@@ -103,7 +103,13 @@ public final class ClaimController {
         }
     }
 
-    /** POST /api/sheets/{id}/claims/{claimId} — replaces the claim's amount, date and note. */
+    private static final String EDIT_REFUSAL =
+            "Only a draft claim can be edited; void an open claim and add a new one instead.";
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId} — replaces the claim's amount, date and note. Only a
+     * DRAFT can be edited; editing any other claim is refused (409) and writes nothing.
+     */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
@@ -111,26 +117,30 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT claim_date FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT claim_date, status FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         throw new NotFoundResponse("No such claim");
                     }
+                    if (!"DRAFT".equals(rs.getString(2))) {
+                        throw new ConflictResponse(EDIT_REFUSAL);
+                    }
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, v.date());
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, v.amount());
                 ps.setDate(2, Date.valueOf(v.date()));
                 ps.setString(3, v.note());
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
                 if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("No such claim");
+                    // Opened (or voided) by someone else since the check above.
+                    throw new ConflictResponse(EDIT_REFUSAL);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -151,7 +161,7 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void the claim. A change its
      * current status does not allow is refused (409) and writes nothing. Opening gives the claim the
-     * sheet's next number; voiding clears it (the number is not given out again).
+     * sheet's next number; a voided claim keeps its number (it is never given out again).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -205,8 +215,6 @@ public final class ClaimController {
             number = nextNumber(c, sheet);
             audited = number;
             openedBy = user;
-        } else if (t == Transition.VOID) {
-            number = null;
         }
         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
