@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 1761406f..ec1c583d 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -567,7 +567,7 @@
+     }
+   }
+ 
+-  const patronNames = $derived(patronsOf(person).map((p) => p.name).join(', '));
++  const patronNames = $derived(patronsOf(person).map((x) => `${x.patron.name} ${money(x.share)}`).join(', '));
+   const backing = $derived(money(backingCents(person)));
+   const claimed = $derived(money(claimedCents(person)));
+   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index ebbffa96..9100a92e 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -580,29 +580,60 @@ export function agedCents(p: Person): AgedCents {
+   return aged;
+ }
+ 
+-/** A person's patrons on the sheet, sorted by name. */
+-export function patronsOf(p: Person): Person[] {
+-  return p.patrons
++/** `n` divided by `d` (both whole, `d` > 0), rounded half to even to a whole number. */
++function divHalfEven(n: number, d: number): number {
++  const whole = Math.floor(n / d);
++  const twice = 2 * (n - whole * d);
++  if (twice > d) return whole + 1;
++  if (twice === d) return whole % 2 !== 0 ? whole + 1 : whole;
++  return whole;
++}
++
++/** A patron of a person with their share of 100.00, in hundredths (cents). */
++export interface PatronShare {
++  patron: Person;
++  share: number;
++}
++
++/**
++ * A person's patrons with their shares, in the order they were named: 100.00 split equally among
++ * them, each share rounded half to even to two decimals, the remainder (100.00 minus the shares
++ * added up) given to the first-named patron.
++ */
++export function patronShares(p: Person): PatronShare[] {
++  const named = p.patrons
+     .map((id) => people.list.find((x) => x.id === id))
+-    .filter((x): x is Person => x !== undefined)
+-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
++    .filter((x): x is Person => x !== undefined);
++  if (named.length === 0) return [];
++  const each = divHalfEven(10000, named.length);
++  const shares = named.map((patron) => ({ patron, share: each }));
++  shares[0].share += 10000 - each * named.length;
++  return shares;
++}
++
++/** A person's patrons on the sheet with their shares, sorted by name. */
++export function patronsOf(p: Person): PatronShare[] {
++  return patronShares(p).sort((a, b) =>
++    a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0);
+ }
+ 
+ /** How many days, up to and including the sheet's today, a settled claim's date may be in to count towards backing. */
+ export const BACKING_DAYS = 90;
+ 
+-/** A person's backing, in cents: their patrons' SETTLED claims dated within the `BACKING_DAYS` days up
+- *  to and including the sheet's today, each at its frozen (settled) figure, added up (0 with none). */
+-export function backingCents(p: Person): number {
++/** A patron's figure towards backing, in cents: their SETTLED claims dated within the `BACKING_DAYS`
++ *  days up to and including the sheet's today, each at its frozen (settled) figure, added up. */
++function patronFigureCents(x: Person): number {
+   const since = addDays(session.today, -(BACKING_DAYS - 1));
+-  return patronsOf(p).reduce(
+-    (sum, x) =>
+-      sum +
+-      x.claims
+-        .filter((c) => c.status === 'SETTLED' && since <= c.date && c.date <= session.today)
+-        .reduce((s, c) => s + (dueCents(c, x) ?? 0), 0),
+-    0
+-  );
++  return x.claims
++    .filter((c) => c.status === 'SETTLED' && since <= c.date && c.date <= session.today)
++    .reduce((s, c) => s + (dueCents(c, x) ?? 0), 0);
++}
++
++/** A person's backing, in cents: the sum over their patrons of the patron's figure
++ *  (`patronFigureCents`) times their share divided by 100, rounded half to even (0 with none). */
++export function backingCents(p: Person): number {
++  const product = patronShares(p).reduce((sum, { patron, share }) => sum + patronFigureCents(patron) * share, 0);
++  return product < 0 ? -divHalfEven(-product, 10000) : divHalfEven(product, 10000);
+ }
+ 
+ /** A claim's tags as the screen shows them: sorted, comma and space separated ('' when none). */
