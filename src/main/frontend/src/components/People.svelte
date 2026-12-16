@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import ColumnChooser from './ColumnChooser.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -41,7 +41,24 @@
   // Retired people are left out of the list unless show retired is on; their claims still count.
   // Shown in the order picked by sort-by; the list order itself (and so positions, rollups and
   // every action in list order) is not changed by it.
-  const shown = $derived(sortedPeople(view.showRetired ? people.list : people.list.filter((p) => !retired(p)), view.sortBy));
+  // A restricted user sees only the people of the crews they lead or belong to (as the person with
+  // their name) and that person themselves; every figure is still over everyone on the sheet.
+  const visibleIds = $derived.by((): Set<number> | null => {
+    if (people.role !== 'restricted') return null;
+    const me = personNamed(session.user);
+    const ids = new Set<number>();
+    if (!me) return ids;
+    ids.add(me.id);
+    for (const crew of people.crews) {
+      if (crew.leadId === me.id || crew.members.some((m) => m.personId === me.id)) {
+        if (crew.leadId !== null) ids.add(crew.leadId);
+        for (const m of crew.members) ids.add(m.personId);
+      }
+    }
+    return ids;
+  });
+  const listed = $derived(visibleIds === null ? people.list : people.list.filter((p) => visibleIds.has(p.id)));
+  const shown = $derived(sortedPeople(view.showRetired ? listed : listed.filter((p) => !retired(p)), view.sortBy));
 
   /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
   function csvValue(v: string): string {

@@ -45,8 +45,8 @@ public final class SettingsController {
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Set<String> ROLES = Set.of("clerk", "steward");
 
-    /** The roles a user name may be assigned: those of the permission matrix, and viewer, who may change nothing. */
-    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
+    /** The roles a user name may be assigned: those of the permission matrix, viewer, who may change nothing, and restricted, who sees on the people list only their crews and themselves. */
+    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer", "restricted");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
     private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C", "note-threshold", "review-threshold", "rounding");
@@ -680,7 +680,7 @@ public final class SettingsController {
             throw new BadRequestResponse("a user name is required");
         }
         if (!ASSIGNABLE.contains(role)) {
-            throw new BadRequestResponse("role must be clerk, steward or viewer");
+            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);

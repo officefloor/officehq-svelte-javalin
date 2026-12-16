@@ -197,7 +197,7 @@ export type Period = {
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
-export type Role = { user: string; role: 'clerk' | 'steward' };
+export type Role = { user: string; role: 'clerk' | 'steward' | 'viewer' | 'restricted' };
 /** A delegation of the steward role to `user` by the steward `by`, `from` to `to` inclusive (yyyy-MM-dd). */
 export type Delegation = { user: string; by: string; from: string; to: string };
 /**

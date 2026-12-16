@@ -6,8 +6,9 @@
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const ROLES = ['clerk', 'steward'];
-  // The roles a user name may be given: those of the permission matrix, and viewer (changes nothing).
-  const ASSIGNABLE = [...ROLES, 'viewer'];
+  // The roles a user name may be given: those of the permission matrix, viewer (changes nothing) and
+  // restricted (sees on the people list only their crews and themselves).
+  const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
 
   let clerkLimit = $state('');
   let floor = $state('');
@@ -502,7 +503,7 @@
       return;
     }
     if (!ASSIGNABLE.includes(role)) {
-      roleError = 'The role must be clerk, steward or viewer.';
+      roleError = 'The role must be clerk, steward, viewer or restricted.';
       return;
     }
     savingRole = true;
