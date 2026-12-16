@@ -89,6 +89,7 @@ public final class SettingsController {
         boolean setEntry = req != null && req.entryDate() != null;
         boolean setCap = req != null && req.cap() != null;
         boolean setPot = req != null && req.pot() != null;
+        boolean setParent = req != null && req.parent() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setNote = req != null && req.noteThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
@@ -111,7 +112,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setParent) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -406,6 +407,19 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "pot", "value", pot == null ? "" : pot.toPlainString()));
             }
+            if (setParent) {
+                String parent = req.parent().trim();
+                if (!parent.isEmpty()) {
+                    checkParent(c, sheet, parent);
+                }
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                    ps.setString(1, parent.isEmpty() ? null : parent);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user, "key", "parent", "value", parent));
+            }
             if (setProof) {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "proof-threshold",
@@ -507,6 +521,9 @@ public final class SettingsController {
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal pot = pot(c, sheet);
         out.put("pot", pot == null ? null : pot.toPlainString());
+        String parent = parent(c, sheet);
+        out.put("parent", parent == null ? "" : parent);
+        out.put("parentRates", RateController.ancestorRates(c, sheet));
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
         out.put("gradeProof", gradeProof(c, sheet, today));
@@ -739,6 +756,40 @@ public final class SettingsController {
         }
     }
 
+    /**
+     * Refuses {@code parent} as the parent of {@code sheet} when it is the sheet itself, a sheet
+     * never loaded, or a sheet that has {@code sheet} as an ancestor.
+     */
+    private static void checkParent(Connection c, String sheet, String parent) throws SQLException {
+        if (parent.equals(sheet)) {
+            throw new BadRequestResponse("a sheet cannot be its own parent");
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ?")) {
+            ps.setString(1, parent);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("there is no sheet " + parent);
+                }
+            }
+        }
+        Set<String> seen = new java.util.HashSet<>();
+        for (String at = parent(c, parent); at != null && seen.add(at); at = parent(c, at)) {
+            if (at.equals(sheet)) {
+                throw new BadRequestResponse("the sheet " + parent + " has this sheet as an ancestor");
+            }
+        }
+    }
+
+    /** The sheet's parent sheet id: null when it has none. */
+    static String parent(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     /** The sheet's pot: null when it is blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -954,7 +1005,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
-            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot) {
+            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

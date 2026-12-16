@@ -185,6 +185,7 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archiveSheet}>Archive sheet</button>
     </p>
+    <p>Parent sheet <strong data-testid="sheet-parent">{people.settings.parent}</strong></p>
     <form data-testid="asof-form" onsubmit={setAsOf}>
       <p>As of <strong data-testid="sheet-asof">{session.asOf}</strong></p>
       <label>

@@ -25,6 +25,7 @@ public final class SheetController {
     }
 
     /** POST /api/sheets/{id}/load with header X-User: returns the sheet as the store holds it now. */
+    @SuppressWarnings("unchecked")
     public static void load(Context ctx) throws SQLException {
         String id = sheetId(ctx);
         String user = Session.user(ctx);
@@ -46,6 +47,14 @@ public final class SheetController {
             LocalDate day = parseDate(asOf);
             Map<String, Object> view = new java.util.HashMap<>(AsOf.view(id, day, (c, rows) -> view(c, rows, user)));
             view.put("id", id);
+            // The parent is not dated: the view as of a past date shows the one the sheet has now
+            // (the rates of a past date are only those the sheet's own copy from then holds).
+            Map<String, Object> settings = new java.util.HashMap<>((Map<String, Object>) view.get("settings"));
+            try (Connection c = Database.dataSource().getConnection()) {
+                String parent = SettingsController.parent(c, id);
+                settings.put("parent", parent == null ? "" : parent);
+            }
+            view.put("settings", settings);
             ctx.json(view);
         }
     }

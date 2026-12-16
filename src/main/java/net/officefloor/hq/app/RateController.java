@@ -115,21 +115,65 @@ public final class RateController {
      * The percent of the person's grade in force on {@code date} (their grade whose from-date is the
      * latest on or before it) in force on that date: the rate whose from-date is the
      * latest on or before it (a rate with no from-date applies from the beginning of time); null
-     * when none applies, or when that rate's to-date is before {@code date}.
+     * when none applies, or when that rate's to-date is before {@code date}. When the sheet has no
+     * rate in force for the grade on that date, its parent's is used, then the parent's parent, up
+     * to three levels up.
      */
     public static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        String grade = gradeOn(c, sheet, personId, date);
+        if (grade == null) {
+            return null;
+        }
+        BigDecimal own = ofSheet(c, sheet, grade, date);
+        if (own != null) {
+            return own;
+        }
+        for (String ancestor : ancestors(c, sheet)) {
+            BigDecimal pct = ofSheet(c, ancestor, grade, date);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    /** How many levels up a sheet's parents are looked to for a rate. */
+    static final int ANCESTOR_LEVELS = 3;
+
+    /**
+     * The sheet's parent, the parent's parent, and so on, up to {@link #ANCESTOR_LEVELS} levels up.
+     */
+    static List<String> ancestors(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        String at = SettingsController.parent(c, sheet);
+        while (at != null && out.size() < ANCESTOR_LEVELS && !at.equals(sheet) && !out.contains(at)) {
+            out.add(at);
+            at = SettingsController.parent(c, at);
+        }
+        return out;
+    }
+
+    /** The rates of each ancestor sheet (see {@link #ancestors}), nearest first. */
+    static List<List<Rate>> ancestorRates(Connection c, String sheet) throws SQLException {
+        List<List<Rate>> out = new ArrayList<>();
+        for (String ancestor : ancestors(c, sheet)) {
+            out.add(bySheet(c, ancestor));
+        }
+        return out;
+    }
+
+    /**
+     * The grade's percent in force on {@code date} on the sheet itself: the rate whose from-date is
+     * the latest on or before it; null when none applies, or when that rate's to-date is before it.
+     */
+    private static BigDecimal ofSheet(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
-                        + "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
-                        + " AND (g.from_date IS NULL OR g.from_date <= ?)"
-                        + " ORDER BY g.from_date DESC NULLS LAST LIMIT 1)"
+                "SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ?"
                         + " AND (r.from_date IS NULL OR r.from_date <= ?)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
-            ps.setString(2, sheet);
-            ps.setLong(3, personId);
-            ps.setDate(4, Date.valueOf(date));
-            ps.setDate(5, Date.valueOf(date));
+            ps.setString(2, grade);
+            ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
