@@ -33,8 +33,8 @@ public final class PoolController {
 
     /**
      * POST /api/sheets/{id}/pools with body {"name"}: adds a pool under the trimmed name. Refused
-     * (400) when blank, (409) when the sheet has a pool of that name. Writes POOL_ADDED. Returns the
-     * sheet's pools.
+     * (400) when blank, (409) when the sheet has a pool or a crew of that name (a crew is a pool).
+     * Writes POOL_ADDED. Returns the sheet's pools.
      */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -50,6 +50,10 @@ public final class PoolController {
             if (poolId(c, sheet, name) != null) {
                 c.rollback();
                 throw new ConflictResponse("the sheet has a pool of that name");
+            }
+            if (CrewController.crewId(c, sheet, name) != null) {
+                c.rollback();
+                throw new ConflictResponse("the sheet has a crew of that name, and a crew is a pool");
             }
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
@@ -227,7 +231,7 @@ public final class PoolController {
         }
     }
 
-    private static Long poolId(Connection c, String sheet, String name) throws SQLException {
+    static Long poolId(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM pool WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

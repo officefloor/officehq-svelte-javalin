@@ -15,7 +15,8 @@ import java.util.Map;
 
 /**
  * The sheet's crews: each a unique name, a lead chosen from the sheet's people, and members, each a
- * person of the sheet in the crew at most once and never its lead.
+ * person of the sheet in the crew at most once and never its lead. A crew is also a pool under its
+ * name (the lead and members at equal shares, the remainder on the lead), so no pool shares its name.
  */
 public final class CrewController {
 
@@ -25,7 +26,8 @@ public final class CrewController {
     /**
      * POST /api/sheets/{id}/crews with body {"name", "leadId"}: adds a crew under the trimmed name
      * led by the person. Refused (400) when the name is blank or no lead is chosen, (404) for no such
-     * person, (409) when the sheet has a crew of that name. Writes CREW_ADDED. Returns the sheet's
+     * person, (409) when the sheet has a crew or a pool of that name (a crew is a pool: see
+     * {@code crewPool} in the front end). Writes CREW_ADDED. Returns the sheet's
      * crews.
      */
     public static void add(Context ctx) throws SQLException {
@@ -50,6 +52,10 @@ public final class CrewController {
             if (crewId(c, sheet, name) != null) {
                 c.rollback();
                 throw new ConflictResponse("the sheet has a crew of that name");
+            }
+            if (PoolController.poolId(c, sheet, name) != null) {
+                c.rollback();
+                throw new ConflictResponse("the sheet has a pool of that name, and a crew is a pool");
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
@@ -134,7 +140,7 @@ public final class CrewController {
         }
     }
 
-    private static Long crewId(Connection c, String sheet, String name) throws SQLException {
+    static Long crewId(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM crew WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

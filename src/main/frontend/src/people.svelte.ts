@@ -260,8 +260,9 @@ export type PoolMember = {
   from: string | null;
   to: string | null;
 };
-/** A pool: a unique name and its members, in the order added. */
-export type Pool = { name: string; members: PoolMember[] };
+/** A pool: a unique name and its members, in the order added. `crew` marks a crew's pool (see
+ *  `crewPool`): its members are the crew's, not added to it as a pool's are. */
+export type Pool = { name: string; members: PoolMember[]; crew?: boolean };
 
 /** A crew: its name, its lead (id and name) and its members (each a person of the sheet), in the order added. */
 export type Crew = { name: string; leadId: number; lead: string; members: { personId: number; name: string }[] };
@@ -388,6 +389,34 @@ export function poolTotalCents(pool: Pool): number {
   return pool.members.reduce((sum, m) => sum + (!memberInDates(m) ? 0 : shareCents(m.share)), 0);
 }
 
+/**
+ * A crew as a pool under its name: the lead, then the members in the order added, at equal shares of
+ * 100.00 split as patrons' shares are (each rounded half to even), the remainder on the lead.
+ */
+export function crewPool(crew: Crew): Pool {
+  const ids = [{ personId: crew.leadId, name: crew.lead }, ...crew.members];
+  const each = divHalfEven(10000, ids.length);
+  const shares = ids.map(() => each);
+  shares[0] += 10000 - each * ids.length;
+  return {
+    name: crew.name,
+    crew: true,
+    members: ids.map((m, i) => ({
+      personId: m.personId,
+      pool: null,
+      name: m.name,
+      share: (shares[i] / 100).toFixed(2),
+      from: null,
+      to: null,
+    })),
+  };
+}
+
+/** Every pool of the sheet: its pools in the order added, then its crews' pools in the order added. */
+export function allPools(): Pool[] {
+  return [...people.pools, ...people.crews.map(crewPool)];
+}
+
 /** The pool a pool is a member of, if any. */
 export function parentPool(name: string): Pool | undefined {
   return people.pools.find((p) => p.members.some((m) => m.pool === name));
@@ -462,7 +491,7 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
 export function personCutCents(person: Person): number {
   const key = String(person.id);
   let sum = 0n;
-  for (const pool of people.pools) {
+  for (const pool of allPools()) {
     if (!pool.members.some((m) => m.pool == null && m.personId === person.id)) continue;
     sum += poolCuts(pool)?.get(key) ?? 0n;
   }

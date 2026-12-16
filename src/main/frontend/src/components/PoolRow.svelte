@@ -96,21 +96,25 @@
   <td data-testid="pool-total-share">{fig((totalCents / 100).toFixed(2))}</td>
   <td data-testid="pool-balanced">{fig(totalCents === 10000 ? 'yes' : 'no')}</td>
   <td>
-    <form onsubmit={add}>
-      <select data-testid="pool-member-select" bind:value={member} onchange={() => (error = '')}>
-        <option value="">Choose a person or pool</option>
-        {#each people.list as p (p.id)}
-          <option value={String(p.id)}>{p.name}</option>
-        {/each}
-        {#each people.pools as p (p.name)}
-          <option value="pool:{p.name}">pool:{p.name}</option>
-        {/each}
-      </select>
-      <input data-testid="pool-member-share" placeholder="share %" bind:value={share} oninput={() => (error = '')} />
-      <input data-testid="pool-member-from" placeholder="from (yyyy-mm-dd)" bind:value={from} oninput={() => (error = '')} />
-      <input data-testid="pool-member-to" placeholder="to (yyyy-mm-dd)" bind:value={to} oninput={() => (error = '')} />
-      <button type="submit" data-testid="pool-member-add" disabled={saving}>Add member</button>
-      {#if error}<p data-testid="pool-error">{error}</p>{/if}
-    </form>
+    {#if pool.crew}
+      <span data-testid="pool-crew-note">Members are the crew's</span>
+    {:else}
+      <form onsubmit={add}>
+        <select data-testid="pool-member-select" bind:value={member} onchange={() => (error = '')}>
+          <option value="">Choose a person or pool</option>
+          {#each people.list as p (p.id)}
+            <option value={String(p.id)}>{p.name}</option>
+          {/each}
+          {#each people.pools as p (p.name)}
+            <option value="pool:{p.name}">pool:{p.name}</option>
+          {/each}
+        </select>
+        <input data-testid="pool-member-share" placeholder="share %" bind:value={share} oninput={() => (error = '')} />
+        <input data-testid="pool-member-from" placeholder="from (yyyy-mm-dd)" bind:value={from} oninput={() => (error = '')} />
+        <input data-testid="pool-member-to" placeholder="to (yyyy-mm-dd)" bind:value={to} oninput={() => (error = '')} />
+        <button type="submit" data-testid="pool-member-add" disabled={saving}>Add member</button>
+        {#if error}<p data-testid="pool-error">{error}</p>{/if}
+      </form>
+    {/if}
   </td>
 </tr>

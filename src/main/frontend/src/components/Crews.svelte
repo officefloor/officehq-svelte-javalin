@@ -27,6 +27,10 @@
       formError = 'The sheet already has a crew of that name.';
       return;
     }
+    if (people.pools.some((p) => p.name === n)) {
+      formError = 'The sheet has a pool of that name, and a crew is a pool.';
+      return;
+    }
     saving = true;
     try {
       people.crews = await postJson<Crew[]>(`/api/sheets/${encodeURIComponent(session.sheet)}/crews`, {

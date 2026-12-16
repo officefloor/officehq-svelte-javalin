@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { memberKey, people, poolCuts, type Pool } from '../people.svelte';
+  import { allPools, memberKey, people, poolCuts, type Pool } from '../people.svelte';
   import { postJson } from '../api/http';
   import PoolRow from './PoolRow.svelte';
 
@@ -26,7 +26,7 @@
    */
   function exportPools(): void {
     const lines = ['pool,member,share,cut'];
-    for (const pool of people.pools) {
+    for (const pool of allPools()) {
       const cuts = poolCuts(pool);
       for (const m of pool.members) {
         const cut = cuts?.get(memberKey(m));
@@ -55,6 +55,10 @@
       formError = 'The sheet already has a pool of that name.';
       return;
     }
+    if (people.crews.some((c) => c.name === n)) {
+      formError = 'The sheet has a crew of that name, and a crew is a pool.';
+      return;
+    }
     saving = true;
     try {
       people.pools = await postJson<Pool[]>(`/api/sheets/${encodeURIComponent(session.sheet)}/pools`, { name: n });
@@ -74,7 +78,7 @@
       <tr><th>Pool</th><th>Members</th><th>Total share</th><th>Balanced</th><th>Add member</th></tr>
     </thead>
     <tbody>
-      {#each people.pools as pool (pool.name)}
+      {#each allPools() as pool (pool.name)}
         <PoolRow {pool} />
       {/each}
     </tbody>
