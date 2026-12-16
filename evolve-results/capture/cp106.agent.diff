@@ -1,0 +1,313 @@
+diff --git a/src/main/frontend/src/components/PoolRow.svelte b/src/main/frontend/src/components/PoolRow.svelte
+index 074c49cf..379bab19 100644
+--- a/src/main/frontend/src/components/PoolRow.svelte
++++ b/src/main/frontend/src/components/PoolRow.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { addPoolMember, totalCents, formatCents, type Pool } from '../pools.svelte';
++  import { addPoolMember, totalCents, cuts, formatCents, type Pool } from '../pools.svelte';
+   import { people } from '../people.svelte';
+ 
+   let { sheet, pool }: { sheet: string; pool: Pool } = $props();
+@@ -10,6 +10,7 @@
+   let saving = $state(false);
+ 
+   const total = $derived(totalCents(pool));
++  const cutOf = $derived(cuts(pool));
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -36,6 +37,7 @@
+       <li data-testid="pool-member-{pool.name}-{m.personId}">
+         <span data-testid="pool-member-name">{m.name}</span>
+         <span data-testid="pool-share">{m.share}</span>
++        <span data-testid="pool-cut">{cutOf?.get(m.personId) ?? ''}</span>
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5f561e86..26084f2a 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -36,6 +36,8 @@
+   let entryDateChanged = $state(false);
+   let graceDays = $state(settings.graceDays);
+   let graceDaysChanged = $state(false);
++  let pot = $state(settings.pot);
++  let potChanged = $state(false);
+   let cap = $state(capOn(session.today));
+   let capChanged = $state(false);
+   let proofThreshold = $state(proofThresholdOn(session.today));
+@@ -69,6 +71,7 @@
+         gradeProofThreshold: Object.fromEntries(GRADES.map((g) => [g, gradeProofChanged[g] ? gradeProof[g] : undefined])),
+         cap: capChanged ? cap : undefined,
+         graceDays: graceDaysChanged ? graceDays : undefined,
++        pot: potChanged ? pot : undefined,
+         entryDate: entryDateChanged ? entryDate : undefined,
+         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
+         noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
+@@ -78,6 +81,7 @@
+       latePctChanged = false;
+       capChanged = false;
+       graceDaysChanged = false;
++      potChanged = false;
+       entryDateChanged = false;
+       proofThresholdChanged = false;
+       noteThresholdChanged = false;
+@@ -191,6 +195,10 @@
+       Grace days
+       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => { error = ''; graceDaysChanged = true; }} onkeydown={() => { error = ''; graceDaysChanged = true; }} />
+     </label>
++    <label>
++      Pot
++      <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
++    </label>
+     <label>
+       Cap
+       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
+@@ -253,6 +261,8 @@
+ 
+   <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
+ 
++  <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
++
+   <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
+ 
+   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 0b1b1218..72065a74 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -1,8 +1,9 @@
+ // The active sheet's pools: each has a unique name and members, people of the sheet with a share
+ // percent. A pool is balanced when its members' shares total exactly 100.00, a retired member's
+-// share counting as 0.00.
++// share counting as 0.00. Each member of a balanced pool is shown a cut of the sheet's pot.
+ import { getJson, postJson } from './api/http';
+ import { people, retired } from './people.svelte';
++import { settings } from './settings.svelte';
+ 
+ export type PoolMember = { personId: number; name: string; share: string };
+ export type Pool = { id: number; name: string; members: PoolMember[] };
+@@ -45,12 +46,50 @@ function toCents(value: string): number {
+   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+ }
+ 
++/** The member's share in force, in hundredths of a percent: a retired member's counts as 0.00. */
++function shareCents(m: PoolMember): number {
++  const person = people.list.find((p) => p.id === m.personId);
++  return person && retired(person) ? 0 : toCents(m.share);
++}
++
+ /** The pool's total share, in cents: a retired member's share counts as 0.00. */
+ export function totalCents(pool: Pool): number {
+-  return pool.members.reduce((sum, m) => {
+-    const person = people.list.find((p) => p.id === m.personId);
+-    return person && retired(person) ? sum : sum + toCents(m.share);
+-  }, 0);
++  return pool.members.reduce((sum, m) => sum + shareCents(m), 0);
++}
++
++/** n / d rounded half to even (n at least 0, d more than 0). */
++function divHalfEven(n: bigint, d: bigint): bigint {
++  const q = n / d;
++  const twice = (n % d) * 2n;
++  return twice > d || (twice === d && q % 2n === 1n) ? q + 1n : q;
++}
++
++/** Each member's cut of the sheet's pot (two decimals), by person id; null when the pool is not
++ *  balanced or there is no pot. A member's cut is the pot times their share divided by 100, rounded
++ *  half to even to two decimals (a retired member's is 0.00); the pot less the cuts added up goes to
++ *  the member with the largest share, the earliest added on a tie, so the cuts total the pot. */
++export function cuts(pool: Pool): Map<number, string> | null {
++  const pot = settings.pot.trim();
++  if (pot === '' || totalCents(pool) !== 10000) return null;
++  const potCents = BigInt(toCents(pot));
++  const out = new Map<number, bigint>();
++  let rest = potCents;
++  let largest: PoolMember | undefined;
++  for (const m of pool.members) {
++    const share = shareCents(m);
++    const cut = divHalfEven(potCents * BigInt(share), 10000n);
++    out.set(m.personId, cut);
++    rest -= cut;
++    if (largest === undefined || share > shareCents(largest)) largest = m;
++  }
++  if (largest !== undefined) out.set(largest.personId, (out.get(largest.personId) ?? 0n) + rest);
++  return new Map([...out].map(([id, c]) => [id, formatBig(c)]));
++}
++
++function formatBig(cents: bigint): string {
++  const sign = cents < 0n ? '-' : '';
++  const abs = cents < 0n ? -cents : cents;
++  return `${sign}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
+ }
+ 
+ export function formatCents(cents: number): string {
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 674a905a..c4dd6077 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -47,7 +47,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
+   graceDays: string;
+   /** The entry date (YYYY-MM-DD, not dated); '' when blank (off). While set, it is the default date
+    *  of a new claim in place of the sheet's today. */
+-  entryDate: string };
++  entryDate: string;
++  /** The pot (two decimals, not dated); '' when blank (none). Each member of a balanced pool is
++   *  shown a cut of it. */
++  pot: string };
+ 
+ export const ROLES = ['clerk', 'steward'] as const;
+ /** The roles a user name can be given: a viewer sees everything and can change nothing. */
+@@ -59,7 +62,7 @@ export const DEFAULT_TERMS = 14;
+ 
+ export const DEFAULT_LATE_PCT = '0.00';
+ 
+-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '' });
++export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '' });
+ 
+ const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const DAYS = /^\d{1,5}$/;
+@@ -83,6 +86,7 @@ function apply(s: Settings): void {
+   settings.permissions = { ...noPermissions(), ...(s.permissions ?? {}) };
+   settings.graceDays = s.graceDays ?? '';
+   settings.entryDate = s.entryDate ?? '';
++  settings.pot = s.pot ?? '';
+ }
+ 
+ /** The key's value in force on the date; '' when none is recorded on or before it, or it is blank. */
+@@ -169,14 +173,14 @@ export async function loadSettings(sheet: string): Promise<void> {
+ 
+ /** Forget the settings shown (no sheet loaded). */
+ export function clearSettings(): void {
+-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '' });
++  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '' });
+ }
+ 
+ /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
+  *  it; the floor must be an amount; the terms a whole number of days. */
+-export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string },
++export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string },
+   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
+-  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; from?: Partial<Record<DatedKey, string>> } = {};
++  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; from?: Partial<Record<DatedKey, string>> } = {};
+   if (changed.clerkLimit !== undefined) {
+     const v = changed.clerkLimit.trim();
+     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
+@@ -262,6 +266,11 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
+     if (v && !DAYS.test(v)) throw new Error('Enter the grace days as a whole number of days, 0 or more, or leave it blank for off.');
+     body.graceDays = v;
+   }
++  if (changed.pot !== undefined) {
++    const v = changed.pot.trim();
++    if (v && !MONEY.test(v)) throw new Error('Enter the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
++    body.pot = v;
++  }
+   if (changed.permissions !== undefined) {
+     const out: Partial<Record<PermissionAction, string>> = {};
+     for (const action of PERMISSION_ACTIONS) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 0bb3853a..67ee3884 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
+  * due-by itself is unchanged. Proof threshold per grade (dated, key proof-threshold-&lt;grade&gt;; blank is
+  * none): for a claim, the threshold in force is its person's grade's threshold in force on the claim's
+  * date when one is set, else the sheet's. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
+- * every open period whose to-date plus the grace days is before the new today is closed. The permission matrix (not dated): for each of open, settle, void, reassign, close and
++ * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
++ * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
+  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
+  * clerk and steward; reassign and reopen by steward).
+@@ -237,6 +238,14 @@ public final class SettingsController {
+             }
+             graceDays = Integer.parseInt(rawGrace);
+         }
++        String rawPot = body == null || body.pot() == null ? null : body.pot().trim();
++        BigDecimal pot = null;
++        if (rawPot != null && !rawPot.isEmpty()) {
++            if (!MONEY.matcher(rawPot).matches()) {
++                throw new BadRequestResponse("Enter the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.");
++            }
++            pot = new BigDecimal(rawPot).setScale(2);
++        }
+         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
+         BigDecimal cap = null;
+         if (rawCap != null && !rawCap.isEmpty()) {
+@@ -360,6 +369,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=grace-days",
+                         "value=" + (graceDays == null ? "" : graceDays.toString()));
+             }
++            if (rawPot != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, pot);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
++                        "value=" + (pot == null ? "" : pot.toPlainString()));
++            }
+             if (rawCap != null) {
+                 recordDated(ctx, c, sheet, "cap", cap == null ? null : cap.toPlainString(), froms, today);
+             }
+@@ -740,6 +758,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's pot; null when blank (none). */
++    static BigDecimal pot(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getBigDecimal(1) : null;
++            }
++        }
++    }
++
+     private static Settings settings(Connection c, String sheet) throws SQLException {
+         java.time.LocalDate today = SheetController.today(c, sheet);
+         Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history = history(c, sheet);
+@@ -773,7 +801,13 @@ public final class SettingsController {
+         return new Settings(limit, floor == null ? START_FLOOR.toPlainString() : floor,
+                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
+                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
+-                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet));
++                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
++                potString(c, sheet));
++    }
++
++    private static String potString(Connection c, String sheet) throws SQLException {
++        BigDecimal p = pot(c, sheet);
++        return p == null ? "" : p.setScale(2).toPlainString();
+     }
+ 
+     private static String graceString(Connection c, String sheet) throws SQLException {
+@@ -799,7 +833,7 @@ public final class SettingsController {
+     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
++            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
+     }
+ 
+     public record RoleRequest(String user, String role) {
+@@ -812,7 +846,7 @@ public final class SettingsController {
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
+-            String entryDate) {
++            String entryDate, String pot) {
+     }
+ 
+     /** A value recorded from a date; a blank value is "". */
+diff --git a/src/main/resources/db/migration/V65__sheet_pot.sql b/src/main/resources/db/migration/V65__sheet_pot.sql
+new file mode 100644
+index 00000000..a2f2c197
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__sheet_pot.sql
+@@ -0,0 +1,3 @@
++-- The sheet's pot (two decimals, not dated); NULL when blank (none). Each member of a balanced pool
++-- is shown a cut of it.
++ALTER TABLE sheet ADD COLUMN pot DECIMAL(19, 2);
