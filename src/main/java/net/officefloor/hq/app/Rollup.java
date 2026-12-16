@@ -51,6 +51,7 @@ public final class Rollup {
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
         BigDecimal cap = SettingsController.cap(c, sheet);
+        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : PoolController.personCutsNow(c, sheet);
         Shared shared = shared(c, sheet, claims, holds);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
@@ -90,7 +91,7 @@ public final class Rollup {
                     // n/a when the grade in force today has no rate today, unless a counted claim has
                     // a figure (fixed, or from a grade or rate in force on its own date).
                     boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
-                    due = SettingsController.capped(due, cap);
+                    due = SettingsController.capped(due, cap, cuts.get(id));
                     claimedTotal = claimedTotal.add(claimed);
                     overdues.add(overdue);
                     if (!na) {

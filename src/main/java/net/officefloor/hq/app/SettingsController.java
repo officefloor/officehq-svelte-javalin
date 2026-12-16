@@ -978,6 +978,18 @@ public final class SettingsController {
         return cap != null && sum.compareTo(cap) > 0 ? cap : sum;
     }
 
+    /**
+     * A person's due-total from the sum of their figures and their cut total: the cap covers both,
+     * so the due-total is held to the cap less the cut total (not below 0.00).
+     */
+    static BigDecimal capped(BigDecimal sum, BigDecimal cap, BigDecimal cut) {
+        if (cap == null) {
+            return sum;
+        }
+        BigDecimal room = cap.subtract(cut == null ? BigDecimal.ZERO : cut).max(BigDecimal.ZERO.setScale(2));
+        return capped(sum, room);
+    }
+
     /** The sheet's floor in force on {@code date}: the least a claim's live due can be (1.00 to start). */
     static BigDecimal floor(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "floor", date, new BigDecimal("1.00"));

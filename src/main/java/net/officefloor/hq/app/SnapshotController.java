@@ -20,7 +20,7 @@ import java.util.Map;
  * &lt;now&gt;". {@code then} is the due-total of the SNAPSHOT written when the sheet's today was
  * changed away from the from-date (empty when there is none), {@code now} likewise for the to-date,
  * or the person's due-total now when the to-date is blank. A line is trimmed: an empty figure leaves
- * no trailing space.
+ * no trailing space (an empty then-figure leaves its column, two spaces, before the now-figure).
  */
 public final class SnapshotController {
 
@@ -44,7 +44,7 @@ public final class SnapshotController {
             for (Map.Entry<Long, Rollup.Figures> e : now.people().entrySet()) {
                 String a = then.getOrDefault(e.getKey(), "");
                 String b = later == null ? e.getValue().dueTotal() : later.getOrDefault(e.getKey(), "");
-                lines.add((e.getValue().name() + " " + a + " " + b).trim().replaceAll(" +", " "));
+                lines.add((e.getValue().name() + " " + a + " " + b).stripTrailing());
             }
         }
         ctx.json(Map.of("lines", lines));

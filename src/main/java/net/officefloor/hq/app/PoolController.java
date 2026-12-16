@@ -316,6 +316,25 @@ public final class PoolController {
         return out;
     }
 
+    /**
+     * Every person's cut total as it stands now, by person id: their cut in every pool (and crew)
+     * they are a member of, added up (see personCutCents in people.svelte.ts). A person with no cut
+     * is left out.
+     */
+    static Map<Long, BigDecimal> personCutsNow(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> out = new java.util.HashMap<>();
+        for (Map<String, Long> cuts : cutsNow(c, sheet).values()) {
+            for (Map.Entry<String, Long> e : cuts.entrySet()) {
+                if (e.getKey().startsWith("pool-")) {
+                    continue;
+                }
+                long id = Long.parseLong(e.getKey());
+                out.merge(id, BigDecimal.valueOf(e.getValue(), 2), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
     /** A crew as a pool, as the screen makes it (see crewPool in people.svelte.ts). */
     private static Pool crewPool(CrewController.Crew crew) {
         List<Long> ids = new ArrayList<>();

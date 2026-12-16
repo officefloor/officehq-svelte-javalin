@@ -1027,13 +1027,15 @@ export function sharesShown(c: Claim): string {
 }
 
 /**
- * A person's due-total, in cents: the sum of their figures, at most the sheet's cap. Null (n/a)
- * as `figuresCents`; a due-total of n/a is not capped. Everything that adds up due-totals uses it.
+ * A person's due-total, in cents: the sum of their figures, at most the sheet's cap less their cut
+ * total (the cap covers both; not below 0). Null (n/a) as `figuresCents`; a due-total of n/a is not
+ * capped. Everything that adds up due-totals uses it.
  */
 export function personDueCents(p: Person): number | null {
   const sum = figuresCents(p);
   const cap = settingOn('cap', session.today, null);
-  return sum !== null && cap != null ? Math.min(sum, cents(cap)) : sum;
+  if (sum === null || cap == null) return sum;
+  return Math.min(sum, Math.max(0, cents(cap) - personCutCents(p)));
 }
 
 /**
@@ -1059,7 +1061,7 @@ export function openTotalCents(p: Person): number {
     + heldParts(p, isOpen).reduce((sum, d) => sum + d, 0);
 }
 
-/** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+/** A person's excess, in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
 export function excessCents(p: Person): number {
   const sum = figuresCents(p);
   const capped = personDueCents(p);
