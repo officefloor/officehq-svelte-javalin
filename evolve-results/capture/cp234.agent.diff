@@ -1,0 +1,100 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 6c830686..eb7a1caa 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -29,6 +29,37 @@
+       loading = false;
+     }
+   }
++
++  // Downloads every person of the tree as CSV: this sheet first in list order, then the other
++  // sheets of the tree by sheet id, each line "<sheet>,<name>,<grade>,<due-total>".
++  let exporting = $state(false);
++  let exportError = $state('');
++
++  function csvValue(v: string): string {
++    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++  }
++
++  async function exportTree(): Promise<void> {
++    if (exporting) return;
++    exportError = '';
++    exporting = true;
++    try {
++      const res = await getJson<{ rows: string[][] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/tree-export`,
++      );
++      const lines = ['sheet,name,grade,due-total', ...res.rows.map((r) => r.map(csvValue).join(','))];
++      const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
++      const a = document.createElement('a');
++      a.href = url;
++      a.download = `tree-${session.sheet}.csv`;
++      a.click();
++      setTimeout(() => URL.revokeObjectURL(url), 0);
++    } catch {
++      exportError = 'The tree could not be exported.';
++    } finally {
++      exporting = false;
++    }
++  }
+ </script>
+ 
+ <section data-testid="tree-search">
+@@ -42,6 +73,8 @@
+     <span>Found <strong data-testid="search-count">{count}</strong></span>
+   </form>
+   {#if error}<p data-testid="search-error">{error}</p>{/if}
++  <button type="button" data-testid="export-tree" disabled={exporting} onclick={exportTree}>Export tree people (CSV)</button>
++  {#if exportError}<p data-testid="export-tree-error">{exportError}</p>{/if}
+   <ol>
+     {#each lines as line, i (i)}
+       <li data-testid="search-line">{line}</li>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9a30e4ec..72a3e14d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/grade-due-totals", SheetController::gradeDueTotals);
+             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
++            config.routes.get("/api/sheets/{id}/tree-export", SearchController::exportTree);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index bae09033..03703542 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -48,6 +48,32 @@ public final class SearchController {
+         ctx.json(Map.of("lines", lines));
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/tree-export: {"rows": [[sheet, name, grade, due-total], ...]}, every
++     * person of the tree (the sheet's own first in list order, then the other sheets by sheet id),
++     * with the grade in force on its sheet's today and the due-total its sheet shows. Changes nothing.
++     */
++    public static void exportTree(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        Session.user(ctx);
++        List<List<String>> rows = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<String> sheets = new ArrayList<>();
++            sheets.add(sheet);
++            sheets.addAll(new TreeSet<>(PersonController.treeSheets(c, sheet)));
++            for (String s : sheets) {
++                Map<Long, List<PersonController.DatedGrade>> grades = PersonController.gradesBySheet(c, s);
++                Rollup.Snapshot snap = Rollup.take(c, s);
++                for (Map.Entry<Long, Rollup.Figures> e : snap.people().entrySet()) {
++                    Rollup.Figures f = e.getValue();
++                    String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), snap.today());
++                    rows.add(List.of(s, f.name(), grade == null ? "" : grade, f.dueTotal()));
++                }
++            }
++        }
++        ctx.json(Map.of("rows", rows));
++    }
++
+     private static boolean matches(String name, List<String> aliases, String key) {
+         if (PersonController.nameKey(name).contains(key)) {
+             return true;
