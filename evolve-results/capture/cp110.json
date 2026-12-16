@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e1533537a321e6155e310bf74f8b5d02966b4bec",
+  "reset_sha": "",
+  "preagent_sha": "b3bfe97ca8f7e3506a3836f1df541166637a9138",
+  "prev_sha": "b3bfe97ca8f7e3506a3836f1df541166637a9138",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4418634000000001,
+    "input_tokens": 76,
+    "output_tokens": 18084,
+    "cache_read_tokens": 2256317,
+    "cache_creation_tokens": 78577,
+    "num_turns": 38,
+    "duration_ms": 1018069,
+    "duration_api_ms": 222563,
+    "model": "claude-opus-5-5",
+    "session_id": "91564953-f365-476e-a4e5-9ac47cec7c6e",
+    "stop_reason": "success",
+    "result_text": "I added the consolidated figures, and all 4 acceptance tests pass on two full `bin/e2e` runs in a row.\n\n**How it works**\n- **Server** (`SheetController.java`): the sheet view now includes a `descendants` block. It goes through the sheet's children, their children and so on (each sheet counted once). For each one it takes the figures that sheet shows via `Rollup.take`, the same code that writes the TOTALS audit lines, so each descendant is measured against its own today, rates and cap. It adds up the people count, due-total and overdue-total. The block is returned on load (including the as-of view), on a today change and on archive.\n- **Front end**: a new `components/Consolidated.svelte` shows `consolidated-people-count`, `consolidated-due-total` and `consolidated-overdue-total`. Each is the sheet's own header figure plus the descendants' sum, so a sheet with no children shows its own figures. The sheet's own part updates as you edit, but the descendants' part only refreshes when the sheet is reloaded.\n- No schema change was needed, because the parent setting (`sheet.parent_id`) already existed.\n\n**A second fix you should know about**\nThe claim editor in `components/PersonRow.svelte` had a timing bug that made scenario 1 fail every time in the full run, though it passed when run alone. It was there before this change, which never touched that code:\n- **Cause:** when a claim's edit lock was refused, the form fell back to \"add\" mode. A save typed straight after the click then tried to add a new claim, so two errors showed (`claim-error` and `claim-form-error`). The test helper can't tell that apart from no answer at all.\n- **Fix:** the editor now opens as soon as you click Edit, and a save waits for the lock's answer. If the lock is refused, the editor stays on that claim and the save does nothing until you cancel, so only `claim-error` shows. This matches the rule in AGENTS.md that a refused save leaves the editor open.\n- **Visible difference:** after a refused edit you have to press Cancel before you can add a claim to that person.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4418634000000001,
+        "num_turns": 38,
+        "duration_ms": 1018069,
+        "duration_api_ms": 222563,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
