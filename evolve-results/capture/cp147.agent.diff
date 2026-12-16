@@ -1,0 +1,184 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7907b48c..c9c1dcdd 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -96,6 +96,7 @@
+       p.statementDate = saved.statementDate;
+       p.retiredFrom = saved.retiredFrom;
+       p.retirements = saved.retirements;
++      p.snapshots = saved.snapshots;
+       p.holds = saved.holds;
+       p.held = saved.held;
+       p.claims = saved.claims;
+@@ -730,7 +731,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Set grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Set grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index e88f5757..ea11e6b4 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1115,6 +1115,13 @@
+         {/each}
+       </ul>
+     </td>
++    <td>
++      <ul>
++        {#each person.snapshots as line, i (i)}
++          <li data-testid="person-snapshot-line">{line}</li>
++        {/each}
++      </ul>
++    </td>
+     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
+     <td>
+       <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index c5a0d04a..27086447 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -100,6 +100,8 @@ export type Person = {
+   statementDate: string | null;
+   retiredFrom: string | null;
+   retirements: Retirement[];
++  /** One per SNAPSHOT written for them, oldest first: "<the day being left> <due-total>". */
++  snapshots: string[];
+   holds: Hold[];
+   held: boolean;
+   claims: Claim[];
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f5955b30..b2593221 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -638,7 +638,7 @@ public final class PersonController {
+                         rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
+                         clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())),
+                         rs.getString(9), retirementsBySheet(c, sheet).getOrDefault(personId, List.of()),
+-                        rs.getString(10));
++                        rs.getString(10), snapshotsBySheet(c, sheet).getOrDefault(personId, List.of()));
+             }
+         }
+     }
+@@ -720,6 +720,7 @@ public final class PersonController {
+         Map<Long, List<DatedGrade>> gradesOf = gradesBySheet(c, sheet);
+         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
+         Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
++        Map<Long, List<String>> snapshots = snapshotsBySheet(c, sheet);
+         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
+         Set<String> tree = treeKeys(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+@@ -736,7 +737,8 @@ public final class PersonController {
+                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
+                             rs.getString(9), aliases.getOrDefault(id, List.of()),
+                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())),
+-                            rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11)));
++                            rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11),
++                            snapshots.getOrDefault(id, List.of())));
+                 }
+             }
+         }
+@@ -1358,6 +1360,7 @@ public final class PersonController {
+             execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+             execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+             execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
++            execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+             execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+             execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+             execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, personId);
+@@ -1654,6 +1657,25 @@ public final class PersonController {
+     public record Retirement(String from, String to) {
+     }
+ 
++    /**
++     * Each person's snapshot lines, oldest first, by person id: one per SNAPSHOT written for them,
++     * as "&lt;the day being left&gt; &lt;due-total&gt;".
++     */
++    static Map<Long, List<String>> snapshotsBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<String>> out = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, left_date, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY person_id, id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(date(rs.getDate(2)) + " " + rs.getString(3));
++                }
++            }
++        }
++        return out;
++    }
++
+     /** Each person's past retirements, oldest first, by person id. */
+     static Map<Long, List<Retirement>> retirementsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Retirement>> out = new java.util.HashMap<>();
+@@ -1890,13 +1912,14 @@ public final class PersonController {
+      * terms in days (null: none), {@code contact} their contact (null: none),
+      * {@code aliases} their aliases, sorted as names are compared, and {@code origin} the sheet they
+      * were transferred from (null when they were not transferred here), and {@code tags} their
+-     * tags, sorted and joined by commas (null when none).
++     * tags, sorted and joined by commas (null when none). {@code snapshots} are their snapshot
++     * lines, oldest first: "&lt;the day being left&gt; &lt;due-total&gt;" per SNAPSHOT written for them.
+      */
+     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom,
+             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
+             String contact, List<String> aliases, boolean clashing, String origin,
+-            List<Retirement> retirements, String tags) {
++            List<Retirement> retirements, String tags, List<String> snapshots) {
+ 
+         /** Whether the person has any hold. */
+         @com.fasterxml.jackson.annotation.JsonProperty("held")
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 664267c2..0668f930 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -108,6 +108,17 @@ public final class SheetController {
+             // the figures it moved.
+             java.util.List<String> entries = new java.util.ArrayList<>();
+             if (!today.equals(before.today())) {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_snapshot (sheet_id, person_id, left_date, due_total) VALUES (?, ?, ?, ?)")) {
++                    for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
++                        ps.setString(1, id);
++                        ps.setLong(2, e.getKey());
++                        ps.setDate(3, Date.valueOf(before.today()));
++                        ps.setString(4, e.getValue().dueTotal());
++                        ps.addBatch();
++                    }
++                    ps.executeBatch();
++                }
+                 for (Rollup.Figures f : before.people().values()) {
+                     String line = Audit.line("SNAPSHOT", id, user, "name", f.name(), "due-total", f.dueTotal());
+                     entries.add(delegator == null ? line : line + " for=" + delegator);
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 2c6614e7..5cba6b60 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -268,6 +268,7 @@ public final class TransferController {
+                 execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
++                execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+diff --git a/src/main/resources/db/migration/V81__person_snapshot.sql b/src/main/resources/db/migration/V81__person_snapshot.sql
+new file mode 100644
+index 00000000..cbafe164
+--- /dev/null
++++ b/src/main/resources/db/migration/V81__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's snapshot lines: one per SNAPSHOT written for them when the sheet's today moved on,
++-- the day being left and their due-total on it (two decimals, or n/a). Shown oldest first.
++CREATE TABLE person_snapshot (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    left_date DATE         NOT NULL,
++    due_total VARCHAR(20)  NOT NULL
++);
++CREATE INDEX person_snapshot_person ON person_snapshot (sheet_id, person_id, id);
