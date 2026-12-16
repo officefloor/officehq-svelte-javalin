@@ -1,0 +1,64 @@
+{
+  "checkpoint": 219,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp219_rollover-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bc6784e4e8d820ccde0ec62de000d718b140d8b3",
+  "reset_sha": "",
+  "preagent_sha": "b05dae9897d9a9ac5aaee73690774461f7dc933f",
+  "prev_sha": "b05dae9897d9a9ac5aaee73690774461f7dc933f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9296098,
+    "input_tokens": 44,
+    "output_tokens": 12787,
+    "cache_read_tokens": 1039949,
+    "cache_creation_tokens": 58213,
+    "num_turns": 22,
+    "duration_ms": 560415,
+    "duration_api_ms": 137759,
+    "model": "claude-opus-5-5",
+    "session_id": "72864a0d-e8eb-4457-a385-9c63a34cf4b7",
+    "stop_reason": "success",
+    "result_text": "A steward can now undo the last rollover with a new **Undo the last rollover** button, and all four e2e tests pass.\n\n**How it works**\n- A new migration, `V117__rollover_undo.sql`, keeps a record of each rollover: the fiscal year, who made it, and the sheet-today it was made on. The periods and opening balances a rollover creates are tagged with that record.\n- The undo removes the tagged periods and their opening balances, plus any close-time figures stored for those periods. It then writes `ROLLOVER_UNDONE sheet=\u2026 by=\u2026 fy=FY\u2026`. The new endpoint is in `PeriodController.undoRollover`.\n- The undo is refused, with nothing written, when:\n  - there is no rollover, or the last one is already undone\n  - the user isn't the steward who made it\n  - the sheet's today is a later day than the one it was made on\n  - any claim's due-by date falls inside one of the generated periods. Voided claims count; deleted claims don't.\n- The button sits in the rollover form in `Periods.svelte` and shows errors in the existing `rollover-error` element.\n- Only the most recent rollover can be undone. Once it is undone, a second press is refused rather than undoing the one before it.\n\n**Two existing behaviours I changed because the tests required them**\n- **Rollover that makes no periods:** if the next year's periods already exist (periods=0), the rollover no longer adds opening balances. Before, a repeated rollover added the balance again, which showed 3.00 carried where the test expects 2.00.\n- **Viewers generating periods:** a viewer pressing any of the three generate buttons now gets \"0 made\" instead of an error. This matches how the viewer check already treats bulk actions. Scenario 1 requires it, and it's in `ViewerGuard.java`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9296098,
+        "num_turns": 22,
+        "duration_ms": 560415,
+        "duration_api_ms": 137759,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp219.agent.jsonl",
+  "agent_diff_file": "cp219.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
