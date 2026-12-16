@@ -1163,7 +1163,19 @@ public final class ClaimController {
      * or rate) plus its late charge. A correction has neither floor nor late charge.
      */
     private static BigDecimal liveDue(Connection c, String sheet, Claim claim) throws SQLException {
-        BigDecimal charged = withLateCharge(c, sheet, claim, liveOrBoundDue(c, sheet, claim));
+        return liveDue(c, sheet, claim, null);
+    }
+
+    /**
+     * A claim's live due as it would show with {@code pct} as its grade's rate on its date (null: the
+     * rate in force). A bound claim keeps its bound figure.
+     */
+    static BigDecimal liveDueAtRate(Connection c, String sheet, Claim claim, BigDecimal pct) throws SQLException {
+        return liveDue(c, sheet, claim, pct);
+    }
+
+    private static BigDecimal liveDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
+        BigDecimal charged = withLateCharge(c, sheet, claim, liveOrBoundDue(c, sheet, claim, ratePct));
         if (charged == null || claim.isCorrection()) {
             return charged;
         }
@@ -1244,10 +1256,15 @@ public final class ClaimController {
      * PENDING claim is not bound: it has its live due while pending.
      */
     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim) throws SQLException {
+        return liveOrBoundDue(c, sheet, claim, null);
+    }
+
+    private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
         if (claim.stated() && !claim.status().equals("PENDING")) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        BigDecimal pct = RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
+        BigDecimal pct = ratePct != null ? ratePct
+                : RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
         return pct == null ? null : due(new BigDecimal(claim.amount()), pct, rounding(c, sheet, claim));
     }
 

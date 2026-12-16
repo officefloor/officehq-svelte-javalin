@@ -140,6 +140,69 @@ public final class RateController {
         }
     }
 
+    /**
+     * GET /api/sheets/{id}/rates/preview?grade=&pct=: how many OPEN and PENDING claims of people on
+     * the grade (the grade in force on the claim's date) would show a different due if {@code pct}
+     * applied to the grade on every date, and the sum of the differences (new due minus current due;
+     * a due of n/a counts as 0.00). A claim bound by a statement does not change. Saves nothing.
+     */
+    public static void preview(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        Session.user(ctx);
+        String grade = ctx.queryParam("grade");
+        if (grade == null || !GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        String text = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
+        if (!PCT.matcher(text).matches()) {
+            throw new BadRequestResponse("rate must be a percent 0.00 or more with up to two decimals");
+        }
+        BigDecimal pct = new BigDecimal(text).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            int count = 0;
+            BigDecimal diff = BigDecimal.ZERO.setScale(2);
+            for (List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
+                for (ClaimController.Claim claim : claims) {
+                    if (!ClaimController.isOpen(claim)) {
+                        continue;
+                    }
+                    LocalDate date = LocalDate.parse(claim.date());
+                    if (!grade.equals(gradeOn(c, sheet, claim.personId(), date))) {
+                        continue;
+                    }
+                    BigDecimal now = ClaimController.dueNow(c, sheet, claim);
+                    BigDecimal then = ClaimController.liveDueAtRate(c, sheet, claim, pct);
+                    if (now == null && then == null || now != null && then != null && now.compareTo(then) == 0) {
+                        continue;
+                    }
+                    count++;
+                    diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
+                }
+            }
+            ctx.json(new Preview(count, diff.setScale(2).toPlainString()));
+        }
+    }
+
+    /** A person's grade in force on {@code date} (the one whose from-date is the latest on or before it); null when none. */
+    static String gradeOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                        + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                        + " ORDER BY g.from_date DESC NULLS LAST LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** A rate preview: how many claims would change, and by how much in total. */
+    public record Preview(int count, String diff) {
+    }
+
     /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
     public record Rate(String grade, String from, String pct, String to) {
     }

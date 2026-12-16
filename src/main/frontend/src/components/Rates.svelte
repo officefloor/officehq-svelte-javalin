@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { people, rateOn, type Grade, type Rate } from '../people.svelte';
-  import { postJson } from '../api/http';
+  import { getJson, postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
@@ -44,6 +44,37 @@
       formError = 'The rate could not be set.';
     } finally {
       saving = false;
+    }
+  }
+
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let previewResult = $state<{ count: number; diff: string } | null>(null);
+  let previewing = $state(false);
+
+  function previewChanged(): void {
+    previewError = '';
+    previewResult = null;
+  }
+
+  async function preview(): Promise<void> {
+    if (previewing) return;
+    previewError = '';
+    previewResult = null;
+    const text = previewPct.trim();
+    if (!PCT.test(text)) {
+      previewError = 'Type a percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    previewing = true;
+    try {
+      previewResult = await getJson<{ count: number; diff: string }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/rates/preview?grade=${previewGrade}&pct=${encodeURIComponent(text)}`);
+    } catch {
+      previewError = 'The preview could not be made.';
+    } finally {
+      previewing = false;
     }
   }
 </script>
@@ -92,4 +123,26 @@
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
   </form>
+
+  <div data-testid="rate-preview-panel">
+    <h3>Preview a rate</h3>
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Rate (%)
+      <input data-testid="rate-preview-pct" bind:value={previewPct} oninput={previewChanged} />
+    </label>
+    <button type="button" data-testid="rate-preview" disabled={previewing} onclick={preview}>Preview</button>
+    {#if previewResult}
+      <p>
+        Claims whose due would change: <strong data-testid="rate-preview-count">{previewResult.count}</strong>,
+        difference <strong data-testid="rate-preview-diff">{previewResult.diff}</strong>
+      </p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error">{previewError}</p>{/if}
+  </div>
 </section>
