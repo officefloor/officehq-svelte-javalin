@@ -1,0 +1,52 @@
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index d37f28ca..2ef45b96 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
+ /**
+  * The audit viewer: reads the sheet's lines back from the audit file, newest first. Filtered by the
+  * name of a person transferred here, the lines about them from the sheet they came from follow,
+- * newest first, as that sheet's lines hold them.
++ * newest first, as that sheet's lines hold them. Filtered by a name, the matching lines of the
++ * sheet's descendants come between the two: each sheet's newest first, the sheets by id.
+  */
+ public final class AuditController {
+ 
+@@ -34,6 +35,9 @@ public final class AuditController {
+         List<String> all = Audit.read();
+         List<String> lines = lines(all, sheet, key);
+         if (key != null) {
++            for (String descendant : descendants(sheet)) {
++                lines.addAll(lines(all, descendant, key));
++            }
+             String origin = origin(sheet, key);
+             if (origin != null) {
+                 lines.addAll(lines(all, origin, key));
+@@ -42,6 +46,27 @@ public final class AuditController {
+         ctx.json(Map.of("lines", lines));
+     }
+ 
++    /** Every sheet below the sheet (children, their children, and so on), ordered by id. */
++    private static List<String> descendants(String sheet) throws SQLException {
++        java.util.TreeSet<String> found = new java.util.TreeSet<>();
++        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
++            while (!todo.isEmpty()) {
++                ps.setString(1, todo.poll());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String id = rs.getString(1);
++                        if (!id.equals(sheet) && found.add(id)) {
++                            todo.add(id);
++                        }
++                    }
++                }
++            }
++        }
++        return new ArrayList<>(found);
++    }
++
+     /** The sheet the person of this name (or alias) on the sheet was transferred from, or null. */
+     private static String origin(String sheet, String key) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection();
