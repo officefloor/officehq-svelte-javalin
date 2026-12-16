@@ -806,15 +806,15 @@ public final class ClaimController {
     }
 
     /**
-     * What the late charge depends on: the sheet's today, the late percents recorded (a claim's is
-     * the one in force on its date) and the policy date.
+     * What the late charge depends on: the sheet's today, the late percents recorded (each 30-day
+     * boundary of an overdue claim takes the one in force on that date) and the policy date.
      */
     record Late(LocalDate today, java.util.Map<String, java.util.NavigableMap<LocalDate, String>> history,
             LocalDate policyDate) {
 
-        /** The late percent in force on the claim's date. */
-        BigDecimal pctOn(LocalDate claimDate) {
-            return SettingsController.latePctOn(history, claimDate);
+        /** The late percent in force on the date. */
+        BigDecimal pctOn(LocalDate date) {
+            return SettingsController.latePctOn(history, date);
         }
     }
 
@@ -835,8 +835,10 @@ public final class ClaimController {
 
     /**
      * The figure with its late charge on top: an OPEN or PENDING claim overdue (its due-by before
-     * today) gains the late percent in force on its date of the figure for every full 30 days it is overdue, rounded
-     * to the cent by the policy date ({@link #rounding}). Null stays null.
+     * today) gains, for each full 30 days it is overdue, the late percent in force on that boundary
+     * date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded to the cent by the policy
+     * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
+     * Null stays null.
      */
     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
         if (figure == null || !("OPEN".equals(status) || "PENDING".equals(status)) || late.today() == null) {
@@ -844,13 +846,16 @@ public final class ClaimController {
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today());
         long periods = days > 0 ? days / 30 : 0;
-        BigDecimal pct = late.pctOn(claimDate);
-        if (periods == 0 || pct.signum() == 0) {
-            return figure;
+        RoundingMode mode = rounding(claimDate, late.policyDate());
+        BigDecimal total = figure.setScale(2);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k));
+            if (pct.signum() == 0) {
+                continue;
+            }
+            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
-        BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
-                .movePointLeft(2).setScale(2, rounding(claimDate, late.policyDate()));
-        return figure.add(charge).setScale(2);
+        return total;
     }
 
     /** As above; a correction has no late charge. */

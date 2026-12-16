@@ -110,15 +110,24 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * A claim's late charge, in cents: when it is overdue, the late percent in force on its date of its figure (the
- * bound figure when stated, else the live one) for every full 30 days overdue, rounded to the
- * cent by the policy date. Never bound by a statement; frozen into the due when the claim is settled.
+ * A claim's late charge, in cents: when it is overdue, for each full 30 days overdue, the late
+ * percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure (the
+ * bound figure when stated, else the live one), each rounded to the cent by the policy date, the
+ * charges added up; a boundary at 0.00 adds nothing. Never bound by a statement; frozen into the
+ * due when the claim is settled.
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
   if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
-  const periods = Math.floor(daysBetween(dueBy(c), today) / 30);
-  if (periods <= 0) return 0;
-  return roundedHundredth(BigInt(figureCents) * BigInt(cents(latePctOn(c.date))) * BigInt(periods), halfUp(c.date));
+  const by = dueBy(c);
+  const periods = Math.floor(daysBetween(by, today) / 30);
+  const up = halfUp(c.date);
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    const pct = cents(latePctOn(addDays(by, 30 * k)));
+    if (pct === 0) continue;
+    total += roundedHundredth(BigInt(figureCents) * BigInt(pct), up);
+  }
+  return total;
 }
 
 /** A product in 1/10000 of a cent, rounded to the cent half up (`up`) or half to even, symmetric
