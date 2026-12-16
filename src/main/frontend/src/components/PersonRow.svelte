@@ -177,6 +177,30 @@
     }
   }
 
+  /** Waives an OPEN or PENDING claim's late charge (a steward only, once). */
+  async function waive(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/waive`, {});
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may waive a late charge.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This claim\'s late charge cannot be waived (it must be OPEN or PENDING, and not already waived).'
+        : 'The late charge could not be waived.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The comment typed for each claim, by claim id. */
   let commentTexts = $state<Record<number, string>>({});
 
@@ -1334,6 +1358,7 @@
       <td data-testid="claim-batch">{c.batch ?? ''}</td>
       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
       <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
+      <td data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</td>
       <td>
         <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
         {#if timelineErrors[c.id]}<p data-testid="claim-timeline-error">{timelineErrors[c.id]}</p>{/if}
@@ -1414,6 +1439,7 @@
         />
         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
         <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
+        <button type="button" data-testid="claim-waive" disabled={changing === c.id} onclick={() => waive(c)}>Waive late charge</button>
         <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
         <input
           data-testid="claim-split-amount"

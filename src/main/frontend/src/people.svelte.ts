@@ -69,6 +69,8 @@ export type Claim = {
   reviewDay: string | null;
   /** The last day (yyyy-MM-dd, a sheet-today) a reminder was written for it; null when never reminded. */
   reminded: string | null;
+  /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
+  waived: boolean;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -821,7 +823,8 @@ function addDays(date: string, days: number): string {
  * not overdue. Never bound by a statement: it follows the sheet's today until the claim is settled.
  */
 function lateCents(c: Claim, figure: number): number {
-  if (!overdue(c) || isCorrection(c)) return 0;
+  // A waived claim bears no late charge from then on, whatever its overdue state.
+  if (!overdue(c) || isCorrection(c) || c.waived) return 0;
   const start = graceEnd(c);
   const periods = Math.floor(daysBetween(start, session.today) / 30);
   let charge = 0;
