@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, cents, counts, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, cents, counted, type Claim, type Grade, type Person } from './people.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -83,7 +83,7 @@ export function claimDue(c: Claim, grade: Grade): number | null {
  * there are.
  */
 export function personDue(p: Person, today: string | null): number | null {
-  const counted = p.claims.filter(counts);
-  if (rateOn(p.grade, today) === undefined && !counted.some(fixedFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
+  const list = counted(p);
+  if (rateOn(p.grade, today) === undefined && !list.some(fixedFigure)) return null;
+  return list.reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
 }

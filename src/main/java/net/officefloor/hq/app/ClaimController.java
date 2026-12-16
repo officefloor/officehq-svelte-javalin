@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * A person's claims: each has an amount (required, a number with up to two decimals, 0.00 or
  * more), a date (blank takes the sheet's today), a note (may be empty) and a status. Listed newest
  * first. A claim starts as DRAFT; it can be opened (OPEN) and then settled (SETTLED); a DRAFT or
- * OPEN claim can be voided (VOID). Only OPEN and SETTLED claims count toward the totals.
+ * OPEN claim can be voided (VOID). Only OPEN and SETTLED claims count toward the totals, and the
+ * OPEN claims of a person on hold count toward none.
  */
 public final class ClaimController {
 
@@ -329,6 +330,25 @@ public final class ClaimController {
     }
 
     /** The sheet's claims grouped by person, each list newest first. */
+    /** Whether the claim counts toward the totals: OPEN or SETTLED, and not OPEN while its person is held. */
+    static boolean counts(Claim claim, boolean held) {
+        return "SETTLED".equals(claim.status()) || ("OPEN".equals(claim.status()) && !held);
+    }
+
+    /** The ids of the sheet's people on hold. */
+    static java.util.Set<Long> heldPeople(Connection c, String sheet) throws SQLException {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND held")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(

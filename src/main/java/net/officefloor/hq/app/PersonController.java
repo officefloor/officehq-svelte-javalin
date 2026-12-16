@@ -53,7 +53,7 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false));
                 }
             }
         }
@@ -144,10 +144,11 @@ public final class PersonController {
                 LocalDate today = SheetController.today(c, sheet);
                 String name;
                 String grade;
+                boolean held;
                 // The person's row stays locked until commit, so two statements of the same
                 // person at once are taken one after the other.
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -156,6 +157,7 @@ public final class PersonController {
                         }
                         name = rs.getString(1);
                         grade = rs.getString(2);
+                        held = rs.getBoolean(3);
                     }
                 }
                 List<ClaimController.Claim> claims =
@@ -166,7 +168,7 @@ public final class PersonController {
                 try (PreparedStatement bind = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                     for (ClaimController.Claim claim : claims) {
-                        boolean counts = "OPEN".equals(claim.status()) || "SETTLED".equals(claim.status());
+                        boolean counts = ClaimController.counts(claim, held);
                         BigDecimal figure = null;
                         if (counts) {
                             counted++;
@@ -259,6 +261,46 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold — body {@code {"held": true|false}} puts the
+     * person on hold or takes them off it. Refused (409) when they are already so, e.g. when
+     * someone else has just done it.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        HoldRequest body = ctx.bodyAsClass(HoldRequest.class);
+        if (body == null || body.held() == null) {
+            throw new BadRequestResponse("Say whether to hold or release the person.");
+        }
+        boolean held = body.held();
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name;
+            try (PreparedStatement ps = c.prepareStatement("SELECT name, held FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ? AND held = ?")) {
+                ps.setBoolean(1, held);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.setBoolean(4, !held);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse(held ? "This person is already on hold." : "This person is not on hold.");
+                }
+            }
+            Audit.change(held ? "PERSON_HELD" : "PERSON_RELEASED", sheet, Audit.user(ctx), "name=" + name);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
     /** Refuses a claim of the person dated after the date they are retired from. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -278,7 +320,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -313,7 +355,7 @@ public final class PersonController {
         Date retired = rs.getDate(8);
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
     }
 
     public record PersonRequest(String name, String grade, Integer version) {
@@ -322,11 +364,15 @@ public final class PersonController {
     public record RetireRequest(String date) {
     }
 
+    public record HoldRequest(Boolean held) {
+    }
+
     /**
      * {@code statedTotal} and {@code statementDate} are the last statement's; null before the first.
      * {@code retiredFrom} is the date the person is retired from; null while they are not retired.
+     * {@code held}: on hold, their OPEN claims count in no total.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
-            int statementCount, String statedTotal, String statementDate, String retiredFrom) {
+            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held) {
     }
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
@@ -56,6 +56,21 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       retiring = null;
+    }
+  }
+
+  let holding = $state<number | null>(null);
+
+  async function toggleHold(p: Person): Promise<void> {
+    if (holding === p.id) return;
+    delete personErrors[p.id];
+    holding = p.id;
+    try {
+      await holdPerson(sheet, p.id, !p.held);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      holding = null;
     }
   }
 
@@ -146,6 +161,10 @@
         <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+        <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+        <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => toggleHold(p)}>
+          {p.held ? 'Release' : 'Hold'}
+        </button>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
         <label>

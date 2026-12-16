@@ -13,9 +13,15 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   statedDue: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
-export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total, and the OPEN
+ *  claims of a person on hold count toward none. */
+export function counts(c: Claim, p: Person): boolean {
+  return c.status === 'SETTLED' || (c.status === 'OPEN' && !p.held);
+}
+
+/** The person's claims that count toward the totals. */
+export function counted(p: Person): Claim[] {
+  return p.claims.filter((c) => counts(c, p));
 }
 export type Person = { id: number; name: string; grade: Grade;
   /** The version of the stored values, bumped by each save; an edit sends the version it loaded. */
@@ -23,7 +29,9 @@ export type Person = { id: number; name: string; grade: Grade;
   /** How many statements were taken, and the last one's due-total and date (null before the first). */
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
-  retiredFrom: string | null };
+  retiredFrom: string | null;
+  /** On hold: their OPEN claims count in no total; their SETTLED claims still count. */
+  held: boolean };
 
 /** A person with a retirement date set counts as retired, whatever the date. */
 export function retired(p: Person): boolean {
@@ -80,6 +88,12 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
+/** Put the person on hold (true) or take them off it (false). */
+export async function holdPerson(sheet: string, id: number, held: boolean): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
 const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -105,7 +119,7 @@ export function money(total: number): string {
 
 /** The sum of a person's counted (OPEN and SETTLED) claims' amounts, in cents. */
 export function claimedCents(p: Person): number {
-  return p.claims.filter(counts).reduce((sum, c) => sum + cents(c.amount), 0);
+  return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
 export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string): Promise<void> {

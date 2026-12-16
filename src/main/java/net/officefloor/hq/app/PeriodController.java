@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to date,
@@ -156,13 +157,14 @@ public final class PeriodController {
                     }
                 }
                 BigDecimal total = BigDecimal.ZERO.setScale(2);
-                for (List<ClaimController.Claim> claims : ClaimController.claimsBySheet(c, sheet).values()) {
-                    for (ClaimController.Claim claim : claims) {
+                java.util.Set<Long> held = ClaimController.heldPeople(c, sheet);
+                for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
+                    for (ClaimController.Claim claim : entry.getValue()) {
                         LocalDate day = LocalDate.parse(claim.date());
                         if (day.isBefore(from) || day.isAfter(to)) {
                             continue;
                         }
-                        if (!"OPEN".equals(claim.status()) && !"SETTLED".equals(claim.status())) {
+                        if (!ClaimController.counts(claim, held.contains(entry.getKey()))) {
                             continue;
                         }
                         BigDecimal figure = ClaimController.figureOf(c, sheet, claim);

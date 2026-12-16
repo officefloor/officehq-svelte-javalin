@@ -57,7 +57,7 @@ export function periodDue(period: Period, list: Person[]): number {
   let sum = 0;
   for (const p of list) {
     for (const c of p.claims) {
-      if (counts(c) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, p.grade) ?? 0;
+      if (counts(c, p) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, p.grade) ?? 0;
     }
   }
   return sum;
