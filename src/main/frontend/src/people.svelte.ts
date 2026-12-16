@@ -608,6 +608,25 @@ export function tagDueCents(tag: string): number {
   return sum;
 }
 
+/** Every calendar month (yyyy-mm) any claim on the sheet is dated in, in order. */
+export function claimMonths(): string[] {
+  const months = new Set<string>();
+  for (const p of people.list) for (const c of p.claims) months.add(c.date.slice(0, 7));
+  return [...months].sort();
+}
+
+/** A month's due-total, in cents: the dues of the claims dated in it (yyyy-mm) that count live
+ *  (`countsLive`), across the sheet. Neither capped nor trimmed, as `tagDueCents`. */
+export function monthDueCents(month: string): number {
+  let sum = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) {
+      if (c.date.slice(0, 7) === month && countsLive(c, p)) sum += dueCents(c, p) ?? 0;
+    }
+  }
+  return sum;
+}
+
 /** Every claim status, in the order the screen lists them. */
 export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 

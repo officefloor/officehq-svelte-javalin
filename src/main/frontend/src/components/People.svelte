@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -350,6 +350,13 @@
     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
   <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
     open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
+  {#if claimMonths().length > 0}
+    <p data-testid="month-totals">Due by month:
+      {#each claimMonths() as month (month)}
+        <span>{month} <strong data-testid="month-{month}-due-total">{money(monthDueCents(month))}</strong></span>
+      {/each}
+    </p>
+  {/if}
   {#if people.tags.length > 0}
     <p data-testid="tag-totals">Due by tag:
       {#each people.tags as tag (tag)}
