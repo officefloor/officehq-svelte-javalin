@@ -39,9 +39,13 @@
   // whose to-date plus them is before the new today.
   let graceDays = $state('');
   let graceTouched = $state(false);
+  // The entry date (blank for off; not dated): while set, the default date of a new claim in place
+  // of the sheet's today.
+  let entryDate = $state('');
+  let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
   let froms = $state<Record<DatedKey, string>>({
@@ -100,17 +104,21 @@
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
-      && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceTouched && lastFocused === 'limit');
+      && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceTouched && !entryTouched && lastFocused === 'limit');
     const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
-      && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'grace');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+      && !numberingTouched && !entryTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'grace');
+    // The entry date likewise: saved when typed into, or when it was the field last focused while no
+    // other setting was typed into.
+    const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
+      && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
-        && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceChanged)) continue;
+        && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceChanged && !entryChanged)) continue;
       const roles = perms[a].split(',').map((r) => r.trim());
       if (perms[a].trim() !== '' && roles.some((r) => !ROLES.includes(r))) {
         settingsError = `Type the roles that may ${a} as a comma separated list of clerk and steward, or leave it blank for the standing rule.`;
@@ -121,20 +129,20 @@
     const permChanged = body.permissions !== undefined;
     // The cap is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
-    const capChanged = capTouched || (!othersTouched && !graceChanged && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
+    const capChanged = capTouched || (!othersTouched && !graceChanged && !entryChanged && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
     // The proof threshold likewise.
-    const proofChanged = proofTouched || (!othersTouched && !graceChanged && !capChanged && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'proof');
+    const proofChanged = proofTouched || (!othersTouched && !graceChanged && !entryChanged && !capChanged && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'proof');
     // The note threshold likewise.
-    const noteChanged = noteTouched || (!othersTouched && !graceChanged && !capChanged && !proofChanged && !policyTouched && !numberingTouched && lastFocused === 'note');
+    const noteChanged = noteTouched || (!othersTouched && !graceChanged && !entryChanged && !capChanged && !proofChanged && !policyTouched && !numberingTouched && lastFocused === 'note');
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !policyTouched && lastFocused !== 'policy'
+      || (!othersTouched && !graceChanged && !entryChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !policyTouched && lastFocused !== 'policy'
         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !numberingTouched && lastFocused !== 'numbering'
+      || (!othersTouched && !graceChanged && !entryChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
-    const both = !othersTouched && !graceChanged && !capChanged && !proofChanged && !noteChanged && !policyChanged && !numberingChanged && !permChanged;
+    const both = !othersTouched && !graceChanged && !entryChanged && !capChanged && !proofChanged && !noteChanged && !policyChanged && !numberingChanged && !permChanged;
     if (limitChanged || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -218,6 +226,14 @@
       }
       body.graceDays = grace;
     }
+    if (entryChanged) {
+      const entry = entryDate.trim();
+      if (entry !== '' && !validDate(entry)) {
+        settingsError = 'Type the entry date as yyyy-MM-dd, or leave it blank for off.';
+        return;
+      }
+      body.entryDate = entry;
+    }
     // Each dated setting saved goes with its from-date, when one is typed.
     const saved: DatedKey[] = [];
     if (body.clerkLimit !== undefined) saved.push('clerk-limit');
@@ -251,6 +267,7 @@
       policyTouched = false;
       numberingTouched = false;
       graceTouched = false;
+      entryTouched = false;
       lastFocused = null;
       permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
       permFocused = null;
@@ -446,6 +463,13 @@
       <input data-testid="setting-grace-days" bind:value={graceDays}
         onfocus={() => (lastFocused = 'grace')}
         oninput={() => { settingsError = ''; graceTouched = true; }} />
+    </label>
+    <p>Entry date <strong data-testid="setting-entry-date-current">{people.settings.entryDate}</strong></p>
+    <label>
+      Entry date (while set, the default date of a new claim in place of the sheet's today; blank for off)
+      <input data-testid="setting-entry-date" bind:value={entryDate}
+        onfocus={() => (lastFocused = 'entry')}
+        oninput={() => { settingsError = ''; entryTouched = true; }} />
     </label>
     <h3>Permissions</h3>
     {#each PERM_ACTIONS as a (a)}

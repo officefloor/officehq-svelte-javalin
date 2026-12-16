@@ -132,7 +132,8 @@ export type Delegation = { user: string; by: string; from: string; to: string };
  * from the terms of its person's grade on its date), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
  * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
- * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, and `roles` the
+ * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, `entryDate`
+ * (yyyy-MM-dd, or '' for off) the default date of a new claim in place of the sheet's today, and `roles` the
  * names given a role, by name. `cap` (two decimals; null for none) is the most a person's due-total
  * can be (see `personDueCents`). Those with a figure are as in force on the sheet's today; `history`
  * holds every dated value recorded, by key ('floor', 'late-pct', 'terms', 'terms-A', 'clerk-limit',
@@ -146,7 +147,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 export const people = $state({
   list: [] as Person[],
@@ -154,7 +155,7 @@ export const people = $state({
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
-  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /**

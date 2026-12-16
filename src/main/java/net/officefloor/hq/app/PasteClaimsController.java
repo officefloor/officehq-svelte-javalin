@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * The paste box: lines of {@code name,amount,date,note}, each adding a DRAFT claim for the named
- * person (matched as names are compared). The date may be blank for the sheet's today, the note
+ * person (matched as names are compared). The date may be blank for the sheet's entry date while set, else its today, the note
  * may be absent and may hold commas. Every line is checked first with the claim form's rules; if
  * any fails nothing is added and nothing is written. Otherwise each claim is added, in order, and
  * written as CLAIM_ADDED.
@@ -53,7 +53,7 @@ public final class PasteClaimsController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            LocalDate defaultDate = SettingsController.claimDefaultDate(c, sheet); // 404 when the sheet was never loaded; the entry date while set
             Map<String, Long> ids = new LinkedHashMap<>();
             Map<String, String> names = new LinkedHashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -80,7 +80,7 @@ public final class PasteClaimsController {
                 BigDecimal amount = ClaimController.signedAmount(claim);
                 ClaimController.corrects(claim, amount); // a negative amount must name what it corrects
                 LocalDate date = claim.date() == null || claim.date().isBlank()
-                        ? today : SheetController.parseDate(claim.date());
+                        ? defaultDate : SheetController.parseDate(claim.date());
                 ClaimController.refuseIfClosed(c, sheet, date);
                 PersonController.refuseIfRetired(c, sheet, personId, date);
                 String note = claim.note() == null ? "" : claim.note().strip();

@@ -1350,10 +1350,10 @@ public final class ClaimController {
         }
     }
 
-    /** The date given, or the sheet's today when blank (404 when the sheet was never loaded). */
+    /** The date given, or when blank the sheet's entry date while set, else its today (404 when the sheet was never loaded). */
     private static LocalDate date(Connection c, String sheet, ClaimRequest req) throws SQLException {
-        LocalDate today = SheetController.today(c, sheet);
-        return req.date() == null || req.date().isBlank() ? today : SheetController.parseDate(req.date());
+        LocalDate fallback = SettingsController.claimDefaultDate(c, sheet);
+        return req.date() == null || req.date().isBlank() ? fallback : SheetController.parseDate(req.date());
     }
 
     private static String note(ClaimRequest req) {

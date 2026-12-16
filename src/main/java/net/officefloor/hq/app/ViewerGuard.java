@@ -39,6 +39,12 @@ public final class ViewerGuard {
             return;
         }
         String last = path.substring(path.lastIndexOf('/') + 1);
+        if ("bulk-grade".equals(last)) {
+            // The bulk grade goes through with no one changed.
+            ctx.json(Map.of("changed", 0, "people", List.of()));
+            ctx.skipRemainingHandlers();
+            return;
+        }
         String doneKey = BULK.get(last);
         if (doneKey != null) {
             ClaimController.BulkRequest req = ctx.bodyAsClass(ClaimController.BulkRequest.class);

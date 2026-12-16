@@ -82,6 +82,7 @@ public final class SettingsController {
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
         boolean setGrace = req != null && req.graceDays() != null;
+        boolean setEntry = req != null && req.entryDate() != null;
         boolean setCap = req != null && req.cap() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setNote = req != null && req.noteThreshold() != null;
@@ -103,7 +104,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setGradeTerms && !setCap && !setProof && !setNote) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setCap && !setProof && !setNote) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -214,6 +215,17 @@ public final class SettingsController {
                 }
             }
         }
+        java.time.LocalDate entryDate = null;
+        if (setEntry) {
+            String text = req.entryDate().trim();
+            if (!text.isEmpty()) {
+                try {
+                    entryDate = java.time.LocalDate.parse(text);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("the entry date must be a date (yyyy-MM-dd), or blank");
+                }
+            }
+        }
         Integer graceDays = null;
         if (setGrace) {
             String text = req.graceDays().trim();
@@ -302,6 +314,16 @@ public final class SettingsController {
                 }
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "grace-days", "value", graceDays == null ? "" : graceDays.toString()));
+            }
+            if (setEntry) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                    ps.setDate(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "entry-date", "value", entryDate == null ? "" : entryDate.toString()));
             }
             if (setCap) {
                 before.add(Rollup.take(c, sheet));
@@ -396,6 +418,8 @@ public final class SettingsController {
         out.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
         Integer grace = graceDays(c, sheet);
         out.put("graceDays", grace == null ? "" : grace.toString());
+        java.time.LocalDate entry = entryDate(c, sheet);
+        out.put("entryDate", entry == null ? "" : entry.toString());
         BigDecimal cap = cap(c, sheet);
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal proof = proofThreshold(c, sheet, today);
@@ -566,6 +590,27 @@ public final class SettingsController {
                 return d == null ? null : d.toLocalDate();
             }
         }
+    }
+
+    /** The sheet's entry date: null when it is blank (off). */
+    static java.time.LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /**
+     * The default date of a new claim: the sheet's entry date while it is set, else the sheet's
+     * today (404 when the sheet was never loaded).
+     */
+    static java.time.LocalDate claimDefaultDate(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate today = SheetController.today(c, sheet);
+        java.time.LocalDate entry = entryDate(c, sheet);
+        return entry == null ? today : entry;
     }
 
     /** The sheet's grace days: null when blank (off). */
@@ -751,7 +796,7 @@ public final class SettingsController {
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
-            Map<String, String> permissions, String graceDays, String noteThreshold) {
+            Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
