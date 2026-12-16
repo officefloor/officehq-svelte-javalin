@@ -1,0 +1,180 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 04fac1be..4ed9b8b9 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,18 +1,34 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { cents, gradeOn, money, people, personDueCents, retired, sheetDueCents, sheetOverdueCents, STATUSES, statusCount, type Grade } from '../people.svelte';
++  import { cents, distinctPeople, gradeOn, money, nameKey, overdueCents, people, personDueCents, retired, STATUSES, statusCount, trimmedSum, type Grade } from '../people.svelte';
+ 
+   const grades: Grade[] = ['A', 'B', 'C'];
+ 
+-  // The sheet's own figures as its header shows them, plus every descendant sheet's (each as that
+-  // sheet shows them, added up by the server). A sheet with no children shows its own figures.
++  // The sheet's own people, plus every descendant sheet's (each person's figures sent by the server).
+   // On a screen showing the sheet as of a date the server sends them with the sheet's own live
+   // figures added in (withSelf): the consolidated figures are not dated.
++  // The due- and overdue-totals are trimmed once over every person of the tree; the people count
++  // counts each person once, people whose names or aliases match being one.
+   const own = $derived(!people.descendants.withSelf);
+-  const peopleCount = $derived((own ? people.list.length : 0) + people.descendants.people);
+-  const dueTotal = $derived(money((own ? sheetDueCents() : 0) + cents(people.descendants.dueTotal)));
+-  const overdueTotal = $derived(money((own ? sheetOverdueCents() : 0) + cents(people.descendants.overdueTotal)));
++  const ownList = $derived(own ? people.list : []);
++  const peopleCount = $derived(
++    distinctPeople([
++      ...ownList.map((p) => [nameKey(p.name), ...p.aliases.map(nameKey)]),
++      ...(people.descendants.names ?? []),
++    ]),
++  );
++  const dueTotal = $derived(
++    money(
++      trimmedSum([
++        ...ownList.map(personDueCents).filter((c): c is number => c !== null && c !== undefined),
++        ...(people.descendants.dues ?? []).map(cents),
++      ]),
++    ),
++  );
++  const overdueTotal = $derived(
++    money(trimmedSum([...ownList.map(overdueCents), ...(people.descendants.overdues ?? []).map(cents)])),
++  );
+ 
+   // Per grade: the sheet's own people not retired on that grade (as its summary shows them) plus
+   // every descendant's, added up by the server.
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 00f2ab98..84b6648f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -314,9 +314,12 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
+ /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
+ /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
+  *  date: the consolidated figures are not dated). */
++/** `dues`, `overdues`, `names`: one entry per person of those sheets: their due-total (n/a left
++ *  out), their overdue-total, and their name and aliases as names are compared. */
+ /** `gradeDueTotals`: per grade, the due-totals of the people on it (retired left out) added up;
+  *  `statusCounts`: per status, the count of claims in it (absent ones are 0). */
+-export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean };
++export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean;
++  dues?: string[]; overdues?: string[]; names?: string[][] };
+ 
+ export const people = $state({
+   list: [] as Person[],
+@@ -1224,6 +1227,35 @@ export function trimmedSum(figures: number[]): number {
+   return sum - Math.max(...figures) - Math.min(...figures);
+ }
+ 
++/** How many distinct people the lists of name keys make: people whose names or aliases match are one. */
++export function distinctPeople(names: string[][]): number {
++  const root = new Map<string, string>();
++  const find = (k: string): string => {
++    let r = k;
++    while (root.get(r) !== r) r = root.get(r)!;
++    root.set(k, r);
++    return r;
++  };
++  let count = 0;
++  for (const keys of names) {
++    const ks = keys.filter((k) => k !== '');
++    const roots = new Set<string>();
++    for (const k of ks) if (root.has(k)) roots.add(find(k));
++    // A person matching no one yet is a new one; matching several joins them into one.
++    count += 1 - roots.size;
++    const [first, ...rest] = ks;
++    if (first === undefined) continue;
++    if (!root.has(first)) root.set(first, first);
++    const target = find(first);
++    for (const k of rest) {
++      if (!root.has(k)) root.set(k, target);
++      else root.set(find(k), target);
++    }
++    for (const r of roots) root.set(r, target);
++  }
++  return count;
++}
++
+ /** A name as names are compared: surrounding spaces removed, lower-cased. */
+ export function nameKey(name: string): string {
+   return name.trim().toLowerCase();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 84b30713..5e287b06 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -221,6 +221,9 @@ public final class SheetController {
+         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+         Map<String, Integer> statuses = new java.util.TreeMap<>();
++        java.util.List<String> dues = new java.util.ArrayList<>();
++        java.util.List<String> overdues = new java.util.ArrayList<>();
++        java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
+         java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
+         java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
+         while (!queue.isEmpty()) {
+@@ -230,13 +233,15 @@ public final class SheetController {
+             }
+             Rollup.Snapshot s = Rollup.take(c, at);
+             addBreakdown(c, at, s, grades, statuses);
++            addPeople(s, PersonController.aliasesBySheet(c, at), dues, overdues, names);
+             peopleCount += s.people().size();
+             due = due.add(new java.math.BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
+             queue.addAll(children(c, at));
+         }
+         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
+-                "gradeDueTotals", plain(grades), "statusCounts", statuses);
++                "gradeDueTotals", plain(grades), "statusCounts", statuses,
++                "dues", dues, "overdues", overdues, "names", names);
+     }
+ 
+     /**
+@@ -250,6 +255,9 @@ public final class SheetController {
+         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+         Map<String, Integer> statuses = new java.util.TreeMap<>();
++        java.util.List<String> dues = new java.util.ArrayList<>();
++        java.util.List<String> overdues = new java.util.ArrayList<>();
++        java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
+         java.util.Set<String> seen = new java.util.HashSet<>();
+         java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
+         while (!queue.isEmpty()) {
+@@ -260,6 +268,7 @@ public final class SheetController {
+             Rollup.Snapshot s = AsOf.view(at, day, (cc, sheet) -> {
+                 Rollup.Snapshot snap = Rollup.take(cc, sheet);
+                 addBreakdown(cc, sheet, snap, grades, statuses);
++                addPeople(snap, PersonController.aliasesBySheet(cc, sheet), dues, overdues, names);
+                 return snap;
+             });
+             peopleCount += s.people().size();
+@@ -268,7 +277,30 @@ public final class SheetController {
+             queue.addAll(children(c, at));
+         }
+         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
+-                overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true);
++                overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true,
++                "dues", dues, "overdues", overdues, "names", names);
++    }
++
++    /**
++     * Adds a sheet's people to the tree's, one entry each: their due-total (n/a left out), their
++     * overdue-total, and their name and aliases as names are compared (to count each person once
++     * across the tree and trim over all its people).
++     */
++    private static void addPeople(Rollup.Snapshot s, Map<Long, java.util.List<String>> aliases,
++            java.util.List<String> dues, java.util.List<String> overdues, java.util.List<java.util.List<String>> names) {
++        for (Map.Entry<Long, Rollup.Figures> e : s.people().entrySet()) {
++            Rollup.Figures f = e.getValue();
++            if (!"n/a".equals(f.dueTotal())) {
++                dues.add(f.dueTotal());
++            }
++            overdues.add(f.overdueTotal());
++            java.util.List<String> keys = new java.util.ArrayList<>();
++            keys.add(PersonController.nameKey(f.name()));
++            for (String alias : aliases.getOrDefault(e.getKey(), java.util.List.of())) {
++                keys.add(PersonController.nameKey(alias));
++            }
++            names.add(keys);
++        }
+     }
+ 
+     /**
