@@ -154,10 +154,51 @@ public final class PeriodController {
      * before the from-date is refused (400). Answers {@code {"made": n, "periods": [...]}}.
      */
     public static void generate(Context ctx) throws SQLException {
-        String sheet = ctx.pathParam("id").trim();
         PeriodRequest body = ctx.bodyAsClass(PeriodRequest.class);
         String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
         String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+        generate(ctx, (c, sheet) -> {
+            LocalDate today = rawFrom.isEmpty() || rawTo.isEmpty() ? SheetController.today(c, sheet) : null;
+            LocalDate from = rawFrom.isEmpty() ? today : date(rawFrom, "from-date");
+            LocalDate to = rawTo.isEmpty() ? today : date(rawTo, "to-date");
+            if (to.isBefore(from)) {
+                throw new BadRequestResponse("The to-date must be on or after the from-date.");
+            }
+            return new YearMonth[] {YearMonth.from(from), YearMonth.from(to)};
+        });
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-fy — body {@code {"year": yyyy}} generates the twelve
+     * monthly periods of fiscal year FY&lt;yyyy&gt; (from the sheet's fiscal year start month in that
+     * calendar year), exactly as {@link #generate(Context)} does. A year that is not four digits is
+     * refused (400). Answers {@code {"made": n, "periods": [...]}}.
+     */
+    public static void generateFiscalYear(Context ctx) throws SQLException {
+        FiscalYearRequest body = ctx.bodyAsClass(FiscalYearRequest.class);
+        String rawYear = body == null || body.year() == null ? "" : body.year().trim();
+        if (!rawYear.matches("\\d{4}")) {
+            throw new BadRequestResponse("Enter the fiscal year as YYYY.");
+        }
+        int year = Integer.parseInt(rawYear);
+        generate(ctx, (c, sheet) -> {
+            YearMonth first = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+            return new YearMonth[] {first, first.plusMonths(11)};
+        });
+    }
+
+    /** The first and last month to generate, worked out on the generate's transaction. */
+    private interface Months {
+        YearMonth[] of(Connection c, String sheet) throws SQLException;
+    }
+
+    /**
+     * Adds one period per calendar month over the months given, each from the first to the last day
+     * of its month and named yyyy-mm, leaving out a month whose name is already a period or whose
+     * days overlap one, and answers {@code {"made": n, "periods": [...]}}.
+     */
+    private static void generate(Context ctx, Months months) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -170,14 +211,9 @@ public final class PeriodController {
                         }
                     }
                 }
-                LocalDate today = rawFrom.isEmpty() || rawTo.isEmpty() ? SheetController.today(c, sheet) : null;
-                LocalDate from = rawFrom.isEmpty() ? today : date(rawFrom, "from-date");
-                LocalDate to = rawTo.isEmpty() ? today : date(rawTo, "to-date");
-                if (to.isBefore(from)) {
-                    throw new BadRequestResponse("The to-date must be on or after the from-date.");
-                }
                 List<Period> made = new ArrayList<>();
-                for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                YearMonth[] range = months.of(c, sheet);
+                for (YearMonth m = range[0]; !m.isAfter(range[1]); m = m.plusMonths(1)) {
                     String name = m.toString();
                     LocalDate start = m.atDay(1);
                     LocalDate end = m.atEndOfMonth();
@@ -472,6 +508,9 @@ public final class PeriodController {
     }
 
     public record PeriodRequest(String name, String from, String to) {
+    }
+
+    public record FiscalYearRequest(String year) {
     }
 
     /**

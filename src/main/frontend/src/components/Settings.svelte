@@ -37,6 +37,8 @@
   let entryDateChanged = $state(false);
   let graceDays = $state(settings.graceDays);
   let graceDaysChanged = $state(false);
+  let fiscalStartMonth = $state(String(settings.fiscalStartMonth));
+  let fiscalStartMonthChanged = $state(false);
   let pot = $state(settings.pot);
   let potChanged = $state(false);
   let parent = $state(settings.parent);
@@ -75,6 +77,7 @@
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         pot: potChanged ? pot : undefined,
+        fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
         parent: parentChanged ? parent : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
@@ -90,6 +93,7 @@
         await loadInheritedRates(sheet);
       }
       potChanged = false;
+      fiscalStartMonthChanged = false;
       parentChanged = false;
       entryDateChanged = false;
       proofThresholdChanged = false;
@@ -205,6 +209,10 @@
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => { error = ''; graceDaysChanged = true; }} onkeydown={() => { error = ''; graceDaysChanged = true; }} />
     </label>
     <label>
+      Fiscal year start month
+      <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1 to 12" bind:value={fiscalStartMonth} oninput={() => { error = ''; fiscalStartMonthChanged = true; }} onkeydown={() => { error = ''; fiscalStartMonthChanged = true; }} />
+    </label>
+    <label>
       Pot
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
     </label>
@@ -273,6 +281,8 @@
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
   <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
+
+  <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span> (1 to 12; a fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in)</p>
 
   <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
 

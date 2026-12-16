@@ -38,7 +38,9 @@ import java.util.regex.Pattern;
  * none): for a claim, the threshold in force is its person's grade's threshold in force on the claim's
  * date when one is set, else the sheet's. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
  * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
- * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+ * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The fiscal
+ * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
+ * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The permission matrix (not dated): for each of open, settle, void, reassign, close and
  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
  * clerk and steward; reassign and reopen by steward).
@@ -239,6 +241,14 @@ public final class SettingsController {
             }
             graceDays = Integer.parseInt(rawGrace);
         }
+        String rawFiscal = body == null || body.fiscalStartMonth() == null ? null : body.fiscalStartMonth().trim();
+        Integer fiscalStartMonth = null;
+        if (rawFiscal != null) {
+            if (!rawFiscal.matches("\\d{1,2}") || Integer.parseInt(rawFiscal) < 1 || Integer.parseInt(rawFiscal) > 12) {
+                throw new BadRequestResponse("Enter the fiscal year start month as a whole number from 1 to 12.");
+            }
+            fiscalStartMonth = Integer.parseInt(rawFiscal);
+        }
         String rawPot = body == null || body.pot() == null ? null : body.pot().trim();
         BigDecimal pot = null;
         if (rawPot != null && !rawPot.isEmpty()) {
@@ -373,6 +383,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=grace-days",
                         "value=" + (graceDays == null ? "" : graceDays.toString()));
+            }
+            if (fiscalStartMonth != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, fiscalStartMonth);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=fiscal-start-month",
+                        "value=" + fiscalStartMonth);
             }
             if (rawPot != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
@@ -757,6 +776,16 @@ public final class SettingsController {
         return set != null ? set : SheetController.today(c, sheet);
     }
 
+    /** The sheet's fiscal year start month, 1 to 12 (1 unless set). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
+            }
+        }
+    }
+
     /** The sheet's grace days; null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -855,7 +884,7 @@ public final class SettingsController {
                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
-                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""));
+                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -886,7 +915,8 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+            String fiscalStartMonth) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -899,7 +929,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
-            String entryDate, String pot, String parent) {
+            String entryDate, String pot, String parent, int fiscalStartMonth) {
     }
 
     /** A value recorded from a date; a blank value is "". */

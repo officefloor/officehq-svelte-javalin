@@ -109,7 +109,7 @@ public final class CloneController {
                 + " OR last_claim_number <> 0 OR clerk_limit IS NOT NULL OR floor <> 1.00 OR terms <> 14"
                 + " OR late_pct <> 0.00 OR policy_date IS NOT NULL OR period_numbering_from IS NOT NULL"
                 + " OR cap IS NOT NULL OR grace_days IS NOT NULL OR archived OR entry_date IS NOT NULL"
-                + " OR pot IS NOT NULL OR parent_id IS NOT NULL)")) {
+                + " OR pot IS NOT NULL OR parent_id IS NOT NULL OR fiscal_start_month <> 1)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {

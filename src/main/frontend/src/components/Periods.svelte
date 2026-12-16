@@ -1,6 +1,7 @@
 <script lang="ts">
   import { money, people } from '../people.svelte';
-  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { fiscalYearOf } from '../settings.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -58,6 +59,22 @@
     }
   }
 
+  let fyYear = $state('');
+
+  async function generateFy(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = '';
+    generating = true;
+    try {
+      generated = String(await generateFiscalYear(sheet, fyYear));
+    } catch (e) {
+      genError = (e as Error).message;
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -99,6 +116,11 @@
       <input data-testid="period-generate-to" placeholder="YYYY-MM-DD (blank: today)" bind:value={genTo} oninput={() => (genError = '')} />
     </label>
     <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
+    <label>
+      Fiscal year
+      <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
     <span>made <span data-testid="period-generated">{generated}</span></span>
     {#if genError}<p role="alert" data-testid="period-generate-error">{genError}</p>{/if}
   </div>
@@ -108,6 +130,7 @@
       <li data-testid="period-row-{p.name}">
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+        <span data-testid="period-fy">{fiscalYearOf(p.from)}</span>
         <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
         <span>closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span></span>
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
