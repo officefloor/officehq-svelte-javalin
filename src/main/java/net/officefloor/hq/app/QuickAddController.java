@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 
 import io.javalin.http.Context;
 
@@ -46,7 +47,6 @@ public final class QuickAddController {
                 try {
                     v = ClaimController.valid(c, sheet,
                             new ClaimController.ClaimRequest(body == null ? null : body.amount(), "", "", null));
-                    PeriodController.refuseIfClosed(c, sheet, v.date());
                     Long personId = null;
                     String found = null;
                     try (PreparedStatement ps = c.prepareStatement(
@@ -78,7 +78,10 @@ public final class QuickAddController {
                     }
                     personName = found;
                     PersonController.refuseIfRetired(c, sheet, personId, v.date());
-                    lateEntry = PeriodController.softClosed(c, sheet, v.date());
+                    // The claim's period is the one containing the due-by it would be fixed with.
+                    LocalDate dueBy = ClaimController.dueByFor(c, sheet, personId, v.date());
+                    PeriodController.refuseIfClosed(c, sheet, dueBy);
+                    lateEntry = PeriodController.softClosed(c, sheet, dueBy);
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
@@ -87,7 +90,7 @@ public final class QuickAddController {
                         ps.setBigDecimal(3, v.amount());
                         ps.setDate(4, Date.valueOf(v.date()));
                         ps.setString(5, v.note());
-                        ps.setDate(6, Date.valueOf(ClaimController.dueByFor(c, sheet, personId, v.date())));
+                        ps.setDate(6, Date.valueOf(dueBy));
                         ps.setBoolean(7, lateEntry);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {

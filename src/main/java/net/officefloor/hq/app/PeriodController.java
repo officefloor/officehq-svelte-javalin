@@ -23,7 +23,7 @@ import java.util.Map;
 /**
  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to date,
  * both inclusive. No two periods overlap. A claim belongs to the period whose dates contain its
- * date, or to none. Listed by from-date.
+ * due-by (fixed at creation), or to none. Listed by from-date.
  */
 public final class PeriodController {
 
@@ -237,7 +237,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/soft-close — soft-closes an open period: its
-     * due-total and every person's figure for it are fixed as for a close, but claims dated inside
+     * due-total and every person's figure for it are fixed as for a close, but claims whose due-by is inside
      * it can still be added, edited, opened, settled and voided. Soft-closing a period that is
      * closed or soft-closed is refused (409). A soft-closed period can be closed (fixing the figures
      * afresh) or reopened.
@@ -313,7 +313,7 @@ public final class PeriodController {
         ClaimController.Late late = ClaimController.late(c, sheet);
         for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
             for (ClaimController.Claim claim : entry.getValue()) {
-                LocalDate day = LocalDate.parse(claim.date());
+                LocalDate day = LocalDate.parse(claim.dueBy());
                 if (day.isBefore(from) || day.isAfter(to)) {
                     continue;
                 }
@@ -435,7 +435,7 @@ public final class PeriodController {
         }
     }
 
-    /** Refuses (409) a change to a claim dated inside a closed period of the sheet. */
+    /** Refuses (409) a change to a claim whose due-by (the day) is inside a closed period of the sheet. */
     static void refuseIfClosed(Connection c, String sheet, LocalDate day) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name FROM period WHERE sheet_id = ? AND closed AND NOT soft AND from_date <= ? AND to_date >= ? LIMIT 1")) {
@@ -444,13 +444,13 @@ public final class PeriodController {
             ps.setDate(3, Date.valueOf(day));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    throw new ConflictResponse("The claim's date is in closed period " + rs.getString(1) + ".");
+                    throw new ConflictResponse("The claim's due-by is in closed period " + rs.getString(1) + ".");
                 }
             }
         }
     }
 
-    /** Whether the day falls inside a soft-closed period of the sheet. */
+    /** Whether the day (a claim's due-by) falls inside a soft-closed period of the sheet. */
     static boolean softClosed(Connection c, String sheet, LocalDate day) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM period WHERE sheet_id = ? AND closed AND soft AND from_date <= ? AND to_date >= ? LIMIT 1")) {

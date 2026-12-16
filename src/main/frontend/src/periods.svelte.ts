@@ -1,8 +1,8 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
-// no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
+// no two overlapping. A claim belongs to the period whose dates contain its due-by (fixed at creation), or to none.
 import { getJson, postJson } from './api/http';
 import { cents, countsAtEnd, type Person } from './people.svelte';
-import { claimDue } from './rates.svelte';
+import { claimDue, dueBy } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
   /** Closed: its due-total is fixed (closedTotal) and, unless soft, its claims can no longer change. */
@@ -78,13 +78,13 @@ export async function reopenPeriod(sheet: string, period: Period): Promise<void>
   periods.list = periods.list.map((p) => (p.id === opened.id ? opened : p));
 }
 
-/** The period whose dates contain the date, or undefined with none. */
+/** The period whose dates contain the date (for a claim, pass its due-by), or undefined with none. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
 /**
- * A person's due-total for a period, in cents: the due, as shown now, of their claims dated in it
+ * A person's due-total for a period, in cents: the due, as shown now, of their claims whose due-by falls in it
  * that counted at the end of its last day by their status logs; when
  * the period is closed, the figure fixed at closing (0 for a person added after it closed).
  */
@@ -95,7 +95,7 @@ export function personPeriodDue(period: Period, person: Person): number {
   }
   let sum = 0;
   for (const c of person.claims) {
-    if (countsAtEnd(c, person, period.to) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
+    if (countsAtEnd(c, person, period.to) && period.from <= dueBy(c) && dueBy(c) <= period.to) sum += claimDue(c, person) ?? 0;
   }
   return sum;
 }

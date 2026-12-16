@@ -86,7 +86,6 @@ public final class PasteController {
         String note = parts.length > 3 ? parts[3] : "";
         ClaimController.Valid v = ClaimController.valid(c, sheet,
                 new ClaimController.ClaimRequest(parts[1], date, note, null));
-        PeriodController.refuseIfClosed(c, sheet, v.date());
         long personId;
         String person;
         try (PreparedStatement ps = c.prepareStatement(
@@ -102,7 +101,10 @@ public final class PasteController {
             }
         }
         PersonController.refuseIfRetired(c, sheet, personId, v.date());
-        return new Line(personId, person, v, PeriodController.softClosed(c, sheet, v.date()));
+        // The claim's period is the one containing the due-by it would be fixed with.
+        java.time.LocalDate dueBy = ClaimController.dueByFor(c, sheet, personId, v.date());
+        PeriodController.refuseIfClosed(c, sheet, dueBy);
+        return new Line(personId, person, v, PeriodController.softClosed(c, sheet, dueBy));
     }
 
     private static void insert(Connection c, String sheet, String user, Line l) throws SQLException {

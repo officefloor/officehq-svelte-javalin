@@ -242,7 +242,7 @@
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
       <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
       <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
-      <span>period <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span></span>
+      <span>period <span data-testid="claim-period">{periodOf(dueBy(c))?.name ?? ''}</span></span>
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <span>deferred <span data-testid="claim-deferred">{isDeferred ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
