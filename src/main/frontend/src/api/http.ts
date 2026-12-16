@@ -28,7 +28,7 @@ export function getJson<T>(path: string): Promise<T> {
 export function postJson<T>(path: string, body: unknown): Promise<T> {
   return send<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
   });
 }

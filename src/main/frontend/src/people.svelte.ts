@@ -100,6 +100,8 @@ export type Person = {
   patrons: number[];
   /** Their own terms in days (null: none, the terms of their grade or the sheet's apply). */
   terms: number | null;
+  /** Their contact, trimmed and lower-cased (null: none). */
+  contact: string | null;
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

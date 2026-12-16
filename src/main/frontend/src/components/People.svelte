@@ -12,6 +12,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank is none. */
   let terms = $state('');
+  /** The person's contact; blank is none. */
+  let contact = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded: a save is refused if someone saved them since. */
   let editingVersion = 0;
@@ -59,6 +61,7 @@
       p.grade = saved.grade;
       p.grades = saved.grades;
       p.terms = saved.terms;
+      p.contact = saved.contact;
       p.version = saved.version;
       p.statementCount = saved.statementCount;
       p.statedTotal = saved.statedTotal;
@@ -274,6 +277,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     editingId = null;
   }
 
@@ -285,11 +289,18 @@
     grade = gradeOn(p, session.today) ?? 'A';
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    contact = p.contact ?? '';
   }
 
   function cancel(): void {
     formError = '';
     reset();
+  }
+
+  /** The message a refusal carried in its body, or ''. */
+  function errorTitle(e: HttpError): string {
+    const body = e.body as { title?: unknown } | undefined;
+    return typeof body?.title === 'string' ? body.title : '';
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -311,10 +322,10 @@
     saving = true;
     try {
       if (id === null) {
-        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms });
+        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, contact });
         people.list.push(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, version: editingVersion });
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, contact, version: editingVersion });
         update(saved);
       }
       reset();
@@ -328,12 +339,13 @@
           name = conflict.name;
           grade = gradeOn(conflict, session.today) ?? 'A';
           terms = conflict.terms === null ? '' : String(conflict.terms);
+          contact = conflict.contact ?? '';
         }
         formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
         return;
       }
       formError = e instanceof HttpError && e.status === 409
-        ? 'That name is already in use.'
+        ? (errorTitle(e).includes('contact') ? 'That contact is already in use.' : 'That name is already in use.')
         : e instanceof HttpError && e.status === 400 && id !== null
           ? 'The person could not be saved (check the grade from-date).'
           : id === null ? 'The person could not be added.' : 'The person could not be saved.';
@@ -384,6 +396,10 @@
     <label>
       Terms (days, blank for none)
       <input data-testid="person-form-terms" bind:value={terms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Contact (blank for none)
+      <input data-testid="person-form-contact" bind:value={contact} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -487,7 +503,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}

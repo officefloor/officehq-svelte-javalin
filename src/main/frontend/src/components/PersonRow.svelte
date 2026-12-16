@@ -709,6 +709,7 @@
     <td data-testid="person-name">{person.name}</td>
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
+    <td data-testid="person-contact">{person.contact ?? ''}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
     <td data-testid="person-periods">
@@ -778,7 +779,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="21">
+    <td colspan="22">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
