@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index be5da88d..5313178f 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1101,7 +1101,7 @@
+   /** Each plan's typed new amount, by plan id. */
+   let planNewAmounts = $state<Record<number, string>>({});
+ 
+-  /** Changes the plan's amount from the sheet's today; claims already made keep theirs. */
++  /** Changes the plan's amount from the sheet's today; the claims it made still DRAFT take it, the others keep theirs. */
+   async function changePlanAmount(pl: Plan): Promise<void> {
+     if (planActing !== null) return;
+     planActionErrors[pl.id] = '';
+@@ -1112,8 +1112,13 @@
+     }
+     planActing = pl.id;
+     try {
+-      people.plans = await postJson<Plan[]>(
++      const res = await postJson<{ plans: Plan[]; people: Person[] }>(
+         `/api/sheets/${encodeURIComponent(session.sheet)}/plans/${pl.id}/amount`, { amount: a });
++      people.plans = res.plans;
++      for (const saved of res.people) {
++        const p = people.list.find((x) => x.id === saved.id);
++        if (p) p.claims = saved.claims;
++      }
+       planNewAmounts[pl.id] = '';
+     } catch {
+       planActionErrors[pl.id] = 'The plan amount could not be changed.';
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ece663d1..1aa11c9b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -203,6 +203,79 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * Edits a DRAFT's amount as the claim form would (keeping its date, note, reference and tags),
++     * committed on its own and writing CLAIM_EDITED. Returns false, writing nothing, when the claim
++     * is no longer a DRAFT, already has the amount, or the form would refuse the edit.
++     */
++    static boolean editAmount(String sheet, String user, long claimId, BigDecimal amount) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                long personId;
++                String status;
++                String number;
++                BigDecimal current;
++                LocalDate date;
++                String corrects;
++                String lockedBy;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT person_id, status, claim_number, amount, claim_date, due_by, corrects, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            c.rollback();
++                            return false;
++                        }
++                        personId = rs.getLong(1);
++                        status = rs.getString(2);
++                        number = rs.getString(3);
++                        current = rs.getBigDecimal(4);
++                        date = rs.getDate(5).toLocalDate();
++                        if (!status.equals("DRAFT") || current.compareTo(amount) == 0) {
++                            c.rollback();
++                            return false;
++                        }
++                        refuseIfClosed(c, sheet, rs.getDate(6).toLocalDate());
++                        corrects = rs.getString(7);
++                        lockedBy = rs.getString(8);
++                    }
++                }
++                refuseIfLockedByOther(c, lockedBy, user);
++                if (LineController.hasLines(c, sheet, claimId)) {
++                    c.rollback();
++                    return false; // a claim with lines has their total as its amount
++                }
++                PersonController.refuseIfRetired(c, sheet, personId, date);
++                if (corrects == null && amount.signum() < 0) {
++                    c.rollback();
++                    return false; // a negative amount needs a claim it corrects
++                }
++                refuseUnlessCorrectable(c, sheet, personId, corrects, amount, claimId);
++                Rollup.Snapshot before = Rollup.take(c, sheet);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setBigDecimal(1, amount);
++                    ps.setString(2, user);
++                    ps.setLong(3, claimId);
++                    ps.setString(4, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.commit(c, sheet, user, before, Audit.line("CLAIM_EDITED", sheet, user, withNumber(number,
++                        "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
++                        "date", date.toString())));
++                return true;
++            } catch (HttpResponseException e) {
++                c.rollback();
++                return false;
++            } catch (SQLException | RuntimeException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/lock: the edit button. Locks the claim for the signed-in
+      * user's editor until it is saved or cancelled, or the sheet's today changes. Refused (423) while
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 61151d43..867a7fe5 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -216,8 +216,9 @@ public final class PlanController {
+ 
+     /**
+      * POST /api/sheets/{id}/plans/{planId}/amount with body {"amount"}: changes the plan's amount from
+-     * the sheet's today; claims already made keep theirs. Refused (400) for an amount the claim form
+-     * would refuse. Writes PLAN_CHANGED. Returns the sheet's plans.
++     * the sheet's today; the claims it made that are still DRAFT take it (each edited as the
++     * claim form would, writing CLAIM_EDITED), the others keep theirs. Refused (400) for an amount the claim form
++     * would refuse. Writes PLAN_CHANGED. Returns {plans, people}: the sheet's plans and people.
+      */
+     public static void changeAmount(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -236,8 +237,9 @@ public final class PlanController {
+                 LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+                 long personId;
+                 String start;
++                String onSheet;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT person_id, start_date FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                        "SELECT person_id, start_date, target_sheet FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                     ps.setLong(1, planId);
+                     ps.setString(2, sheet);
+                     try (ResultSet rs = ps.executeQuery()) {
+@@ -246,6 +248,7 @@ public final class PlanController {
+                         }
+                         personId = rs.getLong(1);
+                         start = rs.getDate(2).toLocalDate().toString();
++                        onSheet = rs.getString(3) == null ? sheet : rs.getString(3);
+                     }
+                 }
+                 String name = ClaimController.personName(c, sheet, personId);
+@@ -266,7 +269,11 @@ public final class PlanController {
+                 }
+                 Audit.commit(c, Audit.line("PLAN_CHANGED", sheet, user,
+                         "name", name, "start", start, "amount", amount.toPlainString()));
+-                ctx.json(bySheet(c, sheet));
++                // The plan's claims still DRAFT take the new amount, each edited as the claim form would.
++                for (long claimId : made(c, planId)) {
++                    ClaimController.editAmount(onSheet, user, claimId, amount);
++                }
++                ctx.json(new Changed(bySheet(c, sheet), PersonController.list(c, sheet)));
+             } catch (RuntimeException e) {
+                 c.rollback();
+                 throw e;
+@@ -341,6 +348,21 @@ public final class PlanController {
+         }
+     }
+ 
++    /** The ids of the claims the plan has made, in the order of their plan dates. */
++    private static List<Long> made(Connection c, long planId) throws SQLException {
++        List<Long> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id FROM claim_plan_made WHERE plan_id = ? ORDER BY plan_date, claim_id")) {
++            ps.setLong(1, planId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getLong(1));
++                }
++            }
++        }
++        return out;
++    }
++
+     private static boolean madeOn(Connection c, long planId, LocalDate day) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT 1 FROM claim_plan_made WHERE plan_id = ? AND plan_date = ?")) {
+@@ -469,6 +491,10 @@ public final class PlanController {
+     public record PlanRequest(String amount, String start, String every, String day, String end, String sheet) {
+     }
+ 
++    /** The result of an amount change: the sheet's plans, and its people with their claims as now stored. */
++    public record Changed(List<Plan> plans, List<PersonController.Person> people) {
++    }
++
+     /** The result of a generate: how many claims were made, and the sheet's plans and people as stored. */
+     public record Generated(int made, List<Plan> plans, List<PersonController.Person> people) {
+     }
