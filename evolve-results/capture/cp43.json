@@ -1,0 +1,64 @@
+{
+  "checkpoint": 43,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp43_cap",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4b9729ade16b90b5a6cf0a8b4e41112394cd9920",
+  "reset_sha": "",
+  "preagent_sha": "5a7ca92b7cc1ad3c07c934e02d5c4c47004f837d",
+  "prev_sha": "5a7ca92b7cc1ad3c07c934e02d5c4c47004f837d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7824745999999999,
+    "input_tokens": 30,
+    "output_tokens": 7817,
+    "cache_read_tokens": 684513,
+    "cache_creation_tokens": 61139,
+    "num_turns": 16,
+    "duration_ms": 147215,
+    "duration_api_ms": 84258,
+    "model": "claude-opus-5-5",
+    "session_id": "e8ac4d4a-8175-4fb6-955f-34794482b1d3",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a cap setting, and all four tests in the acceptance spec pass when run with `bin/e2e`.\n\n**How it works:**\n- **Setting:** the Settings form has a new Cap field (`setting-cap`), and the value in force is shown in `setting-cap-current`. It takes two decimals, and leaving it blank means no cap. Saving it writes `SETTING_CHANGED key=cap value=<cap>` to the audit file. A new migration, `V33__sheet_cap.sql`, adds a `sheet.cap` column that is empty unless set.\n- **Each person:** the due-total shown is the lower of the cap and the sum of their figures. A new `person-excess` shows how far the sum is above the cap, or 0.00 if it isn't. An n/a due-total is not capped.\n- **Totals that use the capped figure:**\n  - On screen: the sheet's due-total in the header and the rollup, each grade's due-total in the summary, backing, and the CSV export. All of these go through the one function that works out a person's due-total (`personDue` in `rates.svelte.ts`).\n  - On the server: the ROLLUP and TOTALS audit lines (in `Rollup.snapshot`) and a statement's due-total (both the stored value and the STATEMENT audit line). So when you change the cap, ROLLUP/TOTALS lines are written for whoever's figures moved.\n\n**One choice you may want to check:** a period's due-total is not capped. It adds up the dues of individual claims dated in the period, not people's due-totals, so it isn't one of the totals the request lists.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7824745999999999,
+        "num_turns": 16,
+        "duration_ms": 147215,
+        "duration_api_ms": 84258,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp43.agent.jsonl",
+  "agent_diff_file": "cp43.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
