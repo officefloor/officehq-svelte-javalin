@@ -796,10 +796,12 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether a claim is deferred now: open, with a deferred-until date after the sheet's today. Until
- *  then it counts in no total, is not overdue and cannot be settled. */
+/** Whether a claim is deferred now: open (or settled), with a deferred-until date after the sheet's
+ *  today, and not bound by a statement (a bound claim's deferral takes effect only once the binding
+ *  ends, even if it was settled meanwhile). Until then it counts in no total, is not overdue and
+ *  cannot be settled. */
 export function deferred(c: Claim): boolean {
-  return isOpen(c) && c.deferredUntil != null && session.today < c.deferredUntil;
+  return (isOpen(c) || c.status === 'SETTLED') && !c.stated && c.deferredUntil != null && session.today < c.deferredUntil;
 }
 
 /** Whether a claim counts toward claimed and the totals: only open and SETTLED ones do. */
@@ -817,7 +819,7 @@ export function withinHold(c: Claim, p: Person): boolean {
 /** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
  *  within one of their holds, unless a statement bound it, nor a deferred one. */
 export function countsLive(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
+  return (c.status === 'SETTLED' && !deferred(c)) || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
 }
 
 /** A claim's status at the end of `end` (yyyy-MM-dd), by its status log (whose dates are the
@@ -858,7 +860,7 @@ export function active(p: Person): boolean {
  *  retirement still leaves out a claim no statement bound. */
 export function countsClaimed(c: Claim, p: Person): boolean {
   const retiredNow = p.retiredFrom != null && p.retiredFrom <= session.today;
-  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
+  return (c.status === 'SETTLED' && !deferred(c)) || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
 }
 
 /** The sum of a person's claims that count in claimed (`countsClaimed`), in cents,

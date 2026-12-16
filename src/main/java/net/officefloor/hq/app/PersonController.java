@@ -988,7 +988,7 @@ public final class PersonController {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         List<ClaimController.Claim> counted = claims
                 .getOrDefault(personId, List.of()).stream()
-                .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
+                .filter(x -> asOf ? countsLive(x, holds) : (x.status().equals("SETTLED") && !x.deferred())
                         || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, x.stated() ? ownHolds : holds))).toList();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean figured = false;
@@ -1760,7 +1760,7 @@ public final class PersonController {
      * the sheet's today). A hold (the person's or the claim's) leaves nothing out of the totals.
      */
     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
-        return claim.status().equals("SETTLED")
+        return (claim.status().equals("SETTLED") && !claim.deferred())
                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
     }
 
@@ -1770,7 +1770,7 @@ public final class PersonController {
      * totals while held. A reached retirement still leaves out a claim no statement bound.
      */
     static boolean countsClaimed(ClaimController.Claim claim, List<Hold> holds) {
-        return claim.status().equals("SETTLED")
+        return (claim.status().equals("SETTLED") && !claim.deferred())
                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || holds.stream().noneMatch(h -> h == RETIRED)));
     }
 

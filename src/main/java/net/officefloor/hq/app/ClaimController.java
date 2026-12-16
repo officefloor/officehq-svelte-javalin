@@ -2067,9 +2067,14 @@ public final class ClaimController {
         return until == null ? null : until.toLocalDate().toString();
     }
 
-    /** Whether a claim is deferred now: open, with a deferred-until date after the sheet's today. */
-    private static boolean deferred(String status, Date until, LocalDate today) {
-        return isOpenStatus(status) && until != null && today.isBefore(until.toLocalDate());
+    /**
+     * Whether a claim is deferred now: open (or settled), with a deferred-until date after the
+     * sheet's today, and not bound by a statement. A bound claim stays in the totals and can be
+     * settled; its deferral takes effect only once the binding ends (the statement is cancelled, or
+     * the next one leaves it unbound), and then leaves it out of the totals even if settled.
+     */
+    private static boolean deferred(String status, Date until, boolean stated, LocalDate today) {
+        return (isOpenStatus(status) || status.equals("SETTLED")) && !stated && until != null && today.isBefore(until.toLocalDate());
     }
 
     /** A live claim's rate figure (before late charge and floor); null (n/a) when there is none. */
@@ -2166,7 +2171,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), rs.getBoolean(10), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
             }
         }
     }
@@ -2188,7 +2193,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), rs.getBoolean(10), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
