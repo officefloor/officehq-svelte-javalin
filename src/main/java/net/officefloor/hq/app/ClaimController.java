@@ -90,11 +90,11 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(v.date()));
                 ps.setString(5, v.note());
                 ps.executeUpdate();
-                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v);
+                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v, null);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT"));
+                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null));
                 }
             }
         }
@@ -119,13 +119,14 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
-                    audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v);
+                    Integer number = (Integer) rs.getObject(4);
+                    audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v, number);
                     ctx.json(new Claim(claimId, rs.getLong(1),
-                            v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3)));
+                            v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number));
                 }
             }
         }
@@ -133,48 +134,93 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void the claim. A change its
-     * current status does not allow is refused (409) and writes nothing.
+     * current status does not allow is refused (409) and writes nothing. Opening gives the claim the
+     * sheet's next number; voiding clears it (the number is not given out again).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         Transition t = Transition.of(ctx.pathParam("action"));
         try (Connection c = Database.dataSource().getConnection()) {
-            // A conditional update, so two users changing the same claim at once cannot both succeed.
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN ("
-                            + String.join(", ", t.from.stream().map(x -> "?").toList()) + ")")) {
-                ps.setString(1, t.to);
-                ps.setLong(2, claimId);
-                ps.setString(3, sheet);
-                for (int i = 0; i < t.from.size(); i++) {
-                    ps.setString(4 + i, t.from.get(i));
-                }
-                if (ps.executeUpdate() == 0) {
-                    try (PreparedStatement check = c.prepareStatement(
-                            "SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
-                        check.setLong(1, claimId);
-                        check.setString(2, sheet);
-                        try (ResultSet rs = check.executeQuery()) {
-                            if (!rs.next()) {
-                                throw new NotFoundResponse("No such claim");
-                            }
-                        }
-                    }
-                    throw new ConflictResponse(t.refusal);
-                }
+            c.setAutoCommit(false);
+            try {
+                Claim claim = changeStatus(c, sheet, claimId, t, Audit.user(ctx));
+                c.commit();
+                ctx.json(claim);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status"
-                            + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
-                ps.setLong(1, claimId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    rs.next();
-                    Valid v = new Valid(rs.getBigDecimal(3).setScale(2), rs.getDate(4).toLocalDate(), rs.getString(5));
-                    audit(t.event, sheet, Audit.user(ctx), rs.getString(2), v);
-                    ctx.json(new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
-                            v.date().toString(), v.note(), rs.getString(6)));
+        }
+    }
+
+    private static Claim changeStatus(Connection c, String sheet, long claimId, Transition t, String user)
+            throws SQLException {
+        // The claim's row is locked until commit, so two users changing the same claim at once
+        // cannot both succeed.
+        String status;
+        Integer number;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, number FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
                 }
+                status = rs.getString(1);
+                number = (Integer) rs.getObject(2);
+            }
+        }
+        if (!t.from.contains(status)) {
+            throw new ConflictResponse(t.refusal);
+        }
+        Integer audited = number;
+        if (t == Transition.OPEN) {
+            number = nextNumber(c, sheet);
+            audited = number;
+        } else if (t == Transition.VOID) {
+            number = null;
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET status = ?, number = ? WHERE id = ?")) {
+            ps.setString(1, t.to);
+            ps.setObject(2, number, java.sql.Types.INTEGER);
+            ps.setLong(3, claimId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number"
+                        + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                Valid v = new Valid(rs.getBigDecimal(3).setScale(2), rs.getDate(4).toLocalDate(), rs.getString(5));
+                audit(t.event, sheet, user, rs.getString(2), v, audited);
+                return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
+                        v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7));
+            }
+        }
+    }
+
+    /**
+     * Takes the sheet's next claim number. The sheet's row stays locked until the transaction ends,
+     * so claims opened at the same moment get consecutive numbers; a rollback gives the number back.
+     */
+    private static int nextNumber(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
+            ps.setString(1, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("No such sheet");
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
             }
         }
     }
@@ -183,13 +229,14 @@ public final class ClaimController {
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
                             rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                            (Integer) rs.getObject(7));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -221,9 +268,14 @@ public final class ClaimController {
     }
 
     /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
-    private static void audit(String event, String sheet, String user, String person, Valid v) {
-        Audit.change(event, sheet, user, "person=" + person,
-                "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date());
+    /** A claim that has a number carries it at the end of the line. */
+    private static void audit(String event, String sheet, String user, String person, Valid v, Integer number) {
+        List<String> fields = new ArrayList<>(List.of("person=" + person,
+                "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date()));
+        if (number != null) {
+            fields.add("number=" + number);
+        }
+        Audit.change(event, sheet, user, fields.toArray(String[]::new));
     }
 
     private record Valid(BigDecimal amount, LocalDate date, String note) {
@@ -232,6 +284,7 @@ public final class ClaimController {
     public record ClaimRequest(String amount, String date, String note) {
     }
 
-    public record Claim(long id, long personId, String amount, String date, String note, String status) {
+    public record Claim(long id, long personId, String amount, String date, String note, String status,
+            Integer number) {
     }
 }

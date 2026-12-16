@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
