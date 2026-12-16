@@ -47,6 +47,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+            config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));

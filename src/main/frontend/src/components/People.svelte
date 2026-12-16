@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
@@ -41,6 +41,25 @@
       bulkError = (e as Error).message;
     } finally {
       bulkOpening = false;
+    }
+  }
+
+  // Bulk settle: the counts of the last press, cleared while the next one runs.
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+  let bulkSettling = $state(false);
+
+  async function settleSelected(): Promise<void> {
+    if (bulkSettling) return; // the last press has not answered yet
+    settleResult = null;
+    settleError = '';
+    bulkSettling = true;
+    try {
+      settleResult = await bulkSettle(sheet);
+    } catch (e) {
+      settleError = (e as Error).message;
+    } finally {
+      bulkSettling = false;
     }
   }
 
@@ -256,6 +275,17 @@
       <span>refused <span data-testid="bulk-refused">{bulkResult.refused}</span></span>
     {/if}
     {#if bulkError}<p role="alert" data-testid="bulk-open-error">{bulkError}</p>{/if}
+  </div>
+
+  <div>
+    <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={settleSelected}>
+      Settle selected ({selection.claims.length})
+    </button>
+    {#if settleResult}
+      <span>settled <span data-testid="bulk-settled">{settleResult.settled}</span></span>
+      <span>refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></span>
+    {/if}
+    {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
   </div>
 
   <ul data-testid="person-list">

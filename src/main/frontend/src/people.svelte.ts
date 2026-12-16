@@ -264,6 +264,18 @@ export async function bulkOpen(sheet: string): Promise<{ opened: number; refused
   return result;
 }
 
+/** Settle the ticked claims together: the server settles, in list order and by the rules of
+ *  settling one claim, each that can be settled (one that goes to PENDING counts as settled) and
+ *  leaves the rest as they are. Re-reads the people and unticks every claim. */
+export async function bulkSettle(sheet: string): Promise<{ settled: number; refused: number }> {
+  if (selection.claims.length === 0) throw new Error('Tick the claims to settle.');
+  const result = await postJson<{ settled: number; refused: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/settle`, { claimIds: selection.claims });
+  selection.claims = [];
+  await loadPeople(sheet);
+  return result;
+}
+
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
  *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
 export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {

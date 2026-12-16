@@ -221,6 +221,24 @@ public final class ClaimController {
      * moved. Answers how many were opened and how many refused.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, Transition.OPEN);
+        ctx.json(Map.of("opened", counts[0], "refused", counts[1]));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/settle — body {@code {"claimIds": [...]}}: settles each selected
+     * claim, in list order, by exactly the rules of settling one claim, by the signed-in user (one
+     * that goes to PENDING counts as settled); each that cannot be settled (or is not on the sheet)
+     * is left as it is. Each settling is its own change, followed by the figures it moved. Answers
+     * how many were settled and how many refused.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, Transition.SETTLE);
+        ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
+    }
+
+    /** Applies the transition to each selected claim in list order: {done, refused}. */
+    private static int[] bulk(Context ctx, Transition t) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
         BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
@@ -250,7 +268,7 @@ public final class ClaimController {
                 try (Connection c = Database.dataSource().getConnection()) {
                     c.setAutoCommit(false);
                     try {
-                        changeStatus(c, sheet, claimId, Transition.OPEN, user, null);
+                        changeStatus(c, sheet, claimId, t, user, null);
                         c.commit();
                         opened++;
                     } catch (io.javalin.http.HttpResponseException e) {
@@ -267,7 +285,7 @@ public final class ClaimController {
                 Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
             }
         }
-        ctx.json(Map.of("opened", opened, "refused", refused));
+        return new int[] {opened, refused};
     }
 
     public record BulkRequest(List<Long> claimIds) {
