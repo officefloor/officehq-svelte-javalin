@@ -174,6 +174,9 @@ export type PoolMember = { personId: number; name: string; share: string };
 /** A pool: a unique name and its members, in the order added. */
 export type Pool = { name: string; members: PoolMember[] };
 
+/** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
+export type Descendants = { people: number; dueTotal: string; overdueTotal: string };
+
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
@@ -194,6 +197,8 @@ export const people = $state({
   editing: [] as number[],
   /** The number of the sheet's last bulk settle batch; null when there has been none. */
   lastBatch: null as number | null,
+  /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
+  descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
   settings: { history: {}, clerkLimit: null, cap: null, pot: null, parent: '', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 

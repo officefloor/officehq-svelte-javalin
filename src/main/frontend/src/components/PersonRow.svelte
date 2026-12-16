@@ -611,6 +611,8 @@
   });
 
   let locking = $state(false);
+  /** The answer to the editor's lock request: true once the claim is locked for this user. */
+  let lockPending: Promise<boolean> = Promise.resolve(true);
 
   /** The edit button: locks the claim for this user's editor, then fills the form with it. */
   async function openEditor(c: Claim): Promise<void> {
@@ -625,13 +627,20 @@
     }
     const sheet = encodeURIComponent(session.sheet);
     locking = true;
+    // The editor opens at once, so what is typed while the lock is asked for is kept; a save
+    // waits for the lock's answer (see `submit`). A refused lock shows its error and leaves the
+    // editor on the claim, saving nothing (and adding nothing) until it is cancelled.
+    const previous = editingId;
+    fill(c);
+    // One editor per person: the claim it was editing before is let go.
+    if (previous !== null && previous !== c.id) release(previous);
+    let resolve: (ok: boolean) => void = () => undefined;
+    lockPending = new Promise<boolean>((r) => (resolve = r));
     try {
       await postJson(`/api/sheets/${sheet}/claims/${c.id}/lock`, {});
-      const previous = editingId;
-      fill(c);
-      // One editor per person: the claim it was editing before is let go.
-      if (previous !== null && previous !== c.id) release(previous);
+      resolve(true);
     } catch (e) {
+      resolve(false);
       claimErrors[c.id] = e instanceof HttpError && e.status === 423
         ? 'Someone else is editing this claim: try again once they save or cancel.'
         : e instanceof HttpError && e.status === 403
@@ -766,6 +775,11 @@
     const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim(), tags };
     const id = editingId;
     saving = true;
+    // An edit is saved only once its claim is locked for this user (a refused lock has shown its error).
+    if (id !== null && !(await lockPending)) {
+      saving = false;
+      return;
+    }
     try {
       const claims = () => people.list.find((p) => p.id === person.id)?.claims;
       if (id === null) {

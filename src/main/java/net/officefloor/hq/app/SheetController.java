@@ -53,6 +53,7 @@ public final class SheetController {
             try (Connection c = Database.dataSource().getConnection()) {
                 String parent = SettingsController.parent(c, id);
                 settings.put("parent", parent == null ? "" : parent);
+                view.put("descendants", descendants(c, id));
             }
             view.put("settings", settings);
             ctx.json(view);
@@ -180,8 +181,49 @@ public final class SheetController {
 
     private static Map<String, Object> view(String id, String user) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
-            return view(c, id, user);
+            Map<String, Object> out = view(c, id, user);
+            out.put("descendants", descendants(c, id));
+            return out;
         }
+    }
+
+    /**
+     * The figures of every descendant of the sheet (its children, theirs, and so on; the sheet
+     * itself left out), each as that sheet shows them, added up: the people count, the due-total
+     * and the overdue-total.
+     */
+    static Map<String, Object> descendants(Connection c, String id) throws SQLException {
+        int peopleCount = 0;
+        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            if (!seen.add(at)) {
+                continue;
+            }
+            Rollup.Snapshot s = Rollup.take(c, at);
+            peopleCount += s.people().size();
+            due = due.add(new java.math.BigDecimal(s.dueTotal()));
+            overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
+            queue.addAll(children(c, at));
+        }
+        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString());
+    }
+
+    /** The ids of the sheets naming the sheet as their parent. */
+    private static java.util.List<String> children(Connection c, String id) throws SQLException {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
     }
 
     /** The sheet as the connection's tables hold it, with their today. */

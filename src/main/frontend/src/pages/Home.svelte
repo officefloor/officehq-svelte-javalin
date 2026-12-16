@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Template, type VoidReason } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Template, type VoidReason, type Descendants } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -12,6 +12,7 @@
   import SheetSettings from '../components/SheetSettings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
@@ -27,7 +28,7 @@
   let asOfError = $state('');
   let settingAsOf = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; pools: Pool[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; pools: Pool[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -47,6 +48,7 @@
     people.watched = sheet.watched;
     people.editing = sheet.editing ?? [];
     people.lastBatch = sheet.lastBatch ?? null;
+    people.descendants = sheet.descendants ?? { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
     selection.claims = [];
     selection.people = [];
   }
@@ -202,7 +204,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
+    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
