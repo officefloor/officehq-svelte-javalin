@@ -114,6 +114,29 @@
     }
   }
 
+  /** Reminds an OPEN or PENDING claim, once per sheet-today. */
+  async function remind(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/remind`, {});
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role may not remind a claim on this sheet.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This claim cannot be reminded now (it must be OPEN or PENDING, and not already reminded today).'
+        : 'The claim could not be reminded.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim to, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -695,6 +718,7 @@
       <td data-testid="claim-proofs">{c.proofs}</td>
       <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+      <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
       <td>
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
@@ -726,6 +750,7 @@
           oninput={(e) => { redateDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
+        <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
         <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
         <input
           data-testid="claim-split-amount"

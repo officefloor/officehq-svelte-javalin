@@ -57,6 +57,8 @@ export type Claim = {
   splitFrom: string | null;
   /** Whether it was added while its period was soft-closed. */
   lateEntry: boolean;
+  /** The last day (yyyy-MM-dd, a sheet-today) a reminder was written for it; null when never reminded. */
+  reminded: string | null;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
