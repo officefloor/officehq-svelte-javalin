@@ -72,8 +72,10 @@ public final class PersonController {
      * POST /api/sheets/{id}/people/import with body {"text"}: lines of name,grade,terms,contact (the
      * last two may be absent or blank). Every line is checked first with the person form's rules, a
      * name or contact repeated within the paste refused too; if any fails nothing is added and
-     * nothing is written. Otherwise each person is added in order, as the form adds them, and
-     * written as PERSON_ADDED. Returns {added, people}.
+     * nothing is written. Otherwise, in order, a line whose name matches a person on the sheet (by
+     * name or alias, as names are compared) updates them as the form's edit would (PERSON_EDITED),
+     * and any other line adds a person as the form adds them (PERSON_ADDED). Returns {added,
+     * updated, people}, people being everyone on the sheet as stored.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -108,19 +110,32 @@ public final class PersonController {
             List<Long> ids = new ArrayList<>();
             Set<String> names = new java.util.HashSet<>();
             Set<String> contacts = new java.util.HashSet<>();
+            Set<Long> touched = new java.util.HashSet<>();
+            int added = 0;
+            int updated = 0;
             Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            LocalDate today = SheetController.today(c, sheet);
             try {
                 for (PersonRequest req : lines) {
                     String contact = contact(req);
                     if (!names.add(nameKey(req.name())) || (contact != null && !contacts.add(contact))) {
                         throw new ConflictResponse("a name or contact is repeated in the paste");
                     }
+                    Long match = matching(c, sheet, req.name());
+                    if (match != null && !touched.add(match)) {
+                        throw new ConflictResponse("a person is named twice in the paste");
+                    }
                     before.add(Rollup.take(c, sheet));
+                    Integer terms = terms(req);
+                    if (match != null) {
+                        entries.add(importUpdate(c, sheet, user, match, req.grade(), terms, contact, today));
+                        updated++;
+                        continue;
+                    }
                     requireNameFree(c, sheet, req.name(), null);
                     requireTreeFree(c, sheet, req.name());
                     requireContactFree(c, sheet, contact, null);
                     long id = insert(c, sheet, req.name(), req.grade());
-                    Integer terms = terms(req);
                     if (terms != null) {
                         setTerms(c, sheet, id, terms);
                     }
@@ -136,18 +151,69 @@ public final class PersonController {
                     }
                     entries.add(line);
                     ids.add(id);
+                    added++;
                 }
             } catch (RuntimeException e) {
                 c.rollback();
                 throw e;
             }
-            List<Person> added = new ArrayList<>();
-            for (long id : ids) {
-                added.add(find(c, sheet, id));
-            }
             Audit.commitSteps(c, sheet, user, before, entries);
-            ctx.json(Map.of("added", added.size(), "people", added));
+            ctx.json(Map.of("added", added, "updated", updated, "people", list(c, sheet)));
         }
+    }
+
+    /** The id of the person on the sheet whose name or alias equals {@code name} as names are compared, or null. */
+    private static Long matching(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String key = nameKey(name);
+                while (rs.next()) {
+                    if (nameKey(rs.getString(2)).equals(key)) {
+                        return rs.getLong(1);
+                    }
+                }
+            }
+        }
+        return aliasOwner(c, sheet, name);
+    }
+
+    /**
+     * An import line's update of a person, as the person form saves it with a blank from-date: the
+     * grade recorded from the sheet's today (nothing when it is the one in force then), the terms and
+     * contact set when the line gives them. Returns its PERSON_EDITED line.
+     */
+    private static String importUpdate(Connection c, String sheet, String user, long personId, String grade,
+            Integer terms, String contact, LocalDate today) throws SQLException {
+        Person current = find(c, sheet, personId);
+        requireContactFree(c, sheet, contact, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, current.version() + 1);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        if (!grade.equals(current.grade())) {
+            recordGrade(c, sheet, personId, grade, today);
+        }
+        boolean termsChanged = terms != null && !terms.equals(current.terms());
+        if (termsChanged) {
+            setTerms(c, sheet, personId, terms);
+        }
+        boolean contactChanged = contact != null && !contact.equals(current.contact());
+        if (contactChanged) {
+            setContact(c, sheet, personId, contact);
+        }
+        Person saved = find(c, sheet, personId);
+        String line = Audit.line("PERSON_EDITED", sheet, user, "name", saved.name(), "grade", saved.grade());
+        if (termsChanged) {
+            line = line + " terms=" + terms;
+        }
+        if (contactChanged) {
+            line = line + " contact=" + contact;
+        }
+        return line;
     }
 
     /** Body of an import: the pasted lines. */

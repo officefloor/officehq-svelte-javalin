@@ -277,6 +277,7 @@
   let importError = $state('');
   /** How many people the last import added (null while none has run, or while one runs). */
   let importAdded = $state<number | null>(null);
+  let importUpdated = $state<number | null>(null);
   let importing = $state(false);
 
   /** The import box: a person per line of name,grade,terms,contact; all or nothing. */
@@ -285,19 +286,21 @@
     if (importing) return; // a second submit before the first has answered
     importError = '';
     importAdded = null;
+    importUpdated = null;
     if (importText.trim() === '') {
       importError = 'Paste at least one line of name,grade,terms,contact.';
       return;
     }
     importing = true;
     try {
-      const res = await postJson<{ added: number; people: Person[] }>(
+      const res = await postJson<{ added: number; updated: number; people: Person[] }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/import`, { text: importText });
-      people.list.push(...res.people);
+      people.list = res.people;
       importText = '';
       importAdded = res.added;
+      importUpdated = res.updated;
     } catch {
-      importError = 'The people could not be imported: every line needs a free name, a grade of A, B or C, terms as a whole number of days or blank, and a contact used by no one else, with no name or contact repeated.';
+      importError = 'The people could not be imported: every line needs a name (a name already on the sheet updates that person), a grade of A, B or C, terms as a whole number of days or blank, and a contact used by no one else, with no name or contact repeated.';
     } finally {
       importing = false;
     }
@@ -471,6 +474,7 @@
     </label>
     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
     {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importUpdated !== null}, updated <strong data-testid="import-updated">{importUpdated}</strong>{/if}
     {#if importError}<p data-testid="import-error">{importError}</p>{/if}
   </form>
 
