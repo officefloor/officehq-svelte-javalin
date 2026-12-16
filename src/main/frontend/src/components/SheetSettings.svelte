@@ -27,6 +27,10 @@
   // day plus that many days is before the sheet's today.
   let reviewSla = $state('');
   let reviewSlaTouched = $state(false);
+  // The proof kinds (a comma separated list of receipt and photo; blank for none; not dated): while
+  // set, a claim whose due is above its proof threshold needs a proof of each to be settled or approved.
+  let proofKinds = $state('');
+  let proofKindsTouched = $state(false);
   // The fiscal year start month (1 to 12; not dated): each fiscal year runs twelve months from it.
   let fiscalStartMonth = $state('');
   let fiscalTouched = $state(false);
@@ -81,7 +85,7 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'parent' | 'fiscal' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'proofKinds' | 'parent' | 'fiscal' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
   let froms = $state<Record<DatedKey, string>>({
@@ -149,13 +153,15 @@
     const escalateChanged = escalateTouched || lastFocused === 'escalate';
     // The review SLA likewise.
     const reviewSlaChanged = reviewSlaTouched || lastFocused === 'reviewSla';
+    // The proof kinds likewise.
+    const proofKindsChanged = proofKindsTouched || lastFocused === 'proofKinds';
     // The review threshold likewise.
     const reviewChanged = reviewTouched || lastFocused === 'review';
     // The parent sheet likewise.
     const parentChanged = parentTouched || lastFocused === 'parent';
     // The fiscal year start month likewise.
     const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
-    const othersTouched = reviewChanged || fiscalChanged || parentChanged || potChanged || alertChanged || escalateChanged || reviewSlaChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
+    const othersTouched = reviewChanged || fiscalChanged || parentChanged || potChanged || alertChanged || escalateChanged || reviewSlaChanged || proofKindsChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -164,7 +170,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -296,6 +302,14 @@
       }
       body.reviewSla = days;
     }
+    if (proofKindsChanged) {
+      const kinds = proofKinds.trim();
+      if (kinds !== '' && kinds.split(',').some((k) => !['receipt', 'photo'].includes(k.trim()))) {
+        settingsError = 'Type the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.';
+        return;
+      }
+      body.proofKinds = kinds;
+    }
     if (parentChanged) {
       body.parent = parent.trim();
     }
@@ -400,6 +414,7 @@
       alertTouched = false;
       escalateTouched = false;
       reviewSlaTouched = false;
+      proofKindsTouched = false;
       parentTouched = false;
       fiscalTouched = false;
       proofTouched = false;
@@ -616,6 +631,13 @@
       <input data-testid="setting-review-sla" bind:value={reviewSla}
         onfocus={() => (lastFocused = 'reviewSla')}
         oninput={() => { settingsError = ''; reviewSlaTouched = true; }} />
+    </label>
+    <p>Proof kinds <strong data-testid="setting-proof-kinds-current">{people.settings.proofKinds}</strong></p>
+    <label>
+      Proof kinds (receipt, photo: a claim due above its proof threshold needs a proof of each to be settled; blank for none)
+      <input data-testid="setting-proof-kinds" bind:value={proofKinds}
+        onfocus={() => (lastFocused = 'proofKinds')}
+        oninput={() => { settingsError = ''; proofKindsTouched = true; }} />
     </label>
     <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{people.settings.fiscalStartMonth}</strong></p>
     <label>

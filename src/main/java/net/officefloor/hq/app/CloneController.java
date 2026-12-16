@@ -113,8 +113,8 @@ public final class CloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         // The sheet and what is kept on it directly.
         execute(c, "INSERT INTO sheet (id, created_by, today, period_numbering_from, policy_date, grace_days, "
-                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla) SELECT ?, ?, today, period_numbering_from, policy_date, "
-                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla FROM sheet WHERE id = ?", to, user, from);
+                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds) SELECT ?, ?, today, period_numbering_from, policy_date, "
+                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds FROM sheet WHERE id = ?", to, user, from);
         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "
@@ -289,13 +289,13 @@ public final class CloneController {
                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, "
                         + "cl.late_entry, cl.reminded_on, cl.ref, cl.tags, cl.void_reason, cl.edited_by, cl.batch, cl.terms, "
                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
-                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived "
+                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived, cl.photo_proofs "
                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id");
                 PreparedStatement ins = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, "
                                 + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, "
-                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived, photo_proofs) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             for (long person : order) {
                 sel.setString(1, from);
@@ -326,6 +326,7 @@ public final class CloneController {
                         ins.setObject(21, rs.getObject(21), java.sql.Types.INTEGER);
                         ins.setLong(22, rs.getLong(23)); // keeps its place among forward-only rates
                         ins.setBoolean(23, rs.getBoolean(24));
+                        ins.setInt(24, rs.getInt(25));
                         long old = rs.getLong(1);
                         long made = insert(ins);
                         claims.put(old, made);

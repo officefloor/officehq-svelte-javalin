@@ -45,7 +45,7 @@ public final class TransferController {
             String number, java.math.BigDecimal settledDue, String openedBy, String corrects, Date dueBy,
             Date deferredUntil, int proofs, String splitFrom, boolean lateEntry, Date remindedOn, String tags,
             String voidReason, String editedBy, Integer terms, LocalDate openedOn, boolean stated,
-            java.math.BigDecimal statedDue, boolean waived) {
+            java.math.BigDecimal statedDue, boolean waived, int photos) {
     }
 
     /**
@@ -290,8 +290,8 @@ public final class TransferController {
         try (PreparedStatement ins = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, "
                         + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, "
-                        + "void_reason, edited_by, terms, stated, stated_due, waived) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "void_reason, edited_by, terms, stated, stated_due, waived, photo_proofs) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS);
                 PreparedStatement log = c.prepareStatement(
                         "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
@@ -321,6 +321,7 @@ public final class TransferController {
                 ins.setBoolean(21, cl.stated());
                 ins.setBigDecimal(22, cl.statedDue());
                 ins.setBoolean(23, cl.waived());
+                ins.setInt(24, cl.photos());
                 ins.executeUpdate();
                 long newClaim;
                 try (ResultSet keys = ins.getGeneratedKeys()) {
@@ -413,7 +414,7 @@ public final class TransferController {
                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, "
                         + "cl.reminded_on, cl.tags, cl.void_reason, cl.edited_by, cl.terms, cl.stated, cl.stated_due, "
                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
-                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.waived "
+                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.waived, cl.photo_proofs "
                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -426,7 +427,7 @@ public final class TransferController {
                             rs.getBoolean(15), rs.getDate(16), rs.getString(17), rs.getString(18), rs.getString(19),
                             (Integer) rs.getObject(20),
                             opened != null ? opened.toLocalDate() : rs.getDate(4).toLocalDate(),
-                            rs.getBoolean(21), rs.getBigDecimal(22), rs.getBoolean(24)));
+                            rs.getBoolean(21), rs.getBigDecimal(22), rs.getBoolean(24), rs.getInt(25)));
                 }
             }
         }

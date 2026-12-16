@@ -97,6 +97,7 @@ public final class SettingsController {
         boolean setAlert = req != null && req.alertThreshold() != null;
         boolean setEscalate = req != null && req.escalateAfter() != null;
         boolean setReviewSla = req != null && req.reviewSla() != null;
+        boolean setProofKinds = req != null && req.proofKinds() != null;
         boolean setParent = req != null && req.parent() != null;
         boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
@@ -122,7 +123,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setProofKinds && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -355,6 +356,24 @@ public final class SettingsController {
                 reviewSla = Integer.parseInt(text);
             }
         }
+        // The proof kinds: each a kind a proof may be, listed once, in the order typed; blank for none.
+        String proofKinds = null;
+        if (setProofKinds) {
+            List<String> kinds = new ArrayList<>();
+            String text = req.proofKinds().trim();
+            if (!text.isEmpty()) {
+                for (String part : text.split(",", -1)) {
+                    String kind = part.trim();
+                    if (!ClaimController.PROOF_KINDS.contains(kind)) {
+                        throw new BadRequestResponse("the proof kinds must be a comma separated list of receipt and photo, or blank");
+                    }
+                    if (!kinds.contains(kind)) {
+                        kinds.add(kind);
+                    }
+                }
+            }
+            proofKinds = String.join(",", kinds);
+        }
         Integer graceDays = null;
         if (setGrace) {
             String text = req.graceDays().trim();
@@ -515,6 +534,15 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "review-sla", "value", reviewSla == null ? "" : reviewSla.toString()));
             }
+            if (setProofKinds) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                    ps.setString(1, proofKinds.isEmpty() ? null : proofKinds);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user, "key", "proof-kinds", "value", proofKinds));
+            }
             if (setFiscal) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -652,6 +680,7 @@ public final class SettingsController {
         out.put("escalateAfter", escalate == null ? "" : escalate.toString());
         Integer sla = reviewSla(c, sheet);
         out.put("reviewSla", sla == null ? "" : sla.toString());
+        out.put("proofKinds", String.join(",", proofKinds(c, sheet)));
         String parent = parent(c, sheet);
         out.put("parent", parent == null ? "" : parent);
         out.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
@@ -988,6 +1017,20 @@ public final class SettingsController {
         return entry == null ? today : entry;
     }
 
+    /**
+     * The sheet's proof kinds, in order (empty when none): while any are set, a claim whose due is
+     * above its proof threshold needs a proof of each before it is settled or approved.
+     */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String kinds = rs.next() ? rs.getString(1) : null;
+                return kinds == null || kinds.isEmpty() ? List.of() : List.of(kinds.split(","));
+            }
+        }
+    }
+
     /** The sheet's review SLA in days: null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -1201,7 +1244,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla) {
+            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

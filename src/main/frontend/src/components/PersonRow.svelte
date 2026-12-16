@@ -106,8 +106,8 @@
         ? `Only a DRAFT claim outside a closed period can be deleted (it is ${c.status}).`
         : e instanceof HttpError && e.status === 409 && action === 'restore'
         ? `Only a DELETED claim can be restored, on the day it was deleted (it is ${c.status}).`
-        : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
-        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
+        : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && lacksProof(c)
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold without a proof${people.settings.proofKinds ? ` of each kind (${people.settings.proofKinds})` : ''}, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409 && action === 'open' && c.note.trim() === ''
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the note threshold with no note, its person already has as many open claims as its period's cap, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409 && action === 'open'
@@ -382,7 +382,17 @@
     }
   }
 
-  /** Raises a claim's proofs count by one. */
+  /** The kind of proof chosen to add to each claim, by claim id; blank (none chosen) adds a receipt. */
+  let proofKinds = $state<Record<number, string>>({});
+
+  /** Whether a claim lacks a proof, or one of each of the sheet's proof kinds. */
+  function lacksProof(c: Claim): boolean {
+    if (c.proofs === 0) return true;
+    const kinds = people.settings.proofKinds ? people.settings.proofKinds.split(',') : [];
+    return kinds.some((k) => (k === 'photo' ? c.photos : c.proofs - c.photos) === 0);
+  }
+
+  /** Adds a proof of the chosen kind (a receipt when none is chosen) to a claim. */
   async function addProof(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
@@ -391,10 +401,12 @@
     changing = c.id;
     try {
       const saved = await postJson<Claim>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/proof`, {});
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/proof`,
+        proofKinds[c.id] ? { kind: proofKinds[c.id] } : {});
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
+      delete proofKinds[c.id];
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 409
         ? `This claim cannot gain a proof now (it is ${c.status}, its period is closed, or it was changed by someone else).`
@@ -1384,6 +1396,8 @@
       <td data-testid="claim-deferred">{deferralShown(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
       <td data-testid="claim-proofs">{c.proofs}</td>
+      <td>receipts <span data-testid="claim-proofs-receipt">{c.proofs - c.photos}</span></td>
+      <td>photos <span data-testid="claim-proofs-photo">{c.photos}</span></td>
       <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
       <td data-testid="claim-batch">{c.batch ?? ''}</td>
       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
@@ -1470,6 +1484,12 @@
         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
         <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
         <button type="button" data-testid="claim-waive" disabled={changing === c.id} onclick={() => waive(c)}>Waive late charge</button>
+        <select data-testid="claim-proof-kind" aria-label="Kind of proof" value={proofKinds[c.id] ?? ''}
+          onchange={(e) => { proofKinds[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}>
+          <option value="">kind (receipt)</option>
+          <option value="receipt">receipt</option>
+          <option value="photo">photo</option>
+        </select>
         <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
         <input
           data-testid="claim-split-amount"
