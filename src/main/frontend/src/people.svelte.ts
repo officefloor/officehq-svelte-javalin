@@ -192,6 +192,33 @@ export type Template = { name: string; amount: string; note: string };
 export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 
 /**
+ * The plan's first `count` dates after `today` and on or before its end, in order: the start then
+ * every N days, or the day of the month in every month from the start's month (a day beyond the
+ * month's length falling on its last day, dates before the start left out). Dates are yyyy-MM-dd.
+ */
+export function planNextDates(pl: Plan, today: string, count = 5): string[] {
+  const out: string[] = [];
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const start = new Date(pl.start + 'T00:00:00Z');
+  if (pl.day == null) {
+    const every = pl.every ?? 0;
+    if (every < 1) return out;
+    for (let d = start; iso(d) <= pl.end && out.length < count; d = new Date(d.getTime() + every * 86_400_000)) {
+      if (iso(d) > today) out.push(iso(d));
+    }
+    return out;
+  }
+  for (let y = start.getUTCFullYear(), m = start.getUTCMonth(); out.length < count; m++) {
+    if (m === 12) { m = 0; y++; }
+    if (iso(new Date(Date.UTC(y, m, 1))) > pl.end) break;
+    const length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const d = iso(new Date(Date.UTC(y, m, Math.min(pl.day, length))));
+    if (d >= pl.start && d <= pl.end && d > today) out.push(d);
+  }
+  return out;
+}
+
+/**
  * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
  * name; personId null), the share percent (two decimals), and the membership's from- and to-date
  * (yyyy-MM-dd, inclusive; null when open).
