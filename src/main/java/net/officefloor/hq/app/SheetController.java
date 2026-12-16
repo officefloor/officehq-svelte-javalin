@@ -63,6 +63,9 @@ public final class SheetController {
                 // as its parent links stand now), each as it stood at the end of the day, with the
                 // day as its today.
                 view.put("descendants", treeAsOf(c, id, day));
+                // The notes are not copied by date: those added while the sheet's today was on or
+                // before the day, from the store as it is now.
+                view.put("notes", NoteController.bySheet(c, id, day));
             }
             view.put("settings", settings);
             ctx.json(view);
@@ -287,6 +290,7 @@ public final class SheetController {
             out.put("role", SettingsController.role(c, id, user));
             out.put("tags", ClaimController.tagsBySheet(c, id));
             out.put("voidReasons", VoidReasonController.bySheet(c, id));
+            out.put("notes", NoteController.bySheet(c, id, null));
             out.put("templates", TemplateController.bySheet(c, id));
             out.put("plans", PlanController.bySheet(c, id));
             out.put("pools", PoolController.bySheet(c, id));
