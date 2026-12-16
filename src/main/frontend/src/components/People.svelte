@@ -228,7 +228,7 @@
       pasteText = '';
       pasteAdded = res.added;
     } catch {
-      pasteError = 'The claims could not be added: every line needs a name on the sheet and an amount, date and note the claim form accepts.';
+      pasteError = 'The claims could not be added: every line needs a name on the sheet and an amount, date and note the claim form accepts, and a reference (a note ending \" #ref\") used nowhere else on the sheet.';
     } finally {
       pasting = false;
     }
@@ -360,7 +360,7 @@
 
   <form data-testid="paste-box" onsubmit={pasteClaims}>
     <label>
-      Paste claims (name,amount,date,note per line)
+      Paste claims (name,amount,date,note per line; end the note with " #ref" for a reference)
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>

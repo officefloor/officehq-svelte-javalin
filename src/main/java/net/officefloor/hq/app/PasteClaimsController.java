@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -27,8 +28,11 @@ public final class PasteClaimsController {
     private PasteClaimsController() {
     }
 
+    /** The end of a pasted note giving a reference: a space, a hash, the reference. */
+    private static final java.util.regex.Pattern REF = java.util.regex.Pattern.compile(" #([^#]*)$");
+
     /** One checked line, ready to insert. */
-    private record Line(long personId, String person, BigDecimal amount, LocalDate date, String note) {
+    private record Line(long personId, String person, BigDecimal amount, LocalDate date, String note, String ref) {
     }
 
     /** POST /api/sheets/{id}/claims/paste with body {"text"}: returns {added, people}. */
@@ -69,6 +73,7 @@ public final class PasteClaimsController {
             }
             // Check every line before writing anything.
             List<Line> lines = new ArrayList<>();
+            java.util.Set<String> refs = new java.util.HashSet<>();
             for (String[] parts : raw) {
                 String key = PersonController.nameKey(parts[0]);
                 if (key.isEmpty() || !ids.containsKey(key)) {
@@ -84,7 +89,20 @@ public final class PasteClaimsController {
                 ClaimController.refuseIfClosed(c, sheet, SettingsController.dueBy(c, sheet, personId, date));
                 PersonController.refuseIfRetired(c, sheet, personId, date);
                 String note = claim.note() == null ? "" : claim.note().strip();
-                lines.add(new Line(personId, names.get(key), amount, date, note));
+                // A note ending in " #<reference>" gives the claim's reference; that part is not the note.
+                String ref = null;
+                java.util.regex.Matcher m = REF.matcher(note);
+                if (m.find()) {
+                    ref = ClaimController.ref(new ClaimController.ClaimRequest(null, null, null, null, m.group(1)));
+                    if (ref != null) {
+                        note = note.substring(0, m.start()).strip();
+                        if (!refs.add(ClaimController.refKey(ref))) {
+                            throw new ConflictResponse("the reference " + ref + " is given twice in the paste");
+                        }
+                        ClaimController.refuseIfRefUsed(c, sheet, ref, null);
+                    }
+                }
+                lines.add(new Line(personId, names.get(key), amount, date, note, ref));
             }
             List<Rollup.Snapshot> before = new ArrayList<>();
             List<String> entries = new ArrayList<>();
@@ -93,7 +111,7 @@ public final class PasteClaimsController {
                 boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, line.personId());
@@ -102,14 +120,15 @@ public final class PasteClaimsController {
                     ps.setString(5, line.note());
                     ps.setDate(6, Date.valueOf(dueBy));
                     ps.setBoolean(7, late);
+                    ps.setString(8, line.ref());
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
                         ClaimController.writeLog(c, sheet, user, keys.getLong(1));
                     }
                 }
-                entries.add(Audit.line("CLAIM_ADDED", sheet, user, "person", line.person(),
-                        "amount", line.amount().toPlainString(), "date", line.date().toString()));
+                entries.add(Audit.line("CLAIM_ADDED", sheet, user, ClaimController.withRef(new String[] {"person", line.person(),
+                        "amount", line.amount().toPlainString(), "date", line.date().toString()}, line.ref())));
                 if (late) {
                     before.add(Rollup.take(c, sheet));
                     entries.add(Audit.line("LATE_ENTRY", sheet, user, "person", line.person(),

@@ -49,6 +49,8 @@ export type Claim = {
    *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
   dueBy: string;
   corrects: string | null;
+  /** Its external reference, unique on the sheet without regard to case; null when none. */
+  ref: string | null;
   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
   /** How many proofs it has; see the sheet's proof threshold. */

@@ -45,6 +45,8 @@ public final class ClaimController {
             String person = personName(c, sheet, personId);
             refuseUnlessCorrectable(c, sheet, personId, corrects);
             String note = note(req);
+            String ref = ref(req);
+            refuseIfRefUsed(c, sheet, ref, null);
             // A claim belongs to the period holding its due-by (its date plus the terms it gets).
             LocalDate dueBy = SettingsController.dueBy(c, sheet, personId, date);
             refuseIfClosed(c, sheet, dueBy);
@@ -52,7 +54,7 @@ public final class ClaimController {
             boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -62,6 +64,7 @@ public final class ClaimController {
                 ps.setObject(6, corrects);
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.setBoolean(8, late);
+                ps.setString(9, ref);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -69,12 +72,12 @@ public final class ClaimController {
                     writeLog(c, sheet, user, id);
                     String[] fields = {"person", person, "amount", amount.toPlainString(), "date", date.toString()};
                     List<String> entries = new ArrayList<>();
-                    entries.add(Audit.line("CLAIM_ADDED", sheet, user, fields));
+                    entries.add(Audit.line("CLAIM_ADDED", sheet, user, withRef(fields, ref)));
                     if (late) {
                         entries.add(Audit.line("LATE_ENTRY", sheet, user, fields));
                     }
                     Audit.commit(c, sheet, user, before, entries);
-                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null));
+                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref));
                 }
             }
         }
@@ -92,6 +95,7 @@ public final class ClaimController {
             c.setAutoCommit(false);
             LocalDate date = date(c, sheet, req);
             String note = note(req);
+            String ref = ref(req);
             long personId;
             String status;
             String number;
@@ -133,15 +137,17 @@ public final class ClaimController {
             // Its due-by (and so its period) stays as fixed at creation, whatever the new date.
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseUnlessCorrectable(c, sheet, personId, corrects);
+            refuseIfRefUsed(c, sheet, ref, claimId);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
                 ps.setObject(4, corrects);
-                ps.setLong(5, claimId);
-                ps.setString(6, sheet);
+                ps.setString(5, ref);
+                ps.setLong(6, claimId);
+                ps.setString(7, sheet);
                 ps.executeUpdate();
             }
             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_EDITED", sheet, user, withNumber(number,
@@ -149,7 +155,7 @@ public final class ClaimController {
                     "date", date.toString())));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
                     settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false, proofs, null,
-                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded()));
+                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded(), ref));
         }
     }
 
@@ -537,7 +543,7 @@ public final class ClaimController {
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded());
+                    claim.lateEntry(), claim.reminded(), claim.ref());
         }
     }
 
@@ -604,7 +610,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded()));
+                    claim.lateEntry(), claim.reminded(), claim.ref()));
         }
     }
 
@@ -635,7 +641,7 @@ public final class ClaimController {
             BigDecimal old = dueNow(c, sheet, claim);
             // The figure it would have today as an open claim bound by no statement.
             Claim live = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded());
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded(), claim.ref());
             BigDecimal fresh = liveDue(c, sheet, live);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
@@ -1193,7 +1199,7 @@ public final class ClaimController {
     /** One claim on the sheet; a 404 when there is no such claim. */
     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1205,7 +1211,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19));
             }
         }
     }
@@ -1216,7 +1222,7 @@ public final class ClaimController {
         Map<Long, List<String>> logs = logsBySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1226,7 +1232,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -1389,8 +1395,53 @@ public final class ClaimController {
         return req.note() == null ? "" : req.note().strip();
     }
 
+    /** The external reference given, surrounding spaces removed; null when blank (no reference). */
+    static String ref(ClaimRequest req) {
+        return req.ref() == null || req.ref().isBlank() ? null : req.ref().strip();
+    }
+
+    /** The key a reference is compared by on the sheet: without regard to case. */
+    static String refKey(String ref) {
+        return ref.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Refuses (409) a reference already used on the sheet by a claim other than {@code except}. */
+    static void refuseIfRefUsed(Connection c, String sheet, String ref, Long except) throws SQLException {
+        if (ref == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT ref FROM claim WHERE sheet_id = ? AND ref IS NOT NULL AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, except == null ? -1 : except);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (refKey(rs.getString(1)).equals(refKey(ref))) {
+                        c.rollback();
+                        throw new ConflictResponse("the reference " + ref + " is already used on the sheet");
+                    }
+                }
+            }
+        }
+    }
+
+    /** CLAIM_ADDED's fields, with ref=<reference> at the end when one was given. */
+    static String[] withRef(String[] fields, String ref) {
+        if (ref == null) {
+            return fields;
+        }
+        String[] out = java.util.Arrays.copyOf(fields, fields.length + 2);
+        out[fields.length] = "ref";
+        out[fields.length + 1] = ref;
+        return out;
+    }
+
     /** Body of an add or an edit. */
-    public record ClaimRequest(String amount, String date, String note, String corrects) {
+    public record ClaimRequest(String amount, String date, String note, String corrects, String ref) {
+
+        public ClaimRequest(String amount, String date, String note, String corrects) {
+            this(amount, date, note, corrects, null);
+        }
     }
 
     /**
@@ -1409,7 +1460,7 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            boolean lateEntry, String reminded) {
+            boolean lateEntry, String reminded, String ref) {
 
         /** Whether this is a correction: a negative amount, due with no floor and no late charge. */
         public boolean isCorrection() {

@@ -15,6 +15,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let editingId = $state<number | null>(null);
   let formError = $state('');
   let saving = $state(false);
@@ -458,6 +459,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     editingId = null;
   }
 
@@ -468,6 +470,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects ?? '';
+    ref = c.ref ?? '';
   }
 
   // Each load (and each today change) says which claims the signed-in user's editors still lock:
@@ -559,7 +562,7 @@
     changing = c.id;
     try {
       const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}`,
-        { amount: amt, date: c.date, note: c.note, corrects: corr });
+        { amount: amt, date: c.date, note: c.note, corrects: corr, ref: c.ref ?? '' });
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
@@ -572,7 +575,7 @@
         : e instanceof HttpError && e.status === 403
         ? 'Your role may not edit a claim on this sheet.'
         : e instanceof HttpError && e.status === 409
-        ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or is no longer a draft."
+        ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, its reference is already used on the sheet, or is no longer a draft."
         : e instanceof HttpError && e.status === 400
         ? 'Type an amount with up to two decimals (negative for a correction).'
         : 'The claim could not be saved.';
@@ -608,7 +611,7 @@
       return;
     }
     const sheet = encodeURIComponent(session.sheet);
-    const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
+    const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
     const id = editingId;
     saving = true;
     try {
@@ -627,8 +630,8 @@
       formError = e instanceof HttpError && e.status === 423
         ? 'Someone else is editing this claim: try again once they save or cancel.'
         : e instanceof HttpError && e.status === 409
-        ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, or corrects no settled claim of this person."
-          : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or is no longer a draft."
+        ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or its reference is already used on the sheet."
+          : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, its reference is already used on the sheet, or is no longer a draft."
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
@@ -742,6 +745,10 @@
           Corrects
           <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (formError = '')} />
         </label>
+        <label>
+          Reference
+          <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (formError = '')} />
+        </label>
         <button type="submit" data-testid="claim-form-submit" disabled={saving}>
           {editingId === null ? 'Add claim' : 'Save claim'}
         </button>
@@ -769,6 +776,7 @@
       <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+      <td data-testid="claim-ref">{c.ref ?? ''}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
