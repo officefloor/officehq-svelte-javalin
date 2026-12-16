@@ -17,7 +17,8 @@ import java.util.Objects;
  * overdue-total, and the sheet's claimed-total, due-total and overdue-total. A change takes a snapshot before it writes and hands it to
  * {@link #lines}, which compares it with the figures after the change and gives the ROLLUP lines
  * (one per person whose figures moved, in the order they were added) and a TOTALS line (when a
- * total moved) that follow the change's own audit line.
+ * total moved) that follow the change's own audit line, then an ALERT line per person whose due-total
+ * went from at or below the sheet's alert threshold (or off, or n/a) to above it.
  */
 public final class Rollup {
 
@@ -30,7 +31,14 @@ public final class Rollup {
 
     /** Everyone's figures by person id, in the order they were added, and the sheet's totals. */
     public record Snapshot(LocalDate today, Map<Long, Figures> people, String claimedTotal, String dueTotal,
-            String overdueTotal) {
+            String overdueTotal, BigDecimal alertThreshold) {
+
+        /** Whether the person's due-total is above the alert threshold in force (never when it is off or n/a). */
+        boolean above(long id) {
+            Figures f = people.get(id);
+            return alertThreshold != null && f != null && !"n/a".equals(f.dueTotal())
+                    && new BigDecimal(f.dueTotal()).compareTo(alertThreshold) > 0;
+        }
     }
 
     /** The sheet's figures as the store (in this transaction) holds them now. */
@@ -84,7 +92,7 @@ public final class Rollup {
             }
         }
         return new Snapshot(today, people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
-                trimmedSum(overdues).setScale(2).toPlainString());
+                trimmedSum(overdues).setScale(2).toPlainString(), SettingsController.alertThreshold(c, sheet));
     }
 
     /** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */
@@ -101,7 +109,8 @@ public final class Rollup {
 
     /**
      * The audit lines a change from {@code before} to {@code after} adds after its own: ROLLUP per
-     * person whose figures moved (a new person counts as moved), then TOTALS when a total moved.
+     * person whose figures moved (a new person counts as moved), then TOTALS when a total moved,
+     * then ALERT per person (in list order) whose due-total crossed above the alert threshold.
      */
     public static List<String> lines(String sheet, String user, Snapshot before, Snapshot after) {
         List<String> out = new ArrayList<>();
@@ -121,6 +130,13 @@ public final class Rollup {
             out.add(Audit.line("TOTALS", sheet, user,
                     "claimed-total", after.claimedTotal(), "due-total", after.dueTotal(),
                     "overdue-total", after.overdueTotal()));
+        }
+        // ALERT per person whose due-total crossed from at or below the threshold (or none) to above it.
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            if (after.above(e.getKey()) && !before.above(e.getKey())) {
+                out.add(Audit.line("ALERT", sheet, user,
+                        "name", e.getValue().name(), "due-total", e.getValue().dueTotal()));
+            }
         }
         return out;
     }

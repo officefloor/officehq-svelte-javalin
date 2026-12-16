@@ -15,6 +15,9 @@
   // The pot (blank for none; not dated): shared out as cuts among each balanced pool's members.
   let pot = $state('');
   let potTouched = $state(false);
+  // The alert threshold (blank for off; not dated): a due-total crossing above it writes an ALERT.
+  let alertThreshold = $state('');
+  let alertTouched = $state(false);
   // The fiscal year start month (1 to 12; not dated): each fiscal year runs twelve months from it.
   let fiscalStartMonth = $state('');
   let fiscalTouched = $state(false);
@@ -61,7 +64,7 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'parent' | 'fiscal' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'alert' | 'parent' | 'fiscal' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
   let froms = $state<Record<DatedKey, string>>({
@@ -123,11 +126,13 @@
       && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceTouched && !entryTouched && lastFocused === 'limit');
     // The pot is saved when typed into, or when it was the field last focused.
     const potChanged = potTouched || lastFocused === 'pot';
+    // The alert threshold likewise.
+    const alertChanged = alertTouched || lastFocused === 'alert';
     // The parent sheet likewise.
     const parentChanged = parentTouched || lastFocused === 'parent';
     // The fiscal year start month likewise.
     const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
-    const othersTouched = fiscalChanged || parentChanged || potChanged || limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    const othersTouched = fiscalChanged || parentChanged || potChanged || alertChanged || limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -136,7 +141,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -236,6 +241,14 @@
       }
       body.pot = amount;
     }
+    if (alertChanged) {
+      const amount = alertThreshold.trim();
+      if (amount !== '' && !LIMIT.test(amount)) {
+        settingsError = 'Type the alert threshold as 0.00 or more, with up to two decimals, or leave it blank for off.';
+        return;
+      }
+      body.alertThreshold = amount;
+    }
     if (parentChanged) {
       body.parent = parent.trim();
     }
@@ -326,6 +339,7 @@
       lateTouched = false;
       capTouched = false;
       potTouched = false;
+      alertTouched = false;
       parentTouched = false;
       fiscalTouched = false;
       proofTouched = false;
@@ -507,6 +521,13 @@
       <input data-testid="setting-pot" bind:value={pot}
         onfocus={() => (lastFocused = 'pot')}
         oninput={() => { settingsError = ''; potTouched = true; }} />
+    </label>
+    <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{people.settings.alertThreshold ?? ''}</strong></p>
+    <label>
+      Alert threshold (an alert when a person's due-total goes above it; blank for off)
+      <input data-testid="setting-alert-threshold" bind:value={alertThreshold}
+        onfocus={() => (lastFocused = 'alert')}
+        oninput={() => { settingsError = ''; alertTouched = true; }} />
     </label>
     <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{people.settings.fiscalStartMonth}</strong></p>
     <label>

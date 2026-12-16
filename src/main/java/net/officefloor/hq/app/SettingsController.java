@@ -89,6 +89,7 @@ public final class SettingsController {
         boolean setEntry = req != null && req.entryDate() != null;
         boolean setCap = req != null && req.cap() != null;
         boolean setPot = req != null && req.pot() != null;
+        boolean setAlert = req != null && req.alertThreshold() != null;
         boolean setParent = req != null && req.parent() != null;
         boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
@@ -113,7 +114,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setAlert && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -248,6 +249,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("the pot must be 0.00 or more with up to two decimals, or blank");
                 }
                 pot = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal alertThreshold = null;
+        if (setAlert) {
+            String text = req.alertThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the alert threshold must be 0.00 or more with up to two decimals, or blank");
+                }
+                alertThreshold = new BigDecimal(text).setScale(2);
             }
         }
         Integer fiscalStartMonth = null;
@@ -416,6 +427,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "pot", "value", pot == null ? "" : pot.toPlainString()));
             }
+            if (setAlert) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, alertThreshold);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "alert-threshold", "value", alertThreshold == null ? "" : alertThreshold.toPlainString()));
+            }
             if (setFiscal) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -540,6 +561,8 @@ public final class SettingsController {
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal pot = pot(c, sheet);
         out.put("pot", pot == null ? null : pot.toPlainString());
+        BigDecimal alert = alertThreshold(c, sheet);
+        out.put("alertThreshold", alert == null ? null : alert.toPlainString());
         String parent = parent(c, sheet);
         out.put("parent", parent == null ? "" : parent);
         out.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
@@ -820,6 +843,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's alert threshold: null when it is blank (off). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
     /** The sheet's pot: null when it is blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -1035,7 +1068,8 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
-            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth) {
+            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
+            String alertThreshold) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
