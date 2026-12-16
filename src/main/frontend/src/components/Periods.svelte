@@ -1,0 +1,53 @@
+<script lang="ts">
+  import { money, people } from '../people.svelte';
+  import { addPeriod, periodDue, periods } from '../periods.svelte';
+
+  let { sheet }: { sheet: string } = $props();
+
+  let name = $state('');
+  let from = $state('');
+  let to = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
+    error = '';
+    saving = true;
+    try {
+      await addPeriod(sheet, name, from, to);
+      name = '';
+      from = '';
+      to = '';
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section data-testid="periods">
+  <h2>Periods</h2>
+  <form data-testid="period-form" onsubmit={submit}>
+    <label>Name <input data-testid="period-form-name" bind:value={name} oninput={() => (error = '')} /></label>
+    <label>
+      From
+      <input data-testid="period-form-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from} oninput={() => (error = '')} />
+    </label>
+    <label>To <input data-testid="period-form-to" placeholder="YYYY-MM-DD" bind:value={to} oninput={() => (error = '')} /></label>
+    <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
+    {#if error}<p role="alert" data-testid="period-form-error">{error}</p>{/if}
+  </form>
+
+  <ul data-testid="period-list">
+    {#each periods.list as p (p.id)}
+      <li data-testid="period-row-{p.name}">
+        <span data-testid="period-name">{p.name}</span>
+        <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+        <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
+      </li>
+    {/each}
+  </ul>
+</section>

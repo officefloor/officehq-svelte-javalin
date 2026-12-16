@@ -1,0 +1,55 @@
+// The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
+// no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
+import { getJson, postJson } from './api/http';
+import { counts, type Person } from './people.svelte';
+import { claimDue } from './rates.svelte';
+
+export type Period = { id: number; name: string; from: string; to: string };
+
+/** Every period of the sheet, by from-date. */
+export const periods = $state<{ list: Period[] }>({ list: [] });
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}/periods`;
+}
+
+function ordered(list: Period[]): Period[] {
+  return [...list].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** Re-read the sheet's periods from the store. */
+export async function loadPeriods(sheet: string): Promise<void> {
+  periods.list = ordered(await getJson<Period[]>(base(sheet)));
+}
+
+/** Add a period; a blank from-date takes the sheet's today. The server refuses a clash. */
+export async function addPeriod(sheet: string, name: string, from: string, to: string): Promise<void> {
+  const n = name.trim();
+  const f = from.trim();
+  const t = to.trim();
+  if (!n) throw new Error('Enter a period name.');
+  if (f && !DATE.test(f)) throw new Error('Enter the from-date as YYYY-MM-DD.');
+  if (!t) throw new Error('Enter the to-date.');
+  if (!DATE.test(t)) throw new Error('Enter the to-date as YYYY-MM-DD.');
+  if (f && t < f) throw new Error('The to-date must be on or after the from-date.');
+  const created = await postJson<Period>(base(sheet), { name: n, from: f, to: t });
+  periods.list = ordered([...periods.list, created]);
+}
+
+/** The period whose dates contain the date, or undefined with none. */
+export function periodOf(date: string): Period | undefined {
+  return periods.list.find((p) => p.from <= date && date <= p.to);
+}
+
+/** A period's due-total, in cents: the due of the counted claims whose date falls in it. */
+export function periodDue(period: Period, list: Person[]): number {
+  let sum = 0;
+  for (const p of list) {
+    for (const c of p.claims) {
+      if (counts(c) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, p.grade) ?? 0;
+    }
+  }
+  return sum;
+}
