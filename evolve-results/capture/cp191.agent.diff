@@ -1,0 +1,320 @@
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index d1e15874..ca887059 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -48,6 +48,11 @@
+   // Each grade's own proof threshold as typed (dated); blank clears it (the grade then uses the sheet's).
+   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   let proofGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
++  // Each grade's own clerk limit as typed (dated); blank clears it (the grade then uses the sheet's).
++  let gradeLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
++  let limitGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
++  // The grade whose clerk limit was focused last (while lastFocused is 'gradeLimit').
++  let limitGradeFocused = $state<Grade | null>(null);
+   // The note threshold (blank for none): a claim whose due is above the one in force on its date
+   // cannot be opened while its note is empty.
+   let noteThreshold = $state('');
+@@ -89,11 +94,11 @@
+   let entryTouched = $state(false);
+   // The date setting last focused since the last save, even without a keystroke (blanking an
+   // already blank field types nothing): with nothing typed into, that is the one saved.
+-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | null>(null);
++  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | 'gradeLimit' | null>(null);
+   // The from-date typed for each dated setting (blank: from the sheet's today).
+-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
++  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+   let froms = $state<Record<DatedKey, string>>({
+-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
++    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
+   });
+   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
+   // An entry is saved when typed into, or when it was the field last focused while nothing else was
+@@ -134,6 +139,14 @@
+     event.preventDefault();
+     if (savingSettings) return; // a second submit before the first has answered
+     settingsError = '';
++    // A grade's clerk limit last focused is saved, even with no keystroke, while nothing was typed into.
++    const nothingTyped = !limitTouched && !floorTouched && !roundingTouched && !termsTouched && !lateTouched && !capTouched
++      && !potTouched && !alertTouched && !escalateTouched && !reviewSlaTouched && !defaultGradeTouched && !proofKindsTouched
++      && !parentTouched && !fiscalTouched && !proofTouched && !noteTouched && !reviewTouched && !policyTouched
++      && !numberingTouched && !graceTouched && !entryTouched
++      && !GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g] || limitGradeTouched[g])
++      && !PERM_ACTIONS.some((a) => permTouched[a]);
++    if (nothingTyped && lastFocused === 'gradeLimit' && limitGradeFocused !== null) limitGradeTouched[limitGradeFocused] = true;
+     const limit = clerkLimit.trim();
+     const least = floor.trim();
+     // With nothing typed into, the save sends both settings as they are typed.
+@@ -144,7 +157,7 @@
+     // typed into, even with no keystroke (blanking an already blank field changes it back to the
+     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
+     const numbering = numberingFrom.trim();
+-    const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g]);
++    const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g] || limitGradeTouched[g]);
+     // The clerk limit is saved when typed into, or when it was the field last focused while no other
+     // setting was typed into (blanking an already blank field types nothing).
+     const limitChanged = limitTouched || (!floorTouched && !roundingTouched && !termsTouched && !lateTouched && !anyGradeTouched
+@@ -176,7 +189,7 @@
+     // other setting was typed into.
+     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
+       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
+-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
++    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; gradeLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
+     for (const a of PERM_ACTIONS) {
+       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
+@@ -261,6 +274,15 @@
+       }
+       body.gradeProof = { ...body.gradeProof, [g]: own };
+     }
++    for (const g of GRADES) {
++      if (!limitGradeTouched[g]) continue;
++      const own = gradeLimit[g].trim();
++      if (own !== '' && !LIMIT.test(own)) {
++        settingsError = `Type the clerk limit of grade ${g} as 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
++        return;
++      }
++      body.gradeLimit = { ...body.gradeLimit, [g]: own };
++    }
+     if (lateTouched || (both && late !== '')) {
+       if (!LIMIT.test(late)) {
+         settingsError = 'Type the late percent as 0.00 or more, with up to two decimals.';
+@@ -392,6 +414,7 @@
+     // Each dated setting saved goes with its from-date, when one is typed.
+     const saved: DatedKey[] = [];
+     if (body.clerkLimit !== undefined) saved.push('clerk-limit');
++    for (const g of GRADES) if (body.gradeLimit?.[g] !== undefined) saved.push(`clerk-limit-${g}`);
+     if (body.floor !== undefined) saved.push('floor');
+     if (body.rounding !== undefined) saved.push('rounding');
+     if (body.terms !== undefined) saved.push('terms');
+@@ -422,6 +445,7 @@
+       gradeTouched = { A: false, B: false, C: false };
+       graceGradeTouched = { A: false, B: false, C: false };
+       proofGradeTouched = { A: false, B: false, C: false };
++      limitGradeTouched = { A: false, B: false, C: false };
+       lateTouched = false;
+       capTouched = false;
+       potTouched = false;
+@@ -461,6 +485,7 @@
+     else if (key === 'proof-threshold') proofTouched = true;
+     else if (key === 'note-threshold') noteTouched = true;
+     else if (key === 'review-threshold') reviewTouched = true;
++    else if (key.startsWith('clerk-limit-')) limitGradeTouched[key.slice(12) as Grade] = true;
+     else if (key.startsWith('proof-threshold-')) proofGradeTouched[key.slice(16) as Grade] = true;
+     else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as Grade] = true;
+     else gradeTouched[key.slice(6) as Grade] = true;
+@@ -535,6 +560,21 @@
+       <input data-testid="setting-clerk-limit-from" bind:value={froms['clerk-limit']}
+         oninput={() => fromTyped('clerk-limit')} />
+     </label>
++    {#each GRADES as g (g)}
++      <p>Clerk limit of grade {g} <strong data-testid="setting-clerk-limit-{g}-current">{fig(people.settings.gradeLimit?.[g] ?? '')}</strong>
++        {#if people.settings.gradeLimit?.[g] === undefined}(uses the sheet's){/if}</p>
++      <label>
++        Clerk limit of grade {g} (blank for the sheet's)
++        <input data-testid="setting-clerk-limit-{g}" bind:value={gradeLimit[g]}
++          onfocus={() => { lastFocused = 'gradeLimit'; limitGradeFocused = g; }}
++          oninput={() => { settingsError = ''; limitGradeTouched[g] = true; }} />
++      </label>
++      <label>
++        From (blank for the sheet's today)
++        <input data-testid="setting-clerk-limit-{g}-from" bind:value={froms[`clerk-limit-${g}`]}
++          oninput={() => fromTyped(`clerk-limit-${g}`)} />
++      </label>
++    {/each}
+     <p>Floor <strong data-testid="setting-floor-current">{fig(people.settings.floor)}</strong></p>
+     <label>
+       Floor (the least a claim's live due can be)
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f60ba238..bebb6e26 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -225,7 +225,7 @@ export type Dated = { from: string; value: string | null };
+  */
+ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+ export type PermAction = (typeof PERM_ACTIONS)[number];
+-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; reviewSla: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
++export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; reviewSla: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+ 
+ /** A reason on the sheet's void list and how many VOID claims were voided with it. */
+ export type VoidReason = { reason: string; count: number };
+@@ -333,7 +333,7 @@ export const people = $state({
+   lastBatch: null as number | null,
+   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
+   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
+-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', reviewSla: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
++  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', reviewSla: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+ });
+ 
+ /** The keys the people list can be sorted by on this screen. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e30e951e..ea22a0cf 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -733,10 +733,11 @@ public final class ClaimController {
+                     throw new ConflictResponse("a claim whose due is above the note threshold needs a note before it is opened");
+                 }
+             }
+-            // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
++            // A clerk settles only a claim whose due is at or below the clerk limit in force for it
++            // (its person's grade's on the sheet's today when one is set, else the sheet's; a due of
+             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
+             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {
+-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
++                BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, claim.personId());
+                 BigDecimal due = dueNow(c, sheet, claim);
+                 if (limit != null && due != null && due.compareTo(limit) > 0) {
+                     to = "PENDING";
+@@ -943,7 +944,8 @@ public final class ClaimController {
+             LocalDate date = LocalDate.parse(claim.date());
+             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
+             PersonController.refuseIfRetired(c, sheet, toId, date);
+-            refuseUnlessCorrectable(c, sheet, toId, claim.corrects(), new BigDecimal(claim.amount()), claim.id());
++            // A correction moves with what it corrects unchanged: it still may not exceed what remains.
++            refuseUnlessWithinRemaining(c, sheet, claim.corrects(), new BigDecimal(claim.amount()), claim.id());
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
+@@ -2061,6 +2063,12 @@ public final class ClaimController {
+     private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, String corrects,
+             BigDecimal amount, Long self) throws SQLException {
+         refuseUnlessCorrectable(c, sheet, personId, corrects);
++        refuseUnlessWithinRemaining(c, sheet, corrects, amount, self);
++    }
++
++    /** Refuses a correction of {@code corrects} by {@code amount} beyond what remains of it, the claim {@code self} aside. */
++    private static void refuseUnlessWithinRemaining(Connection c, String sheet, String corrects, BigDecimal amount,
++            Long self) throws SQLException {
+         if (corrects == null) {
+             return;
+         }
+@@ -2070,7 +2078,9 @@ public final class ClaimController {
+             ps.setString(1, sheet);
+             ps.setString(2, corrects);
+             try (ResultSet rs = ps.executeQuery()) {
+-                rs.next();
++                if (!rs.next()) {
++                    return; // what it corrects is no longer settled: nothing remains to exceed
++                }
+                 target = rs.getBigDecimal(1);
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 0aa4d383..00ee2c62 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -49,7 +49,7 @@ public final class SettingsController {
+     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
+     private static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that are dated: each value holds from a from-date. */
+-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold", "review-threshold", "rounding");
++    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C", "note-threshold", "review-threshold", "rounding");
+     /** The rounding modes a sheet may have: a claim with one in force on its date rounds by it. */
+     private static final Set<String> ROUNDINGS = Set.of("half-up", "half-even");
+ 
+@@ -107,6 +107,7 @@ public final class SettingsController {
+         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
+         boolean setGradeGrace = req != null && req.gradeGrace() != null && !req.gradeGrace().isEmpty();
+         boolean setGradeProof = req != null && req.gradeProof() != null && !req.gradeProof().isEmpty();
++        boolean setGradeLimit = req != null && req.gradeLimit() != null && !req.gradeLimit().isEmpty();
+         // Each permission entry given, in action order: the roles as a comma separated list ("" for blank).
+         Map<String, String> perms = new java.util.LinkedHashMap<>();
+         if (req != null && req.permissions() != null) {
+@@ -124,7 +125,7 @@ public final class SettingsController {
+             }
+         }
+         boolean setPerms = !perms.isEmpty();
+-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
++        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
+             throw new BadRequestResponse("no setting was given");
+         }
+         BigDecimal limit = null;
+@@ -180,6 +181,29 @@ public final class SettingsController {
+                 }
+             }
+         }
++        // Each grade's own clerk limit given, in grade order; null clears it (the grade uses the sheet's).
++        Map<String, BigDecimal> gradeLimit = new java.util.LinkedHashMap<>();
++        if (setGradeLimit) {
++            for (String grade : req.gradeLimit().keySet()) {
++                if (!GRADES.contains(grade)) {
++                    throw new BadRequestResponse("grade must be A, B or C");
++                }
++            }
++            for (String grade : GRADES) {
++                String text = req.gradeLimit().get(grade);
++                if (text == null) {
++                    continue;
++                }
++                text = text.trim();
++                if (text.isEmpty()) {
++                    gradeLimit.put(grade, null);
++                } else if (!LIMIT.matcher(text).matches()) {
++                    throw new BadRequestResponse("the clerk limit of grade " + grade + " must be 0.00 or more with up to two decimals, or blank");
++                } else {
++                    gradeLimit.put(grade, new BigDecimal(text).setScale(2));
++                }
++            }
++        }
+         BigDecimal noteThreshold = null;
+         if (setNote) {
+             String text = req.noteThreshold().trim();
+@@ -424,6 +448,11 @@ public final class SettingsController {
+                 before.add(Rollup.take(c, sheet));
+                 entries.add(record(c, sheet, user, "clerk-limit", limit == null ? null : limit.toPlainString(), froms, today));
+             }
++            for (Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
++                before.add(Rollup.take(c, sheet));
++                entries.add(record(c, sheet, user, "clerk-limit-" + e.getKey(),
++                        e.getValue() == null ? null : e.getValue().toPlainString(), froms, today));
++            }
+             if (setFloor) {
+                 before.add(Rollup.take(c, sheet));
+                 entries.add(record(c, sheet, user, "floor", floor.toPlainString(), froms, today));
+@@ -720,6 +749,7 @@ public final class SettingsController {
+         BigDecimal proof = proofThreshold(c, sheet, today);
+         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
+         out.put("gradeProof", gradeProof(c, sheet, today));
++        out.put("gradeLimit", gradeLimit(c, sheet, today));
+         BigDecimal note = noteThreshold(c, sheet, today);
+         out.put("noteThreshold", note == null ? null : note.toPlainString());
+         BigDecimal review = reviewThreshold(c, sheet, today);
+@@ -797,6 +827,30 @@ public final class SettingsController {
+         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
+     }
+ 
++    /** Each grade's own clerk limit in force on {@code date}, by grade; a grade without one then is left out. */
++    static Map<String, String> gradeLimit(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
++        Map<String, String> out = new java.util.TreeMap<>();
++        for (String grade : GRADES) {
++            BigDecimal v = moneyOn(c, sheet, "clerk-limit-" + grade, date, null);
++            if (v != null) {
++                out.put(grade, v.toPlainString());
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The clerk limit in force for a claim of the person: the limit, in force on the sheet's today,
++     * of the person's grade then when one is set; else the sheet's in force then. Null when there is none.
++     */
++    static BigDecimal clerkLimitFor(Connection c, String sheet, long personId) throws SQLException {
++        java.time.LocalDate today = SheetController.today(c, sheet);
++        List<PersonController.DatedGrade> grades = PersonController.gradesBySheet(c, sheet).get(personId);
++        String grade = grades == null ? null : PersonController.gradeOn(grades, today);
++        BigDecimal own = grade == null ? null : moneyOn(c, sheet, "clerk-limit-" + grade, today, null);
++        return own != null ? own : moneyOn(c, sheet, "clerk-limit", today, null);
++    }
++
+     /**
+      * The sheet's proof threshold in force on {@code date}, or null when it has none: a claim dated
+      * then whose due is above it is not settled or approved while it has no proof.
+@@ -1323,7 +1377,7 @@ public final class SettingsController {
+     public record SettingsRequest(String clerkLimit, String floor, String rounding, String terms, String latePct, String policyDate, String periodNumberingFrom,
+             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
+             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
+-            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
++            Map<String, String> gradeGrace, Map<String, String> gradeProof, Map<String, String> gradeLimit, String pot, String parent, String fiscalStartMonth,
+             String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+     }
+ 
