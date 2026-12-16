@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 7a32aac9..f4bfdce1 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -796,10 +796,12 @@ export function isOpen(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'PENDING';
+ }
+ 
+-/** Whether a claim is deferred now: open, with a deferred-until date after the sheet's today. Until
+- *  then it counts in no total, is not overdue and cannot be settled. */
++/** Whether a claim is deferred now: open (or settled), with a deferred-until date after the sheet's
++ *  today, and not bound by a statement (a bound claim's deferral takes effect only once the binding
++ *  ends, even if it was settled meanwhile). Until then it counts in no total, is not overdue and
++ *  cannot be settled. */
+ export function deferred(c: Claim): boolean {
+-  return isOpen(c) && c.deferredUntil != null && session.today < c.deferredUntil;
++  return (isOpen(c) || c.status === 'SETTLED') && !c.stated && c.deferredUntil != null && session.today < c.deferredUntil;
+ }
+ 
+ /** Whether a claim counts toward claimed and the totals: only open and SETTLED ones do. */
+@@ -817,7 +819,7 @@ export function withinHold(c: Claim, p: Person): boolean {
+ /** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
+  *  within one of their holds, unless a statement bound it, nor a deferred one. */
+ export function countsLive(c: Claim, p: Person): boolean {
+-  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
++  return (c.status === 'SETTLED' && !deferred(c)) || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
+ }
+ 
+ /** A claim's status at the end of `end` (yyyy-MM-dd), by its status log (whose dates are the
+@@ -858,7 +860,7 @@ export function active(p: Person): boolean {
+  *  retirement still leaves out a claim no statement bound. */
+ export function countsClaimed(c: Claim, p: Person): boolean {
+   const retiredNow = p.retiredFrom != null && p.retiredFrom <= session.today;
+-  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
++  return (c.status === 'SETTLED' && !deferred(c)) || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
+ }
+ 
+ /** The sum of a person's claims that count in claimed (`countsClaimed`), in cents,
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 6329e9f8..7b5287dd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2067,9 +2067,14 @@ public final class ClaimController {
+         return until == null ? null : until.toLocalDate().toString();
+     }
+ 
+-    /** Whether a claim is deferred now: open, with a deferred-until date after the sheet's today. */
+-    private static boolean deferred(String status, Date until, LocalDate today) {
+-        return isOpenStatus(status) && until != null && today.isBefore(until.toLocalDate());
++    /**
++     * Whether a claim is deferred now: open (or settled), with a deferred-until date after the
++     * sheet's today, and not bound by a statement. A bound claim stays in the totals and can be
++     * settled; its deferral takes effect only once the binding ends (the statement is cancelled, or
++     * the next one leaves it unbound), and then leaves it out of the totals even if settled.
++     */
++    private static boolean deferred(String status, Date until, boolean stated, LocalDate today) {
++        return (isOpenStatus(status) || status.equals("SETTLED")) && !stated && until != null && today.isBefore(until.toLocalDate());
+     }
+ 
+     /** A live claim's rate figure (before late charge and floor); null (n/a) when there is none. */
+@@ -2166,7 +2171,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), rs.getBoolean(10), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
+             }
+         }
+     }
+@@ -2188,7 +2193,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), rs.getBoolean(10), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26), rs.getString(27), deferredUntil(rs.getDate(28)));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d4f1b36a..23cf63f3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -988,7 +988,7 @@ public final class PersonController {
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+         List<ClaimController.Claim> counted = claims
+                 .getOrDefault(personId, List.of()).stream()
+-                .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
++                .filter(x -> asOf ? countsLive(x, holds) : (x.status().equals("SETTLED") && !x.deferred())
+                         || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, x.stated() ? ownHolds : holds))).toList();
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         boolean figured = false;
+@@ -1760,7 +1760,7 @@ public final class PersonController {
+      * the sheet's today). A hold (the person's or the claim's) leaves nothing out of the totals.
+      */
+     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
+-        return claim.status().equals("SETTLED")
++        return (claim.status().equals("SETTLED") && !claim.deferred())
+                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
+     }
+ 
+@@ -1770,7 +1770,7 @@ public final class PersonController {
+      * totals while held. A reached retirement still leaves out a claim no statement bound.
+      */
+     static boolean countsClaimed(ClaimController.Claim claim, List<Hold> holds) {
+-        return claim.status().equals("SETTLED")
++        return (claim.status().equals("SETTLED") && !claim.deferred())
+                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || holds.stream().noneMatch(h -> h == RETIRED)));
+     }
+ 
