@@ -1,0 +1,200 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ab6ec917..aa828dc5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+@@ -112,6 +112,20 @@
+     }
+   }
+ 
++  async function unstate(p: Person): Promise<void> {
++    if (stating === p.id) return;
++    delete personErrors[p.id];
++    delete patronErrors[p.id];
++    stating = p.id;
++    try {
++      await cancelStatement(sheet, p.id);
++    } catch (e) {
++      personErrors[p.id] = (e as Error).message;
++    } finally {
++      stating = null;
++    }
++  }
++
+   // The retirement date typed on each row (blank: the sheet's today).
+   let retireDates = $state<Record<number, string>>({});
+   let retiring = $state<number | null>(null);
+@@ -367,6 +381,7 @@
+           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
+         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
++        <button type="button" data-testid="person-unstate" disabled={stating === p.id} onclick={() => unstate(p)}>Cancel statement</button>
+         <label>
+           Retire from
+           <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[p.id]}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 3dcb0a0c..7213a720 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -209,6 +209,12 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
++/** Cancel the person's last statement (a steward's): its claims are live again. */
++export async function cancelStatement(sheet: string, id: number): Promise<void> {
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/unstate`, {});
++  people.list = people.list.map((p) => (p.id === id ? saved : p));
++}
++
+ /** Retire the person from `date` (blank: the sheet's today). */
+ export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
+   const d = date.trim();
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ec0bdcf3..e539d7b7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -50,6 +50,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
+             config.routes.post("/api/sheets/{id}/people/{personId}", change(Rollup.tracked(PersonController::update)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/unstate", change(Rollup.tracked(PersonController::unstate)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", change(Rollup.tracked(PersonController::retire)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", change(Rollup.tracked(PersonController::hold)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", change(Rollup.tracked(PersonController::watch)));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index aa28f84b..aea806b6 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -322,6 +323,12 @@ public final class PersonController {
+                     ps.setLong(3, personId);
+                     ps.executeUpdate();
+                 }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_statement (person_id, seq, stated_total, statement_date)"
++                                + " SELECT id, statement_count, stated_total, statement_date FROM person WHERE id = ?")) {
++                    ps.setLong(1, personId);
++                    ps.executeUpdate();
++                }
+                 Person out = person(c, sheet, personId);
+                 c.commit();
+                 Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + shown, "claims=" + counted);
+@@ -335,6 +342,86 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/unstate — cancels the person's last statement: the
++     * claims it bound are live again (a figure an earlier statement bound is not restored), the
++     * statement count goes down by one and the person shows the statement before it, or none. Only
++     * a steward may cancel (403 otherwise); a person with no statement is refused (409).
++     */
++    public static void unstate(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        String user = Audit.user(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                String name;
++                int count;
++                String cancelled;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such person");
++                        }
++                        name = rs.getString(1);
++                        count = rs.getInt(2);
++                        cancelled = rs.getString(3);
++                    }
++                }
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("Only a steward can cancel a statement.");
++                }
++                if (count == 0) {
++                    throw new ConflictResponse(name + " has no statement to cancel.");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND stated")) {
++                    ps.setLong(1, personId);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "DELETE FROM person_statement WHERE person_id = ? AND seq >= ?")) {
++                    ps.setLong(1, personId);
++                    ps.setInt(2, count);
++                    ps.executeUpdate();
++                }
++                String before = null;
++                Date beforeDate = null;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT stated_total, statement_date FROM person_statement WHERE person_id = ? AND seq = ?")) {
++                    ps.setLong(1, personId);
++                    ps.setInt(2, count - 1);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            before = rs.getString(1);
++                            beforeDate = rs.getDate(2);
++                        }
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE id = ?")) {
++                    ps.setInt(1, count - 1);
++                    ps.setString(2, before);
++                    ps.setDate(3, beforeDate);
++                    ps.setLong(4, personId);
++                    ps.executeUpdate();
++                }
++                Person out = person(c, sheet, personId);
++                c.commit();
++                Audit.change("STATEMENT_CANCELLED", sheet, user, "name=" + name, "due-total=" + cancelled);
++                ctx.json(out);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/retire — body {@code {"date": ...}} retires the person
+      * from that date (blank takes the sheet's today). A retired person keeps their claims, which
+diff --git a/src/main/resources/db/migration/V48__statement_history.sql b/src/main/resources/db/migration/V48__statement_history.sql
+new file mode 100644
+index 00000000..07a00f2d
+--- /dev/null
++++ b/src/main/resources/db/migration/V48__statement_history.sql
+@@ -0,0 +1,13 @@
++-- Every statement taken of a person, numbered 1, 2, ... in the order taken, with its due-total (as
++-- shown, 'n/a' when it had none) and date. The person's last statement can be cancelled: its row
++-- goes, the claims it bound are live again, and the person shows the statement before it (or none).
++CREATE TABLE person_statement (
++    person_id      BIGINT      NOT NULL REFERENCES person (id),
++    seq            INT         NOT NULL,
++    stated_total   VARCHAR(20),
++    statement_date DATE,
++    PRIMARY KEY (person_id, seq)
++);
++-- A statement taken before this history was kept is recorded as the person's last.
++INSERT INTO person_statement (person_id, seq, stated_total, statement_date)
++    SELECT id, statement_count, stated_total, statement_date FROM person WHERE statement_count > 0;
