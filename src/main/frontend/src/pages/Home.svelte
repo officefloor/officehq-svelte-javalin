@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf, clearAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -21,6 +21,9 @@
   let todayInput = $state('');
   let savingToday = $state(false);
   let archiving = $state(false);
+  let cloneInput = $state('');
+  let clonedTo = $state('');
+  let cloning = $state(false);
   let asOfInput = $state('');
   let asOfError = $state('');
   let showingAsOf = $state(false);
@@ -57,6 +60,21 @@
     }
   }
 
+  async function submitClone(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (cloning) return; // a second submit before the first has answered
+    sheetError = '';
+    clonedTo = '';
+    cloning = true;
+    try {
+      clonedTo = await cloneSheet(cloneInput);
+    } catch (e) {
+      sheetError = (e as Error).message;
+    } finally {
+      cloning = false;
+    }
+  }
+
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingToday) return; // a second submit before the first has answered
@@ -85,6 +103,7 @@
     event.preventDefault();
     if (loading) return; // a second submit before the first has answered
     sheetError = '';
+    clonedTo = '';
     loading = true;
     try {
       await loadSheet(sheetInput);
@@ -120,6 +139,14 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
     </p>
+    <form data-testid="sheet-clone-form" onsubmit={submitClone}>
+      <label>
+        Clone to
+        <input data-testid="sheet-clone-to" bind:value={cloneInput} oninput={() => (sheetError = '')} />
+      </label>
+      <button type="submit" data-testid="sheet-clone" disabled={cloning}>Clone sheet</button>
+      <span>Last clone made <strong data-testid="sheet-cloned-to">{clonedTo}</strong></span>
+    </form>
     <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
     <Consolidated />
     <form data-testid="sheet-today-form" onsubmit={submitToday}>

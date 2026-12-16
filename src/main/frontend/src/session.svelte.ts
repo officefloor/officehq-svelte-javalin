@@ -91,6 +91,15 @@ export async function archiveSheet(): Promise<void> {
   session.archived = res.archived;
 }
 
+/** Clone the active sheet to another id (a steward only; the other sheet must never have been used): answers the id cloned to. */
+export async function cloneSheet(to: string): Promise<string> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  const target = to.trim();
+  if (target === '') throw new Error('Enter the id of the sheet to clone to.');
+  const res = await postJson<{ clonedTo: string }>(`/api/sheets/${encodeURIComponent(session.sheet)}/clone`, { to: target });
+  return res.clonedTo;
+}
+
 /** Show the active sheet as it stood at the end of a date (this screen only); every change is refused. */
 export async function setAsOf(date: string): Promise<void> {
   if (session.sheet === null) throw new Error('Load a sheet first.');
