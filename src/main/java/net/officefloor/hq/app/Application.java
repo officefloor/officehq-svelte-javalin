@@ -52,6 +52,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
