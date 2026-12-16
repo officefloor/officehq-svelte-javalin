@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e6ef34f2d890373b2e1e7fbe8103fa7bbcede170",
+  "reset_sha": "",
+  "preagent_sha": "dd41bf0051fbfd287b54189ec8525be5fde02f09",
+  "prev_sha": "dd41bf0051fbfd287b54189ec8525be5fde02f09",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7066555999999998,
+    "input_tokens": 44,
+    "output_tokens": 7941,
+    "cache_read_tokens": 895458,
+    "cache_creation_tokens": 46071,
+    "num_turns": 23,
+    "duration_ms": 332829,
+    "duration_api_ms": 79306,
+    "model": "claude-opus-5-5",
+    "session_id": "40f83638-a4b9-409b-9de3-a12127074bf0",
+    "stop_reason": "success",
+    "result_text": "Each plan now shows its next dates. The **\"plan preview\"** test and scenarios 1 and 3 pass. **Scenario 2 still fails**, on a claim split that has nothing to do with plans. I've left that as it is because fixing it means changing an existing business rule, which is your call.\n\n**What changed**\n- **Server** (`PlanController.java`): each plan now includes `nextDates`, the first five plan dates after the sheet's today and on or before the plan's end. It reuses the existing date logic for \"every N days\" and \"monthly on a day\" plans. Both the plan list and the \"add plan\" response include it.\n- **Front end**: `Plans.svelte` shows `plan-next-dates` on each plan row, joined with \", \" and empty when none are left. `setToday` now reloads plans as well as periods, so the dates update as soon as today changes.\n\n**Why scenario 2 fails** (at `e2e/specs/acceptance.spec.ts:509`)\nThe test adds a line to a claim, then splits 4.00 off it. It expects the split to go through (the audit record at spec line 628 is `CLAIM_SPLIT ... amount=8.00 ... into=2`). The server deliberately refuses that at `ClaimController.java:1176`: \"A claim with lines cannot be split: its amount is its lines added up.\"\n\nTo check this was the only cause, I briefly disabled that check and all 4 tests passed. I then put the check back, so the code is unchanged.\n\nTo make the scenario pass, splitting a claim that has lines would need to be allowed. That also raises a design question: after the split the claim shows 8.00 but its line still adds up to 12.00. Tell me if you want that rule changed and how lines should behave on a split, and I'll implement it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7066555999999998,
+        "num_turns": 23,
+        "duration_ms": 332829,
+        "duration_api_ms": 79306,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
