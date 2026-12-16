@@ -689,7 +689,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign with body {"personId"}: a steward moves a
-     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number and date,
+     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date but takes the next number
+     * in its sequence (a draft has none),
      * loses any statement binding (live again until its new person's next statement) and is listed
      * as the new person's newest claim. Refused (403) for a non-steward; refused (409) for a
      * settled or voided claim, the same person, a due-by inside a closed period, a date after the new
@@ -784,7 +785,19 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim changed meanwhile");
                 }
             }
-            String[] fields = withNumber(claim.number(),
+            // A numbered claim takes the next number in its sequence; its old one is never reused.
+            String number = claim.number();
+            if (number != null) {
+                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET claim_number = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, number);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+            }
+            String[] fields = withNumber(number,
                     "person", to, "amount", claim.amount(), "date", claim.date());
             fields = java.util.Arrays.copyOf(fields, fields.length + 4);
             fields[fields.length - 4] = "from";
@@ -793,7 +806,7 @@ public final class ClaimController {
             fields[fields.length - 1] = to;
             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
             return new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
-                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                    number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
                     claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), claim.batch());
         }
