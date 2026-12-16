@@ -211,6 +211,38 @@
   }
 
   /** Holds an OPEN or PENDING claim, or releases a held one. */
+  // The user typed to assign each claim's review to, by claim id.
+  let reviewUsers = $state<Record<number, string>>({});
+
+  async function assignReview(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    const user = (reviewUsers[c.id] ?? '').trim();
+    if (user === '') {
+      claimErrors[c.id] = 'Type the user to assign this review to.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/assign-review`, { user });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+      delete reviewUsers[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can assign a review.'
+        : e instanceof HttpError && e.status === 409
+        ? 'Only a REVIEW claim can be assigned for review.'
+        : 'The review could not be assigned.';
+    } finally {
+      changing = null;
+    }
+  }
+
   async function toggleHold(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
@@ -1685,6 +1717,7 @@
       <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
       <td data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</td>
       <td data-testid="claim-held">{c.held ? 'yes' : 'no'}</td>
+      <td data-testid="claim-review-assigned">{c.reviewAssignee ?? ''}</td>
       <td>
         <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
         {#if timelineErrors[c.id]}<p data-testid="claim-timeline-error">{timelineErrors[c.id]}</p>{/if}
@@ -1792,6 +1825,13 @@
         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
         <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
         <button type="button" data-testid="claim-waive" disabled={changing === c.id} onclick={() => waive(c)}>Waive late charge</button>
+        <input
+          data-testid="claim-review-user"
+          placeholder="Reviewer"
+          value={reviewUsers[c.id] ?? ''}
+          oninput={(e) => { reviewUsers[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-review-assign" disabled={changing === c.id} onclick={() => assignReview(c)}>Assign review</button>
         <button type="button" data-testid="claim-hold" disabled={changing === c.id} onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
         <select data-testid="claim-proof-kind" aria-label="Kind of proof" value={proofKinds[c.id] ?? ''}
           onchange={(e) => { proofKinds[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}>

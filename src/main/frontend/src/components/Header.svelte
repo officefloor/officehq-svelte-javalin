@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { crewDueCents, money, moneyOrNa, overdueCents, people, personDueCents, personNamed, sheetDueCents, sheetOverdueCents, STATUSES, statusCount } from '../people.svelte';
+  import { crewDueCents, money, moneyOrNa, overdueCents, people, personDueCents, personNamed, reviewsAssignedTo, sheetDueCents, sheetOverdueCents, STATUSES, statusCount } from '../people.svelte';
   import { session } from '../session.svelte';
 
   // The same figures the summary and the sheet's totals show, from the same functions.
@@ -13,6 +13,8 @@
   const myDueTotal = $derived(me ? moneyOrNa(personDueCents(me)) : '');
   const myOverdueTotal = $derived(me ? money(overdueCents(me)) : '');
   // The due-totals of the crews that person leads, added up; nothing when they lead none.
+  // How many REVIEW claims are assigned to the signed-in user.
+  const myReviews = $derived(reviewsAssignedTo(session.user));
   const myCrews = $derived(me ? people.crews.filter((c) => c.leadId === me.id) : []);
   const myCrewDueTotal = $derived(
     myCrews.length > 0 ? money(myCrews.reduce((sum, c) => sum + crewDueCents(c), 0)) : '',
@@ -29,4 +31,5 @@
   <span>My due total <strong data-testid="my-due-total">{fig(myDueTotal)}</strong></span>
   <span>My overdue total <strong data-testid="my-overdue-total">{fig(myOverdueTotal)}</strong></span>
   <span>My crew due total <strong data-testid="my-crew-due-total">{fig(myCrewDueTotal)}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>

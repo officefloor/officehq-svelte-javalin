@@ -77,6 +77,8 @@ export type Claim = {
   /** Whether it is held: an OPEN or PENDING held claim counts in no due figure unless a statement bound it,
    *  exactly as a held person's claims (it stays in claimed). */
   held: boolean;
+  /** The user a steward last assigned its review to, or null when never assigned. */
+  reviewAssignee: string | null;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -1292,6 +1294,12 @@ export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SE
 /** The number of claims on the sheet in a status, retired people's included. */
 export function statusCount(s: ClaimStatus): number {
   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+}
+
+/** How many REVIEW claims on the sheet are assigned to `user`. */
+export function reviewsAssignedTo(user: string): number {
+  return people.list.reduce(
+    (n, p) => n + p.claims.filter((c) => c.status === 'REVIEW' && c.reviewAssignee === user).length, 0);
 }
 
 /** How many claims on the sheet are overdue and count live, retired people's included. */
