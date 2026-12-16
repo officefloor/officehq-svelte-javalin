@@ -1,0 +1,66 @@
+{
+  "checkpoint": 86,
+  "checkpoint_id": "cp86_inline-amount",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "92184ebfd4e5c7adae7661d263174d13c08b38e6",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T10:14:39",
+  "seconds": 101,
+  "build_log_file": "cp86.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp86_inline-amount.spec.ts::inline amount": true,
+      "cp86_inline-amount.spec.ts::inline amount scenario 1": true,
+      "cp86_inline-amount.spec.ts::inline amount scenario 2": true,
+      "cp86_inline-amount.spec.ts::inline amount scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp86_inline-amount.spec.ts::inline amount",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12921,
+        "failure": ""
+      },
+      {
+        "test_id": "cp86_inline-amount.spec.ts::inline amount scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10109,
+        "failure": ""
+      },
+      {
+        "test_id": "cp86_inline-amount.spec.ts::inline amount scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 38719,
+        "failure": ""
+      },
+      {
+        "test_id": "cp86_inline-amount.spec.ts::inline amount scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16069,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

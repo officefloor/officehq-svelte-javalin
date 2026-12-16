@@ -1,0 +1,62 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp195-f6qaxn4p
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp195_statement-export.spec.ts:6:7 › statement export › statement export (3.8s)
+  ✓  2 [chromium] › cp195_statement-export.spec.ts:28:7 › statement export › statement export scenario 1 (34.2s)
+  ✓  3 [chromium] › cp195_statement-export.spec.ts:662:7 › statement export › statement export scenario 2 (18.1s)
+  ✘  4 [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 (18.5s)
+
+
+  1) [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-14').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m3[27m"[39m
+    Received string: [31m"FY2026-[7m2[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-14').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+
+
+      1362 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-due")).toHaveText("1.00");
+      1363 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-status")).toHaveText("SETTLED");
+    > 1364 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-number")).toHaveText("FY2026-3");
+           |                                                                                          ^
+      1365 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-opened-by")).toHaveText("vic");
+      1366 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-stated")).toHaveText("no");
+      1367 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-period")).toHaveText("");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp195_statement-export.spec.ts:1364:90
+
+  Slow test file: [chromium] › cp195_statement-export.spec.ts (1.2m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 
+  3 passed (1.3m)

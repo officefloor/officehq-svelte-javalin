@@ -1,0 +1,90 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp246-3lj55bow
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp246_claim-counts-per-person.spec.ts:6:7 › claim counts per person › claim counts per person (5.4s)
+  ✘  2 [chromium] › cp246_claim-counts-per-person.spec.ts:65:7 › claim counts per person › claim counts per person scenario 1 (24.3s)
+  ✓  3 [chromium] › cp246_claim-counts-per-person.spec.ts:711:7 › claim counts per person › claim counts per person scenario 2 (21.5s)
+  ✓  4 [chromium] › cp246_claim-counts-per-person.spec.ts:1291:7 › claim counts per person › claim counts per person scenario 3 (29.6s)
+
+
+  1) [chromium] › cp246_claim-counts-per-person.spec.ts:65:7 › claim counts per person › claim counts per person scenario 1 
+
+    Error: audit lines for smxpbmahzhky5:
+    ROLE_SET sheet=smxpbmahzhky5 by=uma user=wes role=steward
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=floor value=0.50
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms value=7
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=late-pct value=10.00
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms-C value=3
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=cap value=2.00
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold value=1.00
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-days value=3
+    HOLIDAY_ADDED sheet=smxpbmahzhky5 by=uma date=2026-03-16
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-A value=5
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold-C value=0.50
+    VOID_REASON_ADDED sheet=smxpbmahzhky5 by=uma reason=late
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=parent value=smxpbmahzhky5-p
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=pot value=7.77
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=alert-threshold value=3.00
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=rounding value=half-up from=2026-03-01
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=default-grade value=C
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-mid value=0
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-high value=1
+    ROLE_SET sheet=smxpbmahzhky5 by=uma user=vic role=restricted
+    RATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=7.50
+    RATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=5.00
+    RATE_SET sheet=smxpbmahzhky5 by=uma grade=C rate=20.00 from=2026-03-01 to=2026-03-25
+    PERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Cam grade=B contact=ada@x
+    ROLLUP sheet=smxpbmahzhky5 by=uma person=Cam claimed=0.00 due-total=0.00 overdue-total=0.00
+    PERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada grade=C contact=ben@x
+    ROLLUP sheet=smxpbmahzhky5 by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00
+    PERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Dot grade=C
+    ROLLUP sheet=smxpbmahzhky5 by=uma person=Dot claimed=0.00 due-total=0.00 overdue-total=0.00
+    CLAIM_ADDED sheet=smxpbmahzhky5 by=uma person=Dot amount=3.33 date=2026-03-10
+    PERSON_WATCHED sheet=smxpbmahzhky5 by=uma name=Cam
+    RATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=20.00 from=2026-03-16
+    SETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=entry-date value=
+    SNAPSHOT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00
+    SNAPSHOT sheet=smxpbmahzhky5 by=uma name=Ada due-total=0.00
+    SNAPSHOT sheet=smxpbmahzhky5 by=uma name=Dot due-total=0.00
+    PERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Cam from=2026-03-28
+    GRADE_RETIRED sheet=smxpbmahzhky5 by=vic grade=C
+    STATEMENT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00 claims=0
+    PERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Ada from=2026-03-28
+    PERSON_HELD sheet=smxpbmahzhky5 by=uma name=Cam from=2026-02-25
+    PERSON_HELD sheet=smxpbmahzhky5 by=uma name=Ada from=2026-02-25
+    PERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Ada grade=A
+    PERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Dot grade=A
+    RATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=33.33
+    PATRON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada patron=Dot
+    STATEMENT_CANCELLED sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00
+    STATEMENT sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00 claims=0
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m49[39m
+    Received: [31m48[39m
+
+       at ../support/ui.ts:1609
+
+      1607 |     lines = auditFor(sheet);
+      1608 |   }
+    > 1609 |   expect(lines.length, `audit lines for ${sheet}:\n${lines.join('\n')}`).toBe(expected.length);
+           |                                                                          ^
+      1610 |   lines.forEach((line, i) => {
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1609:74)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp246_claim-counts-per-person.spec.ts:347:5
+
+  1 failed
+    [chromium] › cp246_claim-counts-per-person.spec.ts:65:7 › claim counts per person › claim counts per person scenario 1 
+  3 passed (1.4m)

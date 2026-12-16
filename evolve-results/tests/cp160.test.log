@@ -1,0 +1,993 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp160-d5bhktrx
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 628 tests using 3 workers
+
+  ✓  1 [chromium] › cp01_signin-and-sheet.spec.ts:6:7 › signin and sheet › signin and sheet (2.7s)
+  ✓  3 [chromium] › cp02_sheet-today.spec.ts:6:7 › sheet today › sheet today (2.7s)
+  ✓  2 [chromium] › cp03_people.spec.ts:6:7 › people › people (7.9s)
+  ✓  5 [chromium] › cp05_claims.spec.ts:6:7 › claims › claims (8.0s)
+  ✓  4 [chromium] › cp04_name-uniqueness.spec.ts:6:7 › name uniqueness › name uniqueness (11.1s)
+  ✓  6 [chromium] › cp06_audit.spec.ts:6:7 › audit › audit (6.7s)
+  ✓  8 [chromium] › cp07_rates-and-due.spec.ts:6:7 › rates and due › rates and due (7.0s)
+  ✓  7 [chromium] › cp05_claims.spec.ts:34:7 › claims › claims scenario 1 (12.7s)
+  ✓  9 [chromium] › cp06_audit.spec.ts:29:7 › audit › audit scenario 1 (12.9s)
+  ✓  11 [chromium] › cp05_claims.spec.ts:103:7 › claims › claims scenario 2 (10.6s)
+  ✓  10 [chromium] › cp07_rates-and-due.spec.ts:74:7 › rates and due › rates and due scenario 1 (13.9s)
+  ✓  12 [chromium] › cp06_audit.spec.ts:132:7 › audit › audit scenario 2 (10.8s)
+  ✓  14 [chromium] › cp07_rates-and-due.spec.ts:227:7 › rates and due › rates and due scenario 2 (10.3s)
+  ✓  13 [chromium] › cp05_claims.spec.ts:172:7 › claims › claims scenario 3 (13.6s)
+  ✓  15 [chromium] › cp06_audit.spec.ts:238:7 › audit › audit scenario 3 (13.7s)
+  ✓  18 [chromium] › cp09_numbering.spec.ts:6:7 › numbering › numbering (3.9s)
+  ✓  17 [chromium] › cp08_workflow.spec.ts:6:7 › workflow › workflow (10.1s)
+  ✓  16 [chromium] › cp07_rates-and-due.spec.ts:356:7 › rates and due › rates and due scenario 3 (13.6s)
+  ✓  21 [chromium] › cp10_settle-freezes-due.spec.ts:6:7 › settle freezes due › settle freezes due (4.0s)
+  ✓  19 [chromium] › cp09_numbering.spec.ts:34:7 › numbering › numbering scenario 1 (12.9s)
+  ✓  20 [chromium] › cp08_workflow.spec.ts:57:7 › workflow › workflow scenario 1 (13.0s)
+  ✓  22 [chromium] › cp10_settle-freezes-due.spec.ts:43:7 › settle freezes due › settle freezes due scenario 1 (10.8s)
+  ✓  24 [chromium] › cp08_workflow.spec.ts:230:7 › workflow › workflow scenario 2 (9.2s)
+  ✓  25 [chromium] › cp10_settle-freezes-due.spec.ts:171:7 › settle freezes due › settle freezes due scenario 2 (9.3s)
+  ✓  23 [chromium] › cp09_numbering.spec.ts:180:7 › numbering › numbering scenario 2 (15.7s)
+  ✓  27 [chromium] › cp10_settle-freezes-due.spec.ts:290:7 › settle freezes due › settle freezes due scenario 3 (11.1s)
+  ✓  26 [chromium] › cp08_workflow.spec.ts:382:7 › workflow › workflow scenario 3 (14.1s)
+  ✓  28 [chromium] › cp09_numbering.spec.ts:328:7 › numbering › numbering scenario 3 (11.1s)
+  ✓  30 [chromium] › cp101_audit-viewer.spec.ts:6:7 › audit viewer › audit viewer (4.2s)
+  ✓  29 [chromium] › cp100_batch-all-or-nothing.spec.ts:6:7 › batch all or nothing › batch all or nothing (7.0s)
+  ✓  31 [chromium] › cp102_aliases.spec.ts:6:7 › aliases › aliases (15.4s)
+  ✓  33 [chromium] › cp100_batch-all-or-nothing.spec.ts:133:7 › batch all or nothing › batch all or nothing scenario 1 (13.0s)
+  ✓  32 [chromium] › cp101_audit-viewer.spec.ts:109:7 › audit viewer › audit viewer scenario 1 (21.1s)
+  ✓  34 [chromium] › cp102_aliases.spec.ts:77:7 › aliases › aliases scenario 1 (12.3s)
+  ✓  35 [chromium] › cp100_batch-all-or-nothing.spec.ts:427:7 › batch all or nothing › batch all or nothing scenario 2 (19.8s)
+  ✓  36 [chromium] › cp101_audit-viewer.spec.ts:527:7 › audit viewer › audit viewer scenario 2 (22.2s)
+  ✓  37 [chromium] › cp102_aliases.spec.ts:422:7 › aliases › aliases scenario 2 (18.9s)
+  ✓  38 [chromium] › cp100_batch-all-or-nothing.spec.ts:773:7 › batch all or nothing › batch all or nothing scenario 3 (18.1s)
+  ✓  41 [chromium] › cp103_claim-templates.spec.ts:6:7 › claim templates › claim templates (8.9s)
+  ✓  40 [chromium] › cp102_aliases.spec.ts:747:7 › aliases › aliases scenario 3 (25.1s)
+  ✓  42 [chromium] › cp103_claim-templates.spec.ts:85:7 › claim templates › claim templates scenario 1 (10.1s)
+  ✓  43 [chromium] › cp104_reassign-renumbers.spec.ts:6:7 › reassign renumbers › reassign renumbers (5.4s)
+  ✓  39 [chromium] › cp101_audit-viewer.spec.ts:858:7 › audit viewer › audit viewer scenario 3 (42.3s)
+  ✓  44 [chromium] › cp103_claim-templates.spec.ts:473:7 › claim templates › claim templates scenario 2 (19.0s)
+  ✓  45 [chromium] › cp104_reassign-renumbers.spec.ts:106:7 › reassign renumbers › reassign renumbers scenario 1 (26.7s)
+  ✓  46 [chromium] › cp105_pools.spec.ts:6:7 › pools › pools (19.3s)
+  ✓  47 [chromium] › cp103_claim-templates.spec.ts:906:7 › claim templates › claim templates scenario 3 (23.1s)
+  ✓  50 [chromium] › cp106_pool-cuts.spec.ts:6:7 › pool cuts › pool cuts (6.5s)
+  ✓  49 [chromium] › cp105_pools.spec.ts:65:7 › pools › pools scenario 1 (22.8s)
+  ✓  48 [chromium] › cp104_reassign-renumbers.spec.ts:531:7 › reassign renumbers › reassign renumbers scenario 2 (34.4s)
+  ✓  51 [chromium] › cp106_pool-cuts.spec.ts:129:7 › pool cuts › pool cuts scenario 1 (16.2s)
+  ✓  53 [chromium] › cp104_reassign-renumbers.spec.ts:730:7 › reassign renumbers › reassign renumbers scenario 3 (15.4s)
+  ✓  54 [chromium] › cp106_pool-cuts.spec.ts:410:7 › pool cuts › pool cuts scenario 2 (19.4s)
+  ✓  55 [chromium] › cp107_merge-people.spec.ts:6:7 › merge people › merge people (11.1s)
+  ✓  52 [chromium] › cp105_pools.spec.ts:461:7 › pools › pools scenario 2 (40.8s)
+  ✓  56 [chromium] › cp106_pool-cuts.spec.ts:841:7 › pool cuts › pool cuts scenario 3 (15.7s)
+  ✓  59 [chromium] › cp108_patron-shares.spec.ts:6:7 › patron shares › patron shares (7.1s)
+  ✓  58 [chromium] › cp105_pools.spec.ts:784:7 › pools › pools scenario 3 (16.1s)
+  ✓  57 [chromium] › cp107_merge-people.spec.ts:143:7 › merge people › merge people scenario 1 (24.4s)
+  ✓  61 [chromium] › cp109_parent-sheet-rates.spec.ts:6:7 › parent sheet rates › parent sheet rates (14.0s)
+  ✓  60 [chromium] › cp108_patron-shares.spec.ts:90:7 › patron shares › patron shares scenario 1 (28.6s)
+  ✓  62 [chromium] › cp107_merge-people.spec.ts:770:7 › merge people › merge people scenario 2 (24.6s)
+  ✓  63 [chromium] › cp109_parent-sheet-rates.spec.ts:151:7 › parent sheet rates › parent sheet rates scenario 1 (17.8s)
+  ✓  66 [chromium] › cp109_parent-sheet-rates.spec.ts:552:7 › parent sheet rates › parent sheet rates scenario 2 (14.2s)
+  ✓  65 [chromium] › cp107_merge-people.spec.ts:1335:7 › merge people › merge people scenario 3 (20.8s)
+  ✓  68 [chromium] › cp11_rates-effective-dated.spec.ts:6:7 › rates effective dated › rates effective dated (4.3s)
+  ✓  64 [chromium] › cp108_patron-shares.spec.ts:488:7 › patron shares › patron shares scenario 2 (31.0s)
+  ✓  69 [chromium] › cp11_rates-effective-dated.spec.ts:70:7 › rates effective dated › rates effective dated scenario 1 (7.5s)
+  ✓  67 [chromium] › cp109_parent-sheet-rates.spec.ts:910:7 › parent sheet rates › parent sheet rates scenario 3 (15.2s)
+  ✓  71 [chromium] › cp11_rates-effective-dated.spec.ts:242:7 › rates effective dated › rates effective dated scenario 2 (7.0s)
+  ✓  72 [chromium] › cp110_consolidated-figures.spec.ts:6:7 › consolidated figures › consolidated figures (6.2s)
+  ✓  73 [chromium] › cp11_rates-effective-dated.spec.ts:420:7 › rates effective dated › rates effective dated scenario 3 (7.9s)
+  ✓  70 [chromium] › cp108_patron-shares.spec.ts:796:7 › patron shares › patron shares scenario 3 (19.6s)
+  ✓  74 [chromium] › cp110_consolidated-figures.spec.ts:129:7 › consolidated figures › consolidated figures scenario 1 (12.9s)
+  ✓  75 [chromium] › cp111_transfer-person.spec.ts:6:7 › transfer person › transfer person (15.1s)
+  ✓  76 [chromium] › cp112_uniqueness-across-tree.spec.ts:6:7 › uniqueness across tree › uniqueness across tree (21.7s)
+  ✘  77 [chromium] › cp110_consolidated-figures.spec.ts:417:7 › consolidated figures › consolidated figures scenario 2 (20.9s)
+  ✓  78 [chromium] › cp111_transfer-person.spec.ts:174:7 › transfer person › transfer person scenario 1 (19.9s)
+  ✘  79 [chromium] › cp112_uniqueness-across-tree.spec.ts:72:7 › uniqueness across tree › uniqueness across tree scenario 1 (21.4s)
+  ✓  80 [chromium] › cp110_consolidated-figures.spec.ts:723:7 › consolidated figures › consolidated figures scenario 3 (18.3s)
+  ✓  81 [chromium] › cp111_transfer-person.spec.ts:504:7 › transfer person › transfer person scenario 2 (23.0s)
+  ✓  83 [chromium] › cp113_import-people.spec.ts:6:7 › import people › import people (16.0s)
+  ✓  82 [chromium] › cp112_uniqueness-across-tree.spec.ts:532:7 › uniqueness across tree › uniqueness across tree scenario 2 (19.6s)
+  ✓  84 [chromium] › cp111_transfer-person.spec.ts:894:7 › transfer person › transfer person scenario 3 (19.9s)
+  ✓  85 [chromium] › cp113_import-people.spec.ts:89:7 › import people › import people scenario 1 (21.2s)
+  ✓  87 [chromium] › cp114_delete-and-restore-draft.spec.ts:6:7 › delete and restore draft › delete and restore draft (14.6s)
+  ✓  86 [chromium] › cp112_uniqueness-across-tree.spec.ts:811:7 › uniqueness across tree › uniqueness across tree scenario 3 (29.6s)
+  ✓  88 [chromium] › cp113_import-people.spec.ts:529:7 › import people › import people scenario 2 (22.9s)
+  ✓  89 [chromium] › cp114_delete-and-restore-draft.spec.ts:143:7 › delete and restore draft › delete and restore draft scenario 1 (18.4s)
+  ✓  90 [chromium] › cp115_nested-pools.spec.ts:6:7 › nested pools › nested pools (17.3s)
+  ✓  91 [chromium] › cp113_import-people.spec.ts:893:7 › import people › import people scenario 3 (24.9s)
+  ✓  94 [chromium] › cp116_import-upserts.spec.ts:6:7 › import upserts › import upserts (10.2s)
+  ✓  92 [chromium] › cp114_delete-and-restore-draft.spec.ts:586:7 › delete and restore draft › delete and restore draft scenario 2 (36.5s)
+  ✓  95 [chromium] › cp116_import-upserts.spec.ts:87:7 › import upserts › import upserts scenario 1 (14.8s)
+  ✓  93 [chromium] › cp115_nested-pools.spec.ts:114:7 › nested pools › nested pools scenario 1 (50.4s)
+  ✓  96 [chromium] › cp114_delete-and-restore-draft.spec.ts:1004:7 › delete and restore draft › delete and restore draft scenario 3 (19.7s)
+  ✓  99 [chromium] › cp117_list-positions.spec.ts:6:7 › list positions › list positions (10.1s)
+  ✓  97 [chromium] › cp116_import-upserts.spec.ts:379:7 › import upserts › import upserts scenario 2 (26.5s)
+  ✓  100 [chromium] › cp117_list-positions.spec.ts:72:7 › list positions › list positions scenario 1 (18.1s)
+  ✓  98 [chromium] › cp115_nested-pools.spec.ts:543:7 › nested pools › nested pools scenario 2 (36.5s)
+  ✓  101 [chromium] › cp116_import-upserts.spec.ts:690:7 › import upserts › import upserts scenario 3 (21.9s)
+  ✓  103 [chromium] › cp115_nested-pools.spec.ts:856:7 › nested pools › nested pools scenario 3 (18.2s)
+  ✓  104 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (11.9s)
+  ✓  105 [chromium] › cp119_cut-totals.spec.ts:6:7 › cut totals › cut totals (6.0s)
+  ✓  106 [chromium] › cp118_import-rates.spec.ts:90:7 › import rates › import rates scenario 1 (18.5s)
+  ✓  107 [chromium] › cp119_cut-totals.spec.ts:152:7 › cut totals › cut totals scenario 1 (22.1s)
+  ✓  108 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (25.1s)
+  ✓  109 [chromium] › cp119_cut-totals.spec.ts:524:7 › cut totals › cut totals scenario 2 (28.1s)
+  ✓  102 [chromium] › cp117_list-positions.spec.ts:545:7 › list positions › list positions scenario 2 (1.3m)
+  ✓  110 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (23.4s)
+  ✓  113 [chromium] › cp12_half-even.spec.ts:6:7 › half even › half even (3.7s)
+  ✓  111 [chromium] › cp119_cut-totals.spec.ts:960:7 › cut totals › cut totals scenario 3 (18.4s)
+  ✓  112 [chromium] › cp117_list-positions.spec.ts:898:7 › list positions › list positions scenario 3 (23.1s)
+  ✓  115 [chromium] › cp120_hold-pauses-cuts.spec.ts:6:7 › hold pauses cuts › hold pauses cuts (7.2s)
+  ✓  114 [chromium] › cp12_half-even.spec.ts:26:7 › half even › half even scenario 1 (11.9s)
+  ✓  116 [chromium] › cp121_history-follows.spec.ts:6:7 › history follows › history follows (6.0s)
+  ✓  118 [chromium] › cp12_half-even.spec.ts:156:7 › half even › half even scenario 2 (12.3s)
+  ✓  117 [chromium] › cp120_hold-pauses-cuts.spec.ts:100:7 › hold pauses cuts › hold pauses cuts scenario 1 (15.1s)
+  ✓  120 [chromium] › cp12_half-even.spec.ts:336:7 › half even › half even scenario 3 (7.8s)
+  ✓  119 [chromium] › cp121_history-follows.spec.ts:82:7 › history follows › history follows scenario 1 (20.9s)
+  ✓  122 [chromium] › cp122_pool-membership-dated.spec.ts:6:7 › pool membership dated › pool membership dated (8.3s)
+  ✓  121 [chromium] › cp120_hold-pauses-cuts.spec.ts:666:7 › hold pauses cuts › hold pauses cuts scenario 2 (23.6s)
+  ✓  125 [chromium] › cp120_hold-pauses-cuts.spec.ts:929:7 › hold pauses cuts › hold pauses cuts scenario 3 (16.4s)
+  ✓  124 [chromium] › cp122_pool-membership-dated.spec.ts:83:7 › pool membership dated › pool membership dated scenario 1 (27.6s)
+  ✓  126 [chromium] › cp123_bulk-retire.spec.ts:6:7 › bulk retire › bulk retire (4.7s)
+  ✓  127 [chromium] › cp122_pool-membership-dated.spec.ts:345:7 › pool membership dated › pool membership dated scenario 2 (13.8s)
+  ✓  123 [chromium] › cp121_history-follows.spec.ts:548:7 › history follows › history follows scenario 2 (53.1s)
+  ✓  129 [chromium] › cp122_pool-membership-dated.spec.ts:629:7 › pool membership dated › pool membership dated scenario 3 (25.5s)
+  ✘  128 [chromium] › cp123_bulk-retire.spec.ts:120:7 › bulk retire › bulk retire scenario 1 (38.0s)
+  ✓  130 [chromium] › cp121_history-follows.spec.ts:1215:7 › history follows › history follows scenario 3 (22.8s)
+  ✓  131 [chromium] › cp124_retired-share-reallocates.spec.ts:6:7 › retired share reallocates › retired share reallocates (4.9s)
+  ✓  134 [chromium] › cp125_unretire.spec.ts:6:7 › unretire › unretire (14.3s)
+  ✓  132 [chromium] › cp123_bulk-retire.spec.ts:387:7 › bulk retire › bulk retire scenario 2 (32.8s)
+  ✓  135 [chromium] › cp125_unretire.spec.ts:154:7 › unretire › unretire scenario 1 (18.6s)
+  ✓  133 [chromium] › cp124_retired-share-reallocates.spec.ts:97:7 › retired share reallocates › retired share reallocates scenario 1 (42.2s)
+  ✓  137 [chromium] › cp125_unretire.spec.ts:538:7 › unretire › unretire scenario 2 (21.6s)
+  ✓  136 [chromium] › cp123_bulk-retire.spec.ts:690:7 › bulk retire › bulk retire scenario 3 (25.6s)
+  ✓  138 [chromium] › cp124_retired-share-reallocates.spec.ts:567:7 › retired share reallocates › retired share reallocates scenario 2 (27.1s)
+  ✓  140 [chromium] › cp126_clone-sheet.spec.ts:6:7 › clone sheet › clone sheet (13.8s)
+  ✓  139 [chromium] › cp125_unretire.spec.ts:1294:7 › unretire › unretire scenario 3 (20.2s)
+  ✓  143 [chromium] › cp127_my-figures.spec.ts:6:7 › my figures › my figures (6.8s)
+  ✓  142 [chromium] › cp126_clone-sheet.spec.ts:260:7 › clone sheet › clone sheet scenario 1 (12.4s)
+  ✓  141 [chromium] › cp124_retired-share-reallocates.spec.ts:898:7 › retired share reallocates › retired share reallocates scenario 3 (19.2s)
+  ✓  146 [chromium] › cp128_transfer-merges.spec.ts:6:7 › transfer merges › transfer merges (5.7s)
+  ✓  144 [chromium] › cp127_my-figures.spec.ts:100:7 › my figures › my figures scenario 1 (14.3s)
+  ✓  145 [chromium] › cp126_clone-sheet.spec.ts:567:7 › clone sheet › clone sheet scenario 2 (19.1s)
+  ✓  147 [chromium] › cp128_transfer-merges.spec.ts:91:7 › transfer merges › transfer merges scenario 1 (14.2s)
+  ✓  149 [chromium] › cp126_clone-sheet.spec.ts:948:7 › clone sheet › clone sheet scenario 3 (16.0s)
+  ✓  151 [chromium] › cp129_export-claims.spec.ts:6:7 › export claims › export claims (3.1s)
+  ✘  150 [chromium] › cp128_transfer-merges.spec.ts:385:7 › transfer merges › transfer merges scenario 2 (19.3s)
+  ✓  148 [chromium] › cp127_my-figures.spec.ts:451:7 › my figures › my figures scenario 2 (32.9s)
+  ✓  152 [chromium] › cp129_export-claims.spec.ts:28:7 › export claims › export claims scenario 1 (20.4s)
+  ✓  153 [chromium] › cp127_my-figures.spec.ts:910:7 › my figures › my figures scenario 3 (15.4s)
+  ✓  154 [chromium] › cp128_transfer-merges.spec.ts:764:7 › transfer merges › transfer merges scenario 3 (21.2s)
+  ✓  156 [chromium] › cp13_four-eyes.spec.ts:6:7 › four eyes › four eyes (6.5s)
+  ✓  157 [chromium] › cp130_period-comparison.spec.ts:6:7 › period comparison › period comparison (3.9s)
+  ✓  158 [chromium] › cp13_four-eyes.spec.ts:43:7 › four eyes › four eyes scenario 1 (9.8s)
+  ✓  155 [chromium] › cp129_export-claims.spec.ts:539:7 › export claims › export claims scenario 2 (21.3s)
+  ✓  160 [chromium] › cp13_four-eyes.spec.ts:184:7 › four eyes › four eyes scenario 2 (14.3s)
+  ✓  162 [chromium] › cp13_four-eyes.spec.ts:354:7 › four eyes › four eyes scenario 3 (12.6s)
+  ✓  161 [chromium] › cp129_export-claims.spec.ts:1050:7 › export claims › export claims scenario 3 (30.7s)
+  ✓  159 [chromium] › cp130_period-comparison.spec.ts:106:7 › period comparison › period comparison scenario 1 (43.4s)
+  ✓  163 [chromium] › cp131_plans.spec.ts:6:7 › plans › plans (14.0s)
+  ✓  164 [chromium] › cp132_tree-numbering.spec.ts:6:7 › tree numbering › tree numbering (10.7s)
+  ✓  167 [chromium] › cp132_tree-numbering.spec.ts:107:7 › tree numbering › tree numbering scenario 1 (17.7s)
+  ✓  166 [chromium] › cp131_plans.spec.ts:136:7 › plans › plans scenario 1 (24.2s)
+  ✘  165 [chromium] › cp130_period-comparison.spec.ts:444:7 › period comparison › period comparison scenario 2 (37.2s)
+  ✓  168 [chromium] › cp132_tree-numbering.spec.ts:612:7 › tree numbering › tree numbering scenario 2 (15.5s)
+  ✓  169 [chromium] › cp131_plans.spec.ts:566:7 › plans › plans scenario 2 (25.2s)
+  ✓  170 [chromium] › cp130_period-comparison.spec.ts:964:7 › period comparison › period comparison scenario 3 (23.8s)
+  ✘  171 [chromium] › cp132_tree-numbering.spec.ts:944:7 › tree numbering › tree numbering scenario 3 (29.2s)
+  ✓  173 [chromium] › cp133_person-tags.spec.ts:6:7 › person tags › person tags (8.4s)
+  ✓  172 [chromium] › cp131_plans.spec.ts:1101:7 › plans › plans scenario 3 (23.8s)
+  ✓  174 [chromium] › cp134_sorting.spec.ts:6:7 › sorting › sorting (8.3s)
+  ✓  176 [chromium] › cp135_export-pools.spec.ts:6:7 › export pools › export pools (2.6s)
+  ✓  175 [chromium] › cp133_person-tags.spec.ts:67:7 › person tags › person tags scenario 1 (18.7s)
+  ✓  177 [chromium] › cp134_sorting.spec.ts:98:7 › sorting › sorting scenario 1 (19.1s)
+  ✓  178 [chromium] › cp135_export-pools.spec.ts:24:7 › export pools › export pools scenario 1 (23.9s)
+  ✓  180 [chromium] › cp134_sorting.spec.ts:559:7 › sorting › sorting scenario 2 (19.7s)
+  ✓  179 [chromium] › cp133_person-tags.spec.ts:551:7 › person tags › person tags scenario 2 (39.2s)
+  ✓  181 [chromium] › cp135_export-pools.spec.ts:433:7 › export pools › export pools scenario 2 (27.2s)
+  ✓  182 [chromium] › cp134_sorting.spec.ts:804:7 › sorting › sorting scenario 3 (19.5s)
+  ✓  185 [chromium] › cp136_bindings-follow.spec.ts:6:7 › bindings follow › bindings follow (10.3s)
+  ✘  184 [chromium] › cp135_export-pools.spec.ts:960:7 › export pools › export pools scenario 3 (25.1s)
+  ✓  183 [chromium] › cp133_person-tags.spec.ts:1063:7 › person tags › person tags scenario 3 (33.9s)
+  ✓  186 [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 (23.4s)
+  ✓  188 [chromium] › cp138_inline-grade.spec.ts:6:7 › inline grade › inline grade (11.8s)
+  ✓  187 [chromium] › cp137_claim-lines.spec.ts:6:7 › claim lines › claim lines (22.6s)
+  ✓  189 [chromium] › cp136_bindings-follow.spec.ts:664:7 › bindings follow › bindings follow scenario 2 (16.9s)
+  ✓  191 [chromium] › cp137_claim-lines.spec.ts:86:7 › claim lines › claim lines scenario 1 (19.4s)
+  ✓  190 [chromium] › cp138_inline-grade.spec.ts:81:7 › inline grade › inline grade scenario 1 (27.4s)
+  ✓  192 [chromium] › cp136_bindings-follow.spec.ts:1110:7 › bindings follow › bindings follow scenario 3 (27.0s)
+  ✓  195 [chromium] › cp139_tree-audit.spec.ts:6:7 › tree audit › tree audit (5.1s)
+  ✓  193 [chromium] › cp137_claim-lines.spec.ts:611:7 › claim lines › claim lines scenario 2 (22.3s)
+  ✘  194 [chromium] › cp138_inline-grade.spec.ts:433:7 › inline grade › inline grade scenario 2 (26.6s)
+  ✓  197 [chromium] › cp137_claim-lines.spec.ts:1121:7 › claim lines › claim lines scenario 3 (17.7s)
+  ✓  196 [chromium] › cp139_tree-audit.spec.ts:74:7 › tree audit › tree audit scenario 1 (20.5s)
+  ✓  199 [chromium] › cp14_edit-conflict.spec.ts:6:7 › edit conflict › edit conflict (5.1s)
+  ✓  198 [chromium] › cp138_inline-grade.spec.ts:935:7 › inline grade › inline grade scenario 3 (16.2s)
+  ✓  202 [chromium] › cp140_remainder-to-smallest.spec.ts:6:7 › remainder to smallest › remainder to smallest (5.9s)
+  ✓  200 [chromium] › cp139_tree-audit.spec.ts:372:7 › tree audit › tree audit scenario 2 (19.8s)
+  ✓  201 [chromium] › cp14_edit-conflict.spec.ts:34:7 › edit conflict › edit conflict scenario 1 (15.1s)
+  ✓  203 [chromium] › cp140_remainder-to-smallest.spec.ts:102:7 › remainder to smallest › remainder to smallest scenario 1 (18.7s)
+  ✓  205 [chromium] › cp14_edit-conflict.spec.ts:192:7 › edit conflict › edit conflict scenario 2 (12.9s)
+  ✓  204 [chromium] › cp139_tree-audit.spec.ts:1096:7 › tree audit › tree audit scenario 3 (17.6s)
+  ✓  207 [chromium] › cp14_edit-conflict.spec.ts:367:7 › edit conflict › edit conflict scenario 3 (12.3s)
+  ✓  206 [chromium] › cp140_remainder-to-smallest.spec.ts:480:7 › remainder to smallest › remainder to smallest scenario 2 (15.3s)
+  ✓  209 [chromium] › cp142_plan-preview.spec.ts:6:7 › plan preview › plan preview (3.4s)
+  ✓  208 [chromium] › cp141_monthly-plans.spec.ts:6:7 › monthly plans › monthly plans (15.9s)
+  ✓  210 [chromium] › cp140_remainder-to-smallest.spec.ts:836:7 › remainder to smallest › remainder to smallest scenario 3 (16.8s)
+  ✓  211 [chromium] › cp142_plan-preview.spec.ts:81:7 › plan preview › plan preview scenario 1 (18.2s)
+  ✓  213 [chromium] › cp143_fiscal-year.spec.ts:6:7 › fiscal year › fiscal year (9.7s)
+  ✓  212 [chromium] › cp141_monthly-plans.spec.ts:74:7 › monthly plans › monthly plans scenario 1 (22.1s)
+  ✓  214 [chromium] › cp142_plan-preview.spec.ts:398:7 › plan preview › plan preview scenario 2 (20.4s)
+  ✓  215 [chromium] › cp143_fiscal-year.spec.ts:141:7 › fiscal year › fiscal year scenario 1 (21.3s)
+  ✓  216 [chromium] › cp141_monthly-plans.spec.ts:752:7 › monthly plans › monthly plans scenario 2 (24.3s)
+  ✓  217 [chromium] › cp142_plan-preview.spec.ts:821:7 › plan preview › plan preview scenario 3 (13.2s)
+  ✓  220 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:6:7 › numbering per fiscal year › numbering per fiscal year (7.3s)
+  ✓  219 [chromium] › cp141_monthly-plans.spec.ts:1010:7 › monthly plans › monthly plans scenario 3 (17.6s)
+  ✓  218 [chromium] › cp143_fiscal-year.spec.ts:492:7 › fiscal year › fiscal year scenario 2 (29.1s)
+  ✓  222 [chromium] › cp145_bulk-redate.spec.ts:6:7 › bulk redate › bulk redate (5.9s)
+  ✓  221 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:151:7 › numbering per fiscal year › numbering per fiscal year scenario 1 (24.7s)
+  ✓  224 [chromium] › cp145_bulk-redate.spec.ts:98:7 › bulk redate › bulk redate scenario 1 (13.7s)
+  ✓  223 [chromium] › cp143_fiscal-year.spec.ts:804:7 › fiscal year › fiscal year scenario 3 (19.4s)
+  ✓  227 [chromium] › cp146_over-threshold-alert.spec.ts:6:7 › over threshold alert › over threshold alert (8.1s)
+  ✓  225 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:585:7 › numbering per fiscal year › numbering per fiscal year scenario 2 (18.7s)
+  ✓  226 [chromium] › cp145_bulk-redate.spec.ts:505:7 › bulk redate › bulk redate scenario 2 (18.9s)
+  ✓  228 [chromium] › cp146_over-threshold-alert.spec.ts:103:7 › over threshold alert › over threshold alert scenario 1 (17.8s)
+  ✓  229 [chromium] › cp144_numbering-per-fiscal-year.spec.ts:1344:7 › numbering per fiscal year › numbering per fiscal year scenario 3 (19.2s)
+  ✓  232 [chromium] › cp147_snapshot-lines.spec.ts:6:7 › snapshot lines › snapshot lines (3.2s)
+  ✓  230 [chromium] › cp145_bulk-redate.spec.ts:870:7 › bulk redate › bulk redate scenario 3 (21.2s)
+  ✓  234 [chromium] › cp148_claimed-without-corrections.spec.ts:6:7 › claimed without corrections › claimed without corrections (4.7s)
+  ✓  231 [chromium] › cp146_over-threshold-alert.spec.ts:707:7 › over threshold alert › over threshold alert scenario 2 (21.9s)
+  ✓  233 [chromium] › cp147_snapshot-lines.spec.ts:65:7 › snapshot lines › snapshot lines scenario 1 (18.2s)
+  ✓  235 [chromium] › cp148_claimed-without-corrections.spec.ts:86:7 › claimed without corrections › claimed without corrections scenario 1 (16.9s)
+  ✓  237 [chromium] › cp147_snapshot-lines.spec.ts:608:7 › snapshot lines › snapshot lines scenario 2 (17.0s)
+  ✓  236 [chromium] › cp146_over-threshold-alert.spec.ts:1285:7 › over threshold alert › over threshold alert scenario 3 (18.9s)
+  ✓  240 [chromium] › cp149_period-claim-cap.spec.ts:6:7 › period claim cap › period claim cap (9.0s)
+  ✓  239 [chromium] › cp147_snapshot-lines.spec.ts:1160:7 › snapshot lines › snapshot lines scenario 3 (20.7s)
+  ✓  242 [chromium] › cp15_statements.spec.ts:6:7 › statements › statements (8.0s)
+  ✓  238 [chromium] › cp148_claimed-without-corrections.spec.ts:582:7 › claimed without corrections › claimed without corrections scenario 2 (41.6s)
+  ✓  241 [chromium] › cp149_period-claim-cap.spec.ts:89:7 › period claim cap › period claim cap scenario 1 (26.1s)
+  ✓  243 [chromium] › cp15_statements.spec.ts:106:7 › statements › statements scenario 1 (14.7s)
+  ✓  246 [chromium] › cp15_statements.spec.ts:346:7 › statements › statements scenario 2 (11.0s)
+  ✓  245 [chromium] › cp149_period-claim-cap.spec.ts:425:7 › period claim cap › period claim cap scenario 2 (20.2s)
+  ✓  244 [chromium] › cp148_claimed-without-corrections.spec.ts:879:7 › claimed without corrections › claimed without corrections scenario 3 (24.8s)
+  ✓  249 [chromium] › cp150_tree-search.spec.ts:6:7 › tree search › tree search (6.3s)
+  ✓  247 [chromium] › cp15_statements.spec.ts:526:7 › statements › statements scenario 3 (10.3s)
+  ✓  251 [chromium] › cp151_rounding-mode.spec.ts:6:7 › rounding mode › rounding mode (11.0s)
+  ✓  248 [chromium] › cp149_period-claim-cap.spec.ts:912:7 › period claim cap › period claim cap scenario 3 (24.1s)
+  ✓  253 [chromium] › cp152_imported-claims-open.spec.ts:6:7 › imported claims open › imported claims open (13.1s)
+  ✓  252 [chromium] › cp151_rounding-mode.spec.ts:110:7 › rounding mode › rounding mode scenario 1 (19.0s)
+  ✓  250 [chromium] › cp150_tree-search.spec.ts:57:7 › tree search › tree search scenario 1 (36.7s)
+  ✓  254 [chromium] › cp152_imported-claims-open.spec.ts:120:7 › imported claims open › imported claims open scenario 1 (22.4s)
+  ✓  255 [chromium] › cp151_rounding-mode.spec.ts:589:7 › rounding mode › rounding mode scenario 2 (21.9s)
+  ✓  256 [chromium] › cp150_tree-search.spec.ts:422:7 › tree search › tree search scenario 2 (21.7s)
+  ✓  257 [chromium] › cp152_imported-claims-open.spec.ts:690:7 › imported claims open › imported claims open scenario 2 (15.3s)
+  ✓  258 [chromium] › cp151_rounding-mode.spec.ts:917:7 › rounding mode › rounding mode scenario 3 (19.3s)
+  ✓  259 [chromium] › cp150_tree-search.spec.ts:883:7 › tree search › tree search scenario 3 (15.2s)
+  ✓  262 [chromium] › cp154_classic-summary.spec.ts:6:7 › classic summary › classic summary (6.8s)
+  ✓  261 [chromium] › cp153_rate-versions.spec.ts:6:7 › rate versions › rate versions (7.3s)
+  ✓  260 [chromium] › cp152_imported-claims-open.spec.ts:1197:7 › imported claims open › imported claims open scenario 3 (18.7s)
+  ✓  264 [chromium] › cp153_rate-versions.spec.ts:101:7 › rate versions › rate versions scenario 1 (19.1s)
+  ✓  265 [chromium] › cp155_review-state.spec.ts:6:7 › review state › review state (15.3s)
+  ✓  263 [chromium] › cp154_classic-summary.spec.ts:167:7 › classic summary › classic summary scenario 1 (22.7s)
+  ✓  267 [chromium] › cp155_review-state.spec.ts:182:7 › review state › review state scenario 1 (21.7s)
+  ✓  266 [chromium] › cp153_rate-versions.spec.ts:443:7 › rate versions › rate versions scenario 2 (25.5s)
+  ✓  268 [chromium] › cp154_classic-summary.spec.ts:706:7 › classic summary › classic summary scenario 2 (32.7s)
+  ✓  269 [chromium] › cp155_review-state.spec.ts:731:7 › review state › review state scenario 2 (14.0s)
+  ✓  270 [chromium] › cp153_rate-versions.spec.ts:784:7 › rate versions › rate versions scenario 3 (25.2s)
+  ✓  272 [chromium] › cp155_review-state.spec.ts:1140:7 › review state › review state scenario 3 (13.6s)
+  ✓  273 [chromium] › cp156_forward-only-rates.spec.ts:6:7 › forward only rates › forward only rates (6.1s)
+  ✓  274 [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale (6.5s)
+  ✓  271 [chromium] › cp154_classic-summary.spec.ts:1103:7 › classic summary › classic summary scenario 3 (24.8s)
+  ✘  275 [chromium] › cp156_forward-only-rates.spec.ts:120:7 › forward only rates › forward only rates scenario 1 (8.8s)
+  ✓  277 [chromium] › cp158_column-chooser.spec.ts:6:7 › column chooser › column chooser (11.0s)
+  ✓  276 [chromium] › cp157_user-locale.spec.ts:126:7 › user locale › user locale scenario 1 (29.0s)
+  ✓  279 [chromium] › cp158_column-chooser.spec.ts:117:7 › column chooser › column chooser scenario 1 (21.3s)
+  ✓  278 [chromium] › cp156_forward-only-rates.spec.ts:760:7 › forward only rates › forward only rates scenario 2 (36.5s)
+  ✓  281 [chromium] › cp158_column-chooser.spec.ts:581:7 › column chooser › column chooser scenario 2 (27.9s)
+  ✓  282 [chromium] › cp156_forward-only-rates.spec.ts:1221:7 › forward only rates › forward only rates scenario 3 (19.2s)
+  ✓  280 [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 (39.8s)
+  ✓  284 [chromium] › cp159_carried-figures.spec.ts:6:7 › carried figures › carried figures (7.4s)
+  ✓  283 [chromium] › cp158_column-chooser.spec.ts:961:7 › column chooser › column chooser scenario 3 (19.9s)
+  ✓  285 [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 (20.6s)
+  ✓  287 [chromium] › cp16_rollup-audit.spec.ts:6:7 › rollup audit › rollup audit (7.5s)
+  ✓  288 [chromium] › cp160_frozen-carried-and-as-of-tree.spec.ts:6:7 › frozen carried and as of tree › frozen carried and as of tree (11.0s)
+  ✓  289 [chromium] › cp16_rollup-audit.spec.ts:81:7 › rollup audit › rollup audit scenario 1 (10.2s)
+  ✓  291 [chromium] › cp16_rollup-audit.spec.ts:271:7 › rollup audit › rollup audit scenario 2 (8.5s)
+  ✓  292 [chromium] › cp16_rollup-audit.spec.ts:447:7 › rollup audit › rollup audit scenario 3 (7.4s)
+  ✓  286 [chromium] › cp159_carried-figures.spec.ts:168:7 › carried figures › carried figures scenario 1 (45.8s)
+  ✓  290 [chromium] › cp160_frozen-carried-and-as-of-tree.spec.ts:156:7 › frozen carried and as of tree › frozen carried and as of tree scenario 1 (19.5s)
+  ✓  293 [chromium] › cp17_periods.spec.ts:6:7 › periods › periods (9.3s)
+  ✓  294 [chromium] › cp159_carried-figures.spec.ts:537:7 › carried figures › carried figures scenario 2 (12.0s)
+  ✓  296 [chromium] › cp17_periods.spec.ts:52:7 › periods › periods scenario 1 (8.1s)
+  ✓  295 [chromium] › cp160_frozen-carried-and-as-of-tree.spec.ts:628:7 › frozen carried and as of tree › frozen carried and as of tree scenario 2 (23.7s)
+  ✓  298 [chromium] › cp17_periods.spec.ts:217:7 › periods › periods scenario 2 (10.2s)
+  ✓  300 [chromium] › cp17_periods.spec.ts:380:7 › periods › periods scenario 3 (9.7s)
+  ✓  297 [chromium] › cp159_carried-figures.spec.ts:993:7 › carried figures › carried figures scenario 3 (28.3s)
+  ✓  301 [chromium] › cp18_close-period.spec.ts:6:7 › close period › close period (6.4s)
+  ✓  299 [chromium] › cp160_frozen-carried-and-as-of-tree.spec.ts:965:7 › frozen carried and as of tree › frozen carried and as of tree scenario 3 (19.9s)
+  ✓  302 [chromium] › cp19_quick-add.spec.ts:6:7 › quick add › quick add (6.5s)
+  ✓  304 [chromium] › cp20_open-claims-immutable.spec.ts:6:7 › open claims immutable › open claims immutable (2.4s)
+  ✓  303 [chromium] › cp18_close-period.spec.ts:70:7 › close period › close period scenario 1 (9.5s)
+  ✓  305 [chromium] › cp19_quick-add.spec.ts:48:7 › quick add › quick add scenario 1 (9.0s)
+  ✓  306 [chromium] › cp20_open-claims-immutable.spec.ts:45:7 › open claims immutable › open claims immutable scenario 1 (10.8s)
+  ✓  307 [chromium] › cp18_close-period.spec.ts:226:7 › close period › close period scenario 2 (7.3s)
+  ✓  308 [chromium] › cp19_quick-add.spec.ts:236:7 › quick add › quick add scenario 2 (6.9s)
+  ✓  309 [chromium] › cp20_open-claims-immutable.spec.ts:306:7 › open claims immutable › open claims immutable scenario 2 (7.8s)
+  ✓  310 [chromium] › cp18_close-period.spec.ts:416:7 › close period › close period scenario 3 (10.4s)
+  ✓  313 [chromium] › cp21_retire.spec.ts:6:7 › retire › retire (5.1s)
+  ✓  311 [chromium] › cp19_quick-add.spec.ts:406:7 › quick add › quick add scenario 3 (14.0s)
+  ✓  312 [chromium] › cp20_open-claims-immutable.spec.ts:471:7 › open claims immutable › open claims immutable scenario 3 (14.9s)
+  ✓  315 [chromium] › cp22_hold.spec.ts:6:7 › hold › hold (3.7s)
+  ✓  314 [chromium] › cp21_retire.spec.ts:57:7 › retire › retire scenario 1 (10.4s)
+  ✓  317 [chromium] › cp23_roles-and-clerk-limit.spec.ts:6:7 › roles and clerk limit › roles and clerk limit (10.0s)
+  ✓  316 [chromium] › cp22_hold.spec.ts:63:7 › hold › hold scenario 1 (13.9s)
+  ✓  318 [chromium] › cp21_retire.spec.ts:178:7 › retire › retire scenario 2 (14.5s)
+  ✓  319 [chromium] › cp23_roles-and-clerk-limit.spec.ts:72:7 › roles and clerk limit › roles and clerk limit scenario 1 (9.7s)
+  ✓  320 [chromium] › cp22_hold.spec.ts:251:7 › hold › hold scenario 2 (10.1s)
+  ✓  322 [chromium] › cp23_roles-and-clerk-limit.spec.ts:224:7 › roles and clerk limit › roles and clerk limit scenario 2 (13.4s)
+  ✓  321 [chromium] › cp21_retire.spec.ts:367:7 › retire › retire scenario 3 (17.2s)
+  ✓  323 [chromium] › cp22_hold.spec.ts:422:7 › hold › hold scenario 3 (19.8s)
+  ✓  325 [chromium] › cp24_floor.spec.ts:6:7 › floor › floor (8.6s)
+  ✓  324 [chromium] › cp23_roles-and-clerk-limit.spec.ts:393:7 › roles and clerk limit › roles and clerk limit scenario 3 (14.6s)
+  ✓  326 [chromium] › cp25_due-by-and-overdue.spec.ts:6:7 › due by and overdue › due by and overdue (5.8s)
+  ✓  328 [chromium] › cp26_late-charge.spec.ts:6:7 › late charge › late charge (6.0s)
+  ✓  327 [chromium] › cp24_floor.spec.ts:98:7 › floor › floor scenario 1 (15.5s)
+  ✓  329 [chromium] › cp25_due-by-and-overdue.spec.ts:86:7 › due by and overdue › due by and overdue scenario 1 (11.8s)
+  ✓  330 [chromium] › cp26_late-charge.spec.ts:87:7 › late charge › late charge scenario 1 (9.9s)
+  ✓  331 [chromium] › cp24_floor.spec.ts:260:7 › floor › floor scenario 2 (13.0s)
+  ✓  332 [chromium] › cp25_due-by-and-overdue.spec.ts:309:7 › due by and overdue › due by and overdue scenario 2 (13.8s)
+  ✓  333 [chromium] › cp26_late-charge.spec.ts:287:7 › late charge › late charge scenario 2 (19.0s)
+  ✓  334 [chromium] › cp24_floor.spec.ts:421:7 › floor › floor scenario 3 (15.4s)
+  ✓  335 [chromium] › cp25_due-by-and-overdue.spec.ts:469:7 › due by and overdue › due by and overdue scenario 3 (19.9s)
+  ✓  337 [chromium] › cp27_patrons-and-backing.spec.ts:6:7 › patrons and backing › patrons and backing (9.5s)
+  ✓  336 [chromium] › cp26_late-charge.spec.ts:451:7 › late charge › late charge scenario 3 (16.1s)
+  ✓  338 [chromium] › cp28_grade-dated.spec.ts:6:7 › grade dated › grade dated (3.9s)
+  ✓  340 [chromium] › cp29_reopen-period.spec.ts:6:7 › reopen period › reopen period (9.6s)
+  ✓  339 [chromium] › cp27_patrons-and-backing.spec.ts:74:7 › patrons and backing › patrons and backing scenario 1 (13.6s)
+  ✓  341 [chromium] › cp28_grade-dated.spec.ts:66:7 › grade dated › grade dated scenario 1 (12.8s)
+  ✓  342 [chromium] › cp29_reopen-period.spec.ts:76:7 › reopen period › reopen period scenario 1 (13.3s)
+  ✓  343 [chromium] › cp27_patrons-and-backing.spec.ts:267:7 › patrons and backing › patrons and backing scenario 2 (11.3s)
+  ✓  344 [chromium] › cp28_grade-dated.spec.ts:231:7 › grade dated › grade dated scenario 2 (13.4s)
+  ✓  345 [chromium] › cp29_reopen-period.spec.ts:243:7 › reopen period › reopen period scenario 2 (8.4s)
+  ✓  347 [chromium] › cp28_grade-dated.spec.ts:430:7 › grade dated › grade dated scenario 3 (11.4s)
+  ✓  348 [chromium] › cp29_reopen-period.spec.ts:390:7 › reopen period › reopen period scenario 3 (8.5s)
+  ✓  346 [chromium] › cp27_patrons-and-backing.spec.ts:450:7 › patrons and backing › patrons and backing scenario 3 (18.5s)
+  ✓  350 [chromium] › cp31_summary.spec.ts:6:7 › summary › summary (5.0s)
+  ✓  349 [chromium] › cp30_corrections.spec.ts:6:7 › corrections › corrections (9.4s)
+  ✓  351 [chromium] › cp32_rounding-policy-date.spec.ts:6:7 › rounding policy date › rounding policy date (7.1s)
+  ✓  353 [chromium] › cp30_corrections.spec.ts:70:7 › corrections › corrections scenario 1 (12.2s)
+  ✓  352 [chromium] › cp31_summary.spec.ts:51:7 › summary › summary scenario 1 (16.5s)
+  ✓  354 [chromium] › cp32_rounding-policy-date.spec.ts:121:7 › rounding policy date › rounding policy date scenario 1 (20.7s)
+  ✓  356 [chromium] › cp31_summary.spec.ts:250:7 › summary › summary scenario 2 (17.9s)
+  ✓  355 [chromium] › cp30_corrections.spec.ts:283:7 › corrections › corrections scenario 2 (20.4s)
+  ✓  357 [chromium] › cp32_rounding-policy-date.spec.ts:404:7 › rounding policy date › rounding policy date scenario 2 (19.3s)
+  ✓  358 [chromium] › cp31_summary.spec.ts:459:7 › summary › summary scenario 3 (14.5s)
+  ✓  359 [chromium] › cp30_corrections.spec.ts:497:7 › corrections › corrections scenario 3 (15.3s)
+  ✓  361 [chromium] › cp33_export-people.spec.ts:6:7 › export people › export people (3.7s)
+  ✓  362 [chromium] › cp34_bulk-open.spec.ts:6:7 › bulk open › bulk open (4.5s)
+  ✓  360 [chromium] › cp32_rounding-policy-date.spec.ts:617:7 › rounding policy date › rounding policy date scenario 3 (10.9s)
+  ✓  365 [chromium] › cp35_numbering-per-period.spec.ts:6:7 › numbering per period › numbering per period (6.1s)
+  ✓  363 [chromium] › cp33_export-people.spec.ts:22:7 › export people › export people scenario 1 (14.6s)
+  ✓  364 [chromium] › cp34_bulk-open.spec.ts:58:7 › bulk open › bulk open scenario 1 (13.9s)
+  ✓  366 [chromium] › cp35_numbering-per-period.spec.ts:77:7 › numbering per period › numbering per period scenario 1 (15.3s)
+  ✓  367 [chromium] › cp33_export-people.spec.ts:252:7 › export people › export people scenario 2 (12.8s)
+  ✓  368 [chromium] › cp34_bulk-open.spec.ts:302:7 › bulk open › bulk open scenario 2 (13.0s)
+  ✓  369 [chromium] › cp35_numbering-per-period.spec.ts:371:7 › numbering per period › numbering per period scenario 2 (10.3s)
+  ✓  370 [chromium] › cp33_export-people.spec.ts:463:7 › export people › export people scenario 3 (11.6s)
+  ✓  371 [chromium] › cp34_bulk-open.spec.ts:492:7 › bulk open › bulk open scenario 3 (15.0s)
+  ✓  372 [chromium] › cp35_numbering-per-period.spec.ts:641:7 › numbering per period › numbering per period scenario 3 (11.2s)
+  ✓  375 [chromium] › cp38_terms-per-grade.spec.ts:6:7 › terms per grade › terms per grade (3.6s)
+  ✓  373 [chromium] › cp36_approvals.spec.ts:6:7 › approvals › approvals (10.9s)
+  ✓  374 [chromium] › cp37_reassign-claim.spec.ts:6:7 › reassign claim › reassign claim (8.9s)
+  ✓  376 [chromium] › cp38_terms-per-grade.spec.ts:61:7 › terms per grade › terms per grade scenario 1 (11.4s)
+  ✓  378 [chromium] › cp37_reassign-claim.spec.ts:76:7 › reassign claim › reassign claim scenario 1 (8.3s)
+  ✓  377 [chromium] › cp36_approvals.spec.ts:99:7 › approvals › approvals scenario 1 (12.6s)
+  ✓  380 [chromium] › cp37_reassign-claim.spec.ts:287:7 › reassign claim › reassign claim scenario 2 (12.4s)
+  ✓  379 [chromium] › cp38_terms-per-grade.spec.ts:281:7 › terms per grade › terms per grade scenario 2 (13.2s)
+  ✓  381 [chromium] › cp36_approvals.spec.ts:338:7 › approvals › approvals scenario 2 (14.1s)
+  ✓  384 [chromium] › cp36_approvals.spec.ts:631:7 › approvals › approvals scenario 3 (7.7s)
+  ✓  385 [chromium] › cp39_claim-log.spec.ts:6:7 › claim log › claim log (3.4s)
+  ✓  382 [chromium] › cp37_reassign-claim.spec.ts:516:7 › reassign claim › reassign claim scenario 3 (14.5s)
+  ✓  383 [chromium] › cp38_terms-per-grade.spec.ts:555:7 › terms per grade › terms per grade scenario 3 (15.4s)
+  ✓  387 [chromium] › cp40_hold-interval.spec.ts:6:7 › hold interval › hold interval (5.0s)
+  ✓  388 [chromium] › cp41_header-counters.spec.ts:6:7 › header counters › header counters (5.2s)
+  ✓  389 [chromium] › cp40_hold-interval.spec.ts:90:7 › hold interval › hold interval scenario 1 (10.0s)
+  ✓  390 [chromium] › cp41_header-counters.spec.ts:110:7 › header counters › header counters scenario 1 (11.4s)
+  ✘  386 [chromium] › cp39_claim-log.spec.ts:31:7 › claim log › claim log scenario 1 (18.1s)
+  ✓  392 [chromium] › cp41_header-counters.spec.ts:370:7 › header counters › header counters scenario 2 (8.2s)
+  ✓  393 [chromium] › cp39_claim-log.spec.ts:331:7 › claim log › claim log scenario 2 (8.0s)
+  ✓  391 [chromium] › cp40_hold-interval.spec.ts:389:7 › hold interval › hold interval scenario 2 (15.5s)
+  ✓  395 [chromium] › cp39_claim-log.spec.ts:526:7 › claim log › claim log scenario 3 (10.5s)
+  ✓  394 [chromium] › cp41_header-counters.spec.ts:641:7 › header counters › header counters scenario 3 (12.2s)
+  ✓  396 [chromium] › cp40_hold-interval.spec.ts:638:7 › hold interval › hold interval scenario 3 (15.3s)
+  ✓  397 [chromium] › cp42_rate-end-dates.spec.ts:6:7 › rate end dates › rate end dates (10.1s)
+  ✓  398 [chromium] › cp43_cap.spec.ts:6:7 › cap › cap (10.3s)
+  ✓  399 [chromium] › cp44_rollup-overdue.spec.ts:6:7 › rollup overdue › rollup overdue (7.9s)
+  ✓  400 [chromium] › cp42_rate-end-dates.spec.ts:81:7 › rate end dates › rate end dates scenario 1 (13.8s)
+  ✓  401 [chromium] › cp43_cap.spec.ts:118:7 › cap › cap scenario 1 (14.8s)
+  ✓  402 [chromium] › cp44_rollup-overdue.spec.ts:78:7 › rollup overdue › rollup overdue scenario 1 (15.1s)
+  ✓  404 [chromium] › cp43_cap.spec.ts:355:7 › cap › cap scenario 2 (13.8s)
+  ✓  405 [chromium] › cp44_rollup-overdue.spec.ts:273:7 › rollup overdue › rollup overdue scenario 2 (8.3s)
+  ✓  403 [chromium] › cp42_rate-end-dates.spec.ts:343:7 › rate end dates › rate end dates scenario 2 (19.0s)
+  ✓  407 [chromium] › cp44_rollup-overdue.spec.ts:546:7 › rollup overdue › rollup overdue scenario 3 (10.2s)
+  ✓  406 [chromium] › cp43_cap.spec.ts:649:7 › cap › cap scenario 3 (14.4s)
+  ✓  408 [chromium] › cp42_rate-end-dates.spec.ts:651:7 › rate end dates › rate end dates scenario 3 (13.7s)
+  ✓  409 [chromium] › cp45_bulk-settle.spec.ts:6:7 › bulk settle › bulk settle (8.7s)
+  ✓  411 [chromium] › cp47_person-period-figures.spec.ts:6:7 › person period figures › person period figures (8.3s)
+  ✓  410 [chromium] › cp46_re-settle.spec.ts:6:7 › re settle › re settle (11.7s)
+  ✓  412 [chromium] › cp45_bulk-settle.spec.ts:104:7 › bulk settle › bulk settle scenario 1 (18.0s)
+  ✓  414 [chromium] › cp46_re-settle.spec.ts:112:7 › re settle › re settle scenario 1 (12.4s)
+  ✓  413 [chromium] › cp47_person-period-figures.spec.ts:122:7 › person period figures › person period figures scenario 1 (15.9s)
+  ✓  415 [chromium] › cp45_bulk-settle.spec.ts:373:7 › bulk settle › bulk settle scenario 2 (11.5s)
+  ✓  416 [chromium] › cp46_re-settle.spec.ts:387:7 › re settle › re settle scenario 2 (15.0s)
+  ✓  417 [chromium] › cp47_person-period-figures.spec.ts:464:7 › person period figures › person period figures scenario 2 (15.0s)
+  ✓  418 [chromium] › cp45_bulk-settle.spec.ts:550:7 › bulk settle › bulk settle scenario 3 (12.2s)
+  ✓  420 [chromium] › cp47_person-period-figures.spec.ts:728:7 › person period figures › person period figures scenario 3 (9.5s)
+  ✓  419 [chromium] › cp46_re-settle.spec.ts:653:7 › re settle › re settle scenario 3 (13.1s)
+  ✓  421 [chromium] › cp48_dated-settings.spec.ts:6:7 › dated settings › dated settings (16.2s)
+  ✓  423 [chromium] › cp50_deferred-claims.spec.ts:6:7 › deferred claims › deferred claims (11.3s)
+  ✓  422 [chromium] › cp49_paste-claims.spec.ts:6:7 › paste claims › paste claims (19.6s)
+  ✓  425 [chromium] › cp50_deferred-claims.spec.ts:138:7 › deferred claims › deferred claims scenario 1 (10.2s)
+  ✓  424 [chromium] › cp48_dated-settings.spec.ts:135:7 › dated settings › dated settings scenario 1 (11.8s)
+  ✓  426 [chromium] › cp49_paste-claims.spec.ts:87:7 › paste claims › paste claims scenario 1 (11.9s)
+  ✓  428 [chromium] › cp48_dated-settings.spec.ts:421:7 › dated settings › dated settings scenario 2 (10.4s)
+  ✓  427 [chromium] › cp50_deferred-claims.spec.ts:377:7 › deferred claims › deferred claims scenario 2 (17.3s)
+  ✓  430 [chromium] › cp48_dated-settings.spec.ts:709:7 › dated settings › dated settings scenario 3 (10.4s)
+  ✓  429 [chromium] › cp49_paste-claims.spec.ts:371:7 › paste claims › paste claims scenario 2 (14.4s)
+  ✓  431 [chromium] › cp50_deferred-claims.spec.ts:721:7 › deferred claims › deferred claims scenario 3 (14.1s)
+  ✓  432 [chromium] › cp51_proofs.spec.ts:6:7 › proofs › proofs (13.3s)
+  ✓  434 [chromium] › cp52_period-status-as-of-end.spec.ts:6:7 › period status as of end › period status as of end (4.8s)
+  ✓  433 [chromium] › cp49_paste-claims.spec.ts:715:7 › paste claims › paste claims scenario 3 (14.5s)
+  ✓  435 [chromium] › cp51_proofs.spec.ts:87:7 › proofs › proofs scenario 1 (8.8s)
+  ✓  436 [chromium] › cp52_period-status-as-of-end.spec.ts:127:7 › period status as of end › period status as of end scenario 1 (18.0s)
+  ✓  438 [chromium] › cp51_proofs.spec.ts:349:7 › proofs › proofs scenario 2 (15.3s)
+  ✓  439 [chromium] › cp52_period-status-as-of-end.spec.ts:488:7 › period status as of end › period status as of end scenario 2 (14.0s)
+  ✓  440 [chromium] › cp51_proofs.spec.ts:768:7 › proofs › proofs scenario 3 (15.6s)
+  ✓  441 [chromium] › cp52_period-status-as-of-end.spec.ts:805:7 › period status as of end › period status as of end scenario 3 (12.5s)
+  ✓  437 [chromium] › cp53_permission-matrix.spec.ts:6:7 › permission matrix › permission matrix (49.4s)
+  ✓  443 [chromium] › cp55_auto-close.spec.ts:6:7 › auto close › auto close (8.9s)
+  ✓  444 [chromium] › cp53_permission-matrix.spec.ts:97:7 › permission matrix › permission matrix scenario 1 (11.8s)
+  ✓  445 [chromium] › cp55_auto-close.spec.ts:102:7 › auto close › auto close scenario 1 (17.1s)
+  ✓  442 [chromium] › cp54_viewer-role.spec.ts:6:7 › viewer role › viewer role (34.8s)
+  ✓  446 [chromium] › cp53_permission-matrix.spec.ts:349:7 › permission matrix › permission matrix scenario 2 (20.2s)
+  ✓  448 [chromium] › cp54_viewer-role.spec.ts:78:7 › viewer role › viewer role scenario 1 (11.1s)
+  ✓  450 [chromium] › cp54_viewer-role.spec.ts:297:7 › viewer role › viewer role scenario 2 (10.1s)
+  ✓  451 [chromium] › cp54_viewer-role.spec.ts:639:7 › viewer role › viewer role scenario 3 (10.6s)
+  ✓  447 [chromium] › cp55_auto-close.spec.ts:377:7 › auto close › auto close scenario 2 (37.3s)
+  ✓  452 [chromium] › cp56_late-per-boundary.spec.ts:6:7 › late per boundary › late per boundary (7.4s)
+  ✓  454 [chromium] › cp56_late-per-boundary.spec.ts:86:7 › late per boundary › late per boundary scenario 1 (9.1s)
+  ✓  449 [chromium] › cp53_permission-matrix.spec.ts:696:7 › permission matrix › permission matrix scenario 3 (46.3s)
+  ✓  453 [chromium] › cp55_auto-close.spec.ts:624:7 › auto close › auto close scenario 3 (26.5s)
+  ✓  455 [chromium] › cp56_late-per-boundary.spec.ts:405:7 › late per boundary › late per boundary scenario 2 (17.1s)
+  ✓  457 [chromium] › cp58_watch-and-notify.spec.ts:6:7 › watch and notify › watch and notify (6.1s)
+  ✓  456 [chromium] › cp57_split-claim.spec.ts:6:7 › split claim › split claim (14.0s)
+  ✓  459 [chromium] › cp58_watch-and-notify.spec.ts:96:7 › watch and notify › watch and notify scenario 1 (7.3s)
+  ✓  460 [chromium] › cp57_split-claim.spec.ts:159:7 › split claim › split claim scenario 1 (10.3s)
+  ✓  461 [chromium] › cp58_watch-and-notify.spec.ts:360:7 › watch and notify › watch and notify scenario 2 (14.3s)
+  ✓  458 [chromium] › cp56_late-per-boundary.spec.ts:689:7 › late per boundary › late per boundary scenario 3 (26.6s)
+  ✓  462 [chromium] › cp57_split-claim.spec.ts:484:7 › split claim › split claim scenario 2 (12.0s)
+  ✓  464 [chromium] › cp59_period-templates.spec.ts:6:7 › period templates › period templates (8.6s)
+  ✓  463 [chromium] › cp58_watch-and-notify.spec.ts:717:7 › watch and notify › watch and notify scenario 3 (13.7s)
+  ✓  465 [chromium] › cp57_split-claim.spec.ts:772:7 › split claim › split claim scenario 3 (15.3s)
+  ✓  467 [chromium] › cp60_trimmed-totals.spec.ts:6:7 › trimmed totals › trimmed totals (6.7s)
+  ✓  466 [chromium] › cp59_period-templates.spec.ts:106:7 › period templates › period templates scenario 1 (12.6s)
+  ✓  468 [chromium] › cp61_delegation.spec.ts:6:7 › delegation › delegation (11.2s)
+  ✓  470 [chromium] › cp59_period-templates.spec.ts:338:7 › period templates › period templates scenario 2 (15.6s)
+  ✓  469 [chromium] › cp60_trimmed-totals.spec.ts:179:7 › trimmed totals › trimmed totals scenario 1 (20.0s)
+  ✓  471 [chromium] › cp61_delegation.spec.ts:77:7 › delegation › delegation scenario 1 (15.5s)
+  ✓  472 [chromium] › cp59_period-templates.spec.ts:659:7 › period templates › period templates scenario 3 (12.5s)
+  ✓  474 [chromium] › cp61_delegation.spec.ts:426:7 › delegation › delegation scenario 2 (9.8s)
+  ✓  473 [chromium] › cp60_trimmed-totals.spec.ts:387:7 › trimmed totals › trimmed totals scenario 2 (16.6s)
+  ✓  476 [chromium] › cp61_delegation.spec.ts:689:7 › delegation › delegation scenario 3 (18.7s)
+  ✓  477 [chromium] › cp60_trimmed-totals.spec.ts:718:7 › trimmed totals › trimmed totals scenario 3 (22.6s)
+  ✓  478 [chromium] › cp63_person-terms.spec.ts:6:7 › person terms › person terms (8.7s)
+  ✓  479 [chromium] › cp64_floor-after-late.spec.ts:6:7 › floor after late › floor after late (8.8s)
+  ✓  475 [chromium] › cp62_archive-sheet.spec.ts:6:7 › archive sheet › archive sheet (37.9s)
+  ✓  480 [chromium] › cp63_person-terms.spec.ts:84:7 › person terms › person terms scenario 1 (9.2s)
+  ✓  482 [chromium] › cp62_archive-sheet.spec.ts:74:7 › archive sheet › archive sheet scenario 1 (16.0s)
+  ✓  483 [chromium] › cp63_person-terms.spec.ts:362:7 › person terms › person terms scenario 2 (16.5s)
+  ✓  484 [chromium] › cp62_archive-sheet.spec.ts:371:7 › archive sheet › archive sheet scenario 2 (10.6s)
+  ✓  485 [chromium] › cp63_person-terms.spec.ts:749:7 › person terms › person terms scenario 3 (10.4s)
+  ✓  487 [chromium] › cp65_void-settled.spec.ts:6:7 › void settled › void settled (10.0s)
+  ✓  481 [chromium] › cp64_floor-after-late.spec.ts:101:7 › floor after late › floor after late scenario 1 (42.4s)
+  ✓  486 [chromium] › cp62_archive-sheet.spec.ts:664:7 › archive sheet › archive sheet scenario 3 (19.5s)
+  ✓  490 [chromium] › cp66_redate-claim.spec.ts:6:7 › redate claim › redate claim (12.2s)
+  ✓  489 [chromium] › cp64_floor-after-late.spec.ts:391:7 › floor after late › floor after late scenario 2 (19.5s)
+  ✓  488 [chromium] › cp65_void-settled.spec.ts:99:7 › void settled › void settled scenario 1 (32.6s)
+  ✓  492 [chromium] › cp64_floor-after-late.spec.ts:703:7 › floor after late › floor after late scenario 3 (17.2s)
+  ✓  494 [chromium] › cp67_active-people.spec.ts:6:7 › active people › active people (6.1s)
+  ✓  495 [chromium] › cp67_active-people.spec.ts:121:7 › active people › active people scenario 1 (20.9s)
+  ✓  493 [chromium] › cp65_void-settled.spec.ts:361:7 › void settled › void settled scenario 2 (39.2s)
+  ✓  491 [chromium] › cp66_redate-claim.spec.ts:117:7 › redate claim › redate claim scenario 1 (52.5s)
+  ✓  496 [chromium] › cp67_active-people.spec.ts:526:7 › active people › active people scenario 2 (11.4s)
+  ✓  498 [chromium] › cp66_redate-claim.spec.ts:296:7 › redate claim › redate claim scenario 2 (13.8s)
+  ✓  497 [chromium] › cp65_void-settled.spec.ts:593:7 › void settled › void settled scenario 3 (19.6s)
+  ✓  499 [chromium] › cp67_active-people.spec.ts:812:7 › active people › active people scenario 3 (16.0s)
+  ✓  501 [chromium] › cp68_backing-recent-settled.spec.ts:6:7 › backing recent settled › backing recent settled (6.0s)
+  ✓  500 [chromium] › cp66_redate-claim.spec.ts:602:7 › redate claim › redate claim scenario 3 (11.9s)
+  ✓  502 [chromium] › cp69_claim-lock.spec.ts:6:7 › claim lock › claim lock (15.2s)
+  ✓  504 [chromium] › cp70_soft-close.spec.ts:6:7 › soft close › soft close (12.2s)
+  ✓  503 [chromium] › cp68_backing-recent-settled.spec.ts:98:7 › backing recent settled › backing recent settled scenario 1 (14.6s)
+  ✓  505 [chromium] › cp69_claim-lock.spec.ts:68:7 › claim lock › claim lock scenario 1 (17.7s)
+  ✓  507 [chromium] › cp68_backing-recent-settled.spec.ts:428:7 › backing recent settled › backing recent settled scenario 2 (16.3s)
+  ✓  506 [chromium] › cp70_soft-close.spec.ts:111:7 › soft close › soft close scenario 1 (19.9s)
+  ✓  509 [chromium] › cp68_backing-recent-settled.spec.ts:723:7 › backing recent settled › backing recent settled scenario 3 (20.3s)
+  ✓  508 [chromium] › cp69_claim-lock.spec.ts:396:7 › claim lock › claim lock scenario 2 (25.3s)
+  ✓  510 [chromium] › cp70_soft-close.spec.ts:383:7 › soft close › soft close scenario 2 (26.2s)
+  ✓  511 [chromium] › cp71_cancel-statement.spec.ts:6:7 › cancel statement › cancel statement (13.5s)
+  ✓  512 [chromium] › cp69_claim-lock.spec.ts:778:7 › claim lock › claim lock scenario 3 (14.7s)
+  ✓  515 [chromium] › cp72_retired-leave-totals.spec.ts:6:7 › retired leave totals › retired leave totals (7.8s)
+  ✓  514 [chromium] › cp71_cancel-statement.spec.ts:105:7 › cancel statement › cancel statement scenario 1 (15.5s)
+  ✓  513 [chromium] › cp70_soft-close.spec.ts:732:7 › soft close › soft close scenario 3 (32.0s)
+  ✓  516 [chromium] › cp72_retired-leave-totals.spec.ts:149:7 › retired leave totals › retired leave totals scenario 1 (15.1s)
+  ✓  517 [chromium] › cp71_cancel-statement.spec.ts:332:7 › cancel statement › cancel statement scenario 2 (17.6s)
+  ✓  518 [chromium] › cp73_statement-as-of.spec.ts:6:7 › statement as of › statement as of (17.4s)
+  ✓  520 [chromium] › cp71_cancel-statement.spec.ts:697:7 › cancel statement › cancel statement scenario 3 (18.5s)
+  ✓  521 [chromium] › cp73_statement-as-of.spec.ts:246:7 › statement as of › statement as of scenario 1 (16.1s)
+  ✓  519 [chromium] › cp72_retired-leave-totals.spec.ts:421:7 › retired leave totals › retired leave totals scenario 2 (42.1s)
+  ✓  522 [chromium] › cp74_as-of-view.spec.ts:6:7 › as of view › as of view (19.7s)
+  ✓  523 [chromium] › cp73_statement-as-of.spec.ts:457:7 › statement as of › statement as of scenario 2 (16.4s)
+  ✓  524 [chromium] › cp72_retired-leave-totals.spec.ts:622:7 › retired leave totals › retired leave totals scenario 3 (16.4s)
+  ✓  527 [chromium] › cp75_bulk-grade.spec.ts:6:7 › bulk grade › bulk grade (4.9s)
+  ✓  526 [chromium] › cp73_statement-as-of.spec.ts:837:7 › statement as of › statement as of scenario 3 (18.0s)
+  ✓  525 [chromium] › cp74_as-of-view.spec.ts:277:7 › as of view › as of view scenario 1 (27.0s)
+  ✓  529 [chromium] › cp76_snapshots.spec.ts:6:7 › snapshots › snapshots (4.9s)
+  ✓  528 [chromium] › cp75_bulk-grade.spec.ts:101:7 › bulk grade › bulk grade scenario 1 (12.9s)
+  ✓  530 [chromium] › cp74_as-of-view.spec.ts:702:7 › as of view › as of view scenario 2 (15.5s)
+  ✓  531 [chromium] › cp76_snapshots.spec.ts:87:7 › snapshots › snapshots scenario 1 (20.0s)
+  ✓  532 [chromium] › cp75_bulk-grade.spec.ts:366:7 › bulk grade › bulk grade scenario 2 (21.1s)
+  ✓  534 [chromium] › cp76_snapshots.spec.ts:408:7 › snapshots › snapshots scenario 2 (12.2s)
+  ✓  533 [chromium] › cp74_as-of-view.spec.ts:1056:7 › as of view › as of view scenario 3 (21.5s)
+  ✓  535 [chromium] › cp75_bulk-grade.spec.ts:686:7 › bulk grade › bulk grade scenario 3 (15.5s)
+  ✓  538 [chromium] › cp78_age-buckets.spec.ts:6:7 › age buckets › age buckets (5.4s)
+  ✓  536 [chromium] › cp76_snapshots.spec.ts:798:7 › snapshots › snapshots scenario 3 (14.4s)
+  ✓  537 [chromium] › cp77_note-required.spec.ts:6:7 › note required › note required (11.0s)
+  ✓  540 [chromium] › cp79_entry-date.spec.ts:6:7 › entry date › entry date (10.5s)
+  ✓  541 [chromium] › cp77_note-required.spec.ts:72:7 › note required › note required scenario 1 (19.2s)
+  ✓  543 [chromium] › cp77_note-required.spec.ts:454:7 › note required › note required scenario 2 (6.5s)
+  ✓  544 [chromium] › cp77_note-required.spec.ts:687:7 › note required › note required scenario 3 (18.6s)
+  ✓  539 [chromium] › cp78_age-buckets.spec.ts:84:7 › age buckets › age buckets scenario 1 (47.7s)
+  ✓  545 [chromium] › cp80_period-by-due-by.spec.ts:6:7 › period by due by › period by due by (8.6s)
+  ✓  542 [chromium] › cp79_entry-date.spec.ts:99:7 › entry date › entry date scenario 1 (45.6s)
+  ✓  548 [chromium] › cp79_entry-date.spec.ts:362:7 › entry date › entry date scenario 2 (17.4s)
+  ✓  546 [chromium] › cp78_age-buckets.spec.ts:606:7 › age buckets › age buckets scenario 2 (27.3s)
+  ✓  547 [chromium] › cp80_period-by-due-by.spec.ts:164:7 › period by due by › period by due by scenario 1 (24.3s)
+  ✓  550 [chromium] › cp78_age-buckets.spec.ts:877:7 › age buckets › age buckets scenario 3 (14.9s)
+  ✓  549 [chromium] › cp79_entry-date.spec.ts:707:7 › entry date › entry date scenario 3 (22.3s)
+  ✓  551 [chromium] › cp80_period-by-due-by.spec.ts:710:7 › period by due by › period by due by scenario 2 (18.9s)
+  ✓  553 [chromium] › cp82_settled-and-open-totals.spec.ts:6:7 › settled and open totals › settled and open totals (6.1s)
+  ✓  552 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (19.3s)
+  ✓  554 [chromium] › cp80_period-by-due-by.spec.ts:1121:7 › period by due by › period by due by scenario 3 (22.2s)
+  ✓  555 [chromium] › cp82_settled-and-open-totals.spec.ts:113:7 › settled and open totals › settled and open totals scenario 1 (21.5s)
+  ✓  557 [chromium] › cp83_holidays.spec.ts:6:7 › holidays › holidays (7.3s)
+  ✓  556 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (18.1s)
+  ✓  560 [chromium] › cp81_remind.spec.ts:379:7 › remind › remind scenario 2 (13.6s)
+  ✓  558 [chromium] › cp82_settled-and-open-totals.spec.ts:507:7 › settled and open totals › settled and open totals scenario 2 (18.7s)
+  ✓  559 [chromium] › cp83_holidays.spec.ts:91:7 › holidays › holidays scenario 1 (24.2s)
+  ✓  561 [chromium] › cp81_remind.spec.ts:752:7 › remind › remind scenario 3 (16.0s)
+  ✓  564 [chromium] › cp84_business-day-terms.spec.ts:6:7 › business day terms › business day terms (5.2s)
+  ✓  563 [chromium] › cp83_holidays.spec.ts:616:7 › holidays › holidays scenario 2 (16.1s)
+  ✓  562 [chromium] › cp82_settled-and-open-totals.spec.ts:1032:7 › settled and open totals › settled and open totals scenario 3 (49.8s)
+  ✓  566 [chromium] › cp83_holidays.spec.ts:1078:7 › holidays › holidays scenario 3 (27.2s)
+  ✓  567 [chromium] › cp85_grace-per-grade.spec.ts:6:7 › grace per grade › grace per grade (12.1s)
+  ✓  565 [chromium] › cp84_business-day-terms.spec.ts:127:7 › business day terms › business day terms scenario 1 (46.3s)
+  ✓  568 [chromium] › cp86_inline-amount.spec.ts:6:7 › inline amount › inline amount (18.3s)
+  ✓  570 [chromium] › cp84_business-day-terms.spec.ts:493:7 › business day terms › business day terms scenario 2 (14.8s)
+  ✓  569 [chromium] › cp85_grace-per-grade.spec.ts:137:7 › grace per grade › grace per grade scenario 1 (22.0s)
+  ✓  571 [chromium] › cp86_inline-amount.spec.ts:75:7 › inline amount › inline amount scenario 1 (15.1s)
+  ✓  572 [chromium] › cp84_business-day-terms.spec.ts:889:7 › business day terms › business day terms scenario 3 (18.1s)
+  ✓  573 [chromium] › cp85_grace-per-grade.spec.ts:451:7 › grace per grade › grace per grade scenario 2 (19.7s)
+  ✓  575 [chromium] › cp87_external-reference.spec.ts:6:7 › external reference › external reference (10.2s)
+  ✓  576 [chromium] › cp85_grace-per-grade.spec.ts:932:7 › grace per grade › grace per grade scenario 3 (18.3s)
+  ✓  577 [chromium] › cp87_external-reference.spec.ts:86:7 › external reference › external reference scenario 1 (13.3s)
+  ✓  578 [chromium] › cp88_compound-late-charge.spec.ts:6:7 › compound late charge › compound late charge (4.5s)
+  ✓  574 [chromium] › cp86_inline-amount.spec.ts:369:7 › inline amount › inline amount scenario 2 (43.7s)
+  ✓  579 [chromium] › cp87_external-reference.spec.ts:376:7 › external reference › external reference scenario 2 (21.5s)
+  ✓  581 [chromium] › cp86_inline-amount.spec.ts:666:7 › inline amount › inline amount scenario 3 (20.6s)
+  ✓  580 [chromium] › cp88_compound-late-charge.spec.ts:98:7 › compound late charge › compound late charge scenario 1 (25.2s)
+  ✓  583 [chromium] › cp89_claim-tags.spec.ts:6:7 › claim tags › claim tags (5.4s)
+  ✓  582 [chromium] › cp87_external-reference.spec.ts:804:7 › external reference › external reference scenario 3 (23.5s)
+  ✓  585 [chromium] › cp89_claim-tags.spec.ts:105:7 › claim tags › claim tags scenario 1 (16.1s)
+  ✓  584 [chromium] › cp88_compound-late-charge.spec.ts:593:7 › compound late charge › compound late charge scenario 2 (19.3s)
+  ✓  586 [chromium] › cp90_void-reasons.spec.ts:6:7 › void reasons › void reasons (15.0s)
+  ✓  587 [chromium] › cp89_claim-tags.spec.ts:371:7 › claim tags › claim tags scenario 2 (19.5s)
+  ✓  590 [chromium] › cp89_claim-tags.spec.ts:715:7 › claim tags › claim tags scenario 3 (11.0s)
+  ✓  589 [chromium] › cp90_void-reasons.spec.ts:101:7 › void reasons › void reasons scenario 1 (24.2s)
+  ✓  591 [chromium] › cp91_claim-comments.spec.ts:6:7 › claim comments › claim comments (8.0s)
+  ✓  588 [chromium] › cp88_compound-late-charge.spec.ts:967:7 › compound late charge › compound late charge scenario 3 (51.5s)
+  ✓  593 [chromium] › cp91_claim-comments.spec.ts:50:7 › claim comments › claim comments scenario 1 (13.5s)
+  ✓  592 [chromium] › cp90_void-reasons.spec.ts:338:7 › void reasons › void reasons scenario 2 (19.0s)
+  ✓  595 [chromium] › cp91_claim-comments.spec.ts:344:7 › claim comments › claim comments scenario 2 (12.5s)
+  ✓  596 [chromium] › cp90_void-reasons.spec.ts:684:7 › void reasons › void reasons scenario 3 (11.5s)
+  ✓  594 [chromium] › cp92_four-eyes-editor.spec.ts:6:7 › four eyes editor › four eyes editor (15.7s)
+  ✓  598 [chromium] › cp93_bulk-reassign.spec.ts:6:7 › bulk reassign › bulk reassign (7.8s)
+  ✓  597 [chromium] › cp91_claim-comments.spec.ts:816:7 › claim comments › claim comments scenario 3 (18.4s)
+  ✓  599 [chromium] › cp92_four-eyes-editor.spec.ts:78:7 › four eyes editor › four eyes editor scenario 1 (16.5s)
+  ✓  600 [chromium] › cp93_bulk-reassign.spec.ts:99:7 › bulk reassign › bulk reassign scenario 1 (12.3s)
+  ✓  603 [chromium] › cp93_bulk-reassign.spec.ts:380:7 › bulk reassign › bulk reassign scenario 2 (10.7s)
+  ✓  601 [chromium] › cp94_proof-threshold-per-grade.spec.ts:6:7 › proof threshold per grade › proof threshold per grade (14.3s)
+  ✓  602 [chromium] › cp92_four-eyes-editor.spec.ts:439:7 › four eyes editor › four eyes editor scenario 2 (16.8s)
+  ✓  604 [chromium] › cp93_bulk-reassign.spec.ts:711:7 › bulk reassign › bulk reassign scenario 3 (15.0s)
+  ✓  605 [chromium] › cp94_proof-threshold-per-grade.spec.ts:87:7 › proof threshold per grade › proof threshold per grade scenario 1 (18.2s)
+  ✓  606 [chromium] › cp92_four-eyes-editor.spec.ts:910:7 › four eyes editor › four eyes editor scenario 3 (18.2s)
+  ✓  607 [chromium] › cp95_rate-preview.spec.ts:6:7 › rate preview › rate preview (9.2s)
+  ✓  609 [chromium] › cp96_holidays-redate.spec.ts:6:7 › holidays redate › holidays redate (4.9s)
+  ✓  611 [chromium] › cp96_holidays-redate.spec.ts:100:7 › holidays redate › holidays redate scenario 1 (11.7s)
+  ✓  608 [chromium] › cp94_proof-threshold-per-grade.spec.ts:600:7 › proof threshold per grade › proof threshold per grade scenario 2 (22.0s)
+  ✓  610 [chromium] › cp95_rate-preview.spec.ts:83:7 › rate preview › rate preview scenario 1 (17.3s)
+  ✓  612 [chromium] › cp96_holidays-redate.spec.ts:568:7 › holidays redate › holidays redate scenario 2 (14.0s)
+  ✓  613 [chromium] › cp94_proof-threshold-per-grade.spec.ts:922:7 › proof threshold per grade › proof threshold per grade scenario 3 (14.1s)
+  ✓  616 [chromium] › cp97_monthly-totals.spec.ts:6:7 › monthly totals › monthly totals (5.2s)
+  ✓  617 [chromium] › cp97_monthly-totals.spec.ts:99:7 › monthly totals › monthly totals scenario 1 (12.2s)
+  ✓  614 [chromium] › cp95_rate-preview.spec.ts:537:7 › rate preview › rate preview scenario 2 (35.1s)
+  ✓  615 [chromium] › cp96_holidays-redate.spec.ts:898:7 › holidays redate › holidays redate scenario 3 (28.9s)
+  ✓  620 [chromium] › cp98_settle-batches.spec.ts:6:7 › settle batches › settle batches (8.4s)
+  ✓  618 [chromium] › cp97_monthly-totals.spec.ts:542:7 › monthly totals › monthly totals scenario 2 (21.1s)
+  ✓  619 [chromium] › cp95_rate-preview.spec.ts:837:7 › rate preview › rate preview scenario 3 (32.5s)
+  ✓  621 [chromium] › cp98_settle-batches.spec.ts:107:7 › settle batches › settle batches scenario 1 (20.4s)
+  ✓  622 [chromium] › cp97_monthly-totals.spec.ts:738:7 › monthly totals › monthly totals scenario 3 (20.4s)
+  ✓  623 [chromium] › cp99_person-contact.spec.ts:6:7 › person contact › person contact (15.4s)
+  ✓  624 [chromium] › cp98_settle-batches.spec.ts:421:7 › settle batches › settle batches scenario 2 (38.0s)
+  ✓  625 [chromium] › cp99_person-contact.spec.ts:57:7 › person contact › person contact scenario 1 (24.3s)
+  ✓  626 [chromium] › cp98_settle-batches.spec.ts:776:7 › settle batches › settle batches scenario 3 (11.1s)
+  ✓  627 [chromium] › cp99_person-contact.spec.ts:816:7 › person contact › person contact scenario 2 (15.4s)
+  ✓  628 [chromium] › cp99_person-contact.spec.ts:1248:7 › person contact › person contact scenario 3 (14.2s)
+
+
+  1) [chromium] › cp110_consolidated-figures.spec.ts:417:7 › consolidated figures › consolidated figures scenario 2 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-331').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m2[27m"[39m
+    Received string: [31m"FY2026-[7m1[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-331').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+
+
+      568 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-due")).toHaveText("1.88");
+      569 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-status")).toHaveText("OPEN");
+    > 570 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-number")).toHaveText("FY2026-2");
+          |                                                                                          ^
+      571 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-opened-by")).toHaveText("uma");
+      572 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-stated")).toHaveText("no");
+      573 |     await expect(pg_wes.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-period")).toHaveText("2026-03");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp110_consolidated-figures.spec.ts:570:90
+
+  2) [chromium] › cp112_uniqueness-across-tree.spec.ts:72:7 › uniqueness across tree › uniqueness across tree scenario 1 
+
+    Error: audit view line 3
+      expected: CLAIM_OPENED sheet=smxoge157y570 by=uma person=Eve amount=12.50 date=2026-04-02 number=FY2026-4
+      actual:   CLAIM_OPENED sheet=smxoge157y570 by=uma person=Eve amount=12.50 date=2026-04-02 number=FY2026-3
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1331
+
+      1329 |     const e = expected[i];
+      1330 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1331 |     expect(ok, `audit view line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                                   ^
+      1332 |   });
+      1333 | }
+      1334 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1331:83)
+        at Object.expectAuditView (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1328:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp112_uniqueness-across-tree.spec.ts:178:5
+
+  3) [chromium] › cp123_bulk-retire.spec.ts:120:7 › bulk retire › bulk retire scenario 1 ───────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-486').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m2[27m"[39m
+    Received string: [31m"FY2026-[7m1[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-486').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-1</span>[22m
+    [2m  -   unexpected value "FY2026-1"[22m
+
+
+      262 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-due")).toHaveText("2.50");
+      263 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-status")).toHaveText("OPEN");
+    > 264 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-number")).toHaveText("FY2026-2");
+          |                                                                                          ^
+      265 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-opened-by")).toHaveText("uma");
+      266 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-stated")).toHaveText("no");
+      267 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_1).getByTestId("claim-period")).toHaveText("2026-04");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp123_bulk-retire.spec.ts:264:90
+
+  4) [chromium] › cp128_transfer-merges.spec.ts:385:7 › transfer merges › transfer merges scenario 2 
+
+    Error: audit line 31
+      expected: CLAIM_OPENED sheet=smxogoh0ol1cv by=uma person=Ada amount=0.40 date=2026-03-01 number=FY2026-2
+      actual:   CLAIM_OPENED sheet=smxogoh0ol1cv by=uma person=Ada amount=0.40 date=2026-03-01 number=FY2026-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp128_transfer-merges.spec.ts:585:14
+
+  5) [chromium] › cp130_period-comparison.spec.ts:444:7 › period comparison › period comparison scenario 2 
+
+    Error: audit line 19
+      expected: CLAIM_OPENED sheet=smxogqdz8wx7p by=uma person=Ben amount=10.25 date=2026-03-05 number=FY2026-2
+      actual:   CLAIM_OPENED sheet=smxogqdz8wx7p by=uma person=Ben amount=10.25 date=2026-03-05 number=FY2026-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp130_period-comparison.spec.ts:647:14
+
+  6) [chromium] › cp132_tree-numbering.spec.ts:944:7 › tree numbering › tree numbering scenario 3 ──
+
+    Error: audit line 20
+      expected: CLAIM_OPENED sheet=smxogr81ai3ro by=uma person=Cam amount=7.77 date=2026-03-01 number=FY2026-2
+      actual:   CLAIM_OPENED sheet=smxogr81ai3ro by=uma person=Cam amount=7.77 date=2026-03-01 number=FY2026-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp132_tree-numbering.spec.ts:1112:14
+
+  7) [chromium] › cp135_export-pools.spec.ts:960:7 › export pools › export pools scenario 3 ────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-700').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m4[27m"[39m
+    Received string: [31m"FY2026-[7m3[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-700').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+
+
+      1109 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-due")).toHaveText("1.33");
+      1110 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-status")).toHaveText("OPEN");
+    > 1111 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-number")).toHaveText("FY2026-4");
+           |                                                                                          ^
+      1112 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-opened-by")).toHaveText("uma");
+      1113 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-stated")).toHaveText("no");
+      1114 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_4).getByTestId("claim-period")).toHaveText("P2");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp135_export-pools.spec.ts:1111:90
+
+  8) [chromium] › cp138_inline-grade.spec.ts:433:7 › inline grade › inline grade scenario 2 ────────
+
+    Error: audit line 14
+      expected: CLAIM_OPENED sheet=smxogupxurzr0 by=uma person=Dot amount=25.00 date=2026-04-05 number=FY2026-2
+      actual:   CLAIM_OPENED sheet=smxogupxurzr0 by=uma person=Dot amount=25.00 date=2026-04-05 number=FY2026-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp138_inline-grade.spec.ts:608:14
+
+  9) [chromium] › cp156_forward-only-rates.spec.ts:120:7 › forward only rates › forward only rates scenario 1 
+
+    Error: [31mTimed out 8000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('setting-clerk-limit-current')
+    Expected string: [32m"3[7m.[27m00"[39m
+    Received string: [31m"3[7m,[27m00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 8000ms[22m
+    [2m  - waiting for getByTestId('setting-clerk-limit-current')[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-clerk-limit-current">3,00</strong>[22m
+    [2m  -   unexpected value "3,00"[22m
+
+
+       at ../support/ui.ts:1195
+
+      1193 |   await setField(page, `setting-${key}-from`, undefined);    // undated: from the sheet's today
+      1194 |   await page.getByTestId('settings-save').click();
+    > 1195 |   await expect(page.getByTestId(`setting-${key}-current`)).toHaveText(value, { timeout: WAIT });
+           |                                                            ^
+      1196 | }
+      1197 |
+      1198 | /** Save a setting where the screen may refuse it: true when the value in force shows it. */
+
+        at Object.setSetting (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1195:60)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp156_forward-only-rates.spec.ts:125:5
+
+  10) [chromium] › cp39_claim-log.spec.ts:31:7 › claim log › claim log scenario 1 ──────────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('period-row-P2').getByTestId('period-due-total')
+    Expected string: [32m"[7m11[27m.00"[39m
+    Received string: [31m"[7m0[27m.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('period-row-P2').getByTestId('period-due-total')[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <strong data-testid="period-due-total">0.00</strong>[22m
+    [2m  -   unexpected value "0.00"[22m
+
+
+      255 |     await expect(pg_uma.getByTestId("period-row-P1").getByTestId("period-due-total")).toHaveText("0.00");
+      256 |     await expect(pg_uma.getByTestId("period-row-P1").getByTestId("period-closed")).toHaveText("no");
+    > 257 |     await expect(pg_uma.getByTestId("period-row-P2").getByTestId("period-due-total")).toHaveText("11.00");
+          |                                                                                       ^
+      258 |     await expect(pg_uma.getByTestId("period-row-P2").getByTestId("period-closed")).toHaveText("no");
+      259 |     await expect(pg_uma.getByTestId("rate-current-A")).toHaveText("10.00");
+      260 |     await expect(pg_uma.getByTestId("rate-current-B")).toHaveText("33.33");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp39_claim-log.spec.ts:257:87
+
+  Slow test file: [chromium] › cp117_list-positions.spec.ts (2.2m)
+  Slow test file: [chromium] › cp53_permission-matrix.spec.ts (2.1m)
+  Slow test file: [chromium] › cp115_nested-pools.spec.ts (2.0m)
+  Slow test file: [chromium] › cp121_history-follows.spec.ts (1.7m)
+  Slow test file: [chromium] › cp65_void-settled.spec.ts (1.7m)
+  Consider splitting slow test files to speed up parallel execution
+  10 failed
+    [chromium] › cp110_consolidated-figures.spec.ts:417:7 › consolidated figures › consolidated figures scenario 2 
+    [chromium] › cp112_uniqueness-across-tree.spec.ts:72:7 › uniqueness across tree › uniqueness across tree scenario 1 
+    [chromium] › cp123_bulk-retire.spec.ts:120:7 › bulk retire › bulk retire scenario 1 ────────────
+    [chromium] › cp128_transfer-merges.spec.ts:385:7 › transfer merges › transfer merges scenario 2 
+    [chromium] › cp130_period-comparison.spec.ts:444:7 › period comparison › period comparison scenario 2 
+    [chromium] › cp132_tree-numbering.spec.ts:944:7 › tree numbering › tree numbering scenario 3 ───
+    [chromium] › cp135_export-pools.spec.ts:960:7 › export pools › export pools scenario 3 ─────────
+    [chromium] › cp138_inline-grade.spec.ts:433:7 › inline grade › inline grade scenario 2 ─────────
+    [chromium] › cp156_forward-only-rates.spec.ts:120:7 › forward only rates › forward only rates scenario 1 
+    [chromium] › cp39_claim-log.spec.ts:31:7 › claim log › claim log scenario 1 ────────────────────
+  618 passed (58.9m)

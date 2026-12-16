@@ -1,0 +1,66 @@
+{
+  "checkpoint": 207,
+  "checkpoint_id": "cp207_year-end-rollover",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "05b0fbe9e30c83a3605d42471dcbb4a0b720805f",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T23:41:20",
+  "seconds": 114,
+  "build_log_file": "cp207.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp207_year-end-rollover.spec.ts::year end rollover": true,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 1": true,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 2": false,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14308,
+        "failure": ""
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18990,
+        "failure": ""
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 21255,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-month-C-2026-04')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-month-C-2026-04')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\n\n  1526 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-02\")).toHaveText(\"7.50\");\n  1527 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-03\")).toHaveText(\"12.50\");\n> 1528 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-04\")).toHaveText(\"12.50\");\n       |                                                              ^\n  1529 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-05\")).toHaveText(\"12.50\");\n  1530 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-06\")).toHaveText(\"12.50\");\n  1531 |     await expect(pg_wes.getByTestId(\"rate-month-C-2026-07\")).toHaveText(\"12.50\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp207_year-end-rollover.spec.ts:1528:62 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-month-C-2026-04')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-month-C-2026-04')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-C-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26107,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

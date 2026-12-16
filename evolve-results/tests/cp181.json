@@ -1,0 +1,66 @@
+{
+  "checkpoint": 181,
+  "checkpoint_id": "cp181_sheet-notes",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "f9537f095840c62978de8528dcf49ba9eaffe383",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T20:19:39",
+  "seconds": 122,
+  "build_log_file": "cp181.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp181_sheet-notes.spec.ts::sheet notes": true,
+      "cp181_sheet-notes.spec.ts::sheet notes scenario 1": true,
+      "cp181_sheet-notes.spec.ts::sheet notes scenario 2": true,
+      "cp181_sheet-notes.spec.ts::sheet notes scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp181_sheet-notes.spec.ts::sheet notes",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11734,
+        "failure": ""
+      },
+      {
+        "test_id": "cp181_sheet-notes.spec.ts::sheet notes scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 32517,
+        "failure": ""
+      },
+      {
+        "test_id": "cp181_sheet-notes.spec.ts::sheet notes scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26461,
+        "failure": ""
+      },
+      {
+        "test_id": "cp181_sheet-notes.spec.ts::sheet notes scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26006,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

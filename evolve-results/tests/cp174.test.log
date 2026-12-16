@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp174-v6sng2fp
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp174_late-charge-waiver.spec.ts:6:7 › late charge waiver › late charge waiver (9.7s)
+  ✓  2 [chromium] › cp174_late-charge-waiver.spec.ts:105:7 › late charge waiver › late charge waiver scenario 1 (25.6s)
+  ✓  3 [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 (17.7s)
+  ✓  4 [chromium] › cp174_late-charge-waiver.spec.ts:950:7 › late charge waiver › late charge waiver scenario 3 (22.9s)
+
+  Slow test file: [chromium] › cp174_late-charge-waiver.spec.ts (1.3m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.3m)

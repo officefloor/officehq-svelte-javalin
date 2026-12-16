@@ -1,0 +1,66 @@
+{
+  "checkpoint": 246,
+  "checkpoint_id": "cp246_claim-counts-per-person",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "b79b4fe3721a6e40d5ff99b24a4aa6445445510c",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T07:16:06",
+  "seconds": 107,
+  "build_log_file": "cp246.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person": true,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 1": false,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 2": true,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5408,
+        "failure": ""
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 1",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 24339,
+        "failure": "Error: audit lines for smxpbmahzhky5:\nROLE_SET sheet=smxpbmahzhky5 by=uma user=wes role=steward\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=floor value=0.50\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms value=7\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=late-pct value=10.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms-C value=3\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=cap value=2.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold value=1.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-days value=3\nHOLIDAY_ADDED sheet=smxpbmahzhky5 by=uma date=2026-03-16\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-A value=5\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold-C value=0.50\nVOID_REASON_ADDED sheet=smxpbmahzhky5 by=uma reason=late\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=parent value=smxpbmahzhky5-p\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=pot value=7.77\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=alert-threshold value=3.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=rounding value=half-up from=2026-03-01\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=default-grade value=C\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-mid value=0\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-high value=1\nROLE_SET sheet=smxpbmahzhky5 by=uma user=vic role=restricted\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=7.50\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=5.00\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=C rate=20.00 from=2026-03-01 to=2026-03-25\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Cam grade=B contact=ada@x\nROLLUP sheet=smxpbmahzhky5 by=uma person=Cam claimed=0.00 due-total=0.00 overdue-total=0.00\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada grade=C contact=ben@x\nROLLUP sheet=smxpbmahzhky5 by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Dot grade=C\nROLLUP sheet=smxpbmahzhky5 by=uma person=Dot claimed=0.00 due-total=0.00 overdue-total=0.00\nCLAIM_ADDED sheet=smxpbmahzhky5 by=uma person=Dot amount=3.33 date=2026-03-10\nPERSON_WATCHED sheet=smxpbmahzhky5 by=uma name=Cam\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=20.00 from=2026-03-16\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=entry-date value=\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Ada due-total=0.00\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Dot due-total=0.00\nPERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Cam from=2026-03-28\nGRADE_RETIRED sheet=smxpbmahzhky5 by=vic grade=C\nSTATEMENT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00 claims=0\nPERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Ada from=2026-03-28\nPERSON_HELD sheet=smxpbmahzhky5 by=uma name=Cam from=2026-02-25\nPERSON_HELD sheet=smxpbmahzhky5 by=uma name=Ada from=2026-02-25\nPERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Ada grade=A\nPERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Dot grade=A\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=33.33\nPATRON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada patron=Dot\nSTATEMENT_CANCELLED sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00\nSTATEMENT sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00 claims=0\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m49\u001b[39m\nReceived: \u001b[31m48\u001b[39m\n\n   at ../support/ui.ts:1609\n\n  1607 |     lines = auditFor(sheet);\n  1608 |   }\n> 1609 |   expect(lines.length, `audit lines for ${sheet}:\\n${lines.join('\\n')}`).toBe(expected.length);\n       |                                                                          ^\n  1610 |   lines.forEach((line, i) => {\n  1611 |     const e = expected[i];\n  1612 |     const ok = line === e || line.startsWith(e + ' ');\n\n    at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1609:74)\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp246_claim-counts-per-person.spec.ts:347:5 | Error: audit lines for smxpbmahzhky5:\nROLE_SET sheet=smxpbmahzhky5 by=uma user=wes role=steward\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=floor value=0.50\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms value=7\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=late-pct value=10.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=terms-C value=3\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=cap value=2.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold value=1.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-days value=3\nHOLIDAY_ADDED sheet=smxpbmahzhky5 by=uma date=2026-03-16\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=grace-A value=5\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=proof-threshold-C value=0.50\nVOID_REASON_ADDED sheet=smxpbmahzhky5 by=uma reason=late\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=parent value=smxpbmahzhky5-p\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=pot value=7.77\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=alert-threshold value=3.00\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=rounding value=half-up from=2026-03-01\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=default-grade value=C\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-mid value=0\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=score-high value=1\nROLE_SET sheet=smxpbmahzhky5 by=uma user=vic role=restricted\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=7.50\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=5.00\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=C rate=20.00 from=2026-03-01 to=2026-03-25\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Cam grade=B contact=ada@x\nROLLUP sheet=smxpbmahzhky5 by=uma person=Cam claimed=0.00 due-total=0.00 overdue-total=0.00\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada grade=C contact=ben@x\nROLLUP sheet=smxpbmahzhky5 by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00\nPERSON_ADDED sheet=smxpbmahzhky5 by=uma name=Dot grade=C\nROLLUP sheet=smxpbmahzhky5 by=uma person=Dot claimed=0.00 due-total=0.00 overdue-total=0.00\nCLAIM_ADDED sheet=smxpbmahzhky5 by=uma person=Dot amount=3.33 date=2026-03-10\nPERSON_WATCHED sheet=smxpbmahzhky5 by=uma name=Cam\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=A rate=20.00 from=2026-03-16\nSETTING_CHANGED sheet=smxpbmahzhky5 by=uma key=entry-date value=\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Ada due-total=0.00\nSNAPSHOT sheet=smxpbmahzhky5 by=uma name=Dot due-total=0.00\nPERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Cam from=2026-03-28\nGRADE_RETIRED sheet=smxpbmahzhky5 by=vic grade=C\nSTATEMENT sheet=smxpbmahzhky5 by=uma name=Cam due-total=0.00 claims=0\nPERSON_RETIRED sheet=smxpbmahzhky5 by=uma name=Ada from=2026-03-28\nPERSON_HELD sheet=smxpbmahzhky5 by=uma name=Cam from=2026-02-25\nPERSON_HELD sheet=smxpbmahzhky5 by=uma name=Ada from=2026-02-25\nPERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Ada grade=A\nPERSON_EDITED sheet=smxpbmahzhky5 by=uma name=Dot grade=A\nRATE_SET sheet=smxpbmahzhky5 by=uma grade=B rate=33.33\nPATRON_ADDED sheet=smxpbmahzhky5 by=uma name=Ada patron=Dot\nSTATEMENT_CANCELLED sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00\nSTATEMENT sheet=smxpbmahzhky5 by=wes name=Cam due-total=0.00 claims=0\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m49\u001b[39m\nReceived: \u001b[31m48\u001b[39m"
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21535,
+        "failure": ""
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 29617,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

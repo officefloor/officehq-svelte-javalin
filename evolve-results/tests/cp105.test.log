@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp105-2cthqhur
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp105_pools.spec.ts:6:7 › pools › pools (16.6s)
+  ✓  2 [chromium] › cp105_pools.spec.ts:65:7 › pools › pools scenario 1 (21.9s)
+  ✘  3 [chromium] › cp105_pools.spec.ts:461:7 › pools › pools scenario 2 (35.1s)
+  ✓  4 [chromium] › cp105_pools.spec.ts:784:7 › pools › pools scenario 3 (16.4s)
+
+
+  1) [chromium] › cp105_pools.spec.ts:461:7 › pools › pools scenario 2 ─────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      553 |     expect(await ui.addClaim(pg_vic, p_ben, {"amount": "3.33", "date": "2026-03-01", "ref": "inv 7"})).toBeNull();
+      554 |     expect(await ui.addClaim(pg_vic, p_ada, {"amount": "25.00", "note": "n", "tags": "a, B"})).toBeNull();
+    > 555 |     expect(await ui.editClaim(pg_vic, c_ben_0, {"date": "2026-03-20"})).toBe(false);
+          |                                                                         ^
+      556 |     expect(await ui.statementAsOf(pg_vic, p_ada, "2026-03-01")).toBe(false);
+      557 |     await ui.refresh(pg_vic);
+      558 |     await expect(pg_vic.getByTestId("person-row-" + p_cam).getByTestId("person-claimed")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp105_pools.spec.ts:555:73
+
+  1 failed
+    [chromium] › cp105_pools.spec.ts:461:7 › pools › pools scenario 2 ──────────────────────────────
+  3 passed (1.5m)

@@ -1,0 +1,71 @@
+{
+  "checkpoint": 228,
+  "checkpoint_id": "cp228_rollover-soft-closes",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "e472a58e0f06107b1b2c65f47cf5278ff2091018",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T03:22:59",
+  "seconds": 92,
+  "build_log_file": "cp228.test.log",
+  "replaced_tests": [
+    "cp207_year-end-rollover.spec.ts::year end rollover",
+    "cp215_sheet-comparison.spec.ts::sheet comparison scenario 2",
+    "cp219_rollover-undo.spec.ts::rollover undo",
+    "cp219_rollover-undo.spec.ts::rollover undo scenario 1"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp228_rollover-soft-closes.spec.ts::rollover soft closes": true,
+      "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 1": true,
+      "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 2": true,
+      "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp228_rollover-soft-closes.spec.ts::rollover soft closes",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6305,
+        "failure": ""
+      },
+      {
+        "test_id": "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25527,
+        "failure": ""
+      },
+      {
+        "test_id": "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18680,
+        "failure": ""
+      },
+      {
+        "test_id": "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17295,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

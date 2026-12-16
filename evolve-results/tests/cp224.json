@@ -1,0 +1,74 @@
+{
+  "checkpoint": 224,
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "3c17f1ea37867bf1be1581cbcb25716080382efb",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T03:15:22",
+  "seconds": 96,
+  "build_log_file": "cp224.test.log",
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp224_cap-includes-cuts.spec.ts::cap includes cuts": true,
+      "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 1": true,
+      "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 2": true,
+      "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp224_cap-includes-cuts.spec.ts::cap includes cuts",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5688,
+        "failure": ""
+      },
+      {
+        "test_id": "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23929,
+        "failure": ""
+      },
+      {
+        "test_id": "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19553,
+        "failure": ""
+      },
+      {
+        "test_id": "cp224_cap-includes-cuts.spec.ts::cap includes cuts scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16404,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

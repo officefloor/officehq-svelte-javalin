@@ -1,0 +1,66 @@
+{
+  "checkpoint": 247,
+  "checkpoint_id": "cp247_reject-reason-required",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "3e40c1c878fbf42a57e999979de1c10c8ada2ece",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T07:17:54",
+  "seconds": 99,
+  "build_log_file": "cp247.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp247_reject-reason-required.spec.ts::reject reason required": true,
+      "cp247_reject-reason-required.spec.ts::reject reason required scenario 1": true,
+      "cp247_reject-reason-required.spec.ts::reject reason required scenario 2": true,
+      "cp247_reject-reason-required.spec.ts::reject reason required scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp247_reject-reason-required.spec.ts::reject reason required",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8315,
+        "failure": ""
+      },
+      {
+        "test_id": "cp247_reject-reason-required.spec.ts::reject reason required scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13581,
+        "failure": ""
+      },
+      {
+        "test_id": "cp247_reject-reason-required.spec.ts::reject reason required scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22760,
+        "failure": ""
+      },
+      {
+        "test_id": "cp247_reject-reason-required.spec.ts::reject reason required scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26555,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

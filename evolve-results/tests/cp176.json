@@ -1,0 +1,78 @@
+{
+  "checkpoint": 176,
+  "checkpoint_id": "cp176_statement-binds-late-charge",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "1b2a773416720dcb40108feed8521e35adc0e8a6",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T19:02:56",
+  "seconds": 91,
+  "build_log_file": "cp176.test.log",
+  "replaced_tests": [
+    "cp161_as-of-exports.spec.ts::as of exports scenario 3",
+    "cp174_late-charge-waiver.spec.ts::late charge waiver",
+    "cp24_floor.spec.ts::floor",
+    "cp26_late-charge.spec.ts::late charge",
+    "cp40_hold-interval.spec.ts::hold interval scenario 3",
+    "cp46_re-settle.spec.ts::re settle",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp56_late-per-boundary.spec.ts::late per boundary",
+    "cp64_floor-after-late.spec.ts::floor after late",
+    "cp84_business-day-terms.spec.ts::business day terms scenario 2",
+    "cp88_compound-late-charge.spec.ts::compound late charge"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp176_statement-binds-late-charge.spec.ts::statement binds late charge": true,
+      "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 1": true,
+      "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 2": true,
+      "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp176_statement-binds-late-charge.spec.ts::statement binds late charge",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6708,
+        "failure": ""
+      },
+      {
+        "test_id": "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18130,
+        "failure": ""
+      },
+      {
+        "test_id": "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20635,
+        "failure": ""
+      },
+      {
+        "test_id": "cp176_statement-binds-late-charge.spec.ts::statement binds late charge scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21909,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

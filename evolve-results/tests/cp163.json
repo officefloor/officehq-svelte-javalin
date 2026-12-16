@@ -1,0 +1,66 @@
+{
+  "checkpoint": 163,
+  "checkpoint_id": "cp163_statement-lines",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "c13656ecf38850fd9f67ed960fcdaf8356c6ef43",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T17:37:31",
+  "seconds": 93,
+  "build_log_file": "cp163.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp163_statement-lines.spec.ts::statement lines": true,
+      "cp163_statement-lines.spec.ts::statement lines scenario 1": true,
+      "cp163_statement-lines.spec.ts::statement lines scenario 2": false,
+      "cp163_statement-lines.spec.ts::statement lines scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp163_statement-lines.spec.ts::statement lines",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 3936,
+        "failure": ""
+      },
+      {
+        "test_id": "cp163_statement-lines.spec.ts::statement lines scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17505,
+        "failure": ""
+      },
+      {
+        "test_id": "cp163_statement-lines.spec.ts::statement lines scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 28485,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-due')\nExpected string: \u001b[32m\"1.29\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-due')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\n\n  798 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-date\")).toHaveText(\"2026-03-01\");\n  799 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-note\")).toHaveText(\"n\");\n> 800 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-due\")).toHaveText(\"1.29\");\n      |                                                                                         ^\n  801 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-status\")).toHaveText(\"DRAFT\");\n  802 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-number\")).toHaveText(\"\");\n  803 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_cam_0_2).getByTestId(\"claim-opened-by\")).toHaveText(\"\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp163_statement-lines.spec.ts:800:89 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-due')\nExpected string: \u001b[32m\"1.29\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-due')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-due\">n/a</span>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp163_statement-lines.spec.ts::statement lines scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16318,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

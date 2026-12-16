@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp123-tqdwth_8
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp123_bulk-retire.spec.ts:6:7 › bulk retire › bulk retire (5.6s)
+  ✓  2 [chromium] › cp123_bulk-retire.spec.ts:120:7 › bulk retire › bulk retire scenario 1 (33.5s)
+  ✓  3 [chromium] › cp123_bulk-retire.spec.ts:387:7 › bulk retire › bulk retire scenario 2 (30.6s)
+  ✓  4 [chromium] › cp123_bulk-retire.spec.ts:690:7 › bulk retire › bulk retire scenario 3 (23.5s)
+
+  Slow test file: [chromium] › cp123_bulk-retire.spec.ts (1.6m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.6m)

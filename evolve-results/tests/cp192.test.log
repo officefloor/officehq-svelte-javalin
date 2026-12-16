@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp192-fy02549o
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp192_name-with-grade.spec.ts:6:7 › name with grade › name with grade (6.7s)
+  ✓  2 [chromium] › cp192_name-with-grade.spec.ts:68:7 › name with grade › name with grade scenario 1 (54.5s)
+  ✘  3 [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 (36.7s)
+  ✓  4 [chromium] › cp192_name-with-grade.spec.ts:1028:7 › name with grade › name with grade scenario 3 (47.2s)
+
+
+  1) [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-9').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m3[27m"[39m
+    Received string: [31m"FY2026-[7m2[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-9').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-2</span>[22m
+    [2m  -   unexpected value "FY2026-2"[22m
+
+
+      787 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-due")).toHaveText("3.12");
+      788 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-status")).toHaveText("OPEN");
+    > 789 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-number")).toHaveText("FY2026-3");
+          |                                                                                          ^
+      790 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-opened-by")).toHaveText("uma");
+      791 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-stated")).toHaveText("no");
+      792 |     await expect(pg_vic.getByTestId("claim-row-" + c_ben_2).getByTestId("claim-period")).toHaveText("");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp192_name-with-grade.spec.ts:789:90
+
+  1 failed
+    [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 
+  3 passed (2.5m)

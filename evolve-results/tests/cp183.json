@@ -1,0 +1,66 @@
+{
+  "checkpoint": 183,
+  "checkpoint_id": "cp183_period-lock",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202612111-sj/just-solve/chain4",
+  "commit_sha": "2f667ef6e695c2da44c7cb209422513823a8eb57",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-15T20:23:18",
+  "seconds": 131,
+  "build_log_file": "cp183.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp183_period-lock.spec.ts::period lock": true,
+      "cp183_period-lock.spec.ts::period lock scenario 1": true,
+      "cp183_period-lock.spec.ts::period lock scenario 2": true,
+      "cp183_period-lock.spec.ts::period lock scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp183_period-lock.spec.ts::period lock",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12532,
+        "failure": ""
+      },
+      {
+        "test_id": "cp183_period-lock.spec.ts::period lock scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 43403,
+        "failure": ""
+      },
+      {
+        "test_id": "cp183_period-lock.spec.ts::period lock scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22644,
+        "failure": ""
+      },
+      {
+        "test_id": "cp183_period-lock.spec.ts::period lock scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19152,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
