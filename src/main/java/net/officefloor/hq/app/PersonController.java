@@ -4,11 +4,14 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +53,7 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null));
                 }
             }
         }
@@ -88,8 +91,7 @@ public final class PersonController {
             }
             Audit.change("PERSON_EDITED", sheet, Audit.user(ctx),
                     "name=" + body.name(), "grade=" + body.grade());
-            ctx.json(new Person(personId, body.name(), body.grade(), version + 1,
-                    ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of())));
+            ctx.json(person(c, sheet, personId));
         }
     }
 
@@ -127,25 +129,134 @@ public final class PersonController {
         return new PersonRequest(name, grade, body.version());
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement — takes the person's statement: records
+     * their due-total now, and binds each of their counting claims to the figure it has now (a
+     * claim that does not count is unbound, live again). The statement is dated the sheet's today.
+     */
+    public static void statement(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet);
+                String name;
+                String grade;
+                // The person's row stays locked until commit, so two statements of the same
+                // person at once are taken one after the other.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person");
+                        }
+                        name = rs.getString(1);
+                        grade = rs.getString(2);
+                    }
+                }
+                List<ClaimController.Claim> claims =
+                        ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
+                BigDecimal total = BigDecimal.ZERO.setScale(2);
+                boolean fixed = false;
+                int counted = 0;
+                try (PreparedStatement bind = c.prepareStatement(
+                        "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                    for (ClaimController.Claim claim : claims) {
+                        boolean counts = "OPEN".equals(claim.status()) || "SETTLED".equals(claim.status());
+                        BigDecimal figure = null;
+                        if (counts) {
+                            counted++;
+                            if (claim.due() != null) {
+                                figure = new BigDecimal(claim.due());
+                            } else if (claim.stated()) {
+                                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+                            } else {
+                                figure = ClaimController.currentDue(c, sheet, claim.id());
+                            }
+                            if (figure != null) {
+                                total = total.add(figure);
+                                if (claim.due() != null || claim.stated()) {
+                                    fixed = true;
+                                }
+                            }
+                        }
+                        bind.setBoolean(1, counts);
+                        bind.setBigDecimal(2, figure);
+                        bind.setLong(3, claim.id());
+                        bind.executeUpdate();
+                    }
+                }
+                // As the screen shows it: n/a when the grade has no rate today and no counting
+                // claim keeps a fixed figure.
+                String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
+                        ? "n/a" : ClaimController.money(total);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET statement_count = statement_count + 1, stated_total = ?,"
+                                + " statement_date = ? WHERE id = ?")) {
+                    ps.setString(1, shown);
+                    ps.setDate(2, Date.valueOf(today));
+                    ps.setLong(3, personId);
+                    ps.executeUpdate();
+                }
+                Person out = person(c, sheet, personId);
+                c.commit();
+                Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + shown, "claims=" + counted);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static final String COLUMNS =
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person";
+
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    long id = rs.getLong(1);
-                    out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of())));
+                    out.add(person(rs, claims));
                 }
             }
         }
         return out;
     }
 
+    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+                return person(rs, ClaimController.claimsBySheet(c, sheet));
+            }
+        }
+    }
+
+    private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims) throws SQLException {
+        long id = rs.getLong(1);
+        Date date = rs.getDate(7);
+        return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
+                rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString());
+    }
+
     public record PersonRequest(String name, String grade, Integer version) {
     }
 
-    public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims) {
+    /** {@code statedTotal} and {@code statementDate} are the last statement's; null before the first. */
+    public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+            int statementCount, String statedTotal, String statementDate) {
     }
 }

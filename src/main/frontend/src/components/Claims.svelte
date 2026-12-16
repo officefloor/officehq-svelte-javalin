@@ -82,6 +82,7 @@
       <span data-testid="claim-status">{c.status}</span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
+      <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>

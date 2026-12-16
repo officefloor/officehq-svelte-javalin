@@ -122,6 +122,19 @@ public final class RateController {
         ctx.json(new Rate(grade, pct.toPlainString(), from == null ? null : from.toString()));
     }
 
+    /** Whether the grade has a rate in force on the date. */
+    static boolean hasRate(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     public record RateRequest(String grade, String pct, String from) {
     }
 

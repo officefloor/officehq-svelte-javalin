@@ -95,7 +95,8 @@ public final class ClaimController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null));
+                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
+                            false, null));
                 }
             }
         }
@@ -120,7 +121,7 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
@@ -128,7 +129,7 @@ public final class ClaimController {
                     audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v, number);
                     ctx.json(new Claim(claimId, rs.getLong(1),
                             v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number,
-                            money(rs.getBigDecimal(5)), rs.getString(6)));
+                            money(rs.getBigDecimal(5)), rs.getString(6), rs.getBoolean(7), money(rs.getBigDecimal(8))));
                 }
             }
         }
@@ -193,9 +194,9 @@ public final class ClaimController {
         } else if (t == Transition.VOID) {
             number = null;
         }
-        // Settling fixes the claim's due at the rate its person's grade has for the claim's date
-        // (none when no rate applies on that date).
-        BigDecimal due = t == Transition.SETTLE ? currentDue(c, sheet, claimId) : null;
+        // Settling fixes the claim's due at the figure it has then: the one a statement bound it
+        // to, else the rate its person's grade has for the claim's date (none when no rate applies).
+        BigDecimal due = t == Transition.SETTLE ? figure(c, sheet, claimId) : null;
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ?")) {
             ps.setString(1, t.to);
@@ -206,8 +207,8 @@ public final class ClaimController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due, c.opened_by"
-                        + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due, c.opened_by,"
+                        + " c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
             ps.setLong(1, claimId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
@@ -220,9 +221,26 @@ public final class ClaimController {
                 }
                 return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
                         v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7),
-                        money(rs.getBigDecimal(8)), rs.getString(9));
+                        money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                        money(rs.getBigDecimal(11)));
             }
         }
+    }
+
+    /** The claim's figure now, ignoring a settled due: its bound figure when stated, else live. */
+    private static BigDecimal figure(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getBoolean(1)) {
+                    return rs.getBigDecimal(2);
+                }
+            }
+        }
+        return currentDue(c, sheet, claimId);
     }
 
     /**
@@ -230,7 +248,7 @@ public final class ClaimController {
      * the latest from-date on or before it; an undated rate applies from the beginning of time):
      * amount × rate ÷ 100, rounded half to even to the cent; null when no rate applies.
      */
-    private static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
+    static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = p.grade"
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
@@ -250,7 +268,7 @@ public final class ClaimController {
         }
     }
 
-    private static String money(BigDecimal value) {
+    static String money(BigDecimal value) {
         return value == null ? null : value.setScale(2).toPlainString();
     }
 
@@ -279,14 +297,15 @@ public final class ClaimController {
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
                             rs.getBigDecimal(3).setScale(2).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)), rs.getString(9));
+                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -337,6 +356,6 @@ public final class ClaimController {
     }
 
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Integer number, String due, String openedBy) {
+            Integer number, String due, String openedBy, boolean stated, String statedDue) {
     }
 }

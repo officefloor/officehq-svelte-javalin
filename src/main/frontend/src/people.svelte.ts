@@ -7,7 +7,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The due fixed when the claim was settled; null while it is live (not settled, or settled with no rate). */
   due: string | null;
   /** The signed-in user who opened the claim; null until it is opened. */
-  openedBy: string | null };
+  openedBy: string | null;
+  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a). */
+  stated: boolean;
+  statedDue: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
@@ -16,7 +19,9 @@ export function counts(c: Claim): boolean {
 }
 export type Person = { id: number; name: string; grade: Grade;
   /** The version of the stored values, bumped by each save; an edit sends the version it loaded. */
-  version: number; claims: Claim[] };
+  version: number; claims: Claim[];
+  /** How many statements were taken, and the last one's due-total and date (null before the first). */
+  statementCount: number; statedTotal: string | null; statementDate: string | null };
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
@@ -47,6 +52,12 @@ export async function addPerson(sheet: string, name: string, grade: string): Pro
  *  saved the person since. */
 export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string): Promise<void> {
   const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...checked(name, grade), version });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Take the person's statement: binds their counting claims to their figures now. */
+export async function takeStatement(sheet: string, id: number): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, {});
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

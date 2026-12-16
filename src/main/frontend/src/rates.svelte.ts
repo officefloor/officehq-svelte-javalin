@@ -60,18 +60,30 @@ function dueCents(amountCents: number, pct: string | undefined): number | null {
   return Number(up ? whole + 1n : whole);
 }
 
-/** A claim's due, in cents: the figure fixed when it was settled, else live at the rate its person's grade has on the claim's date; null with neither. */
+/** Whether the claim keeps a figure that no rate or grade change alters: settled, or bound by a statement. */
+function fixedFigure(c: Claim): boolean {
+  return c.due !== null || (c.stated && c.statedDue !== null);
+}
+
+/**
+ * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
+ * statement bound it to, else live at the rate its person's grade has on the claim's date; null
+ * with none.
+ */
 export function claimDue(c: Claim, grade: Grade): number | null {
-  return c.due !== null ? cents(c.due) : dueCents(cents(c.amount), rateOn(grade, c.date));
+  if (c.due !== null) return cents(c.due);
+  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+  return dueCents(cents(c.amount), rateOn(grade, c.date));
 }
 
 /**
  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
  * 0 with none. Null (n/a) when their grade has no rate on the sheet's today, unless a counted
- * settled claim keeps a frozen figure: then it is the sum of the figures there are.
+ * claim keeps a fixed figure (settled, or bound by a statement): then it is the sum of the figures
+ * there are.
  */
 export function personDue(p: Person, today: string | null): number | null {
   const counted = p.claims.filter(counts);
-  if (rateOn(p.grade, today) === undefined && !counted.some((c) => c.due !== null)) return null;
+  if (rateOn(p.grade, today) === undefined && !counted.some(fixedFigure)) return null;
   return counted.reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
 }

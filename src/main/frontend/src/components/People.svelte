@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, GRADES, addPerson, updatePerson, loadPeople, money, claimedCents, type Person } from '../people.svelte';
+  import { people, GRADES, addPerson, updatePerson, loadPeople, takeStatement, money, claimedCents, type Person } from '../people.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
@@ -21,6 +21,23 @@
     return due === null ? 'n/a' : money(due);
   }
 
+  // A refused action on a person, shown on that person's row until their next action is taken.
+  let personErrors = $state<Record<number, string>>({});
+  let stating = $state<number | null>(null);
+
+  async function statement(p: Person): Promise<void> {
+    if (stating === p.id) return; // the last statement of this person has not answered yet
+    delete personErrors[p.id];
+    stating = p.id;
+    try {
+      await takeStatement(sheet, p.id);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      stating = null;
+    }
+  }
+
   function reset(): void {
     editingId = null;
     name = '';
@@ -29,6 +46,7 @@
   }
 
   function openEditor(p: Person): void {
+    delete personErrors[p.id];
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
@@ -98,7 +116,12 @@
         <span data-testid="person-grade">{p.grade}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
+        <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
+        <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+        <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
+        {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
         <Claims {sheet} person={p} />
       </li>
     {/each}
