@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 5ffee70f..3eb92140 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,7 +1,17 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
++// Who is acting: sent with every request so the server can attribute what it records (the audit
++// file). URI-encoded, since a header carries only ASCII.
++let actingUser: string | null = null;
++
++export function setActingUser(user: string | null): void {
++  actingUser = user;
++}
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++  const headers = new Headers(init?.headers);
++  if (actingUser !== null) headers.set('X-User', encodeURIComponent(actingUser));
++  const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+   }
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index d75491ca..48966d92 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,5 +1,5 @@
+ // Who is signed in and which sheet is active, shared by every component.
+-import { postJson } from './api/http';
++import { postJson, setActingUser } from './api/http';
+ import { people, loadPeople } from './people.svelte';
+ 
+ export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
+@@ -15,6 +15,7 @@ export function signIn(name: string): void {
+   const user = name.trim();
+   if (!user) throw new Error('Enter a name to sign in.');
+   session.user = user;
++  setActingUser(user);
+   session.sheet = null;
+   session.today = null;
+   people.list = [];
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 446291dd..b2039216 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -1,6 +1,8 @@
+ package net.officefloor.hq.app;
+ 
++import io.javalin.http.Context;
+ import java.io.IOException;
++import java.net.URLDecoder;
+ import java.io.UncheckedIOException;
+ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Files;
+@@ -39,6 +41,28 @@ public final class Audit {
+         }
+     }
+ 
++    /**
++     * Append the record of one change to a sheet: the event, then {@code sheet=<id>} and
++     * {@code by=<user>}, then the fields (each {@code "key=value"}) in the order given, separated
++     * by single spaces. Call it only once the change has gone through, so a refused change writes
++     * no line.
++     */
++    public static void change(String event, String sheet, String user, String... fields) {
++        StringBuilder line = new StringBuilder(event)
++                .append(" sheet=").append(sheet)
++                .append(" by=").append(user);
++        for (String field : fields) {
++            line.append(' ').append(field);
++        }
++        record(line.toString());
++    }
++
++    /** The signed-in user making the request: the front end sends it URI-encoded in X-User. */
++    public static String user(Context ctx) {
++        String raw = ctx.header("X-User");
++        return raw == null ? "" : URLDecoder.decode(raw, StandardCharsets.UTF_8).trim();
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d8f84397..8cc2fd8d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -36,14 +36,16 @@ public final class ClaimController {
+         ClaimRequest body = ctx.bodyAsClass(ClaimRequest.class);
+         try (Connection c = Database.dataSource().getConnection()) {
+             Valid v = valid(c, sheet, body);
++            String person;
+             try (PreparedStatement check = c.prepareStatement(
+-                    "SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
++                    "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                 check.setLong(1, personId);
+                 check.setString(2, sheet);
+                 try (ResultSet rs = check.executeQuery()) {
+                     if (!rs.next()) {
+                         throw new NotFoundResponse("No such person");
+                     }
++                    person = rs.getString(1);
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -55,6 +57,7 @@ public final class ClaimController {
+                 ps.setDate(4, Date.valueOf(v.date()));
+                 ps.setString(5, v.note());
+                 ps.executeUpdate();
++                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v);
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
+@@ -82,10 +85,12 @@ public final class ClaimController {
+                     throw new NotFoundResponse("No such claim");
+                 }
+             }
+-            try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM claim WHERE id = ?")) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                 ps.setLong(1, claimId);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     rs.next();
++                    audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v);
+                     ctx.json(new Claim(claimId, rs.getLong(1),
+                             v.amount().toPlainString(), v.date().toString(), v.note()));
+                 }
+@@ -134,6 +139,12 @@ public final class ClaimController {
+         return new Valid(new BigDecimal(amount).setScale(2), day, note);
+     }
+ 
++    /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
++    private static void audit(String event, String sheet, String user, String person, Valid v) {
++        Audit.change(event, sheet, user, "person=" + person,
++                "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date());
++    }
++
+     private record Valid(BigDecimal amount, LocalDate date, String note) {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index adf2b672..ea086b1a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -46,6 +46,8 @@ public final class PersonController {
+                 ps.setString(2, body.name());
+                 ps.setString(3, body.grade());
+                 executeUnique(ps);
++                Audit.change("PERSON_ADDED", sheet, Audit.user(ctx),
++                        "name=" + body.name(), "grade=" + body.grade());
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
+@@ -69,6 +71,8 @@ public final class PersonController {
+             if (executeUnique(ps) == 0) {
+                 throw new NotFoundResponse("No such person");
+             }
++            Audit.change("PERSON_EDITED", sheet, Audit.user(ctx),
++                    "name=" + body.name(), "grade=" + body.grade());
+             ctx.json(new Person(personId, body.name(), body.grade(),
+                     ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of())));
+         }
