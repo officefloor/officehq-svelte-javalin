@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { cutsAsOf, memberKey, people, poolCuts, poolTotalCents, type Pool } from '../people.svelte';
+  import { memberKey, periodCuts, people, poolCuts, poolTotalCents, type Pool } from '../people.svelte';
   import { postJson } from '../api/http';
 
   let { pool }: { pool: Pool } = $props();
@@ -27,11 +27,12 @@
   /** Each member's cut of the pool's pot by member key, or null (see poolCuts). */
   const cuts = $derived(poolCuts(pool));
 
-  /** For every period ended by the sheet's today, each member's cut as it stood at its to-date. */
+  /** For every period ended by the sheet's today or closed, each member's cut for it: as fixed at
+   *  its close while closed or soft-closed, else as it stood at its to-date (see periodCuts). */
   const history = $derived(
     people.periods
-      .filter((p) => p.to <= session.today)
-      .map((p) => ({ name: p.name, cuts: cutsAsOf(pool.name, p.to) })),
+      .filter((p) => p.to <= session.today || p.closed || p.softClosed)
+      .map((p) => ({ name: p.name, cuts: periodCuts(pool.name, p) })),
   );
 
   function money(c: bigint): string {

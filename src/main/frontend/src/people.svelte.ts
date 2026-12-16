@@ -194,6 +194,9 @@ export type Period = {
   personOpenings: Record<string, string>;
   /** Whether a steward has locked it: a locked period cannot be reopened until unlocked. */
   locked: boolean;
+  /** Each pool member's cut fixed when it was closed or soft-closed, as it stood then (two
+   *  decimals), by pool name then member key; empty while open. A pool absent showed no cuts then. */
+  poolCuts?: Record<string, Record<string, string>>;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
@@ -520,6 +523,19 @@ export function cutsAsOf(name: string, day: string): Map<string, bigint> | null 
   const pool = [...pools, ...crews].find((p) => p.name === name);
   if (pool === undefined) return null;
   return poolCuts(pool, 0, { day, pools, pot: potAsOf(day) });
+}
+
+/**
+ * Each member's cut of the named pool (or crew) for a period: while it is closed or soft-closed, the
+ * cuts fixed then (null when the pool showed none then); otherwise as they stood at its to-date.
+ */
+export function periodCuts(name: string, period: Period): Map<string, bigint> | null {
+  if (period.closed || period.softClosed) {
+    const fixed = period.poolCuts?.[name];
+    if (fixed === undefined) return null;
+    return new Map(Object.entries(fixed).map(([k, v]) => [k, BigInt(shareCents(v))]));
+  }
+  return cutsAsOf(name, period.to);
 }
 
 /** A non-negative whole number divided by a positive one, rounded half to even. */

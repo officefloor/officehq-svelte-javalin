@@ -560,6 +560,24 @@ public final class PeriodController {
             }
             ps.executeBatch();
         }
+        // Every pool member's cut, fixed now as it stands at this moment.
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
+            ps.setLong(1, id);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_pool_cut (period_id, pool_name, member_key, cut) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<String, Map<String, Long>> pool : PoolController.cutsNow(c, sheet).entrySet()) {
+                for (Map.Entry<String, Long> cut : pool.getValue().entrySet()) {
+                    ps.setLong(1, id);
+                    ps.setString(2, pool.getKey());
+                    ps.setString(3, cut.getKey());
+                    ps.setBigDecimal(4, BigDecimal.valueOf(cut.getValue(), 2));
+                    ps.addBatch();
+                }
+            }
+            ps.executeBatch();
+        }
         return total;
     }
 
@@ -652,6 +670,10 @@ public final class PeriodController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
                 ps.setLong(1, id);
                 ps.executeUpdate();
             }
@@ -804,7 +826,8 @@ public final class PeriodController {
                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                             ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
-                            (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id), rs.getBoolean(9)));
+                            (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id), rs.getBoolean(9),
+                            poolCuts(c, id)));
                 }
             }
         }
@@ -820,6 +843,22 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.put(Long.toString(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The pool members' cuts fixed when the period was closed, by pool name then member key (empty while open). */
+    private static Map<String, Map<String, String>> poolCuts(Connection c, long period) throws SQLException {
+        Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pool_name, member_key, cut FROM period_pool_cut WHERE period_id = ? ORDER BY pool_name, member_key")) {
+            ps.setLong(1, period);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                            .put(rs.getString(2), ClaimController.money(rs.getBigDecimal(3)));
                 }
             }
         }
@@ -848,11 +887,13 @@ public final class PeriodController {
      * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable),
      * and each person's carried figure fixed then, by person id (empty while open), and each
      * person's opening balances pasted for it, added up, by person id (part of the carried figure),
-     * and whether a steward has locked it (a locked period cannot be reopened).
+     * and whether a steward has locked it (a locked period cannot be reopened), and each pool
+     * member's cut fixed when it was closed or soft-closed, by pool name then member key (empty
+     * while open; a pool that showed no cuts then has none).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
             Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried,
-            Map<String, String> personOpenings, boolean locked) {
+            Map<String, String> personOpenings, boolean locked, Map<String, Map<String, String>> poolCuts) {
     }
 
     /** Body of a fiscal year generate: the calendar year its first day falls in. */

@@ -279,6 +279,171 @@ public final class PoolController {
         return new ArrayList<>(pools.values());
     }
 
+    /**
+     * Every pool's (and crew's) cuts as they stand now, by pool name, each by member key (the
+     * person's id, or pool-&lt;name&gt; for a pool) in cents: worked out as the screen works them out
+     * (see poolCuts in people.svelte.ts) on the sheet's today with its pools, crews, pot, holds and
+     * retirements as they are. A pool that shows no cuts (unbalanced, no pot, every member retired)
+     * is left out.
+     */
+    static Map<String, Map<String, Long>> cutsNow(Connection c, String sheet) throws SQLException {
+        String today = SheetController.today(c, sheet).toString();
+        BigDecimal potText = SettingsController.pot(c, sheet);
+        Long pot = potText == null ? null : potText.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+        java.util.Set<Long> retired = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.add(rs.getLong(1));
+                }
+            }
+        }
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+        List<Pool> pools = bySheet(c, sheet);
+        List<Pool> all = new ArrayList<>(pools);
+        for (CrewController.Crew crew : CrewController.bySheet(c, sheet)) {
+            all.add(crewPool(crew));
+        }
+        Cutter cutter = new Cutter(today, pot, pools, retired, holds);
+        Map<String, Map<String, Long>> out = new LinkedHashMap<>();
+        for (Pool pool : all) {
+            Map<String, Long> cuts = cutter.cuts(pool, 0);
+            if (cuts != null) {
+                out.put(pool.name(), cuts);
+            }
+        }
+        return out;
+    }
+
+    /** A crew as a pool, as the screen makes it (see crewPool in people.svelte.ts). */
+    private static Pool crewPool(CrewController.Crew crew) {
+        List<Long> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        if (crew.leadId() != null) {
+            ids.add(crew.leadId());
+            names.add(crew.lead());
+        }
+        for (CrewController.Member m : crew.members()) {
+            ids.add(m.personId());
+            names.add(m.name());
+        }
+        long each = ids.isEmpty() ? 0 : divHalfEven(10000, ids.size());
+        List<Member> members = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) {
+            long share = each + (i == 0 ? 10000 - each * ids.size() : 0);
+            members.add(new Member(ids.get(i), null, names.get(i), BigDecimal.valueOf(share, 2).toPlainString(), null, null, null));
+        }
+        return new Pool(crew.name(), crew.addedOn(), members);
+    }
+
+    private static long divHalfEven(long n, long d) {
+        return BigDecimal.valueOf(n).divide(BigDecimal.valueOf(d), 0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+    }
+
+    private static long shareCents(String text) {
+        return new BigDecimal(text).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+    }
+
+    private static String key(Member m) {
+        return m.pool() != null ? "pool-" + m.pool() : Long.toString(m.personId());
+    }
+
+    /** Works out cuts on one day with one set of pools, pot, retirements and holds. */
+    private record Cutter(String day, Long pot, List<Pool> pools, java.util.Set<Long> retired,
+            Map<Long, List<PersonController.Hold>> holds) {
+
+        boolean inDates(Member m) {
+            return (m.from() == null || m.from().compareTo(day) <= 0) && (m.to() == null || day.compareTo(m.to()) <= 0);
+        }
+
+        boolean retired(Member m) {
+            return m.personId() != null && retired.contains(m.personId());
+        }
+
+        boolean held(Member m) {
+            if (m.personId() == null) {
+                return false;
+            }
+            for (PersonController.Hold h : holds.getOrDefault(m.personId(), List.of())) {
+                if (h.from().compareTo(day) <= 0 && (h.to() == null || day.compareTo(h.to()) <= 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        Long potOf(Pool pool, int depth) {
+            Pool above = null;
+            if (depth < 10) {
+                for (Pool p : pools) {
+                    if (p.members().stream().anyMatch(m -> pool.name().equals(m.pool()))) {
+                        above = p;
+                        break;
+                    }
+                }
+            }
+            if (above == null) {
+                return pot;
+            }
+            Map<String, Long> cuts = cuts(above, depth + 1);
+            return cuts == null ? null : cuts.get("pool-" + pool.name());
+        }
+
+        Map<String, Long> cuts(Pool pool, int depth) {
+            long total = 0;
+            for (Member m : pool.members()) {
+                total += inDates(m) ? shareCents(m.share()) : 0;
+            }
+            if (total != 10000) {
+                return null;
+            }
+            Long potCents = potOf(pool, depth);
+            if (potCents == null) {
+                return null;
+            }
+            List<Member> in = pool.members().stream().filter(this::inDates).toList();
+            if (!in.isEmpty() && in.stream().allMatch(this::retired)) {
+                return null;
+            }
+            long cutShares = 0;
+            for (Member m : in) {
+                if (!retired(m) && !held(m)) {
+                    cutShares += shareCents(m.share());
+                }
+            }
+            Map<String, Long> out = new LinkedHashMap<>();
+            long sum = 0;
+            String top = null;
+            long topCut = 0;
+            String lastShared = null;
+            for (Member m : in) {
+                String key = key(m);
+                if (retired(m) || held(m) || cutShares <= 0) {
+                    out.put(key, 0L);
+                    continue;
+                }
+                long s = shareCents(m.share());
+                long cut = BigDecimal.valueOf(potCents).multiply(BigDecimal.valueOf(s))
+                        .divide(BigDecimal.valueOf(cutShares), 0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+                out.put(key, cut);
+                sum += cut;
+                if (s > 0) {
+                    lastShared = key;
+                }
+                if (cut > 0 && (top == null || cut <= topCut)) {
+                    top = key;
+                    topCut = cut;
+                }
+            }
+            String to = top != null ? top : lastShared;
+            if (to != null) {
+                out.put(to, out.getOrDefault(to, 0L) + potCents - sum);
+            }
+            return out;
+        }
+    }
+
     /** A pool: its name, the sheet's today it was added on (yyyy-MM-dd), and members. */
     public record Pool(String name, String addedOn, List<Member> members) {
     }
