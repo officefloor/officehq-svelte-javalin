@@ -1,0 +1,44 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index b42fd326..fe6bdefc 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -271,7 +271,9 @@ public final class PeriodController {
+      * year's last period (the dues of their claims that count, whose due-by is inside a period of
+      * the old year, OPEN or PENDING at the end of that last period) is added to their carried
+      * figure for the new year's first period (OPENING_SET, none for a figure of 0.00); then
+-     * ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;. A rollover that made no periods sets no openings.
++     * ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;; then every period of the old year still open is
++     * soft-closed, in start-date order, as a soft close would (PERIOD_SOFT_CLOSED each). A rollover
++     * that made no periods sets no openings.
+      * Each rollover is recorded (its maker and sheet-today) so the last can be undone. A period is of the fiscal year its from-date falls
+      * in. Refused (400/403/409, writing nothing) when the year is not a four-digit year, the user is
+      * not a steward, or the old year has no periods. Returns how many periods were made and all
+@@ -409,6 +411,28 @@ public final class PeriodController {
+                 }
+             }
+             lines.add(Audit.line("ROLLOVER", sheet, user, "fy", fy, "periods", Integer.toString(made)));
++            // Every period of the old year still open is soft-closed, in start-date order, as a
++            // soft close would.
++            record Open(long id, String name, LocalDate from, LocalDate to) {
++            }
++            List<Open> stillOpen = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND soft_closed = FALSE ORDER BY from_date, id")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        LocalDate from = rs.getDate(3).toLocalDate();
++                        if (fy.equals(ClaimController.fiscalYear(from, startMonth))) {
++                            stillOpen.add(new Open(rs.getLong(1), rs.getString(2), from, rs.getDate(4).toLocalDate()));
++                        }
++                    }
++                }
++            }
++            for (Open o : stillOpen) {
++                BigDecimal total = closeLocked(c, sheet, o.id(), o.from(), o.to(), true);
++                lines.add(Audit.line("PERIOD_SOFT_CLOSED", sheet, user,
++                        "period", o.name(), "total", total.setScale(2).toPlainString()));
++            }
+             Audit.commit(c, lines);
+             ctx.json(new Generated(made, bySheet(c, sheet)));
+         }

@@ -1,0 +1,73 @@
+{
+  "checkpoint": 228,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp228_rollover-soft-closes",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    207,
+    215,
+    219
+  ],
+  "replaced_tests": [
+    "cp207_year-end-rollover.spec.ts::year end rollover",
+    "cp215_sheet-comparison.spec.ts::sheet comparison scenario 2",
+    "cp219_rollover-undo.spec.ts::rollover undo",
+    "cp219_rollover-undo.spec.ts::rollover undo scenario 1"
+  ],
+  "request": {
+    "spec": "The rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c95836d6656477ae22fd056aa751853ed6149963",
+  "reset_sha": "",
+  "preagent_sha": "b1a708a6b220a8b8ec1b69b8c0bfdf7b07b3d687",
+  "prev_sha": "b1a708a6b220a8b8ec1b69b8c0bfdf7b07b3d687",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3383844,
+    "input_tokens": 20,
+    "output_tokens": 3075,
+    "cache_read_tokens": 259062,
+    "cache_creation_tokens": 28124,
+    "num_turns": 10,
+    "duration_ms": 148913,
+    "duration_api_ms": 40075,
+    "model": "claude-opus-5-5",
+    "session_id": "a1c6bb19-34a2-4282-9ec1-2cf0bb8779f4",
+    "stop_reason": "success",
+    "result_text": "Rolling a fiscal year over now also soft-closes every period of that year that is still open, oldest first. `bin/e2e` passes all 4 tests: the main rollover test and the 3 other scenarios.\n\nThe change is in the server only, in `rollover` in `PeriodController.java`. After the `ROLLOVER` line, it finds the old year's periods that are neither closed nor soft-closed and soft-closes each one the same way the Soft-close button does. Each writes its own `PERIOD_SOFT_CLOSED period=<name> total=<total>` line, signed by the steward who rolled over. Periods that were already closed or soft-closed are skipped; in the test, 2026-11 had been closed beforehand and gets no line. No front-end or database change was needed, because the rollover response already returns the updated periods and the screen already shows \"soft\" for a soft-closed period.\n\nDecision for you: \"Undo the last rollover\" still only removes the new year's periods and opening balances, so the old-year periods stay soft-closed after an undo. The request didn't cover undo, so I left it alone. Making undo reopen them would mean recording which periods each rollover soft-closed, which needs a small database migration. Say if you want that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3383844,
+        "num_turns": 10,
+        "duration_ms": 148913,
+        "duration_api_ms": 40075,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp228.agent.jsonl",
+  "agent_diff_file": "cp228.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
