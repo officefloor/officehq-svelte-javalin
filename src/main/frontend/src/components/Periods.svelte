@@ -1,6 +1,6 @@
 <script lang="ts">
   import { money, people } from '../people.svelte';
-  import { addPeriod, closePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -34,6 +34,26 @@
     }
   }
 
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  let generated = $state('');
+  let generating = $state(false);
+
+  async function generate(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = '';
+    generating = true;
+    try {
+      generated = String(await generatePeriods(sheet, genFrom, genTo));
+    } catch (e) {
+      genError = (e as Error).message;
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -64,6 +84,20 @@
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p role="alert" data-testid="period-form-error">{error}</p>{/if}
   </form>
+
+  <div data-testid="period-generate-form">
+    <label>
+      From
+      <input data-testid="period-generate-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={genFrom} oninput={() => (genError = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="period-generate-to" placeholder="YYYY-MM-DD (blank: today)" bind:value={genTo} oninput={() => (genError = '')} />
+    </label>
+    <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
+    <span>made <span data-testid="period-generated">{generated}</span></span>
+    {#if genError}<p role="alert" data-testid="period-generate-error">{genError}</p>{/if}
+  </div>
 
   <ul data-testid="period-list">
     {#each periods.list as p (p.id)}

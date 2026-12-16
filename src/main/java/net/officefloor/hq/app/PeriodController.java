@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -143,6 +144,85 @@ public final class PeriodController {
                 c.setAutoCommit(true);
             }
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate — body {@code {"from": ..., "to": ...}} adds one period
+     * per calendar month from the from-date's month to the to-date's month, each from the first to
+     * the last day of its month and named yyyy-mm. A month whose name is already a period, or whose
+     * days overlap a period on the sheet, is left out. Blank dates take the sheet's today; a to-date
+     * before the from-date is refused (400). Answers {@code {"made": n, "periods": [...]}}.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        PeriodRequest body = ctx.bodyAsClass(PeriodRequest.class);
+        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
+        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such sheet");
+                        }
+                    }
+                }
+                LocalDate today = rawFrom.isEmpty() || rawTo.isEmpty() ? SheetController.today(c, sheet) : null;
+                LocalDate from = rawFrom.isEmpty() ? today : date(rawFrom, "from-date");
+                LocalDate to = rawTo.isEmpty() ? today : date(rawTo, "to-date");
+                if (to.isBefore(from)) {
+                    throw new BadRequestResponse("The to-date must be on or after the from-date.");
+                }
+                List<Period> made = new ArrayList<>();
+                for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                    String name = m.toString();
+                    LocalDate start = m.atDay(1);
+                    LocalDate end = m.atEndOfMonth();
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?)) LIMIT 1")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(end));
+                        ps.setDate(4, Date.valueOf(start));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                continue;
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(start));
+                        ps.setDate(4, Date.valueOf(end));
+                        ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of()));
+                        }
+                    }
+                }
+                c.commit();
+                for (Period p : made) {
+                    Audit.change("PERIOD_ADDED", sheet, user, "period=" + p.name(), "from=" + p.from(), "to=" + p.to());
+                }
+                ctx.json(new Generated(made.size(), made));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** The periods a generate made, in month order. */
+    public record Generated(int made, List<Period> periods) {
     }
 
     /**

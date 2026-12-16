@@ -42,6 +42,22 @@ export async function addPeriod(sheet: string, name: string, from: string, to: s
   periods.list = ordered([...periods.list, created]);
 }
 
+/**
+ * Generate one period per calendar month from the from-date's month to the to-date's month, named
+ * yyyy-mm; months already named or overlapping a period are left out. Blank dates take the sheet's
+ * today. Returns how many were made.
+ */
+export async function generatePeriods(sheet: string, from: string, to: string): Promise<number> {
+  const f = from.trim();
+  const t = to.trim();
+  if (f && !DATE.test(f)) throw new Error('Enter the from-date as YYYY-MM-DD.');
+  if (t && !DATE.test(t)) throw new Error('Enter the to-date as YYYY-MM-DD.');
+  if (f && t && t < f) throw new Error('The to-date must be on or after the from-date.');
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, { from: f, to: t });
+  periods.list = ordered([...periods.list, ...res.periods]);
+  return res.made;
+}
+
 /** Close a period, fixing its due-total; the server refuses a period already closed. */
 export async function closePeriod(sheet: string, period: Period): Promise<void> {
   const closed = await postJson<Period>(`${base(sheet)}/${period.id}/close`, {});

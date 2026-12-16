@@ -67,6 +67,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/roles", Viewer.guard(Rollup.tracked(SettingsController::setRole)));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Viewer.guard(Rollup.tracked(PeriodController::create)));
+            config.routes.post("/api/sheets/{id}/periods/generate", Viewer.guard(Rollup.tracked(PeriodController::generate)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Viewer.guard(Rollup.tracked(PeriodController::close)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", Viewer.guard(Rollup.tracked(PeriodController::reopen)));
         }).start(port);
