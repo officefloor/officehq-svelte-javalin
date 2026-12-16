@@ -71,7 +71,7 @@
 
 <ul data-testid="claim-list">
   {#each person.claims as c (c.id)}
-    {@const due = claimDue(c.amount, person.grade)}
+    {@const due = claimDue(c, person.grade)}
     <li data-testid="claim-row-{c.id}">
       <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
       <span data-testid="claim-amount">{c.amount}</span>
