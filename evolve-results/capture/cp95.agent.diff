@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index d2dc3963..04d01494 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+-  import { GRADES } from '../people.svelte';
+-  import { rates, rateOn, setRate } from '../rates.svelte';
++  import { GRADES, money } from '../people.svelte';
++  import { rates, rateOn, setRate, previewRate } from '../rates.svelte';
+   import { session } from '../session.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+@@ -12,6 +12,27 @@
+   let error = $state('');
+   let saving = $state(false);
+ 
++  let previewGrade = $state<string>('A');
++  let previewPct = $state('');
++  let previewError = $state('');
++  let preview = $state<{ count: number; diff: string } | null>(null);
++
++  function previewChanged(): void {
++    previewError = '';
++    preview = null;
++  }
++
++  function runPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    previewChanged();
++    try {
++      const r = previewRate(previewGrade, previewPct);
++      preview = { count: r.count, diff: money(r.diffCents) };
++    } catch (e) {
++      previewError = (e as Error).message;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered
+@@ -52,6 +73,24 @@
+     {#if error}<p role="alert" data-testid="rate-form-error">{error}</p>{/if}
+   </form>
+ 
++  <form data-testid="rate-preview-form" onsubmit={runPreview}>
++    <label>
++      Grade
++      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>Candidate rate % <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={previewChanged} /></label>
++    <button type="submit" data-testid="rate-preview">Preview</button>
++    {#if preview}
++      <p>
++        <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
++        <span data-testid="rate-preview-diff">{preview.diff}</span>
++      </p>
++    {/if}
++    {#if previewError}<p role="alert" data-testid="rate-preview-error">{previewError}</p>{/if}
++  </form>
++
+   <ul data-testid="rate-list">
+     {#each GRADES as g (g)}
+       {@const current = rateOn(g, session.today)}
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 6f82cf6d..9d043eec 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -99,9 +99,11 @@ export function isCorrection(c: Claim): boolean {
+  * grade its person has in force on the claim's date. A correction has no floor and no late
+  * charge. Null with no figure.
+  */
+-export function claimDue(c: Claim, p: Person): number | null {
++export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: string }): number | null {
+   if (c.due !== null) return cents(c.due);
+-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
++  const grade = gradeOn(p, c.date);
++  const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : rateOn(grade, c.date);
++  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
+   if (figure === null) return null;
+   if (isCorrection(c)) return figure;
+   return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
+@@ -275,3 +277,30 @@ export function settledCents(p: Person): number {
+ export function openCents(p: Person): number {
+   return counted(p).filter(live).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+ }
++
++/**
++ * A preview of a candidate rate for a grade on every date: how many OPEN and PENDING claims of
++ * people on that grade (the grade in force on the claim's date) would show a different due, and
++ * the sum of the differences (new due minus current due), in cents. A claim bound by a statement
++ * does not change. Nothing is saved.
++ */
++export function previewRate(grade: string, pct: string): { count: number; diffCents: number } {
++  const p = pct.trim();
++  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
++  if (!p) throw new Error('Enter a rate.');
++  if (!PCT.test(p)) throw new Error('Enter a rate of 0.00 or more, with up to two decimals.');
++  const candidate = { grade: grade as Grade, pct: p };
++  let count = 0;
++  let diffCents = 0;
++  for (const person of people.list) {
++    for (const c of person.claims) {
++      if (!live(c) || bound(c) || gradeOn(person, c.date) !== candidate.grade) continue;
++      const now = claimDue(c, person);
++      const next = claimDue(c, person, candidate);
++      if (now === next) continue; // a due of n/a shows as different from any figure
++      count++;
++      diffCents += (next ?? 0) - (now ?? 0);
++    }
++  }
++  return { count, diffCents };
++}
