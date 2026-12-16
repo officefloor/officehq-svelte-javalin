@@ -33,18 +33,19 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
-            // REST endpoints.
+            // REST endpoints. Every change to a sheet's data is Rollup.tracked: its audit lines
+            // are followed by the figures it moved.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
-            config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
-            config.routes.post("/api/sheets/{id}/people", PersonController::create);
-            config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
-            config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
-            config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::create);
-            config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
-            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+            config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::create));
+            config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
+            config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(PersonController::statement));
+            config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
-            config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
         }).start(port);
     }
 
