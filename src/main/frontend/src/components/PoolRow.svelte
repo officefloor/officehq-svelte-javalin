@@ -1,10 +1,14 @@
 <script lang="ts">
-  import { addPoolMember, totalCents, cuts, formatCents, type Pool } from '../pools.svelte';
+  import { pools, addPoolMember, totalCents, cuts, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
   import { people } from '../people.svelte';
 
   let { sheet, pool }: { sheet: string; pool: Pool } = $props();
 
-  let personId = $state<number | null>(null);
+  // The chosen member: person:<id> or pool:<id>, '' for none.
+  let chosen = $state('');
+  const choice = $derived<MemberChoice | null>(
+    chosen === '' ? null : { kind: chosen.startsWith('pool:') ? 'pool' : 'person', id: Number(chosen.split(':')[1]) }
+  );
   let share = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -18,7 +22,7 @@
     error = '';
     saving = true;
     try {
-      await addPoolMember(sheet, pool, personId, share);
+      await addPoolMember(sheet, pool, choice, share);
       share = '';
     } catch (e) {
       error = (e as Error).message;
@@ -33,21 +37,24 @@
   Total share <span data-testid="pool-total-share">{formatCents(total)}</span>
   Balanced <span data-testid="pool-balanced">{total === 10000 ? 'yes' : 'no'}</span>
   <ul>
-    {#each pool.members as m (m.personId)}
-      <li data-testid="pool-member-{pool.name}-{m.personId}">
+    {#each pool.members as m (memberKey(m))}
+      <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
-        <span data-testid="pool-cut">{cutOf?.get(m.personId) ?? ''}</span>
+        <span data-testid="pool-cut">{cutOf?.get(memberKey(m)) ?? ''}</span>
       </li>
     {/each}
   </ul>
   <form onsubmit={submit}>
     <label>
-      Person
-      <select data-testid="pool-member-select" bind:value={personId} onchange={() => (error = '')}>
-        <option value={null}>Choose…</option>
+      Member
+      <select data-testid="pool-member-select" bind:value={chosen} onchange={() => (error = '')}>
+        <option value="">Choose…</option>
         {#each people.list as p (p.id)}
-          <option value={p.id}>{p.name}</option>
+          <option value="person:{p.id}">{p.name}</option>
+        {/each}
+        {#each pools.list as p (p.id)}
+          <option value="pool:{p.id}">pool:{p.name}</option>
         {/each}
       </select>
     </label>
