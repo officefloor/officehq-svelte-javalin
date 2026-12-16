@@ -1081,8 +1081,8 @@ public final class ClaimController {
 
     /**
      * {@code figure} plus the late charge of an overdue claim: for every full 30 days past its due-by
-     * (fixed when it was created) on the sheet's today, the sheet's late percent in force on that
-     * boundary date (due-by plus 30, 60, 90 ... days) of the figure, rounded to cents by the claim's
+     * (fixed when it was created) plus its grade's grace days on the sheet's today, the sheet's late percent in force on that
+     * boundary date (due-by plus grace plus 30, 60, 90 ... days) of the figure, rounded to cents by the claim's
      * rounding, the charges added up (a boundary at 0.00 adds nothing); the figure as it is when
      * there is none (null stays null).
      */
@@ -1092,7 +1092,7 @@ public final class ClaimController {
         if (figure == null || !isOpen(claim) || claim.deferred() || claim.isCorrection()) {
             return figure;
         }
-        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        LocalDate dueBy = graceEnd(c, sheet, claim);
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, SheetController.today(c, sheet));
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) {
@@ -1109,6 +1109,12 @@ public final class ClaimController {
             charge = charge.add(due(figure, pct, mode));
         }
         return figure.add(charge);
+    }
+
+    /** The date a claim is counted overdue from: its due-by plus its grade's grace (see {@link SettingsController#graceEnd}). */
+    static LocalDate graceEnd(Connection c, String sheet, Claim claim) throws SQLException {
+        return SettingsController.graceEnd(c, sheet, claim.personId(), LocalDate.parse(claim.date()),
+                LocalDate.parse(claim.dueBy()));
     }
 
     /** Whether a claim is open: OPEN, or PENDING (awaiting a steward's approval). */

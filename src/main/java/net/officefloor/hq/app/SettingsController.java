@@ -21,11 +21,13 @@ import java.util.regex.Pattern;
  * start, then the sheet's today: a claim dated before it rounds half up, on or after it half to even),
  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
  * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
- * terms uses the sheet's). A claim's due-by is fixed when it is created: its date plus the terms of
+ * terms uses the sheet's), and grace days per grade (blank for none; a claim is overdue, and its late
+ * charge's 30-day boundaries counted, from its due-by plus the grace of its person's grade on its
+ * date). A claim's due-by is fixed when it is created: its date plus the terms of
  * its person's grade in force on that date. Its cap (two decimals, or none): a person's due-total
  * is at most the cap; a due-total of n/a is not capped.
  * <p>
- * The settings carrying a figure (the clerk limit, floor, terms, each grade's terms, late percent
+ * The settings carrying a figure (the clerk limit, floor, terms, each grade's terms and grace, late percent
  * and cap) are dated: each value holds from its from-date. A claim's floor, late percent and the
  * terms fixing its due-by are those in force on the claim's date; the clerk limit and the cap are
  * those in force on the sheet's today. The policy date and period numbering date are not dated.
@@ -43,7 +45,7 @@ public final class SettingsController {
     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold", "note-threshold");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "note-threshold");
 
     /** The actions of the permission matrix, in order, and the roles each may be taken by when its entry is blank. */
     static final Map<String, List<String>> STANDING = permissionsStanding();
@@ -63,7 +65,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom", "gradeTerms": {grade: days or blank}, "cap", "from": {key: yyyy-MM-dd or blank}}: saves each setting given
+     * POST /api/sheets/{id}/settings with body {"clerkLimit", "floor", "terms", "latePct", "policyDate", "periodNumberingFrom", "gradeTerms": {grade: days or blank}, "gradeGrace": {grade: days or blank}, "cap", "from": {key: yyyy-MM-dd or blank}}: saves each setting given
      * (a key left out, null, is unchanged). A blank clerk limit is no limit; the floor needs a value.
      * Each setting saved writes its SETTING_CHANGED line; a floor change is followed by the ROLLUP
      * and TOTALS lines for the figures it moved. A dated setting (see {@link #DATED}) is recorded
@@ -87,6 +89,7 @@ public final class SettingsController {
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setNote = req != null && req.noteThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
+        boolean setGradeGrace = req != null && req.gradeGrace() != null && !req.gradeGrace().isEmpty();
         // Each permission entry given, in action order: the roles as a comma separated list ("" for blank).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (req != null && req.permissions() != null) {
@@ -104,7 +107,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setCap && !setProof && !setNote) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setCap && !setProof && !setNote) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -182,6 +185,28 @@ public final class SettingsController {
                     throw new BadRequestResponse("the terms of grade " + grade + " must be a whole number of days, 0 or more, or blank");
                 } else {
                     gradeTerms.put(grade, Integer.parseInt(text));
+                }
+            }
+        }
+        // Each grade's grace days given, in grade order; null clears them (the grade has none).
+        Map<String, Integer> gradeGrace = new java.util.LinkedHashMap<>();
+        if (setGradeGrace) {
+            for (String grade : req.gradeGrace().keySet()) {
+                if (!GRADES.contains(grade)) {
+                    throw new BadRequestResponse("grade must be A, B or C");
+                }
+            }
+            for (String grade : GRADES) {
+                if (!req.gradeGrace().containsKey(grade) || req.gradeGrace().get(grade) == null) {
+                    continue;
+                }
+                String text = req.gradeGrace().get(grade).trim();
+                if (text.isEmpty()) {
+                    gradeGrace.put(grade, null);
+                } else if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("the grace days of grade " + grade + " must be a whole number of days, 0 or more, or blank");
+                } else {
+                    gradeGrace.put(grade, Integer.parseInt(text));
                 }
             }
         }
@@ -275,6 +300,11 @@ public final class SettingsController {
             for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "terms-" + e.getKey(),
+                        e.getValue() == null ? null : Integer.toString(e.getValue()), froms, today));
+            }
+            for (Map.Entry<String, Integer> e : gradeGrace.entrySet()) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "grace-" + e.getKey(),
                         e.getValue() == null ? null : Integer.toString(e.getValue()), froms, today));
             }
             if (setLate) {
@@ -392,7 +422,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings, each dated one as in force on the sheet's today: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "graceDays": days or "", "gradeTerms": {grade: days}, "roles": [{user, role}] by name, "history": {key: [{from, value}]}}. */
+    /** The sheet's settings, each dated one as in force on the sheet's today: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "graceDays": days or "", "gradeTerms": {grade: days}, "gradeGrace": {grade: days}, "roles": [{user, role}] by name, "history": {key: [{from, value}]}}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -411,6 +441,7 @@ public final class SettingsController {
         out.put("floor", floor(c, sheet, today).toPlainString());
         out.put("terms", terms(c, sheet, today));
         out.put("gradeTerms", gradeTerms(c, sheet, today));
+        out.put("gradeGrace", gradeGrace(c, sheet, today));
         out.put("latePct", latePct(c, sheet, today).toPlainString());
         java.time.LocalDate policy = storedPolicyDate(c, sheet);
         out.put("policyDate", policy == null ? "" : policy.toString());
@@ -571,6 +602,34 @@ public final class SettingsController {
         String grade = grades == null ? null : PersonController.gradeOn(grades, date);
         Integer own = grade == null ? null : gradeTerms(c, sheet, date).get(grade);
         return own != null ? own : terms(c, sheet, date);
+    }
+
+    /** Each grade's grace days in force on {@code date}, by grade; a grade without grace then is left out. */
+    static Map<String, Integer> gradeGrace(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        Map<String, Integer> out = new java.util.TreeMap<>();
+        for (String grade : GRADES) {
+            String v = valueOn(c, sheet, "grace-" + grade, date);
+            if (v != null) {
+                out.put(grade, Integer.parseInt(v));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The date a claim of the person dated {@code date} with due-by {@code dueBy} is counted overdue
+     * from: its due-by plus the grace days, in force on the claim's date, of the person's grade in
+     * force on that date; the due-by itself when that grade has none then (or the person no grade).
+     */
+    static java.time.LocalDate graceEnd(Connection c, String sheet, long personId, java.time.LocalDate date,
+            java.time.LocalDate dueBy) throws SQLException {
+        List<PersonController.DatedGrade> grades = PersonController.gradesBySheet(c, sheet).get(personId);
+        String grade = grades == null ? null : PersonController.gradeOn(grades, date);
+        if (grade == null) {
+            return dueBy;
+        }
+        String v = valueOn(c, sheet, "grace-" + grade, date);
+        return v == null ? dueBy : dueBy.plusDays(Integer.parseInt(v));
     }
 
     /** The sheet's late percent in force on {@code date} (0.00 to start). */
@@ -804,7 +863,8 @@ public final class SettingsController {
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
-            Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate) {
+            Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
+            Map<String, String> gradeGrace) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

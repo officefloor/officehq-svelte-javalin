@@ -131,7 +131,9 @@ export type Delegation = { user: string; by: string; from: string; to: string };
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
  * the least a claim's live due can be, `terms` the days a claim is due within, `gradeTerms` each
  * grade's own terms (a grade left out uses `terms`; a claim's due-by is fixed when it is created,
- * from the terms of its person's grade on its date), `latePct` (two decimals) the percent of its figure an overdue claim's due
+ * from the terms of its person's grade on its date), `gradeGrace` each grade's grace days (a grade
+ * left out has none; a claim is overdue only once its due-by plus the grace of its person's grade on
+ * its date, as in force then, is past), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
  * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
  * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, `entryDate`
@@ -149,7 +151,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 export const people = $state({
   list: [] as Person[],
@@ -159,7 +161,7 @@ export const people = $state({
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
-  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /**
@@ -420,10 +422,11 @@ function addDays(date: string, days: number): string {
  */
 function lateCents(c: Claim, figure: number): number {
   if (!overdue(c) || isCorrection(c)) return 0;
-  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
+  const start = graceEnd(c);
+  const periods = Math.floor(daysBetween(start, session.today) / 30);
   let charge = 0;
   for (let k = 1; k <= periods; k++) {
-    const pct = settingOn('late-pct', addDays(dueBy(c), 30 * k), '0.00') ?? '0.00';
+    const pct = settingOn('late-pct', addDays(start, 30 * k), '0.00') ?? '0.00';
     if (cents(pct) !== 0) charge += applyRate(figure, pct, roundsHalfUp(c));
   }
   return charge;
@@ -490,9 +493,27 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: open (OPEN or PENDING), with its due-by before the sheet's today. */
+/**
+ * The grace days a claim gets: those of its person's grade in force on the claim's date, as in
+ * force on that date (the 'grace-<grade>' setting); 0 when that grade has none then.
+ */
+function graceDaysOf(c: Claim): number {
+  const p = people.list.find((q) => q.id === c.personId);
+  const grade = p === undefined ? undefined : gradeOn(p, c.date);
+  if (grade === undefined) return 0;
+  const days = settingOn(`grace-${grade}`, c.date, null);
+  return days == null || days === '' ? 0 : Number(days);
+}
+
+/** The date a claim's overdue days are counted from: its due-by plus its grace days (see `graceDaysOf`). */
+function graceEnd(c: Claim): string {
+  const days = graceDaysOf(c);
+  return days === 0 ? dueBy(c) : addDays(dueBy(c), days);
+}
+
+/** Whether a claim is overdue: open (OPEN or PENDING), with its due-by plus its grace days before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return isOpen(c) && !deferred(c) && dueBy(c) < session.today;
+  return isOpen(c) && !deferred(c) && graceEnd(c) < session.today;
 }
 
 /** A person's overdue claims that count live. */

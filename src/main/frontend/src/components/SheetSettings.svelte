@@ -29,6 +29,10 @@
   const GRADES: Grade[] = ['A', 'B', 'C'];
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // Each grade's grace days as typed (dated); blank clears them (the grade then has none): a claim
+  // is overdue only once its due-by plus them is past.
+  let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let graceGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let lateTouched = $state(false);
   let policyDate = $state('');
@@ -47,9 +51,9 @@
   // already blank field types nothing): with nothing typed into, that is the one saved.
   let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
   });
   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
   // An entry is saved when typed into, or when it was the field last focused while nothing else was
@@ -100,7 +104,7 @@
     // typed into, even with no keystroke (blanking an already blank field changes it back to the
     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
     const numbering = numberingFrom.trim();
-    const anyGradeTouched = GRADES.some((g) => gradeTouched[g]);
+    const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g]);
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
@@ -114,7 +118,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -172,6 +176,15 @@
         return;
       }
       body.gradeTerms = { ...body.gradeTerms, [g]: own };
+    }
+    for (const g of GRADES) {
+      if (!graceGradeTouched[g]) continue;
+      const own = gradeGrace[g].trim();
+      if (own !== '' && !/^\d{1,4}$/.test(own)) {
+        settingsError = `Type the grace days of grade ${g} as a whole number of days, 0 or more, or leave it blank for none.`;
+        return;
+      }
+      body.gradeGrace = { ...body.gradeGrace, [g]: own };
     }
     if (lateTouched || (both && late !== '')) {
       if (!LIMIT.test(late)) {
@@ -240,6 +253,7 @@
     if (body.floor !== undefined) saved.push('floor');
     if (body.terms !== undefined) saved.push('terms');
     for (const g of GRADES) if (body.gradeTerms?.[g] !== undefined) saved.push(`terms-${g}`);
+    for (const g of GRADES) if (body.gradeGrace?.[g] !== undefined) saved.push(`grace-${g}`);
     if (body.latePct !== undefined) saved.push('late-pct');
     if (body.cap !== undefined) saved.push('cap');
     if (body.proofThreshold !== undefined) saved.push('proof-threshold');
@@ -260,6 +274,7 @@
       floorTouched = false;
       termsTouched = false;
       gradeTouched = { A: false, B: false, C: false };
+      graceGradeTouched = { A: false, B: false, C: false };
       lateTouched = false;
       capTouched = false;
       proofTouched = false;
@@ -288,6 +303,7 @@
     else if (key === 'cap') capTouched = true;
     else if (key === 'proof-threshold') proofTouched = true;
     else if (key === 'note-threshold') noteTouched = true;
+    else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as Grade] = true;
     else gradeTouched[key.slice(6) as Grade] = true;
   }
 
@@ -394,6 +410,20 @@
         From (blank for the sheet's today)
         <input data-testid="setting-terms-{g}-from" bind:value={froms[`terms-${g}`]}
           oninput={() => fromTyped(`terms-${g}`)} />
+      </label>
+    {/each}
+    {#each GRADES as g (g)}
+      <p>Grace days of grade {g} <strong data-testid="setting-grace-{g}-current">{people.settings.gradeGrace?.[g] ?? ''}</strong>
+        {#if people.settings.gradeGrace?.[g] === undefined}(none){/if}</p>
+      <label>
+        Grace days of grade {g} (a claim is overdue only once its due-by plus them is past; blank for none)
+        <input data-testid="setting-grace-{g}" bind:value={gradeGrace[g]}
+          oninput={() => { settingsError = ''; graceGradeTouched[g] = true; }} />
+      </label>
+      <label>
+        From (blank for the sheet's today)
+        <input data-testid="setting-grace-{g}-from" bind:value={froms[`grace-${g}`]}
+          oninput={() => fromTyped(`grace-${g}`)} />
       </label>
     {/each}
     <p>Late percent <strong data-testid="setting-late-pct-current">{people.settings.latePct}</strong></p>

@@ -63,8 +63,8 @@ public final class Rollup {
                         if (d != null) {
                             due = due.add(d);
                             figured = true;
-                            // Overdue: open with its due-by before the sheet's today (never capped).
-                            if (ClaimController.isOpen(claim) && LocalDate.parse(claim.dueBy()).isBefore(today)) {
+                            // Overdue: open with its due-by plus its grade's grace before the sheet's today (never capped).
+                            if (ClaimController.isOpen(claim) && ClaimController.graceEnd(c, sheet, claim).isBefore(today)) {
                                 overdue = overdue.add(d);
                             }
                         }
