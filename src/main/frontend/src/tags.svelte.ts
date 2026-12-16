@@ -32,3 +32,14 @@ export function tagDueCents(tag: string, list: Person[]): number {
   return list.reduce((sum, p) => sum + counted(p).filter((c) => (c.tags ?? []).includes(tag))
     .reduce((s, c) => s + (claimDue(c, p) ?? 0), 0), 0);
 }
+
+/** Every month (yyyy-mm) any claim on the sheet is dated in, sorted. */
+export function claimMonths(list: Person[]): string[] {
+  return [...new Set(list.flatMap((p) => p.claims.map((c) => c.date.slice(0, 7))))].sort();
+}
+
+/** A month's due-total, in cents: the dues of the claims that count dated in it (n/a adds nothing). */
+export function monthDueCents(month: string, list: Person[]): number {
+  return list.reduce((sum, p) => sum + counted(p).filter((c) => c.date.slice(0, 7) === month)
+    .reduce((s, c) => s + (claimDue(c, p) ?? 0), 0), 0);
+}

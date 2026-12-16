@@ -4,7 +4,7 @@
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { STATUSES, statusCount } from '../totals';
-  import { tags, tagDueCents } from '../tags.svelte';
+  import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
   // Per grade: the people on it today (retired people excluded) and their due-totals added up,
@@ -21,6 +21,9 @@
 
   // Per tag ever used on the sheet: the dues of the counted claims carrying it.
   let byTag = $derived(tags.list.map((t) => ({ tag: t, due: tagDueCents(t, people.list) })));
+
+  // Per calendar month any claim is dated in: the dues of the counted claims dated in it.
+  let byMonth = $derived(claimMonths(people.list).map((m) => ({ month: m, due: monthDueCents(m, people.list) })));
 
   // Per void reason on the list: the count of VOID claims voided with it.
   let byVoidReason = $derived(
@@ -72,6 +75,14 @@
     <tbody>
       {#each byTag as t (t.tag)}
         <tr><td>{t.tag}</td><td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td></tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Month</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each byMonth as m (m.month)}
+        <tr><td>{m.month}</td><td data-testid="month-{m.month}-due-total">{money(m.due)}</td></tr>
       {/each}
     </tbody>
   </table>
