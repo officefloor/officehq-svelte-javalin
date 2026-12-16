@@ -1,0 +1,138 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 8079f5d1..45ce60f0 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -131,6 +131,7 @@
+       <button type="button" data-testid="claim-approve" disabled={acting === c.id} onclick={() => act(c, 'approve')}>Approve</button>
+       <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+       <button type="button" data-testid="claim-reject" disabled={acting === c.id} onclick={() => act(c, 'reject')}>Reject</button>
++      <button type="button" data-testid="claim-resettle" disabled={acting === c.id} onclick={() => act(c, 'resettle')}>Re-settle</button>
+       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
+       <label>Move to
+         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 583d729f..a40ee526 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -21,7 +21,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** The status log, oldest first: one line per status it has had, as
+    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
+   log: string[] };
+-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
++/** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
++export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
+  *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
+@@ -229,7 +230,7 @@ export async function updateClaim(sheet: string, claimId: number, amount: string
+ }
+ 
+ 
+-/** Open, settle, approve, reject (with a reason) or void a claim; the server refuses a change its
++/** Open, settle, approve, reject (with a reason), void or re-settle a claim; the server refuses a change its
+  *  status, or the user's role, does not allow. */
+ export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+   const r = reason.trim();
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 63083562..fa24c352 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Rollup.tracked(ClaimController::resettle));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+             // Not Rollup.tracked: it takes the lock and records its figures itself.
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 26e7b790..90550a4e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -403,6 +403,86 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim: its due
++     * is fixed again at the figure it would have today as an OPEN claim bound by no statement (today's
++     * rates, grades, floor and late charge; a correction has no late charge). Its status log gains a
++     * SETTLED line. Anyone but a steward, a claim of any other status, or a claim in a closed period,
++     * is refused (409) and writes nothing.
++     */
++    public static void resettle(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String user = Audit.user(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                String status;
++                String number;
++                LocalDate claimDate;
++                LocalDate dueBy;
++                BigDecimal old;
++                boolean correction;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT status, number, claim_date, due_by, due, amount FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such claim");
++                        }
++                        status = rs.getString(1);
++                        number = rs.getString(2);
++                        claimDate = rs.getDate(3).toLocalDate();
++                        dueBy = rs.getDate(4).toLocalDate();
++                        old = rs.getBigDecimal(5);
++                        correction = rs.getBigDecimal(6).signum() < 0;
++                    }
++                }
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ConflictResponse("Only a steward can re-settle a claim.");
++                }
++                if (!"SETTLED".equals(status)) {
++                    throw new ConflictResponse("Only a settled claim can be re-settled.");
++                }
++                PeriodController.refuseIfClosed(c, sheet, claimDate);
++                // The old figure: the due its last settling fixed, else (no rate then) its live one now.
++                if (old == null) {
++                    old = currentDue(c, sheet, claimId);
++                }
++                BigDecimal live = currentDue(c, sheet, claimId);
++                BigDecimal due = correction ? live : withLate(live, late(c, sheet), "OPEN", claimDate, dueBy);
++                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, due);
++                    ps.setLong(2, claimId);
++                    ps.executeUpdate();
++                }
++                logStatus(c, sheet, claimId, user);
++                Claim out;
++                String person;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ?")) {
++                    ps.setLong(1, claimId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        rs.next();
++                        out = claimOf(rs, logOf(c, claimId));
++                    }
++                }
++                person = nameOf(c, sheet, out.personId());
++                c.commit();
++                audit("CLAIM_RESETTLED", sheet, user, person,
++                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
++                        "old=" + (old == null ? "n/a" : money(old)), "new=" + (due == null ? "n/a" : money(due)));
++                ctx.json(out);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     private static final List<String> MOVABLE = List.of("DRAFT", "OPEN", "PENDING");
+ 
+     /** The body of a reassignment: the id of the person the claim moves to. */
