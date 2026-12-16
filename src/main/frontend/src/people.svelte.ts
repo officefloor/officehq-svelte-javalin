@@ -154,6 +154,8 @@ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
+  /** The sheet's holidays (yyyy-mm-dd, earliest first): a due-by fixed on one moves past it. */
+  holidays: [] as string[],
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],

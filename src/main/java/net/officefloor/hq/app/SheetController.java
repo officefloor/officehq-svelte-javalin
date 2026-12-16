@@ -180,6 +180,7 @@ public final class SheetController {
                     "editing", ClaimController.lockedBy(c, id, user),
                     "people", PersonController.list(c, id),
                     "rates", RateController.bySheet(c, id),
+                    "holidays", HolidayController.bySheet(c, id),
                     "periods", PeriodController.bySheet(c, id),
                     "settings", SettingsController.view(c, id));
         }

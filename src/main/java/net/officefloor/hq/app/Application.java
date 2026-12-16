@@ -45,6 +45,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
             config.routes.post("/api/sheets/{id}/delegations", SettingsController::delegate);
